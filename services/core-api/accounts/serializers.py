@@ -1,0 +1,41 @@
+from django.contrib.auth import password_validation
+from rest_framework import serializers
+
+from .models import User
+
+
+class RegisterSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True)
+    email = serializers.EmailField()  # required for password accounts
+
+    class Meta:
+        model = User
+        fields = ["username", "email", "password"]
+
+    def validate_email(self, v):
+        if User.objects.filter(email__iexact=v).exists():
+            raise serializers.ValidationError("user with this email already exists.")
+        return v.lower()
+
+    def validate(self, attrs):
+        password_validation.validate_password(attrs["password"], User(username=attrs["username"], email=attrs["email"]))
+        return attrs
+
+    def create(self, data):
+        return User.objects.create_user(**data)
+
+
+class MeSerializer(serializers.ModelSerializer):
+    has_password = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            "id", "username", "email", "role", "steam_id", "show_steam_id", "language", "timezone",
+            "profile_visibility", "match_visibility", "highlight_visibility", "stats_visibility",
+            "ai_training_opt_in", "email_notifications", "has_password", "faceit_id", "faceit_nickname", "credits",
+        ]
+        read_only_fields = ["id", "role", "steam_id", "email", "faceit_id", "faceit_nickname", "credits"]
+
+    def get_has_password(self, obj):
+        return obj.has_usable_password()

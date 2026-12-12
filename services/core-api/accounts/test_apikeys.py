@@ -1,0 +1,118 @@
+from django.core.cache import cache
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from matches.test_analytics import STEAM, make_match
+
+from .models import ApiKey, User
+
+
+class ApiKeyTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.u = User.objects.create_user("dev", email="d@example.com", password="x" * 12, steam_id=STEAM)
+        self.c = APIClient()
+        self.c.force_authenticate(self.u)
+        make_match(self.u, "1-k.dem", (15, 10, 2))
+
+    def create(self, scopes=("matches:read", "stats:read", "profile:read"), name="ci"):
+        r = self.c.post("/api/v1/auth/api-keys", {"name": name, "scopes": list(scopes)}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        return r.json()
+
+    def key_client(self, secret):
+        return APIClient(HTTP_AUTHORIZATION=f"Bearer {secret}")
+
+    def test_secret_is_shown_once_and_only_its_hash_is_stored(self):
+        k = self.create()
+        self.assertTrue(k["secret"].startswith("dl_"))
+        row = ApiKey.objects.get()
+        self.assertNotIn(k["secret"], (row.key_hash, row.prefix))
+        self.assertEqual(len(row.key_hash), 64)
+        listed = self.c.get("/api/v1/auth/api-keys").json()["results"][0]
+        self.assertNotIn("secret", listed)
+        self.assertEqual(listed["prefix"], k["secret"][:9])
+
+    def test_key_reads_own_data_with_scopes(self):
+        k = self.create()
+        c = self.key_client(k["secret"])
+        self.assertEqual(c.get("/api/v1/dev/me").json()["username"], "dev")
+        self.assertEqual(c.get("/api/v1/dev/stats").json()["matches"], 1)
+        m = c.get("/api/v1/dev/matches").json()["results"]
+        self.assertEqual((len(m), m[0]["kills"], m[0]["result"]), (1, 15, "win"))
+        self.assertEqual(APIClient(HTTP_X_API_KEY=k["secret"]).get("/api/v1/dev/me").status_code, 200)  # header alternative
+        row = ApiKey.objects.get()
+        self.assertEqual(row.use_count, 4)
+
+    def test_missing_scope_is_forbidden_and_no_key_is_unauthorised(self):
+        k = self.create(scopes=["profile:read"])
+        c = self.key_client(k["secret"])
+        self.assertEqual(c.get("/api/v1/dev/me").status_code, 200)
+        self.assertEqual(c.get("/api/v1/dev/matches").status_code, 403)
+        self.assertEqual(APIClient().get("/api/v1/dev/me").status_code, 401)
+        self.assertEqual(self.key_client("dl_wrong").get("/api/v1/dev/me").status_code, 401)
+
+    def test_a_key_cannot_use_the_rest_of_the_api_nor_mint_keys(self):
+        k = self.create()
+        c = self.key_client(k["secret"])
+        self.assertEqual(c.get("/api/v1/auth/me").status_code, 401)  # the normal API does not accept keys
+        self.assertEqual(c.post("/api/v1/auth/api-keys", {"name": "x", "scopes": ["stats:read"]}, format="json").status_code, 401)
+
+    def test_login_token_is_not_a_key(self):
+        self.assertEqual(self.c.get("/api/v1/dev/me").status_code, 403)  # force-authenticated user, no key → refused
+
+    def test_revoked_key_stops_working_and_stays_listed(self):
+        k = self.create()
+        self.assertEqual(self.c.delete(f"/api/v1/auth/api-keys/{k['id']}").status_code, 204)
+        self.assertEqual(self.key_client(k["secret"]).get("/api/v1/dev/me").status_code, 401)
+        self.assertTrue(self.c.get("/api/v1/auth/api-keys").json()["results"][0]["revoked"])
+        self.assertEqual(self.c.delete(f"/api/v1/auth/api-keys/{k['id']}").status_code, 404)
+
+    def test_validation_and_limits(self):
+        self.assertEqual(self.c.post("/api/v1/auth/api-keys", {"name": "", "scopes": ["stats:read"]}, format="json").status_code, 400)
+        self.assertEqual(self.c.post("/api/v1/auth/api-keys", {"name": "a", "scopes": ["admin"]}, format="json").status_code, 400)
+        self.assertEqual(self.c.post("/api/v1/auth/api-keys", {"name": "a", "scopes": []}, format="json").status_code, 400)
+        User.objects.filter(pk=self.u.pk).update(role="pro")
+        self.u.refresh_from_db()
+        for i in range(10):
+            self.create(name=f"k{i}")
+        self.assertEqual(self.c.post("/api/v1/auth/api-keys", {"name": "x", "scopes": ["stats:read"]}, format="json").status_code, 400)
+
+    def test_other_users_cannot_revoke_my_key(self):
+        k = self.create()
+        o = APIClient()
+        o.force_authenticate(User.objects.create_user("o", email="o@example.com", password="x" * 12))
+        self.assertEqual(o.delete(f"/api/v1/auth/api-keys/{k['id']}").status_code, 404)
+        self.assertEqual(o.get("/api/v1/auth/api-keys").json()["results"], [])
+
+    def test_rate_limit_is_per_key(self):
+        from unittest import mock
+
+        from rest_framework.throttling import SimpleRateThrottle
+        with mock.patch.object(SimpleRateThrottle, "THROTTLE_RATES", {"apikey": "2/hour", "user": "600/hour", "anon": "60/hour"}):
+            a, b = self.create(name="a"), self.create(name="b")
+            ca, cb = self.key_client(a["secret"]), self.key_client(b["secret"])
+            self.assertEqual([ca.get("/api/v1/dev/me").status_code for _ in range(3)], [200, 200, 429])
+            self.assertEqual(cb.get("/api/v1/dev/me").status_code, 200)  # another key is unaffected
+
+
+class OpenApiTests(TestCase):
+    def test_document_matches_the_real_routes_and_scopes(self):
+        import importlib
+
+        from django.urls import get_resolver
+
+        spec = APIClient().get("/api/v1/dev/openapi.json").json()  # public, no key needed
+        self.assertEqual(spec["openapi"], "3.1.0")
+        real = {}
+        for pat in importlib.import_module("accounts.apikeys").dev_urlpatterns:
+            route = "/" + str(pat.pattern)
+            view = pat.callback.view_class if hasattr(pat.callback, "view_class") else None
+            if view and getattr(view, "required_scope", ""):
+                real[route] = view.required_scope
+        self.assertEqual(set(spec["paths"]), set(real))
+        for path_, scope in real.items():
+            self.assertEqual(spec["paths"][path_]["get"]["x-scope"], scope, path_)
+        from .models import API_SCOPES
+        self.assertEqual(set(real.values()) - set(API_SCOPES), set())
+        self.assertEqual(spec["x-webhooks"]["events"], list(__import__("accounts.models", fromlist=["x"]).WEBHOOK_EVENTS))

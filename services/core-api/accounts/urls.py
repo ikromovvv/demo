@@ -1,0 +1,57 @@
+from django.urls import path
+
+from .teams import (MyInvitesView, TeamAnalyticsView, TeamDetailView, TeamInviteCancelView, TeamInviteView, TeamMemberView,
+                    TeamsView)
+from .apikeys import ApiKeyDetailView, ApiKeysView
+from .webhooks import WebhookDeliveriesView, WebhookDetailView, WebhooksView, WebhookTestView
+from .entitlements import EntitlementsView
+from .privacy import DeleteAccountView, ExportView
+from .friends import FriendAnswerView, FriendDetailView, FriendRequestView, FriendsView
+from .devices import (DeviceApproveView, DeviceCodeView, DeviceDetailView, DeviceRefreshView, DevicesView,
+                      DeviceTokenView)
+from .faceit import FaceitCallbackView, FaceitStartView, FaceitUnlinkView
+from .steam import SteamCallbackView, SteamExchangeView, SteamStartView, SteamUnlinkView
+from .views import LoginView, LogoutView, MeView, NotificationPrefsView, NotificationsView, RegisterView
+
+urlpatterns = [
+    path("steam/start", SteamStartView.as_view()),
+    path("steam/callback", SteamCallbackView.as_view()),
+    path("steam/exchange", SteamExchangeView.as_view()),
+    path("steam/unlink", SteamUnlinkView.as_view()),
+    path("faceit/start", FaceitStartView.as_view()),
+    path("faceit/callback", FaceitCallbackView.as_view()),
+    path("faceit/unlink", FaceitUnlinkView.as_view()),
+    path("exchange", SteamExchangeView.as_view()),  # one-time login code -> token (Steam and FACEIT)
+    path("register", RegisterView.as_view()),
+    path("login", LoginView.as_view()),
+    path("logout", LogoutView.as_view()),
+    path("me", MeView.as_view()),
+    path("device/code", DeviceCodeView.as_view()),
+    path("device/token", DeviceTokenView.as_view()),
+    path("device/refresh", DeviceRefreshView.as_view()),
+    path("device/approve", DeviceApproveView.as_view()),
+    path("devices", DevicesView.as_view()),
+    path("devices/<int:pk>", DeviceDetailView.as_view()),
+    path("webhooks", WebhooksView.as_view()),
+    path("webhooks/<int:pk>", WebhookDetailView.as_view()),
+    path("webhooks/<int:pk>/test", WebhookTestView.as_view()),
+    path("webhooks/<int:pk>/deliveries", WebhookDeliveriesView.as_view()),
+    path("me/export", ExportView.as_view()),
+    path("me/delete", DeleteAccountView.as_view()),
+    path("entitlements", EntitlementsView.as_view()),
+    path("api-keys", ApiKeysView.as_view()),
+    path("api-keys/<int:pk>", ApiKeyDetailView.as_view()),
+    path("friends", FriendsView.as_view()),
+    path("friends/request", FriendRequestView.as_view()),
+    path("friends/requests/<int:pk>", FriendAnswerView.as_view()),
+    path("friends/<int:user_id>", FriendDetailView.as_view()),
+    path("teams", TeamsView.as_view()),
+    path("teams/invites", MyInvitesView.as_view()),
+    path("teams/<int:team_id>", TeamDetailView.as_view()),
+    path("teams/<int:team_id>/invite", TeamInviteView.as_view()),
+    path("teams/<int:team_id>/invites/<int:invite_id>", TeamInviteCancelView.as_view()),
+    path("teams/<int:team_id>/members/<int:user_id>", TeamMemberView.as_view()),
+    path("teams/<int:team_id>/analytics", TeamAnalyticsView.as_view()),
+    path("notifications", NotificationsView.as_view()),
+    path("notifications/prefs", NotificationPrefsView.as_view()),
+]

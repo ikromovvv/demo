@@ -1,0 +1,369 @@
+"use client";
+
+import type { HighlightInfo, KillEvent, MatchView, PlayerStat, RoundInfo, Side, TeamInfo } from "./types";
+
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
+const TOKEN_KEY = "demolens.token";
+
+export const getToken = () => (typeof window === "undefined" ? null : window.localStorage.getItem(TOKEN_KEY));
+export const setToken = (t: string | null) =>
+  t ? window.localStorage.setItem(TOKEN_KEY, t) : window.localStorage.removeItem(TOKEN_KEY);
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getToken();
+  const res = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers: { ...(token ? { Authorization: `Token ${token}` } : {}), ...(init.headers ?? {}) },
+  });
+  const body = res.status === 204 ? null : await res.json().catch(() => null);
+  if (!res.ok) {
+    // DRF returns {"field": ["msg", ...]} or {"non_field_errors": [...]} or {"detail": "..."}
+    const rec = body && typeof body === "object" ? (body as Record<string, string | string[]>) : null;
+    const msg = rec
+      ? Object.entries(rec).filter(([k]) => k !== "code").flatMap(([, v]) => v).join(" ")
+      : res.status === 429 ? "Too many attempts. Please wait a minute." : res.statusText;
+    const err = new Error(msg || `HTTP ${res.status}`) as Error & { code?: string };
+    if (rec && typeof rec.code === "string") err.code = rec.code; // machine-readable reason (e.g. the AI budget), for localized UI text
+    throw err;
+  }
+  return body as T;
+}
+
+export const login = (username: string, password: string) =>
+  call<{ token: string }>("/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+
+export const register = (username: string, email: string, password: string) =>
+  call<{ token: string }>("/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, email, password }),
+  });
+
+export interface Me {
+  id: number;
+  username: string;
+  email: string | null;
+  role: string;
+  steam_id: string | null;
+  faceit_id: string | null;
+  faceit_nickname: string;
+  has_password: boolean;
+  credits: number;
+  show_steam_id?: boolean;
+  profile_visibility?: string;
+  stats_visibility?: string;
+  match_visibility?: string;
+  highlight_visibility?: string;
+  email_notifications?: boolean;
+}
+
+export const getMe = () => call<Me>("/auth/me");
+export const updateMe = (patch: Partial<Pick<Me, "username" | "show_steam_id" | "profile_visibility" | "stats_visibility" | "match_visibility" | "highlight_visibility" | "email_notifications">> & { language?: string }) =>
+  call<Me>("/auth/me", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+export const logout = () => call<null>("/auth/logout", { method: "POST" }).finally(() => setToken(null));
+
+/** Starts Steam OpenID or FACEIT OAuth. With a token this links the provider to the signed-in account. */
+export async function providerSignIn(provider: "steam" | "faceit", next: string) {
+  const { url } = await call<{ url: string }>(`/auth/${provider}/start`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ next }),
+  });
+  window.location.assign(url);
+}
+
+/** Swaps the one-time code from the provider callback for an API token. */
+export const loginExchange = (code: string) =>
+  call<{ token: string; user: Me }>("/auth/exchange", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code }),
+  });
+
+export const providerUnlink = (provider: "steam" | "faceit") => call<Me>(`/auth/${provider}/unlink`, { method: "POST" });
+
+export interface DemoDto {
+  id: number;
+  original_name: string;
+  status: string;
+  error: string;
+  match_id: number | null;
+  created_at: string;
+}
+
+export const uploadDemo = (file: File) => {
+  const fd = new FormData();
+  fd.append("file", file);
+  return call<DemoDto>("/demos/upload", { method: "POST", body: fd });
+};
+
+export const listDemos = () => call<{ results: DemoDto[] }>("/demos");
+export const getDemo = (id: number) => call<DemoDto>(`/demos/${id}`);
+
+export interface MatchListDto {
+  id: number;
+  map_name: string;
+  rounds_played: number;
+  teams: TeamInfo[];
+  duration_seconds: number | null;
+  verification: MatchView["verification"];
+  created_at: string;
+  played_at: string | null;
+  demo: DemoDto & { source: string };
+  top_highlights: Record<string, number>;
+  mine: { steamid: string; kills: number; deaths: number; assists: number; rating: number | null } | null;
+  clips: number;
+}
+
+interface MatchDto extends MatchListDto {
+  tickrate: number;
+  warnings: string[];
+  players: PlayerStat[];
+  rounds: (Omit<RoundInfo, "winner"> & { winner: string })[];
+  highlights: (Omit<HighlightInfo, "round" | "player"> & { round_number: number; steamid: string })[];
+  kills: KillEvent[];
+}
+
+export interface FaceitMatchDto {
+  faceit_match_id: string;
+  map: string;
+  score: [number, number]; // my team first
+  won: boolean;
+  kills: number;
+  deaths: number;
+  assists: number;
+  adr: number | null;
+  finished_at: number; // unix seconds
+  match_id: number | null; // DemoLens match, once the demo is imported
+  import_state: "importing" | "failed" | null;
+  import_error: string;
+}
+export const importFaceitMatch = (id: string) => call<{ state: string }>(`/faceit/matches/${id}/import`, { method: "POST" });
+export const listFaceitMatches = () => call<{ results: FaceitMatchDto[]; linked: boolean }>("/faceit/matches");
+
+export interface MyStats {
+  available: boolean;
+  matches?: number;
+  kd?: number;
+  adr?: number | null;
+  hs_pct?: number | null;
+  avg_rating?: number | null;
+  kast_pct?: number | null;
+}
+export const getMyStats = () => call<MyStats>("/me/stats");
+
+export const listMatches = () => call<{ results: MatchListDto[] }>("/matches");
+
+export async function getMatch(id: string): Promise<MatchView> {
+  const m = await call<MatchDto>(`/matches/${id}`);
+  return {
+    id: String(m.id),
+    map: m.map_name,
+    roundsPlayed: m.rounds_played,
+    tickrate: m.tickrate,
+    verification: m.verification,
+    source: m.demo.source.replace("_", " "),
+    warnings: m.warnings,
+    players: m.players,
+    rounds: m.rounds.map((r) => ({ ...r, winner: (r.winner || null) as Side | null })),
+    highlights: m.highlights.map((h) => ({ ...h, round: h.round_number, player: h.steamid })),
+    kills: m.kills ?? [],
+    teams: m.teams ?? [],
+    durationSeconds: m.duration_seconds,
+    createdAt: m.played_at ?? m.created_at,
+    isSample: false,
+  };
+}
+
+/* ---------- rendered POV clips ---------- */
+export interface ClipOptions {
+  quality: "720p" | "1080p" | "1440p";
+  fps: 60 | 120;
+  format: "16:9" | "9:16";
+  hud: boolean;
+  xray: boolean;
+  slowmo: boolean;
+  priority: "fast" | "standard" | "economy";
+}
+
+export interface Clip {
+  id: number;
+  kind: "moment" | "round" | "montage";
+  round_number: number; // 0 for montages
+  rounds: number[];
+  all_kills?: boolean;
+  steamid: string;
+  player_name: string;
+  status: "queued" | "rendering" | "ready" | "failed";
+  error: string;
+  options: Partial<ClipOptions>;
+  credit_cost: number;
+  duration_s: number | null;
+  size_bytes: number | null;
+  url: string | null; // same-origin path, e.g. /media/clips/...
+  created_at: string;
+  finished_at: string | null;
+}
+
+export const listClips = (matchId: string) => call<Clip[]>(`/matches/${matchId}/clips`);
+
+export const requestClip = (
+  matchId: string,
+  body: { kind: Clip["kind"]; steamid: string; round_number?: number; rounds?: number[]; all_kills?: boolean; options?: ClipOptions },
+) =>
+  call<Clip>(`/matches/${matchId}/clips`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+/* ---------- notifications (spec §5.10) ---------- */
+export type NotifKind = "analysis_done" | "highlight" | "video_ready" | "video_failed" | "team_invite" | "friend_request" | "demo_expiring";
+export interface Notif { id: number; kind: NotifKind; data: Record<string, string | number>; url: string; read: boolean; created_at: string }
+export const getNotifications = () => call<{ results: Notif[]; unread: number }>("/auth/notifications");
+export const markNotificationsRead = (body: { all: true } | { read: number[] }) =>
+  call<{ unread: number }>("/auth/notifications", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export const getNotifPrefs = () => call<{ kinds: Record<NotifKind, boolean> }>("/auth/notifications/prefs");
+export const setNotifPrefs = (kinds: Partial<Record<NotifKind, boolean>>) =>
+  call<{ kinds: Record<NotifKind, boolean> }>("/auth/notifications/prefs", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kinds }) });
+
+/* ---------- desktop agent devices (spec §4.2) ---------- */
+export interface DeviceDto { id: number; name: string; os: string; version: string; created_at: string; last_seen: string | null; health: { state?: string; cpu?: number; ram?: number; gpu?: number } }
+export const listDevices = () => call<{ results: DeviceDto[] }>("/auth/devices");
+export const approveDevice = (code: string) =>
+  call<{ name: string; os: string }>("/auth/device/approve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+export const revokeDevice = (id: number) => call<null>(`/auth/devices/${id}`, { method: "DELETE" });
+
+/* ---------- analytics & leaderboard (spec §5.4, §8.2) ---------- */
+export interface Agg { matches: number; kd: number | null; adr: number | null; rating: number | null; kast_pct: number | null; hs_pct: number | null;
+  entry_success_pct: number | null; clutch_attempts: number; clutch_wins: number; utility_damage_per_round: number | null }
+export interface SeriesPoint { match_id: number; map: string; at: string; result: "win" | "loss" | "draw" | null; kills: number; deaths: number; assists: number;
+  kd: number | null; adr: number | null; rating: number | null; kast_pct: number | null; hs_pct: number | null; verification: string }
+export type Analytics = { available: false; reason: string } | {
+  available: true; rating_formula: string; career: Agg; series: SeriesPoint[]; maps: (Agg & { map: string; win_rate: number | null })[];
+  form: { last5: Agg; previous5: Agg | null };
+};
+export const getAnalytics = () => call<Analytics>("/analytics");
+export interface BoardRow { rank?: number; user: string; matches: number; kd: number | null; adr: number | null; rating: number | null; kast_pct: number | null; me: boolean }
+export interface Leaderboard { min_matches: number; results: BoardRow[]; me: (BoardRow & { excluded: { unverified: number; risk: number; flagged: number }; needs: number; public: boolean }) | null }
+export const getLeaderboard = () => call<Leaderboard>("/leaderboard");
+
+/* ---------- highlight library ---------- */
+export interface LibraryHighlight { id: number; type: string; label: string; round: number; kills: number; match_id: number; map: string; at: string;
+  feedback: string; clip_url: string | null; clip_seconds: number | null }
+export const getHighlightLibrary = () => call<{ results: LibraryHighlight[]; counts: Record<string, number> }>("/highlight-library");
+export const setHighlightFeedback = (id: number, feedback: "correct" | "wrong" | "") =>
+  call<unknown>(`/highlights/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ feedback }) });
+
+/* ---------- public profile (spec §10.2) ---------- */
+export interface PublicProfile {
+  username: string; faceit_nickname: string | null; steam_id: string | null; joined: string;
+  sections: { stats: boolean; matches: boolean; highlights: boolean };
+  stats?: Agg | null; rating_formula?: string;
+  matches?: { map: string; at: string; result: "win" | "loss" | "draw" | null; score: number[] | null; kills: number; deaths: number; assists: number; rating: number | null; verification: string }[];
+  highlights?: { map: string; round: number; seconds: number | null; clip_url: string }[];
+}
+export const getPublicProfile = (username: string) => call<PublicProfile>(`/players/${encodeURIComponent(username)}`);
+
+/* ---------- teams & coach dashboard (spec §5.9) ---------- */
+export type TeamRole = "owner" | "member" | "coach";
+export interface TeamRow { id: number; name: string; tag: string; role: TeamRole; members: number }
+export interface TeamDetail { id: number; name: string; tag: string; my_role: TeamRole; my_user_id: number; my_share_stats: boolean;
+  roster: { user_id: number; name: string; username: string; role: TeamRole; joined_at: string; share_stats: boolean }[];
+  invites?: { id: number; username: string; role: TeamRole }[] }
+export interface TeamAnalytics { team: Agg | null; members: { user_id: number; name: string; role: TeamRole; shared: boolean; attention?: boolean;
+  career?: Agg | null; last5?: Agg | null; previous5?: Agg | null }[] }
+const json = (method: string, body?: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+/* ---------- friends ---------- */
+export interface FriendsData {
+  friends: { user_id: number; username: string; name: string; since: string }[];
+  incoming: { id: number; username: string; name: string }[];
+  outgoing: { id: number; user_id: number; username: string; name: string }[];
+}
+export const getFriends = () => call<FriendsData>("/auth/friends");
+export const requestFriend = (username: string) => call<{ status: "sent" | "friends" }>("/auth/friends/request", json("POST", { username }));
+export const answerFriend = (id: number, accept: boolean) => call<{ accepted: boolean }>(`/auth/friends/requests/${id}`, json("POST", { accept }));
+export const removeFriend = (userId: number) => call<null>(`/auth/friends/${userId}`, { method: "DELETE" });
+
+/* ---------- developer API keys ---------- */
+export interface ApiKeyRow { id: number; name: string; prefix: string; scopes: string[]; created_at: string; last_used_at: string | null; use_count: number; revoked: boolean }
+export const listApiKeys = () => call<{ results: ApiKeyRow[]; scopes: string[] }>("/auth/api-keys");
+export const createApiKey = (name: string, scopes: string[]) => call<ApiKeyRow & { secret: string }>("/auth/api-keys", json("POST", { name, scopes }));
+export const revokeApiKey = (id: number) => call<null>(`/auth/api-keys/${id}`, { method: "DELETE" });
+
+export interface WebhookRow { id: number; url: string; events: string[]; active: boolean; consecutive_failures: number; created_at: string }
+export const listWebhooks = () => call<{ results: WebhookRow[]; events: string[] }>("/auth/webhooks");
+export const createWebhook = (url: string, events: string[]) => call<WebhookRow & { secret: string }>("/auth/webhooks", json("POST", { url, events }));
+export const deleteWebhook = (id: number) => call<null>(`/auth/webhooks/${id}`, { method: "DELETE" });
+export const enableWebhook = (id: number) => call<WebhookRow>(`/auth/webhooks/${id}`, { method: "POST" });
+export const testWebhook = (id: number) => call<{ ok: boolean; status_code: number | null; error: string }>(`/auth/webhooks/${id}/test`, { method: "POST" });
+
+export interface Meter { used: number; limit: number; warn: boolean; full: boolean }
+export interface Entitlements { plan: "free" | "pro"; storage: Meter; api_keys: Meter; webhooks: Meter; ai_usd: Meter; credits: number; billing: string }
+export const getEntitlements = () => call<Entitlements>("/auth/entitlements");
+
+export async function downloadMyData(): Promise<void> {
+  const token = getToken();
+  const res = await fetch(`${API_URL}/auth/me/export`, { headers: token ? { Authorization: `Token ${token}` } : {} });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url; a.download = "demolens-export.json"; a.click();
+  URL.revokeObjectURL(url);
+}
+export const deleteAccount = (username: string, password: string) =>
+  call<{ demos_removed: number; demos_kept_for_others: number }>("/auth/me/delete", json("POST", { username, password }));
+
+export const listTeams = () => call<{ results: TeamRow[] }>("/auth/teams");
+export const createTeam = (name: string, tag: string) => call<TeamRow>("/auth/teams", json("POST", { name, tag }));
+export const getTeam = (id: string) => call<TeamDetail>(`/auth/teams/${id}`);
+export const disbandTeam = (id: number) => call<null>(`/auth/teams/${id}`, { method: "DELETE" });
+export const inviteToTeam = (id: number, username: string, role: TeamRole) => call<{ id: number }>(`/auth/teams/${id}/invite`, json("POST", { username, role }));
+export const cancelInvite = (id: number, inviteId: number) => call<null>(`/auth/teams/${id}/invites/${inviteId}`, { method: "DELETE" });
+export const setMemberRole = (id: number, userId: number, role: TeamRole) => call<unknown>(`/auth/teams/${id}/members/${userId}`, json("PATCH", { role }));
+export const setShareStats = (id: number, userId: number, share: boolean) => call<unknown>(`/auth/teams/${id}/members/${userId}`, json("PATCH", { share_stats: share }));
+export const removeMember = (id: number, userId: number) => call<null>(`/auth/teams/${id}/members/${userId}`, { method: "DELETE" });
+export const getTeamAnalytics = (id: string) => call<TeamAnalytics>(`/auth/teams/${id}/analytics`);
+export const myInvites = () => call<{ results: { id: number; team: string; role: TeamRole; from: string }[] }>("/auth/teams/invites");
+export const answerInvite = (id: number, accept: boolean) => call<unknown>("/auth/teams/invites", json("POST", { id, accept }));
+
+/* ---------- 2D replay & heatmaps ---------- */
+export interface RoundPositions {
+  step: number; tickrate: number; map: string; round: number; winner: string; bounds: [number, number, number, number] | null;
+  t_players: string[]; ct_players: string[]; names: Record<string, string>; t: number[]; start_tick: number;
+  p: Record<string, ([number, number, number, number] | null)[]>; // x, y, yaw, hp
+  kills: { tick: number; attacker: string | null; victim: string; weapon: string; headshot: boolean }[];
+  events: ReplayEvent[];
+}
+export interface ReplayEvent { tick: number; end: number | null; kind: "smoke" | "fire" | "flash" | "he" | "plant" | "defuse" | "explode"; x: number; y: number; steamid: string | null; site?: string | null }
+export const getPositions = (matchId: string, round: number) => call<RoundPositions>(`/matches/${matchId}/positions?round=${round}`);
+export interface UtilityPlayer { steamid: string; name: string; smokes: number; flashes: number; hes: number; fires: number; enemies_blinded: number;
+  enemy_blind_s: number; team_blinded: number; team_blind_s: number; utility_damage: number; rounds: number; damage_per_round: number }
+export interface UtilityData { players: UtilityPlayer[]; throws: { round: number; kind: "smoke" | "flash" | "he" | "fire"; x: number; y: number; steamid: string | null; tick: number }[]; map: string }
+export const getUtility = (matchId: string) => call<UtilityData>(`/matches/${matchId}/utility`);
+export interface Heatmap { grid: number[][]; bounds: [number, number, number, number]; samples: number; map: string }
+export const getHeatmap = (matchId: string, steamid: string, side: string) =>
+  call<Heatmap>(`/matches/${matchId}/heatmap?side=${side}${steamid ? `&steamid=${steamid}` : ""}`);
+
+/* ---------- AI gateway: explanations and chat over the coach findings ---------- */
+export interface AiMoney { spent_usd: number; budget_usd: number }
+export const getAiUsage = () => call<AiMoney & { enabled: boolean; model: string }>("/ai/usage");
+export const explainMatch = (matchId: string, lang: string) =>
+  call<{ text: string; cached: boolean } & AiMoney>(`/ai/matches/${matchId}/explain`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang }) });
+export interface ChatTurn { role: "user" | "assistant"; content: string }
+export const chatCoach = (message: string, history: ChatTurn[], lang: string) =>
+  call<{ reply: string } & AiMoney>("/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, history, lang }) });
+
+/* ---------- rule-based coach (spec §5.8) ---------- */
+export interface Finding { id: string; kind: "issue" | "strength"; severity: number; confidence: "high" | "medium" | "low"; rounds: number[]; params: Record<string, number | string> }
+export interface MatchCoach { player: string; rounds: number; has_utility: boolean; findings: Finding[] }
+export interface CareerCoach {
+  analysed: number; enough_data: boolean; plan: { id: string; matches: number; of: number }[];
+  issues: { id: string; matches: number; of: number; match_ids: number[] }[]; strengths: { id: string; matches: number; of: number; match_ids: number[] }[];
+}
+export const getMatchCoach = (matchId: string) => call<MatchCoach>(`/matches/${matchId}/coach`);
+export const getCareerCoach = () => call<CareerCoach>("/coach");

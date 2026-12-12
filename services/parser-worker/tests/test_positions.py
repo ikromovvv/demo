@@ -1,0 +1,88 @@
+import pandas as pd
+
+from demolens_parser.extract import POSITION_STEP, sample_positions
+from demolens_parser.schema import Round
+
+
+class FakeParser:
+    def __init__(self, rows):
+        self.rows, self.asked = rows, None
+
+    def parse_ticks(self, props, ticks):
+        self.asked = ticks
+        return pd.DataFrame([r for r in self.rows if r["tick"] in set(ticks)])
+
+
+def row(tick, sid, x, y, yaw=10.0, hp=100.0):
+    return {"tick": tick, "steamid": sid, "X": x, "Y": y, "yaw": yaw, "health": hp}
+
+
+def test_samples_every_step_inside_live_rounds_and_drops_strangers_and_nans():
+    rnd = Round(number=1, start_tick=100, end_tick=100 + 2 * POSITION_STEP, winner="T", t_players=["1"], ct_players=["2"])
+    rows = [row(100, "1", 1.4, 2.6), row(100, "2", -5, 5), row(100, "999", 0, 0),  # 999 is nobody in the match
+            row(100 + POSITION_STEP, "1", 3, 4, hp=0.0), row(100 + POSITION_STEP, "2", float("nan"), 1)]
+    out = sample_positions(FakeParser(rows), [rnd], {"1", "2"})
+    r = out["rounds"]["1"]
+    assert r["t"] == [100, 100 + POSITION_STEP, 100 + 2 * POSITION_STEP]
+    assert r["p"]["1"] == [[1, 3, 10, 100], [3, 4, 10, 0], None]  # rounded to ints; dead keeps hp 0; missing tick is None
+    assert r["p"]["2"] == [[-5, 5, 10, 100], None, None]  # NaN position is not invented
+    assert "999" not in r["p"]
+
+
+def test_no_rounds_gives_nothing():
+    assert sample_positions(FakeParser([]), [], set()) == {}
+
+
+def test_events_utility_and_bomb():
+    from demolens_parser.extract import sample_events
+
+    rnd = Round(number=1, start_tick=100, end_tick=900, winner="T", t_players=["1"], ct_players=["2"])
+    samples = {"rounds": {"1": {"t": [100, 132, 164], "p": {"1": [[5, 6, 0, 100], [7, 8, 0, 100], [9, 10, 0, 100]], "2": [None] * 3}}}}
+
+    class P:
+        data = {
+            "smokegrenade_detonate": [{"entityid": 7, "tick": 150, "user_steamid": "1", "x": 11.6, "y": 2.2}],
+            "smokegrenade_expired": [{"entityid": 7, "tick": 400, "user_steamid": "1", "x": 11.6, "y": 2.2}],
+            "flashbang_detonate": [{"entityid": 8, "tick": 160, "user_steamid": "1", "x": 1, "y": 2}, {"entityid": 9, "tick": 5000, "user_steamid": "1", "x": 1, "y": 2}],
+            "bomb_planted": [{"tick": 164, "user_steamid": "1", "site": 1}],
+            "bomb_exploded": [{"tick": 800, "user_steamid": "1", "site": 1}],
+        }
+
+        def parse_event(self, name):
+            if name not in self.data:
+                raise ValueError("no such event")
+            return pd.DataFrame(self.data[name])
+
+    ev = sample_events(P(), [rnd], samples)["1"]
+    kinds = [(e["kind"], e["tick"], e["end"]) for e in ev]
+    assert ("smoke", 150, 400) in kinds and ("flash", 160, None) in kinds
+    assert all(e["tick"] != 5000 for e in ev)  # outside a live round
+    plant = next(e for e in ev if e["kind"] == "plant")
+    assert (plant["x"], plant["y"]) == (9, 10)  # the planter's nearest sample
+    boom = next(e for e in ev if e["kind"] == "explode")
+    assert (boom["x"], boom["y"]) == (9, 10)  # explodes where it was planted
+    assert [e["tick"] for e in ev] == sorted(e["tick"] for e in ev)
+
+
+def test_utility_stats_counts_throws_and_splits_blinds_by_side():
+    from demolens_parser.extract import utility_stats
+
+    rnd = Round(number=1, start_tick=100, end_tick=900, winner="T", t_players=["1", "3"], ct_players=["2"])
+    events = {"1": [{"kind": "flash", "steamid": "1", "tick": 150}, {"kind": "smoke", "steamid": "1", "tick": 160},
+                    {"kind": "flash", "steamid": "1", "tick": 170}]}
+
+    class P:
+        def parse_event(self, name):
+            assert name == "player_blind"
+            return pd.DataFrame([
+                {"attacker_steamid": "1", "user_steamid": "2", "blind_duration": 2.5, "tick": 150},   # enemy
+                {"attacker_steamid": "1", "user_steamid": "3", "blind_duration": 1.2, "tick": 150},   # teammate
+                {"attacker_steamid": "1", "user_steamid": "1", "blind_duration": 0.8, "tick": 170},   # self -> teammate bucket
+                {"attacker_steamid": "1", "user_steamid": "2", "blind_duration": 0.2, "tick": 170},   # too short, ignored
+                {"attacker_steamid": "1", "user_steamid": "2", "blind_duration": 3.0, "tick": 5000},  # outside a live round
+            ])
+
+    u = utility_stats(P(), [rnd], events)["1"]
+    assert (u["flashes"], u["smokes"]) == (2, 1)
+    assert (u["enemies_blinded"], u["enemy_blind_s"]) == (1, 2.5)
+    assert (u["team_blinded"], u["team_blind_s"]) == (2, 2.0)

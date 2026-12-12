@@ -1,0 +1,11 @@
+{
+  "name": "demolens",
+  "version": "0.1.0",
+  "description": "JavaScript client for the DemoLens developer API and webhook signature verification",
+  "type": "module",
+  "main": "index.mjs",
+  "exports": "./index.mjs",
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node --test test/client.test.mjs" },
+  "license": "UNLICENSED"
+}

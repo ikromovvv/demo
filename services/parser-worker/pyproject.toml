@@ -1,0 +1,22 @@
+[project]
+name = "demolens-parser"
+version = "0.1.0"
+description = "DemoLens Phase 0 parser worker: demoparser2 extraction, metrics, highlights, benchmark"
+requires-python = ">=3.11"
+dependencies = ["demoparser2>=0.42", "pandas>=2.2"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+demolens-parser = "demolens_parser.cli:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["demolens_parser*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

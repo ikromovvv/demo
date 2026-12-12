@@ -1,0 +1,59 @@
+# Render agent
+
+Turns clip requests from the site ("Klip yaratish", "Raundni yozib olish") into real in-game POV videos.
+
+```
+site button -> POST /api/v1/matches/{id}/clips  (status: queued)
+agent       -> POST /api/v1/render/claim         (status: rendering)
+            -> GET  /api/v1/render/jobs/{id}/demo (cached by sha256)
+            -> CS2 + HLAE records the ticks from the player's eyes, ffmpeg adds audio
+            -> POST /api/v1/render/jobs/{id}/complete  (status: ready; or /fail -> retried up to 3x)
+```
+
+## Requirements (Windows)
+- CS2 installed through Steam, Steam running.
+- HLAE (https://github.com/advancedfx/advancedfx/releases) unzipped to `HLAE_DIR`
+  (default `C:\Users\<you>\demolens-tools\hlae`), with `ffmpeg\ffmpeg.ini` pointing at ffmpeg.
+- ffmpeg (`winget install Gyan.FFmpeg`). An NVIDIA GPU (NVENC) is used for encoding.
+- `RENDER_WORK_DIR` (default `C:\Users\<you>\demolens-tools\work`) must not contain spaces.
+
+CS2 runs with `-insecure` (VAC off) for the few minutes of a render and quits itself afterwards;
+nothing in the game folder is modified. Use a machine (or account) you are not playing on at the time.
+
+## Config: `services/render-agent/.env` (git-ignored)
+```
+API_URL=http://localhost:8000/api/v1
+RENDER_AGENT_TOKEN=<same value as RENDER_AGENT_TOKEN in services/core-api/.env>
+AGENT_NAME=home-pc
+```
+
+## Run
+```
+python agent.py          # poll forever
+python agent.py --once   # at most one job
+python record_clip.py --demo match.dem --player NAME --start-tick 13743 --end-tick 14667 --out clip.mp4
+```
+
+
+## Linking to your account (device authorization)
+
+Without `RENDER_AGENT_TOKEN` the agent links itself to a DemoLens account (OAuth 2.0 Device Authorization, RFC 8628):
+
+1. Start `python agent.py`. It prints a code such as `ABCD-EFGH`.
+2. Signed in on the website, open **Settings -> Desktop agents** and enter the code.
+3. The agent receives a 1-hour access token and a rotating refresh token (kept in `<work dir>/device.json`) and connects.
+
+A linked agent only ever receives the clip jobs *you* requested and can only hand over FACEIT demos of matches you played.
+Remove it in Settings to cut it off; a replayed refresh token revokes the device. `RENDER_AGENT_TOKEN` remains for an operator's
+own render farm.
+
+## Token protection, auto-start, status (v0.3)
+- The refresh token is stored encrypted with **Windows DPAPI** (bound to your Windows user; copying the file to another PC or
+  user does not work, you simply link again). Other systems: file readable by its owner only. An older plain file is upgraded
+  automatically.
+- `python agent.py --install-autostart` starts the agent when you sign in (per user, no admin rights: a Run registry value on
+  Windows, a `.desktop` file on Linux, a LaunchAgent on macOS). `--uninstall-autostart` removes exactly that entry.
+- `python agent.py --status` shows version, whether it is linked, how the token is protected and whether auto-start is on.
+- Tests: `python -m unittest discover -s tests` (no network, no registry changes).
+
+Not done yet: a packaged installer (.exe/MSI) and code signing, an update channel, macOS/Linux recording (HLAE is Windows only).

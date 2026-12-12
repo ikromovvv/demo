@@ -1,0 +1,446 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { CheckCircle2, LogOut, ShieldCheck } from "lucide-react";
+import { FaceitButton, SteamButton } from "@/components/SteamButton";
+import { API_URL, deleteAccount, downloadMyData, setToken, getEntitlements, type Meter, approveDevice, createApiKey, createWebhook, deleteWebhook, enableWebhook, listWebhooks, testWebhook, listApiKeys, revokeApiKey, updateMe, getMe, getNotifPrefs, getToken, listDevices, logout, providerUnlink, revokeDevice, setNotifPrefs, type DeviceDto, type Me, type NotifKind } from "@/lib/api";
+import { LANGS, useI18n, type Lang } from "@/lib/i18n";
+
+const KINDS: NotifKind[] = ["analysis_done", "highlight", "video_ready", "video_failed", "team_invite", "friend_request", "demo_expiring"];
+
+const PRIVACY = [
+  ["profile_visibility", "priv.profile"], ["stats_visibility", "priv.stats"],
+  ["match_visibility", "priv.matches"], ["highlight_visibility", "priv.highlights"],
+] as const;
+
+function Privacy() {
+  const { t } = useI18n();
+  const [me, setMe] = useState<Me | null>(null);
+  useEffect(() => { getMe().then(setMe).catch(() => {}); }, []);
+  if (!me) return null;
+  const set = (patch: Parameters<typeof updateMe>[0]) => { const prev = me; setMe({ ...me, ...patch }); updateMe(patch).then(setMe).catch(() => setMe(prev)); };
+  return (
+    <section id="privacy" aria-labelledby="prv" className="card p-5">
+      <h2 id="prv" className="font-semibold">{t("priv.title")}</h2>
+      <p className="mt-1 text-sm text-muted">{t("priv.help")}</p>
+      <ul className="mt-3 space-y-2">
+        {PRIVACY.map(([field, label]) => (
+          <li key={field}>
+            <label className="flex flex-wrap items-center justify-between gap-3 text-sm">
+              <span>{t(label)}</span>
+              <select value={me[field] ?? "private"} onChange={(e) => set({ [field]: e.target.value })}
+                className="rounded-lg border border-line bg-surface px-2 py-1 text-sm focus:border-primary focus:outline-none">
+                <option value="private">{t("priv.lvl.private")}</option>
+                <option value="friends">{t("priv.lvl.friends")}</option>
+                <option value="public">{t("priv.lvl.public")}</option>
+              </select>
+            </label>
+          </li>
+        ))}
+        <li>
+          <label className="flex cursor-pointer items-center gap-3 text-sm">
+            <input type="checkbox" checked={!!me.show_steam_id} className="h-4 w-4 accent-primary" onChange={(e) => set({ show_steam_id: e.target.checked })} />
+            {t("priv.steam")}
+          </label>
+        </li>
+      </ul>
+      {me.profile_visibility !== "private" && (
+        <p className="mt-3 text-sm">{t("priv.link")} <Link className="text-primary hover:underline" href={`/players/${encodeURIComponent(me.username)}`}>/players/{me.username}</Link></p>
+      )}
+    </section>
+  );
+}
+
+function Usage() {
+  const { t } = useI18n();
+  const [e, setE] = useState<Awaited<ReturnType<typeof getEntitlements>> | null>(null);
+  useEffect(() => { getEntitlements().then(setE).catch(() => {}); }, []);
+  if (!e) return null;
+  const GB = 1024 ** 3;
+  const rows: [string, Meter, (n: number) => string][] = [
+    [t("us.storage"), e.storage, (n) => `${(n / GB).toFixed(1)} GB`],
+    [t("us.ai"), e.ai_usd, (n) => `$${n.toFixed(2)}`],
+    [t("us.keys"), e.api_keys, (n) => String(n)],
+    [t("us.hooks"), e.webhooks, (n) => String(n)],
+  ];
+  return (
+    <section id="usage" aria-labelledby="usg" className="card p-5">
+      <h2 id="usg" className="font-semibold">{t("us.title")} <span className="ml-2 rounded-full bg-primary/15 px-2 py-0.5 text-xs font-semibold text-primary">{e.plan === "pro" ? "Pro" : "Free"}</span></h2>
+      <p className="mt-1 text-sm text-muted">{t("us.help")}</p>
+      <ul className="mt-3 space-y-3">
+        {rows.map(([label, m, fmt]) => (
+          <li key={label}>
+            <div className="flex justify-between text-sm"><span>{label}</span><span className={m.full ? "text-error" : m.warn ? "text-warning" : "text-muted"}>{fmt(m.used)} / {fmt(m.limit)}</span></div>
+            <div className="mt-1 h-2 overflow-hidden rounded-full bg-elevated" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={m.limit} aria-valuenow={Math.min(m.used, m.limit)}>
+              <div className={`h-full ${m.full ? "bg-error" : m.warn ? "bg-warning" : "bg-primary"}`} style={{ width: `${Math.min(100, m.limit ? (100 * m.used) / m.limit : 0)}%` }} />
+            </div>
+            {m.full && <p className="mt-1 text-xs text-error">{t("us.full")}</p>}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-xs text-muted">{t("us.credits", { n: e.credits })} · {t("us.noBilling")}</p>
+    </section>
+  );
+}
+
+function YourData() {
+  const { t } = useI18n();
+  const [me, setMe] = useState<Me | null>(null);
+  const [typed, setTyped] = useState("");
+  const [pw, setPw] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { getMe().then(setMe).catch(() => {}); }, []);
+  if (!me) return null;
+  const del = (e: React.FormEvent) => {
+    e.preventDefault(); setErr(""); setBusy(true);
+    deleteAccount(typed.trim(), pw)
+      .then(() => { setToken(null); window.location.href = "/"; })
+      .catch((x) => { setErr(x.message); setBusy(false); });
+  };
+  return (
+    <section id="your-data" aria-labelledby="yd" className="card p-5">
+      <h2 id="yd" className="font-semibold">{t("yd.title")}</h2>
+      <p className="mt-1 text-sm text-muted">{t("yd.exportHelp")}</p>
+      <button onClick={() => downloadMyData().catch((x) => setErr(x.message))} className="mt-3 rounded-lg border border-line px-4 py-2 text-sm hover:border-primary">{t("yd.export")}</button>
+      <details className="mt-5 rounded-xl border border-error/40 p-4">
+        <summary className="cursor-pointer text-sm font-semibold text-error">{t("yd.delete")}</summary>
+        <p className="mt-2 text-sm text-muted">{t("yd.deleteHelp")}</p>
+        <form onSubmit={del} className="mt-3 space-y-2">
+          <input value={typed} onChange={(e) => setTyped(e.target.value)} aria-label={t("yd.typeName", { n: me.username })} placeholder={t("yd.typeName", { n: me.username })}
+            className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-error focus:outline-none" />
+          {me.has_password && (
+            <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" aria-label={t("yd.password")} placeholder={t("yd.password")}
+              className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-error focus:outline-none" />
+          )}
+          <button disabled={busy || typed.trim().toLowerCase() !== me.username.toLowerCase()} className="rounded-lg bg-error px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t("yd.confirm")}</button>
+        </form>
+      </details>
+      {err && <p role="alert" className="mt-3 text-sm text-error">{err}</p>}
+    </section>
+  );
+}
+
+function ApiKeys() {
+  const { t } = useI18n();
+  const [d, setD] = useState<Awaited<ReturnType<typeof listApiKeys>> | null>(null);
+  const [name, setName] = useState("");
+  const [picked, setPicked] = useState<string[]>(["stats:read"]);
+  const [secret, setSecret] = useState("");
+  const [err, setErr] = useState("");
+  const load = () => listApiKeys().then(setD).catch(() => {});
+  useEffect(() => { load(); }, []);
+  if (!d) return null;
+  const create = (e: React.FormEvent) => {
+    e.preventDefault(); setErr("");
+    createApiKey(name.trim(), picked).then((k) => { setSecret(k.secret); setName(""); load(); }).catch((x) => setErr(x.message));
+  };
+  return (
+    <section id="api-keys" aria-labelledby="apk" className="card p-5">
+      <h2 id="apk" className="font-semibold">{t("ak.title")}</h2>
+      <p className="mt-1 text-sm text-muted">{t("ak.help")}</p>
+      {secret && (
+        <div role="status" className="mt-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
+          <p className="font-semibold">{t("ak.copyNow")}</p>
+          <code className="mt-1 block break-all font-mono text-xs">{secret}</code>
+          <button onClick={() => setSecret("")} className="mt-2 text-xs text-primary hover:underline">{t("ak.done")}</button>
+        </div>
+      )}
+      <form onSubmit={create} className="mt-3 space-y-2">
+        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} aria-label={t("ak.name")} placeholder={t("ak.name")}
+          className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-primary focus:outline-none" />
+        <div className="flex flex-wrap gap-4 text-sm">
+          {d.scopes.map((s) => (
+            <label key={s} className="flex items-center gap-2">
+              <input type="checkbox" className="h-4 w-4 accent-primary" checked={picked.includes(s)}
+                onChange={(e) => setPicked(e.target.checked ? [...picked, s] : picked.filter((x) => x !== s))} />
+              <code className="text-xs">{s}</code>
+            </label>
+          ))}
+        </div>
+        <button disabled={!name.trim() || !picked.length} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t("ak.create")}</button>
+        {err && <p role="alert" className="text-sm text-error">{err}</p>}
+      </form>
+      {d.results.length > 0 && (
+        <ul className="mt-4 divide-y divide-line">
+          {d.results.map((k) => (
+            <li key={k.id} className={`flex flex-wrap items-center gap-3 py-2.5 text-sm ${k.revoked ? "opacity-50" : ""}`}>
+              <span className="font-medium">{k.name}</span>
+              <code className="text-xs text-muted">{k.prefix}…</code>
+              <span className="text-xs text-muted">{k.scopes.join(", ")}</span>
+              <span className="ml-auto text-xs text-muted">{k.revoked ? t("ak.revoked") : t("ak.used", { n: k.use_count })}</span>
+              {!k.revoked && <button onClick={() => revokeApiKey(k.id).then(load)} className="rounded-lg border border-line px-3 py-1.5 text-xs hover:border-error hover:text-error">{t("ak.revoke")}</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-3 text-xs text-muted">{t("ak.usage")} <code>curl -H "Authorization: Bearer dl_…" {API_URL}/dev/stats</code> <a className="text-primary hover:underline" href={`${API_URL}/dev/openapi.json`} target="_blank" rel="noreferrer">OpenAPI</a> · {t("ak.sdk")}</p>
+    </section>
+  );
+}
+
+function Webhooks() {
+  const { t } = useI18n();
+  const [d, setD] = useState<Awaited<ReturnType<typeof listWebhooks>> | null>(null);
+  const [url, setUrl] = useState("");
+  const [picked, setPicked] = useState<string[]>(["match.analyzed"]);
+  const [secret, setSecret] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const load = () => listWebhooks().then(setD).catch(() => {});
+  useEffect(() => { load(); }, []);
+  if (!d) return null;
+  const fail = (e: Error) => setMsg({ ok: false, text: e.message });
+  return (
+    <section id="webhooks" aria-labelledby="whk" className="card p-5">
+      <h2 id="whk" className="font-semibold">{t("wh.title")}</h2>
+      <p className="mt-1 text-sm text-muted">{t("wh.help")}</p>
+      {secret && (
+        <div role="status" className="mt-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
+          <p className="font-semibold">{t("wh.copyNow")}</p>
+          <code className="mt-1 block break-all font-mono text-xs">{secret}</code>
+          <button onClick={() => setSecret("")} className="mt-2 text-xs text-primary hover:underline">{t("ak.done")}</button>
+        </div>
+      )}
+      <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); setMsg(null); createWebhook(url.trim(), picked).then((h) => { setSecret(h.secret); setUrl(""); load(); }).catch(fail); }}>
+        <input value={url} onChange={(e) => setUrl(e.target.value)} type="url" maxLength={300} aria-label="URL" placeholder="https://example.com/demolens-hook"
+          className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-primary focus:outline-none" />
+        <div className="flex flex-wrap gap-4 text-sm">
+          {d.events.map((ev) => (
+            <label key={ev} className="flex items-center gap-2">
+              <input type="checkbox" className="h-4 w-4 accent-primary" checked={picked.includes(ev)}
+                onChange={(e) => setPicked(e.target.checked ? [...picked, ev] : picked.filter((x) => x !== ev))} />
+              <code className="text-xs">{ev}</code>
+            </label>
+          ))}
+        </div>
+        <button disabled={!url.trim() || !picked.length} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t("wh.create")}</button>
+      </form>
+      {msg && <p role={msg.ok ? "status" : "alert"} className={`mt-2 text-sm ${msg.ok ? "text-success" : "text-error"}`}>{msg.text}</p>}
+      {d.results.length > 0 && (
+        <ul className="mt-4 divide-y divide-line">
+          {d.results.map((h) => (
+            <li key={h.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+              <span className="min-w-0 flex-1 break-all">{h.url}<span className="block text-xs text-muted">{h.events.join(", ")}</span></span>
+              {!h.active && <span className="text-xs text-error">{t("wh.off")}</span>}
+              {!h.active && <button onClick={() => enableWebhook(h.id).then(load)} className="rounded-lg border border-line px-3 py-1.5 text-xs hover:border-primary">{t("wh.enable")}</button>}
+              <button onClick={() => testWebhook(h.id).then((r) => { setMsg({ ok: r.ok, text: r.ok ? t("wh.testOk", { c: r.status_code ?? 0 }) : t("wh.testFail", { e: r.error }) }); load(); }).catch(fail)}
+                className="rounded-lg border border-line px-3 py-1.5 text-xs hover:border-primary">{t("wh.test")}</button>
+              <button onClick={() => deleteWebhook(h.id).then(load)} className="rounded-lg border border-line px-3 py-1.5 text-xs hover:border-error hover:text-error">{t("ak.revoke")}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-3 text-xs text-muted">{t("wh.verify")}</p>
+    </section>
+  );
+}
+
+function Devices() {
+  const { t } = useI18n();
+  const [list, setList] = useState<DeviceDto[]>([]);
+  const [code, setCode] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const load = () => listDevices().then((r) => setList(r.results)).catch(() => {});
+  useEffect(() => { load(); const id = window.setInterval(load, 20_000); return () => window.clearInterval(id); }, []);
+  const online = (d: DeviceDto) => !!d.last_seen && Date.now() - new Date(d.last_seen).getTime() < 90_000;
+  return (
+    <section id="devices" aria-labelledby="dev" className="card p-5">
+      <h2 id="dev" className="font-semibold">{t("dev.title")}</h2>
+      <p className="mt-1 text-sm text-muted">{t("dev.help")}</p>
+      <form className="mt-3 flex gap-2" onSubmit={async (e) => {
+        e.preventDefault();
+        try { const r = await approveDevice(code); setMsg({ ok: true, text: t("dev.approved", { name: r.name }) }); setCode(""); load(); }
+        catch (err) { setMsg({ ok: false, text: (err as Error).message }); }
+      }}>
+        <label className="sr-only" htmlFor="dcode">{t("dev.code")}</label>
+        <input id="dcode" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="ABCD-EFGH" maxLength={9} autoComplete="off"
+          className="w-40 rounded-lg border border-line bg-surface px-3 py-2 font-mono text-sm tracking-widest focus:border-primary focus:outline-none" />
+        <button disabled={code.replace(/\W/g, "").length < 8} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t("dev.approve")}</button>
+      </form>
+      {msg && <p role="status" className={`mt-2 text-sm ${msg.ok ? "text-success" : "text-error"}`}>{msg.text}</p>}
+      <ul className="mt-4 divide-y divide-line">
+        {list.map((d) => (
+          <li key={d.id} className="flex items-center gap-3 py-2.5 text-sm">
+            <span aria-hidden="true" className={`h-2 w-2 rounded-full ${online(d) ? "bg-success" : "bg-muted/50"}`} />
+            <span className="flex-1">
+              {d.name} <span className="text-muted">· {d.os || "?"} · v{d.version || "?"}</span>
+              <span className="block text-[11px] text-muted">
+                {online(d) ? t("dev.online") : d.last_seen ? t("dev.seen", { t: new Date(d.last_seen).toLocaleString() }) : t("dev.never")}
+                {d.health?.state ? ` · ${d.health.state}` : ""}{typeof d.health?.cpu === "number" ? ` · CPU ${Math.round(d.health.cpu)}%` : ""}
+              </span>
+            </span>
+            <button onClick={() => { if (window.confirm(t("dev.confirm", { name: d.name }))) revokeDevice(d.id).then(load); }}
+              className="rounded-lg border border-line px-3 py-1 text-xs hover:border-error hover:text-error">{t("dev.remove")}</button>
+          </li>
+        ))}
+        {!list.length && <li className="py-3 text-sm text-muted">{t("dev.none")}</li>}
+      </ul>
+    </section>
+  );
+}
+
+function NotificationPrefs() {
+  const { t } = useI18n();
+  const [mailOn, setMailOn] = useState<boolean | null>(null);
+  useEffect(() => { getMe().then((m) => setMailOn(!!m.email_notifications)).catch(() => {}); }, []);
+  const [kinds, setKinds] = useState<Record<NotifKind, boolean> | null>(null);
+  useEffect(() => { getNotifPrefs().then((r) => setKinds(r.kinds)).catch(() => {}); }, []);
+  if (!kinds) return null;
+  return (
+    <section id="notifications" aria-labelledby="ntf" className="card p-5">
+      <h2 id="ntf" className="font-semibold">{t("notif.title")}</h2>
+      {mailOn !== null && (
+        <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-xl border border-line p-3 text-sm">
+          <input type="checkbox" checked={mailOn} className="mt-0.5 h-4 w-4 accent-primary"
+            onChange={(e) => { const on = e.target.checked; setMailOn(on); updateMe({ email_notifications: on }).catch(() => setMailOn(!on)); }} />
+          <span>{t("notif.email")}<span className="block text-xs text-muted">{t("notif.emailHelp")}</span></span>
+        </label>
+      )}
+      <ul className="mt-3 space-y-2">
+        {KINDS.map((k) => (
+          <li key={k}>
+            <label className="flex cursor-pointer items-center gap-3 text-sm">
+              <input type="checkbox" checked={kinds[k]} className="h-4 w-4 accent-primary"
+                onChange={(e) => { const on = e.target.checked; setKinds({ ...kinds, [k]: on }); setNotifPrefs({ [k]: on }).then((r) => setKinds(r.kinds)).catch(() => setKinds(kinds)); }} />
+              {t(`notif.k.${k}` as never)}
+            </label>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export default function SettingsPage() {
+  const router = useRouter();
+  const { t, lang, setLang } = useI18n();
+  const [me, setMe] = useState<Me | null>(null);
+  const [authed, setAuthed] = useState<boolean | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const ok = !!getToken();
+    setAuthed(ok);
+    if (ok) getMe().then(setMe).catch((e: Error) => setMsg(e.message));
+  }, []);
+
+  if (authed === false)
+    return (
+      <div className="card mx-auto mt-10 max-w-md p-6 text-center">
+        <p className="text-muted">{t("set.needLogin")}</p>
+        <Link href="/login" className="btn-primary mt-4 inline-block rounded-xl px-5 py-2.5 text-sm font-semibold text-white">{t("shell.signIn")}</Link>
+      </div>
+    );
+
+  return (
+    <div className="mx-auto max-w-2xl space-y-6">
+      <h1 className="text-2xl font-bold">{t("set.title")}</h1>
+
+      <section aria-labelledby="acc" className="card p-5">
+        <h2 id="acc" className="font-semibold">{t("set.account")}</h2>
+        {me && (
+          <dl className="mt-3 grid grid-cols-[120px_1fr] gap-y-2 text-sm">
+            <dt className="text-muted">{t("set.username")}</dt><dd>{me.username}</dd>
+            <dt className="text-muted">{t("set.email")}</dt><dd>{me.email ?? "—"}</dd>
+            <dt className="text-muted">{t("set.plan")}</dt><dd className="capitalize">{me.role}</dd>
+          </dl>
+        )}
+      </section>
+
+      <section aria-labelledby="steam" className="card p-5">
+        <h2 id="steam" className="font-semibold">{t("set.steam")}</h2>
+        <p className="mt-1 text-sm text-muted">
+          {t("set.steamText")}
+        </p>
+        {me?.steam_id ? (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-2 rounded-xl bg-success/10 px-3 py-2 text-sm text-success ring-1 ring-success/30">
+              <CheckCircle2 size={16} aria-hidden="true" /> {t("set.linked")} · <span className="font-mono">{me.steam_id}</span>
+            </span>
+            <a href={`https://steamcommunity.com/profiles/${me.steam_id}`} target="_blank" rel="noreferrer" className="text-sm text-primary hover:underline">
+              {t("set.profile")}
+            </a>
+            <button
+              onClick={() => providerUnlink("steam").then(setMe).catch((e: Error) => setMsg(e.message))}
+              className="ml-auto rounded-lg border border-line px-3 py-1.5 text-sm hover:border-error hover:text-error"
+            >
+              {t("set.unlink")}
+            </button>
+          </div>
+        ) : (
+          <div className="mt-4 max-w-xs">
+            <SteamButton label={t("set.link")} next="/settings" onError={setMsg} />
+          </div>
+        )}
+        <p className="mt-4 flex items-start gap-2 text-xs text-muted">
+          <ShieldCheck size={14} className="mt-0.5 shrink-0 text-success" aria-hidden="true" />
+          {t("set.privacy")}
+        </p>
+      </section>
+
+      <Privacy />
+
+      <Usage />
+
+      <YourData />
+
+      <Devices />
+
+      <ApiKeys />
+
+      <Webhooks />
+
+      <NotificationPrefs />
+
+      <section aria-labelledby="lng" className="card p-5">
+        <h2 id="lng" className="font-semibold">{t("set.language")}</h2>
+        <div className="mt-3 flex gap-2">
+          {(Object.keys(LANGS) as Lang[]).map((l) => (
+            <button key={l} lang={l} aria-pressed={lang === l} onClick={() => setLang(l)}
+              className={`rounded-xl border px-4 py-2 text-sm ${lang === l ? "border-primary bg-primary/15 font-semibold" : "border-line hover:border-primary/60"}`}>
+              {LANGS[l]}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="faceit" className="card p-5">
+        <h2 id="faceit" className="font-semibold">{t("set.faceit")}</h2>
+        <p className="mt-1 text-sm text-muted">{t("set.faceitText")}</p>
+        {me?.faceit_id ? (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-2 rounded-xl bg-success/10 px-3 py-2 text-sm text-success ring-1 ring-success/30">
+              <CheckCircle2 size={16} aria-hidden="true" /> {t("set.linked")} · <span className="font-semibold">{me.faceit_nickname}</span>
+            </span>
+            {me.faceit_nickname && (
+              <a href={`https://www.faceit.com/en/players/${encodeURIComponent(me.faceit_nickname)}`} target="_blank" rel="noreferrer" className="text-sm text-primary hover:underline">
+                {t("set.faceitProfile")}
+              </a>
+            )}
+            <button
+              onClick={() => providerUnlink("faceit").then(setMe).catch((e: Error) => setMsg(e.message))}
+              className="ml-auto rounded-lg border border-line px-3 py-1.5 text-sm hover:border-error hover:text-error"
+            >
+              {t("set.unlink")}
+            </button>
+          </div>
+        ) : (
+          <div className="mt-4 max-w-xs">
+            <FaceitButton label={t("set.faceitLink")} next="/settings" onError={setMsg} />
+          </div>
+        )}
+      </section>
+
+      {msg && <p role="alert" className="text-sm text-error">{msg}</p>}
+
+      <button
+        onClick={() => logout().catch(() => {}).finally(() => router.push("/login"))}
+        className="inline-flex items-center gap-2 rounded-xl border border-line px-4 py-2 text-sm hover:border-error hover:text-error"
+      >
+        <LogOut size={16} /> {t("set.signOut")}
+      </button>
+    </div>
+  );
+}

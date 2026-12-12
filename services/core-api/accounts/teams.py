@@ -1,0 +1,186 @@
+"""Teams, invitations and the coach dashboard (spec §3.3, §5.9).
+
+Roles are memberships, not account roles: owner / member / coach, per team. Only the owner invites, changes roles and
+removes people. A team's owner and coaches see each member's stats; a member can switch that off for themselves
+(`share_stats`), and then shows up in the roster without numbers. Teams are invisible to non-members (404)."""
+from __future__ import annotations
+
+from django.db import IntegrityError, transaction
+from django.shortcuts import get_object_or_404
+from rest_framework import status
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .models import Team, TeamInvite, TeamMembership, User
+from .notifications import notify
+
+R = TeamMembership.Role
+MAX_TEAMS_PER_USER = 5
+MAX_MEMBERS = 30
+
+
+def _membership(request, team_id) -> TeamMembership:
+    return get_object_or_404(TeamMembership.objects.select_related("team", "user"), team_id=team_id, user=request.user)
+
+
+def _owner(request, team_id) -> TeamMembership:
+    m = _membership(request, team_id)
+    if m.role != R.OWNER:
+        raise PermissionDenied("Only the team owner can do this.")
+    return m
+
+
+def _team_row(m: TeamMembership) -> dict:
+    return {"id": m.team_id, "name": m.team.name, "tag": m.team.tag, "role": m.role,
+            "members": m.team.memberships.count()}
+
+
+class TeamsView(APIView):
+    """GET → my teams. POST {name, tag} → create one (the creator becomes its owner)."""
+
+    def get(self, request):
+        ms = request.user.team_memberships.select_related("team")
+        return Response({"results": [_team_row(m) for m in ms]})
+
+    def post(self, request):
+        name = str(request.data.get("name") or "").strip()[:64]
+        tag = str(request.data.get("tag") or "").strip()[:8]
+        if len(name) < 2:
+            raise ValidationError({"name": "A team needs a name of at least 2 characters."})
+        if request.user.team_memberships.count() >= MAX_TEAMS_PER_USER:
+            raise ValidationError({"detail": f"You can be in at most {MAX_TEAMS_PER_USER} teams."})
+        with transaction.atomic():
+            team = Team.objects.create(name=name, tag=tag, created_by=request.user)
+            m = TeamMembership.objects.create(team=team, user=request.user, role=R.OWNER)
+        return Response(_team_row(m), status=status.HTTP_201_CREATED)
+
+
+class TeamDetailView(APIView):
+    """GET → roster, my role, pending invites (owner). DELETE → the owner disbands the team."""
+
+    def get(self, request, team_id):
+        me = _membership(request, team_id)
+        roster = [{"user_id": m.user_id, "name": m.user.faceit_nickname or m.user.username, "username": m.user.username,
+                   "role": m.role, "joined_at": m.joined_at, "share_stats": m.share_stats}
+                  for m in me.team.memberships.select_related("user").order_by("joined_at")]
+        out = {"id": me.team_id, "name": me.team.name, "tag": me.team.tag, "my_role": me.role, "my_user_id": request.user.id,
+               "my_share_stats": me.share_stats, "roster": roster}
+        if me.role == R.OWNER:
+            out["invites"] = [{"id": i.id, "username": i.user.username, "role": i.role}
+                              for i in me.team.invites.select_related("user")]
+        return Response(out)
+
+    def delete(self, request, team_id):
+        _owner(request, team_id).team.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class TeamInviteView(APIView):
+    """POST {username, role} (owner) → invite a user as member or coach. They get a notification and decide."""
+
+    def post(self, request, team_id):
+        me = _owner(request, team_id)
+        role = request.data.get("role", R.MEMBER)
+        if role not in (R.MEMBER, R.COACH):
+            raise ValidationError({"role": "Invite as member or coach."})
+        target = User.objects.filter(username__iexact=str(request.data.get("username") or "").strip()).first()
+        if not target:
+            raise ValidationError({"username": "No such user."})
+        if me.team.memberships.filter(user=target).exists():
+            raise ValidationError({"username": "Already in this team."})
+        if me.team.memberships.count() + me.team.invites.count() >= MAX_MEMBERS:
+            raise ValidationError({"detail": f"A team holds at most {MAX_MEMBERS} people."})
+        try:
+            inv = TeamInvite.objects.create(team=me.team, user=target, role=role, invited_by=request.user)
+        except IntegrityError:
+            raise ValidationError({"username": "Already invited."})
+        notify(target, "team_invite", url="/teams", dedupe_key=f"team_invite:{inv.id}", team=me.team.name, role=role)
+        return Response({"id": inv.id}, status=status.HTTP_201_CREATED)
+
+
+class MyInvitesView(APIView):
+    """GET → invitations waiting for me. POST {id, accept: bool} → answer one."""
+
+    def get(self, request):
+        invs = request.user.team_invites.select_related("team", "invited_by")
+        return Response({"results": [{"id": i.id, "team": i.team.name, "role": i.role,
+                                      "from": i.invited_by.faceit_nickname or i.invited_by.username} for i in invs]})
+
+    def post(self, request):
+        inv = get_object_or_404(TeamInvite, pk=request.data.get("id"), user=request.user)
+        accept = request.data.get("accept") is True
+        with transaction.atomic():
+            if accept:
+                if request.user.team_memberships.count() >= MAX_TEAMS_PER_USER:
+                    raise ValidationError({"detail": f"You can be in at most {MAX_TEAMS_PER_USER} teams."})
+                TeamMembership.objects.get_or_create(team=inv.team, user=request.user, defaults={"role": inv.role})
+            inv.delete()
+        return Response({"accepted": accept})
+
+
+class TeamMemberView(APIView):
+    """PATCH {role} (owner) changes a member/coach role. PATCH {share_stats} is the member's own consent switch.
+    DELETE removes a member (owner) or lets me leave (not the owner: disband or hand over first)."""
+
+    def patch(self, request, team_id, user_id):
+        me = _membership(request, team_id)
+        if "share_stats" in request.data:
+            if user_id != request.user.id:
+                raise PermissionDenied("Only you can change whether your stats are shared.")
+            me.share_stats = request.data["share_stats"] is True
+            me.save(update_fields=["share_stats"])
+            return Response({"share_stats": me.share_stats})
+        if me.role != R.OWNER:
+            raise PermissionDenied("Only the team owner can do this.")
+        target = get_object_or_404(TeamMembership, team_id=team_id, user_id=user_id)
+        role = request.data.get("role")
+        if target.role == R.OWNER or role not in (R.MEMBER, R.COACH):
+            raise ValidationError({"role": "Choose member or coach; the owner's role cannot change."})
+        target.role = role
+        target.save(update_fields=["role"])
+        return Response({"role": role})
+
+    def delete(self, request, team_id, user_id):
+        me = _membership(request, team_id)
+        target = get_object_or_404(TeamMembership, team_id=team_id, user_id=user_id)
+        if target.role == R.OWNER:
+            raise ValidationError({"detail": "The owner cannot leave; disband the team instead."})
+        if user_id != request.user.id and me.role != R.OWNER:
+            raise PermissionDenied("Only the team owner can remove others.")
+        target.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class TeamInviteCancelView(APIView):
+    def delete(self, request, team_id, invite_id):
+        _owner(request, team_id)
+        get_object_or_404(TeamInvite, pk=invite_id, team_id=team_id).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class TeamAnalyticsView(APIView):
+    """GET → coach dashboard: every sharing member's career numbers and form (last 5 vs the 5 before), plus the team
+    average. Owner and coaches only; plain members get 403 because the numbers belong to their teammates."""
+
+    def get(self, request, team_id):
+        from matches.analytics import _agg, _mine
+
+        me = _membership(request, team_id)
+        if me.role not in (R.OWNER, R.COACH):
+            raise PermissionDenied("Only the owner and coaches see team analytics.")
+        rows_out, all_rows = [], []
+        for m in me.team.memberships.select_related("user").order_by("joined_at"):
+            entry = {"user_id": m.user_id, "name": m.user.faceit_nickname or m.user.username, "role": m.role, "shared": m.share_stats}
+            if m.share_stats:
+                rows = list(_mine(m.user))
+                entry.update(career=_agg(rows) if rows else None, last5=_agg(rows[-5:]) if rows else None,
+                             previous5=_agg(rows[-10:-5]) if len(rows) > 5 else None)
+                if m.role != R.COACH:
+                    all_rows += rows
+            rows_out.append(entry)
+        for e in rows_out:
+            c, l, p = e.get("career"), e.get("last5"), e.get("previous5")
+            # A drop of 0.2 rating between the two windows is worth a conversation; it is a prompt, not a verdict.
+            e["attention"] = bool(l and p and l["rating"] is not None and p["rating"] is not None and p["rating"] - l["rating"] >= 0.2)
+        return Response({"members": rows_out, "team": _agg(all_rows) if all_rows else None})

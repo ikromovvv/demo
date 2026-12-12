@@ -1,0 +1,318 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CheckCircle2, ChevronDown, ChevronRight, Clapperboard, FileUp, Loader2, LogIn, XCircle } from "lucide-react";
+import { getDemo, getToken, listDemos, listFaceitMatches, listMatches, type FaceitMatchDto, uploadDemo, type DemoDto, type MatchListDto } from "@/lib/api";
+import { mapLabel } from "@/lib/data";
+import { useT, type T } from "@/lib/i18n";
+import { fmtDuration } from "@/lib/moments";
+import type { TeamInfo } from "@/lib/types";
+import { MapBackdrop } from "./matchpage";
+
+const CS2_MAGIC = "PBDEMS2\0";
+const DONE = new Set(["analyzed", "ready", "failed", "unavailable", "needs_attention"]);
+const CHIP: Record<string, string> = { ace: "ACE", "4k": "4K", clutch: "Clutch", "3k": "3K" };
+
+function StatusPill({ status }: { status: string }) {
+  const t = useT();
+  if (status === "failed")
+    return <span className="inline-flex items-center gap-1 text-xs text-error"><XCircle size={14} aria-hidden="true" /> {t("ml.failed")}</span>;
+  if (DONE.has(status))
+    return <span className="inline-flex items-center gap-1 text-xs text-success"><CheckCircle2 size={14} aria-hidden="true" /> {t("ml.analyzed")}</span>;
+  return <span className="inline-flex items-center gap-1 text-xs text-cyan"><Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> {status}</span>;
+}
+
+interface CardData {
+  href: string;
+  map: string;
+  teams: [TeamInfo, TeamInfo] | null;
+  meTeam?: TeamInfo;
+  rounds: number;
+  duration: number | null;
+  date: string | null;
+  moments: Record<string, number>;
+  mine?: { kills: number; deaths: number; assists: number; rating: number | null } | null;
+  clips: number;
+  pending?: { id: string; score: [number, number]; won: boolean; adr: number | null; state: FaceitMatchDto["import_state"]; error: string }; // FACEIT match without an imported demo
+  source?: string;
+  sample?: boolean;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const fmtDay = (d: Date) => `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+
+function Wrap({ c, className, children }: { c: CardData; className: string; children: React.ReactNode }) {
+  return c.pending ? <div className={className}>{children}</div> : <Link href={c.href} className={className}>{children}</Link>;
+}
+
+function MatchRow({ c }: { c: CardData }) {
+  const t = useT();
+  const [a, b] = c.teams ?? [];
+  const left = c.meTeam ?? a;
+  const right = c.teams ? (left === a ? b : a) : undefined;
+  const won = c.pending ? c.pending.won : c.meTeam && left && right ? (left.score === right.score ? null : left.score > right.score) : null;
+  const score = c.pending ? c.pending.score : left && right ? [left.score, right.score] : null;
+  const time = c.date ? new Date(c.date) : null;
+  return (
+    <Wrap c={c} className={`group relative grid grid-cols-[minmax(0,1.6fr)_130px_110px_110px_90px_150px] items-center gap-3 overflow-hidden border-b border-line px-4 py-3 transition-colors last:border-0 max-md:grid-cols-[minmax(0,1fr)_auto] ${c.pending ? "" : "hover:bg-elevated/60"}`}>
+      <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${won === null ? "bg-line" : won ? "bg-success" : "bg-error"}`} />
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl ring-1 ring-line"><MapBackdrop map={c.map} /></span>
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 font-semibold">
+            <span className="truncate">{mapLabel(c.map)}</span>
+            {score && (
+              <span className={`font-mono text-sm ${won === null ? "text-muted" : won ? "text-success" : "text-error"}`}>{score[0]}–{score[1]}</span>
+            )}
+            {c.sample && <span className="rounded bg-cyan/20 px-1.5 py-0.5 text-[10px] font-bold text-cyan">{t("ml.sample")}</span>}
+          </p>
+          <p className="flex items-center gap-2 text-xs text-muted">
+            {c.pending?.state === "failed" && <span className="max-w-[28rem] truncate text-error" title={c.pending.error}>{c.pending.error}</span>}
+            {c.pending && <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-bold text-warning">{t("ml.noDemo")}</span>}
+            {c.source && <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${c.source === "faceit" ? "bg-primary/15 text-primary" : "bg-elevated"}`}>{c.source === "faceit" ? "FACEIT" : t("ml.other")}</span>}
+            {time ? `${fmtDay(time)} · ${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}` : fmtDuration(c.duration, t)}
+          </p>
+        </div>
+      </div>
+      <p className="whitespace-nowrap text-center font-mono text-sm max-md:hidden">
+        {c.mine ? <><b>{c.mine.kills}</b> / {c.mine.deaths} / {c.mine.assists}</> : <span className="text-muted">–</span>}
+      </p>
+      <div className="max-md:hidden">
+        {c.mine?.rating != null ? (
+          <>
+            <p className="text-center font-mono text-sm font-bold">{c.mine.rating.toFixed(2)}</p>
+            <span className="mt-1 block h-1 overflow-hidden rounded bg-line"><span className="block h-full bg-primary" style={{ width: `${Math.min(100, (c.mine.rating / 2) * 100)}%` }} /></span>
+          </>
+        ) : <p className="text-center text-muted">–</p>}
+      </div>
+      <div className="flex flex-wrap justify-center gap-1 max-md:hidden">
+        {Object.entries(c.moments).filter(([, n]) => n > 0).slice(0, 2).map(([k, n]) => (
+          <span key={k} className={`rounded px-1.5 py-0.5 text-[10px] font-bold ring-1 ${k === "ace" ? "bg-warning/15 text-warning ring-warning/40" : k === "clutch" ? "bg-cyan/15 text-cyan ring-cyan/40" : "bg-primary/15 text-primary ring-primary/40"}`}>{CHIP[k] ?? k}×{n}</span>
+        ))}
+      </div>
+      <p className="flex justify-center max-md:hidden">
+        {c.clips > 0 && <span className="inline-flex items-center gap-1 rounded-full bg-error/10 px-2 py-0.5 text-xs font-bold text-error ring-1 ring-error/40"><Clapperboard size={12} aria-hidden="true" /> {c.clips}</span>}
+      </p>
+      {c.pending ? (
+        <a href={`https://www.faceit.com/en/cs2/room/${c.pending.id}`} target="_blank" rel="noopener noreferrer" title={t("ml.agentHint")}
+          className="whitespace-nowrap rounded-full bg-elevated px-3 py-1 text-center text-xs font-semibold ring-1 ring-line hover:ring-primary max-md:hidden">
+          {t("ml.uploadIt")} ↗
+        </a>
+      ) : (
+        <ChevronRight size={16} className="text-muted transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+      )}
+    </Wrap>
+  );
+}
+
+export function MatchesClient() {
+  const [authed, setAuthed] = useState(false);
+  const [demos, setDemos] = useState<DemoDto[]>([]);
+  const [matches, setMatches] = useState<MatchListDto[]>([]);
+  const [faceit, setFaceit] = useState<FaceitMatchDto[]>([]);
+  const [msg, setMsg] = useState<{ tone: "error" | "info"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [source, setSource] = useState<"all" | "faceit" | "other">("all");
+  const [mapSel, setMapSel] = useState("all");
+  const [order, setOrder] = useState<"new" | "old">("new");
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [drag, setDrag] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const t: T = useT();
+
+  const refresh = useCallback(() => {
+    listDemos().then((r) => setDemos(r.results)).catch(() => {});
+    listMatches().then((r) => setMatches(r.results)).catch(() => {});
+    listFaceitMatches().then((r) => setFaceit(r.results)).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const ok = !!getToken();
+    setAuthed(ok);
+    if (ok) refresh();
+  }, [refresh]);
+
+  // While FACEIT demos download, re-read the list: it flips to a normal row once analysis finishes.
+  const importing = faceit.some((f) => !f.match_id);
+  useEffect(() => {
+    if (!importing) return;
+    const h = setInterval(() => {
+      listFaceitMatches().then((r) => setFaceit(r.results)).catch(() => {});
+      listMatches().then((r) => setMatches(r.results)).catch(() => {});
+      listDemos().then((r) => setDemos(r.results)).catch(() => {});
+    }, 10000);
+    return () => clearInterval(h);
+  }, [importing]);
+
+  // Poll demos still processing (WebSocket progress comes later, spec §9.6)
+  useEffect(() => {
+    const pending = demos.filter((d) => !DONE.has(d.status));
+    if (!pending.length) return;
+    const t = setTimeout(async () => {
+      const fresh = await Promise.all(pending.map((d) => getDemo(d.id).catch(() => d)));
+      setDemos((all) => all.map((d) => fresh.find((f) => f.id === d.id) ?? d));
+      if (fresh.some((d) => DONE.has(d.status))) listMatches().then((r) => setMatches(r.results)).catch(() => {});
+    }, 2000);
+    return () => clearTimeout(t);
+  }, [demos]);
+
+  async function handle(file: File | undefined) {
+    if (!file) return;
+    setMsg(null);
+    if (!file.name.toLowerCase().endsWith(".dem")) return setMsg({ tone: "error", text: t("ml.errExt") });
+    const head = new TextDecoder("latin1").decode(await file.slice(0, 8).arrayBuffer());
+    if (head !== CS2_MAGIC) return setMsg({ tone: "error", text: t("ml.errMagic") });
+    if (!authed) return setMsg({ tone: "info", text: t("ml.needLogin") });
+    setBusy(true);
+    try {
+      const d = await uploadDemo(file);
+      setDemos((all) => [d, ...all.filter((x) => x.id !== d.id)]);
+      if (d.status === "analyzed") listMatches().then((r) => setMatches(r.results)).catch(() => {});
+      setMsg({ tone: "info", text: d.status === "analyzed" ? t("ml.dup") : t("ml.parsing") });
+    } catch (e) {
+      setMsg({ tone: "error", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const cards: CardData[] = matches.map((m) => {
+    const teams: [TeamInfo, TeamInfo] | null = m.teams?.length === 2 ? [m.teams[0], m.teams[1]] : null;
+    return {
+    meTeam: m.mine ? teams?.find((x) => x.players.includes(m.mine!.steamid)) : undefined,
+    mine: m.mine,
+    clips: m.clips,
+    source: m.demo.source,
+    href: `/matches/${m.id}`,
+    map: m.map_name,
+    teams,
+    rounds: m.rounds_played,
+    duration: m.duration_seconds,
+    date: m.played_at ?? m.created_at,
+    moments: m.top_highlights ?? {},
+    };
+  });
+  for (const f of faceit) {
+    if (f.match_id) continue;
+    cards.push({
+      href: `#${f.faceit_match_id}`, map: f.map, teams: null, rounds: f.score[0] + f.score[1], duration: null,
+      date: new Date(f.finished_at * 1000).toISOString(), moments: {}, clips: 0, source: "faceit",
+      mine: { kills: f.kills, deaths: f.deaths, assists: f.assists, rating: null },
+      pending: { id: f.faceit_match_id, score: f.score, won: f.won, adr: f.adr, state: f.import_state, error: f.import_error },
+    });
+  }
+  const sources = { all: cards.length, faceit: cards.filter((c) => c.source === "faceit").length };
+  const maps = [...new Set(cards.map((c) => c.map))].sort();
+  const shown = cards
+    .filter((c) => (source === "all" || (source === "faceit") === (c.source === "faceit")) && (mapSel === "all" || c.map === mapSel))
+    .sort((x, y) => (new Date(y.date ?? 0).getTime() - new Date(x.date ?? 0).getTime()) * (order === "new" ? 1 : -1));
+  const groups: { day: string; items: CardData[] }[] = [];
+  for (const c of shown) {
+    const day = c.date ? fmtDay(new Date(c.date)) : "";
+    const g = groups[groups.length - 1];
+    if (g && g.day === day) g.items.push(c); else groups.push({ day, items: [c] });
+  }
+  const processing = demos.filter((d) => !d.match_id);
+
+  return (
+    <div className="space-y-8">
+      <section aria-labelledby="up">
+        <h2 id="up" className="sr-only">{t("ml.upload")}</h2>
+        <div
+          onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+          onDragLeave={() => setDrag(false)}
+          onDrop={(e) => { e.preventDefault(); setDrag(false); handle(e.dataTransfer.files[0]); }}
+          className={`card-glow flex flex-col items-center gap-4 p-5 text-center transition-colors sm:flex-row sm:text-left ${drag ? "bg-primary/10" : ""}`}
+        >
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-primary/15 text-primary ring-1 ring-primary/40">
+            {busy ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <FileUp aria-hidden="true" />}
+          </span>
+          <div className="flex-1">
+            <p className="font-semibold">{t("ml.drop")}</p>
+            <p className="text-sm text-muted">{t("ml.dropX")}</p>
+          </div>
+          <button onClick={() => input.current?.click()} disabled={busy}
+            className="btn-primary rounded-xl px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
+            {t("ml.choose")}
+          </button>
+          <input ref={input} type="file" accept=".dem" className="sr-only" aria-label={t("ml.chooseAria")} onChange={(e) => handle(e.target.files?.[0])} />
+        </div>
+        <div aria-live="polite" className="min-h-6">
+          {msg && <p className={`mt-3 text-sm ${msg.tone === "error" ? "text-error" : "text-cyan"}`}>{msg.text}</p>}
+        </div>
+        {!authed && (
+          <Link href="/login" className="inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline">
+            <LogIn size={16} /> {t("ml.signIn")}
+          </Link>
+        )}
+      </section>
+
+      {processing.length > 0 && (
+        <section aria-labelledby="proc">
+          <h2 id="proc" className="mb-3 font-semibold">{t("ml.processing")}</h2>
+          <ul className="space-y-2">
+            {processing.map((d) => (
+              <li key={d.id} className="card flex items-center gap-4 p-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{d.original_name}</p>
+                  {d.status === "failed" && <p className="text-xs text-error">{d.error}</p>}
+                </div>
+                <StatusPill status={d.status} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section aria-labelledby="list">
+        <h2 id="list" className="sr-only">{t("ml.yours")}</h2>
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <div role="tablist" aria-label={t("ml.yours")} className="flex gap-1 rounded-full bg-surface p-1 ring-1 ring-line">
+            {([["all", t("ml.all"), sources.all], ["faceit", t("ml.faceit"), sources.faceit], ["other", t("ml.other"), sources.all - sources.faceit]] as const).map(([id, label, n]) => (
+              <button key={id} role="tab" aria-selected={source === id} onClick={() => setSource(id)}
+                className={`rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${source === id ? "bg-line text-ink" : "text-muted hover:text-ink"}`}>
+                {label} <span className="ml-1 text-xs opacity-70">{n}</span>
+              </button>
+            ))}
+          </div>
+          <div className="ml-auto flex flex-wrap gap-2">
+            <label className="flex items-center gap-2 rounded-xl bg-surface px-3 py-1.5 text-sm ring-1 ring-line">
+              <span className="text-muted">{t("ml.map")}</span>
+              <select value={mapSel} onChange={(e) => setMapSel(e.target.value)} className="bg-transparent font-semibold outline-none">
+                <option value="all" className="bg-surface">{t("ml.allMaps")}</option>
+                {maps.map((m) => <option key={m} value={m} className="bg-surface">{mapLabel(m)}</option>)}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 rounded-xl bg-surface px-3 py-1.5 text-sm ring-1 ring-line">
+              <span className="text-muted">{t("ml.sort")}</span>
+              <select value={order} onChange={(e) => setOrder(e.target.value as "new" | "old")} className="bg-transparent font-semibold outline-none">
+                <option value="new" className="bg-surface">{t("ml.newest")}</option>
+                <option value="old" className="bg-surface">{t("ml.oldest")}</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+          <div className="grid grid-cols-[minmax(0,1.6fr)_130px_110px_110px_90px_150px] gap-3 border-b border-line px-4 py-2.5 text-xs text-muted max-md:hidden">
+            <span>{t("ml.colMap")}</span><span className="text-center">{t("ml.colKda")}</span><span className="text-center">{t("ml.colRating")}</span>
+            <span className="text-center">{t("ml.colMoments")}</span><span className="text-center">{t("ml.colClips")}</span><span />
+          </div>
+          {groups.length === 0 && <p className="p-6 text-center text-sm text-muted">{t("ml.empty")}</p>}
+          {groups.map((g) => (
+            <div key={g.day}>
+              <button type="button" onClick={() => setClosed((p) => { const n = new Set(p); if (!n.delete(g.day)) n.add(g.day); return n; })}
+                aria-expanded={!closed.has(g.day)}
+                className="flex w-full items-center gap-2 border-b border-line bg-elevated/40 px-4 py-2 text-sm">
+                <ChevronDown size={14} className={`transition-transform ${closed.has(g.day) ? "-rotate-90" : ""}`} aria-hidden="true" />
+                <b>{g.day}</b><span className="text-xs text-muted">· {t("ml.nGames", { n: g.items.length })}</span>
+              </button>
+              {!closed.has(g.day) && g.items.map((c) => <MatchRow key={c.href} c={c}  />)}
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

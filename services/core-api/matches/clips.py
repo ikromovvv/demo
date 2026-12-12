@@ -1,0 +1,314 @@
+"""Clip requests from users, and the job API render agents poll (spec §5.7)."""
+
+import hmac
+import time
+from datetime import timedelta
+
+from django.conf import settings
+from django.core.cache import cache
+from django.db import transaction
+from django.db.models import F, Max, Min
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import serializers, status
+from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.parsers import MultiPartParser
+from rest_framework.permissions import BasePermission
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from accounts.models import Device, User
+
+from . import pricing
+from .models import Clip, Match, PlayerMatchStat
+
+PAD_BEFORE_S, PAD_AFTER_S = 3, 2
+MAX_ACTIVE_PER_USER = 5
+CLAIM_TIMEOUT = timedelta(minutes=15)  # a claimed job with no result after this is handed out again
+MAX_ATTEMPTS = 3
+MAX_MONTAGE_ROUNDS = 12
+KILLS_SUFFIX = ":kills"  # options_key marker of a montage that holds every kill of the player, not just highlights
+
+
+def _round_end(match: Match, rnd, rate: float) -> int:
+    """Last tick a clip may use in a round. round_end fires on the winning kill, so clamping to it cut the video
+    off the instant the kill landed; the demo keeps playing for several seconds afterwards, so allow the normal
+    after-padding past it. The final round gets less: the demo may stop soon after its round_end."""
+    last = not match.rounds.filter(number__gt=rnd.number).exists()
+    return rnd.end_tick + int((1 if last else PAD_AFTER_S) * rate)
+
+
+def _kill_segments(match: Match, steamid: str) -> tuple[list[int], list[list[int]]]:
+    """Every enemy kill of the player, padded and clamped to its round: (rounds with kills, merged spans)."""
+    rate = match.tickrate or 64
+    bounds = {r.number: (r.start_tick, _round_end(match, r, rate)) for r in match.rounds.all()}
+    spans, rounds = [], set()
+    for k in match.kills:
+        if k.get("attacker") != steamid or k.get("attacker_team") == k.get("victim_team") or k["round"] not in bounds:
+            continue
+        lo, hi = bounds[k["round"]]
+        spans.append((max(lo, k["tick"] - int(PAD_BEFORE_S * rate)), min(hi, k["tick"] + int(PAD_AFTER_S * rate))))
+        rounds.add(k["round"])
+    return sorted(rounds), _merge(spans)
+
+
+def _notify_clip(clip: Clip, kind: str) -> None:
+    from accounts.notifications import notify
+    from accounts.webhooks import emit
+
+    if clip.requested_by_id and kind == "video_ready":
+        emit(clip.requested_by, "clip.ready", f"clip.ready:{clip.id}", {"match_id": clip.match_id, "round": clip.round_number, "kind": clip.kind})
+    if clip.requested_by_id:
+        notify(clip.requested_by, kind, url=f"/matches/{clip.match_id}", dedupe_key=f"{kind}:{clip.id}:{clip.attempts}",
+               map=clip.match.map_name, round=clip.round_number, clip_kind=clip.kind)
+
+
+class ClipSerializer(serializers.ModelSerializer):
+    url = serializers.SerializerMethodField()
+    all_kills = serializers.SerializerMethodField()
+
+    def get_all_kills(self, c):
+        return c.options_key.endswith(KILLS_SUFFIX)
+
+    class Meta:
+        model = Clip
+        fields = ["id", "kind", "round_number", "rounds", "steamid", "player_name", "status", "error",
+                  "options", "all_kills", "credit_cost", "duration_s", "size_bytes", "url", "created_at", "finished_at"]
+
+    def get_url(self, c):
+        # Relative: the web app serves /media from the API, so the page and video share an origin.
+        return f"/{settings.MEDIA_URL.strip('/')}/{c.file.name}" if c.file else None
+
+
+def _visible_match(request, match_id) -> Match:
+    return get_object_or_404(Match.objects.filter(demo__uploads__user=request.user).distinct(), pk=match_id)
+
+
+def _ticks(match: Match, kind: str, round_number: int, steamid: str) -> tuple[int, int]:
+    rnd = match.rounds.filter(number=round_number).first()
+    if not rnd:
+        raise ValidationError({"round_number": "No such round in this match."})
+    if kind == Clip.Kind.ROUND:
+        return rnd.start_tick, rnd.end_tick
+    span = match.highlights.filter(round_number=round_number, steamid=steamid).aggregate(s=Min("start_tick"), e=Max("end_tick"))
+    if span["s"] is None:
+        raise ValidationError({"round_number": "This player has no highlight in that round."})
+    rate = match.tickrate or 64
+    return max(rnd.start_tick, span["s"] - int(PAD_BEFORE_S * rate)), min(_round_end(match, rnd, rate), span["e"] + int(PAD_AFTER_S * rate))
+
+
+def _merge(segments: list[tuple[int, int]]) -> list[list[int]]:
+    """Sort and join overlapping/adjacent spans so the agent only ever seeks forward."""
+    out: list[list[int]] = []
+    for s, e in sorted(segments):
+        if out and s <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], e)
+        else:
+            out.append([s, e])
+    return out
+
+
+class MatchClipsView(APIView):
+    """GET: clips of a match.
+    POST {kind: moment|round, round_number, steamid} or {kind: montage, rounds: [...], steamid}: queue (or return) a clip."""
+
+    def get(self, request, match_id):
+        match = _visible_match(request, match_id)
+        return Response(ClipSerializer(match.clips.all(), many=True).data)
+
+    def post(self, request, match_id):
+        match = _visible_match(request, match_id)
+        kind = request.data.get("kind")
+        if kind not in Clip.Kind.values:
+            raise ValidationError({"kind": f"One of: {', '.join(Clip.Kind.values)}."})
+        steamid = str(request.data.get("steamid") or "")
+        player = PlayerMatchStat.objects.filter(match=match, steamid=steamid).first()
+        if not player:
+            raise ValidationError({"steamid": "This player is not in the match."})
+
+        if not match.demo.file:
+            raise ValidationError({"detail": "The raw demo file was removed after its retention period, so new clips cannot be rendered. Upload the same demo again to restore it.", "code": "demo_expired"})
+        options = pricing.normalize(request.data.get("options"))
+        okey = pricing.key(options)
+        all_kills = kind == Clip.Kind.MONTAGE and request.data.get("all_kills") is True
+        kill_segments = None
+        if all_kills:
+            rounds, kill_segments = _kill_segments(match, steamid)
+            if not rounds:
+                raise ValidationError({"rounds": "This player has no kills in the match."})
+            okey += KILLS_SUFFIX
+            round_number = 0
+            existing = (Clip.objects.filter(match=match, kind=kind, steamid=steamid, options_key=okey)
+                        .order_by("-created_at").first())
+        elif kind == Clip.Kind.MONTAGE:
+            rounds = request.data.get("rounds")
+            if not isinstance(rounds, list) or not rounds or not all(isinstance(r, int) for r in rounds):
+                raise ValidationError({"rounds": "A non-empty list of round numbers is required."})
+            rounds = sorted(set(rounds))
+            if len(rounds) > MAX_MONTAGE_ROUNDS:
+                raise ValidationError({"rounds": f"At most {MAX_MONTAGE_ROUNDS} rounds in one montage."})
+            round_number = 0
+            existing = (Clip.objects.filter(match=match, kind=kind, steamid=steamid, rounds=rounds, options_key=okey)
+                        .order_by("-created_at").first())
+        else:
+            try:
+                round_number = int(request.data.get("round_number"))
+            except (TypeError, ValueError):
+                raise ValidationError({"round_number": "A round number is required."})
+            rounds = [round_number]
+            existing = (Clip.objects.filter(match=match, kind=kind, round_number=round_number, steamid=steamid,
+                                            options_key=okey).order_by("-created_at").first())
+        if existing and existing.status != Clip.Status.FAILED:
+            return Response(ClipSerializer(existing).data)
+        active = Clip.objects.filter(requested_by=request.user, status__in=[Clip.Status.QUEUED, Clip.Status.RENDERING]).count()
+        if active >= MAX_ACTIVE_PER_USER:
+            raise ValidationError({"detail": f"At most {MAX_ACTIVE_PER_USER} clips can be in the queue at once."})
+
+        span_kind = Clip.Kind.MOMENT if kind == Clip.Kind.MONTAGE else kind
+        segments = kill_segments or _merge([_ticks(match, span_kind, r, steamid) for r in rounds])
+        start, end = segments[0][0], segments[-1][1]
+        price = pricing.cost(kind, options)
+        with transaction.atomic():
+            # Charge first, atomically: the UPDATE only matches while the balance covers the price.
+            if price and not User.objects.filter(pk=request.user.pk, credits__gte=price).update(credits=F("credits") - price):
+                raise ValidationError({"detail": f"Not enough credits: this clip costs {price}.", "code": "insufficient_credits"})
+            fields = dict(segments=segments, start_tick=start, end_tick=end, options=options, options_key=okey,
+                          priority=pricing.rank(options), credit_cost=price, refunded=False, requested_by=request.user)
+            if existing:  # failed before: try again from scratch
+                for k, v in {**fields, "status": Clip.Status.QUEUED, "error": "", "attempts": 0, "finished_at": None}.items():
+                    setattr(existing, k, v)
+                existing.save()
+                clip = existing
+            else:
+                clip = Clip.objects.create(match=match, kind=kind, round_number=round_number, rounds=rounds,
+                                           steamid=steamid, player_name=player.name, **fields)
+        return Response(ClipSerializer(clip).data, status=status.HTTP_201_CREATED)
+
+
+# --- render agent API ---------------------------------------------------------------------
+
+class IsRenderAgent(BasePermission):
+    """Two ways in. `Authorization: Device <access token>` is a user's own desktop agent (spec §4.2): it only ever sees
+    that user's jobs. `Authorization: Agent <RENDER_AGENT_TOKEN>` is the operator's shared render farm token, disabled
+    while the token is unset. The matching Device (or None) is left on request.device."""
+
+    def has_permission(self, request, view):
+        from accounts.devices import device_from_request
+
+        request.device = device_from_request(request)
+        if request.device:
+            return True
+        expected = settings.RENDER_AGENT_TOKEN
+        given = request.headers.get("Authorization", "")
+        return bool(expected) and given.startswith("Agent ") and hmac.compare_digest(given[6:], expected)
+
+
+class AgentView(APIView):
+    authentication_classes = []
+    throttle_classes = []  # token-gated, and it polls every few seconds by design
+    permission_classes = [IsRenderAgent]
+
+    def job(self, job_id, agent=None) -> Clip:
+        qs = Clip.objects.filter(pk=job_id, status=Clip.Status.RENDERING)
+        if self.request.device:
+            qs = qs.filter(requested_by=self.request.device.user)
+        clip = qs.select_related("match__demo").first()
+        if not clip or (agent and clip.agent != agent):
+            raise NotFound("No such job in progress for this agent.")
+        return clip
+
+
+class ClaimView(AgentView):
+    """POST {agent}: hand out the oldest queued clip, or {"job": null}."""
+
+    def post(self, request):
+        agent = str(request.data.get("agent") or "agent")[:64]
+        cache.set("render-agent-last-seen", time.time(), None)  # heartbeat for /metrics and offline alerts
+        device = request.device
+        if device:
+            Device.objects.filter(pk=device.pk).update(last_seen=timezone.now())
+        with transaction.atomic():
+            stale = timezone.now() - CLAIM_TIMEOUT
+            Clip.objects.filter(status=Clip.Status.RENDERING, claimed_at__lt=stale).update(status=Clip.Status.QUEUED)
+            clip = (Clip.objects.select_for_update(skip_locked=True).select_related("match__demo")
+                    .filter(status=Clip.Status.QUEUED, match__demo__file__gt="")
+                    .filter(**({"requested_by": device.user} if device else {}))  # a user's agent never sees others' jobs
+                    .order_by("-priority", "created_at").first())
+            if not clip:
+                return Response({"job": None})
+            clip.status, clip.agent, clip.claimed_at = Clip.Status.RENDERING, agent, timezone.now()
+            clip.attempts += 1
+            clip.save(update_fields=["status", "agent", "claimed_at", "attempts"])
+        demo = clip.match.demo
+        segments = clip.segments or [[clip.start_tick, clip.end_tick]]
+        kill_ticks = sorted(k["tick"] for k in clip.match.kills
+                            if k.get("attacker") == clip.steamid and k.get("attacker_team") != k.get("victim_team")
+                            and any(s <= k["tick"] <= e for s, e in segments))
+        return Response({"job": {
+            "id": clip.id, "demo_sha256": demo.sha256, "demo_size": demo.size_bytes,
+            "player_name": clip.player_name, "steamid": clip.steamid,
+            "start_tick": clip.start_tick, "end_tick": clip.end_tick, "tickrate": clip.match.tickrate or 64,
+            "segments": segments, "options": {**pricing.DEFAULTS, **clip.options}, "kill_ticks": kill_ticks,
+        }})
+
+
+class JobDemoView(AgentView):
+    def get(self, request, job_id):
+        demo = self.job(job_id).match.demo
+        if not demo.file:
+            return Response({"detail": "The raw demo was removed after its retention period."}, status=410)
+        return FileResponse(demo.file.open("rb"), as_attachment=True, filename=f"{demo.sha256}.dem")
+
+
+class JobCompleteView(AgentView):
+    parser_classes = [MultiPartParser]
+
+    def post(self, request, job_id):
+        clip = self.job(job_id, request.data.get("agent"))
+        f = request.FILES.get("file")
+        if not f:
+            raise ValidationError({"file": "Upload the MP4 as 'file'."})
+        if f.size > settings.CLIP_MAX_BYTES:
+            raise ValidationError({"file": f"Clip is larger than {settings.CLIP_MAX_BYTES} bytes."})
+        clip.file.save("clip.mp4", f, save=False)
+        clip.size_bytes = f.size
+        try:
+            clip.duration_s = float(request.data.get("duration_s") or 0) or None
+        except ValueError:
+            clip.duration_s = None
+        clip.status, clip.error, clip.finished_at = Clip.Status.READY, "", timezone.now()
+        clip.save()
+        _notify_clip(clip, "video_ready")
+        return Response(ClipSerializer(clip).data)
+
+
+class JobFailView(AgentView):
+    def post(self, request, job_id):
+        clip = self.job(job_id, request.data.get("agent"))
+        clip.error = str(request.data.get("error") or "unknown error")[:2000]
+        clip.status = Clip.Status.QUEUED if clip.attempts < MAX_ATTEMPTS else Clip.Status.FAILED
+        clip.finished_at = timezone.now() if clip.status == Clip.Status.FAILED else None
+        with transaction.atomic():
+            if clip.status == Clip.Status.FAILED and clip.credit_cost and not clip.refunded and clip.requested_by_id:
+                User.objects.filter(pk=clip.requested_by_id).update(credits=F("credits") + clip.credit_cost)
+                clip.refunded = True
+            clip.save()
+        if clip.status == Clip.Status.FAILED:
+            _notify_clip(clip, "video_failed")
+        return Response({"status": clip.status})
+
+
+class AgentHeartbeatView(AgentView):
+    """POST {version, os, state, cpu, ram, gpu}: agent health and version reporting (spec §4.2). Device tokens only."""
+
+    def post(self, request):
+        device = request.device
+        if not device:
+            return Response({"detail": "Heartbeats come from authorised devices."}, status=status.HTTP_403_FORBIDDEN)
+        d = request.data
+        health = {k: d[k] for k in ("state", "cpu", "ram", "gpu") if isinstance(d.get(k), (str, int, float))}
+        Device.objects.filter(pk=device.pk).update(
+            last_seen=timezone.now(), version=str(d.get("version") or device.version)[:32],
+            os=str(d.get("os") or device.os)[:32], health=health)
+        return Response({"ok": True})

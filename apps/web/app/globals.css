@@ -1,0 +1,94 @@
+@import "tailwindcss";
+@import "../../../packages/design-system/tokens.css";
+
+/* Design tokens -> Tailwind utilities (bg-surface, text-muted, border-line, ...) */
+@theme {
+  --color-primary: #855cff;
+  --color-deep: #6d28d9;
+  --color-cyan: #22d3ee;
+  --color-success: #10b981;
+  --color-warning: #f59e0b;
+  --color-error: #ef4444;
+  --color-bg: #0b0f1a;
+  --color-surface: #151b2b;
+  --color-elevated: #1e2638;
+  --color-ink: #f9fafb;
+  --color-muted: #a1a1aa;
+  --color-line: #2b3448;
+  --font-sans: var(--font-inter), var(--dl-font-ui);
+  --font-mono: var(--font-jetbrains), var(--dl-font-mono);
+  --radius-card: 16px;
+}
+
+html {
+  background: var(--dl-bg);
+  color: var(--dl-text);
+  color-scheme: dark;
+}
+
+body {
+  min-height: 100dvh;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Visible focus for keyboard users (WCAG 2.2 AA) */
+:focus-visible {
+  outline: 2px solid var(--dl-cyan);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.card {
+  background: var(--dl-surface);
+  border: 1px solid var(--dl-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--dl-shadow-card);
+}
+
+.card-glow {
+  background:
+    linear-gradient(var(--dl-surface), var(--dl-surface)) padding-box,
+    linear-gradient(135deg, rgba(34, 211, 238, 0.55), rgba(133, 92, 255, 0.55) 45%, rgba(43, 52, 72, 0.6)) border-box;
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+}
+
+.text-gradient {
+  background: var(--dl-gradient-brand);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.btn-primary {
+  background: linear-gradient(180deg, #9673ff, #7446f5);
+  box-shadow: 0 0 0 1px rgba(133, 92, 255, 0.6), 0 8px 24px -8px rgba(133, 92, 255, 0.8);
+  transition: transform var(--dl-motion-fast) var(--dl-easing), box-shadow var(--dl-motion-base) var(--dl-easing);
+}
+.btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 0 0 1px rgba(150, 115, 255, 0.9), 0 12px 32px -8px rgba(133, 92, 255, 0.95);
+}
+
+.grid-bg {
+  background-image:
+    linear-gradient(rgba(133, 92, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(133, 92, 255, 0.06) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse at 60% 30%, black 20%, transparent 70%);
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0) rotate(-6deg); }
+  50% { transform: translateY(-10px) rotate(-4deg); }
+}
+.animate-float { animation: float 6s var(--dl-easing) infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float { animation: none; }
+  .btn-primary, .btn-primary:hover { transition: none; transform: none; }
+}
+
+.sr-only-focusable:not(:focus) {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}

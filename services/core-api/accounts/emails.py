@@ -1,0 +1,76 @@
+"""Email as a notification channel (spec §5.10). Strictly opt-in (`email_notifications`, off by default), only to the account's own
+address, never marketing, at most MAX_PER_HOUR a user. A failure to send never fails the event that caused it.
+Text is rendered here in the user's language from the same kind + parameters the in-app bell uses."""
+from __future__ import annotations
+
+import logging
+
+from django.conf import settings
+from django.core.cache import cache
+from django.core.mail import send_mail
+
+log = logging.getLogger(__name__)
+MAX_PER_HOUR = 10
+
+TEXT = {
+    "en": {
+        "analysis_done": "Your {map} match has been analysed.",
+        "highlight": "{label} found in round {round} of your {map} match.",
+        "video_ready": "Your clip ({map}) is ready.",
+        "video_failed": "Your clip ({map}) could not be rendered; credits were refunded.",
+        "team_invite": "You were invited to join {team} as {role}.",
+        "friend_request": "{who} sent you a friend request.",
+        "demo_expiring": "{n} of your raw demo files will be removed after {date}. Your analysis, stats and replay stay; re-analysis and new clips need the file (upload it again to restore it).",
+        "_open": "Open in DemoLens", "_off": "You get this because email notifications are on. Turn them off or choose events in Settings:",
+        "_subject": "DemoLens: {text}",
+    },
+    "uz": {
+        "analysis_done": "{map} matchingiz tahlil qilindi.",
+        "highlight": "{map} matchingizning {round}-raundida {label} topildi.",
+        "video_ready": "Klipingiz ({map}) tayyor.",
+        "video_failed": "Klipingizni ({map}) yozib bo'lmadi; kreditlar qaytarildi.",
+        "team_invite": "Sizni {team} jamoasiga {role} sifatida taklif qilishdi.",
+        "friend_request": "{who} sizga do'stlik so'rovi yubordi.",
+        "demo_expiring": "{n} ta xom demo faylingiz {date} dan keyin o'chiriladi. Tahlil, statistika va replay qoladi; qayta tahlil va yangi klip uchun fayl kerak (qayta yuklasangiz tiklanadi).",
+        "_open": "DemoLens'da ochish", "_off": "Bu xat email bildirishnomalari yoqilgani uchun keldi. Ularni o'chirish yoki voqealarni tanlash:",
+        "_subject": "DemoLens: {text}",
+    },
+}
+
+
+class _Safe(dict):
+    def __missing__(self, key):
+        return ""
+
+
+def render(user, kind: str, data: dict, url: str) -> tuple[str, str] | None:
+    t = TEXT["uz" if user.language == "uz" else "en"]
+    if kind not in t:
+        return None
+    params = _Safe({**{k: str(v) for k, v in data.items()}})
+    params["map"] = str(data.get("map", "")).replace("de_", "")
+    text = t[kind].format_map(params)
+    base = settings.FRONTEND_URL.rstrip("/")
+    link = f"{base}{url}" if url.startswith("/") else base  # in-app paths only, never an external link from event data
+    body = f"{text}\n\n{t['_open']}: {link}\n\n--\n{t['_off']} {base}/settings#notifications\n"
+    return t["_subject"].format(text=text), body
+
+
+def send_for(user, n) -> bool:
+    """Email this notification if the user opted in and has an address. Returns whether a message was sent."""
+    if not user.email_notifications or not user.email or not user.is_active:
+        return False
+    key = f"email-rate:{user.pk}"
+    sent = cache.get(key, 0)
+    if sent >= MAX_PER_HOUR:
+        return False
+    rendered = render(user, n.kind, n.data or {}, n.url or "")
+    if not rendered:
+        return False
+    try:
+        send_mail(rendered[0], rendered[1], settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)
+    except Exception:  # noqa: BLE001
+        log.exception("email notification failed for user %s", user.pk)
+        return False
+    cache.set(key, sent + 1, 3600)
+    return True

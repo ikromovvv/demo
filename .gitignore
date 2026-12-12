@@ -1,0 +1,25 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+node_modules/
+.next/
+out/
+*.sqlite3
+media/
+.env
+.env.*
+!.env.example
+*.dem
+*.dem.bz2
+benchmark-data/
+.idea/
+.vscode/
+.DS_Store
+*.tsbuildinfo
+apps/web/certificates/
+services/render-agent/out/
+
+# CS2 radar art is Valve content: extracted locally by scripts/extract_radars.py, not committed
+apps/web/public/radars/*.png

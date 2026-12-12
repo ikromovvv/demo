@@ -1,0 +1,22 @@
+{
+  "brand": "DemoLens",
+  "mode": "dark-first",
+  "colors": {
+    "primary": "#855CFF",
+    "deepPurple": "#6D28D9",
+    "electricCyan": "#22D3EE",
+    "success": "#10B981",
+    "warning": "#F59E0B",
+    "error": "#EF4444",
+    "background": "#0B0F1A",
+    "surface": "#151B2B",
+    "surfaceElevated": "#1E2638",
+    "textPrimary": "#F9FAFB",
+    "textSecondary": "#A1A1AA",
+    "border": "#2B3448"
+  },
+  "typography": {
+    "ui": "Inter",
+    "code": "JetBrains Mono"
+  }
+}

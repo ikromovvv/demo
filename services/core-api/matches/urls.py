@@ -1,0 +1,37 @@
+from django.urls import include, path
+from rest_framework.routers import DefaultRouter
+
+from .coach import CareerCoachView, MatchCoachView
+from .analytics import AnalyticsView, HeatmapView, HighlightLibraryView, LeaderboardView, PositionsView, PublicProfileView, UtilityView
+from .faceit_history import AgentDemoView, FaceitImportView, FaceitMatchesView
+from .clips import ClaimView, JobCompleteView, JobDemoView, JobFailView, MatchClipsView, AgentHeartbeatView
+from .views import DemoUploadView, DemoViewSet, HighlightViewSet, MatchViewSet, MyStatsView
+
+router = DefaultRouter(trailing_slash=False)
+router.register("demos", DemoViewSet, basename="demo")
+router.register("matches", MatchViewSet, basename="match")
+router.register("highlights", HighlightViewSet, basename="highlight")
+
+urlpatterns = [
+    path("demos/upload", DemoUploadView.as_view()),
+    path("me/stats", MyStatsView.as_view()),
+    path("faceit/matches", FaceitMatchesView.as_view()),
+    path("faceit/matches/<str:faceit_match_id>/import", FaceitImportView.as_view()),
+    path("matches/<int:match_id>/clips", MatchClipsView.as_view()),
+    path("analytics", AnalyticsView.as_view()),
+    path("leaderboard", LeaderboardView.as_view()),
+    path("highlight-library", HighlightLibraryView.as_view()),
+    path("matches/<int:match_id>/positions", PositionsView.as_view()),
+    path("matches/<int:match_id>/heatmap", HeatmapView.as_view()),
+    path("matches/<int:match_id>/utility", UtilityView.as_view()),
+    path("matches/<int:match_id>/coach", MatchCoachView.as_view()),
+    path("coach", CareerCoachView.as_view()),
+    path("players/<str:username>", PublicProfileView.as_view()),
+    path("render/demos", AgentDemoView.as_view()),
+    path("render/heartbeat", AgentHeartbeatView.as_view()),
+    path("render/claim", ClaimView.as_view()),
+    path("render/jobs/<int:job_id>/demo", JobDemoView.as_view()),
+    path("render/jobs/<int:job_id>/complete", JobCompleteView.as_view()),
+    path("render/jobs/<int:job_id>/fail", JobFailView.as_view()),
+    path("", include(router.urls)),
+]

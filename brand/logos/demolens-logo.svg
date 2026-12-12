@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 150" role="img" aria-labelledby="title desc">
+  <title id="title">DemoLens logo</title>
+  <desc id="desc">A violet and cyan stylized D and play mark followed by the DemoLens wordmark.</desc>
+  <defs>
+    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="0.48" stop-color="#855CFF"/>
+      <stop offset="1" stop-color="#6D28D9"/>
+    </linearGradient>
+    <linearGradient id="word" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#F9FAFB"/>
+      <stop offset="1" stop-color="#C4B5FD"/>
+    </linearGradient>
+  </defs>
+  <path d="M28 20 Q28 10 40 16 L118 58 Q135 68 118 80 L40 132 Q28 140 28 126 Z" fill="url(#mark)"/>
+  <path d="M58 49 L103 74 L58 101 Z" fill="#0B0F1A" opacity=".96"/>
+  <path d="M73 39 L112 61 Q126 69 112 79 L73 101" fill="none" stroke="#F9FAFB" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>
+  <text x="158" y="99" font-family="Inter, Arial, sans-serif" font-size="72" font-weight="750" fill="url(#word)" letter-spacing="-2">DemoLens</text>
+  <circle cx="519" cy="39" r="3.5" fill="#22D3EE"/>
+</svg>

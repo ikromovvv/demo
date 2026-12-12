@@ -1,0 +1,192 @@
+from unittest import mock
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
+
+from accounts.models import User
+
+from .models import Clip, Highlight, Match
+from .tests import TMP_MEDIA, DemoFlowTests, fake_result
+
+AGENT = {"HTTP_AUTHORIZATION": "Agent test-agent-token"}
+
+
+@override_settings(RENDER_AGENT_TOKEN="test-agent-token", MEDIA_ROOT=TMP_MEDIA)
+class ClipTests(TestCase):
+    client_for = DemoFlowTests.client_for
+    upload = DemoFlowTests.upload
+
+    def setUp(self):
+        patcher = mock.patch("matches.tasks.run_parser", side_effect=fake_result)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.c = self.client_for("owner")
+        self.upload(self.c)
+        self.match = Match.objects.get()
+        self.h = Highlight.objects.filter(match=self.match).first()
+
+    def queue(self, c=None, **kw):
+        body = {"kind": "moment", "round_number": self.h.round_number, "steamid": self.h.steamid, **kw}
+        return (c or self.c).post(f"/api/v1/matches/{self.match.id}/clips", body, format="json")
+
+    def agent(self):
+        return APIClient()
+
+    def test_queue_is_idempotent_and_padded_within_round(self):
+        r = self.queue()
+        self.assertEqual(r.status_code, 201, r.content)
+        again = self.queue()
+        self.assertEqual(again.status_code, 200)
+        self.assertEqual(again.json()["id"], r.json()["id"])
+        clip = Clip.objects.get()
+        rnd = self.match.rounds.get(number=self.h.round_number)
+        self.assertGreaterEqual(clip.start_tick, rnd.start_tick)
+        self.assertLessEqual(clip.end_tick, rnd.end_tick + 2 * 64)  # may run a little past round_end, never into the next round
+        self.assertEqual(clip.status, "queued")
+
+    def test_rejects_unknown_player_and_round(self):
+        self.assertEqual(self.queue(steamid="76561190000000000").status_code, 400)
+        self.assertEqual(self.queue(round_number=99).status_code, 400)
+        self.assertEqual(self.queue(kind="montage").status_code, 400)
+
+    def test_other_users_cannot_see_or_queue(self):
+        stranger = self.client_for("stranger")
+        self.assertEqual(self.queue(c=stranger).status_code, 404)
+        self.assertEqual(stranger.get(f"/api/v1/matches/{self.match.id}/clips").status_code, 404)
+
+    def test_all_kills_montage_covers_every_kill_of_the_player(self):
+        killer = self.match.kills[0]["attacker"]
+        mine = [k for k in self.match.kills if k["attacker"] == killer and k["attacker_team"] != k["victim_team"]]
+        body = {"kind": "montage", "steamid": killer, "all_kills": True}
+        r = self.c.post(f"/api/v1/matches/{self.match.id}/clips", body, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertTrue(r.json()["all_kills"])
+        clip = Clip.objects.get()
+        self.assertEqual(sorted(clip.rounds), sorted({k["round"] for k in mine}))
+        for k in mine:
+            self.assertTrue(any(s <= k["tick"] <= e for s, e in clip.segments), k)
+        again = self.c.post(f"/api/v1/matches/{self.match.id}/clips", body, format="json")
+        self.assertEqual(again.json()["id"], r.json()["id"])  # idempotent, and not mixed up with highlight montages
+
+    def test_round_winning_kill_is_not_cut_off_at_round_end(self):
+        killer = self.match.kills[0]["attacker"]
+        k = next(k for k in self.match.kills if k["attacker"] == killer and k["attacker_team"] != k["victim_team"])
+        rnd = self.match.rounds.get(number=k["round"])
+        Match.objects.filter(pk=self.match.pk).update(kills=[{**k, "tick": rnd.end_tick}])  # kill lands on round_end
+        self.match.refresh_from_db()
+        r = self.c.post(f"/api/v1/matches/{self.match.id}/clips",
+                        {"kind": "montage", "steamid": killer, "all_kills": True}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        (start, end), = Clip.objects.get().segments
+        self.assertGreaterEqual(end - rnd.end_tick, 1 * 64)  # video keeps rolling after the kill
+
+    def test_agent_needs_the_token(self):
+        self.assertEqual(self.agent().post("/api/v1/render/claim", {}).status_code, 403)
+        with override_settings(RENDER_AGENT_TOKEN=""):  # unset token disables the agent API
+            self.assertEqual(self.agent().post("/api/v1/render/claim", {}, HTTP_AUTHORIZATION="Agent ").status_code, 403)
+
+    def test_full_render_cycle(self):
+        clip_id = self.queue().json()["id"]
+        a = self.agent()
+        job = a.post("/api/v1/render/claim", {"agent": "pc1"}, format="json", **AGENT).json()["job"]
+        self.assertEqual(job["id"], clip_id)
+        self.assertIsNone(a.post("/api/v1/render/claim", {"agent": "pc1"}, format="json", **AGENT).json()["job"])
+
+        demo = a.get(f"/api/v1/render/jobs/{clip_id}/demo", **AGENT)
+        self.assertEqual(b"".join(demo.streaming_content)[:8], b"PBDEMS2\x00")
+
+        wrong = a.post(f"/api/v1/render/jobs/{clip_id}/complete", {"agent": "pc2", "file": SimpleUploadedFile("c.mp4", b"x")}, **AGENT)
+        self.assertEqual(wrong.status_code, 404)
+        done = a.post(f"/api/v1/render/jobs/{clip_id}/complete",
+                      {"agent": "pc1", "duration_s": "19.4", "file": SimpleUploadedFile("c.mp4", b"mp4-bytes")}, **AGENT)
+        self.assertEqual(done.status_code, 200, done.content)
+
+        listed = self.c.get(f"/api/v1/matches/{self.match.id}/clips").json()
+        self.assertEqual(listed[0]["status"], "ready")
+        self.assertTrue(listed[0]["url"].startswith("/media/clips/"))
+        self.assertEqual(listed[0]["duration_s"], 19.4)
+
+    def test_failures_retry_then_stop(self):
+        clip_id = self.queue().json()["id"]
+        a = self.agent()
+        for expected in ["queued", "queued", "failed"]:
+            a.post("/api/v1/render/claim", {"agent": "pc1"}, format="json", **AGENT)
+            r = a.post(f"/api/v1/render/jobs/{clip_id}/fail", {"agent": "pc1", "error": "cs2 crashed"}, format="json", **AGENT)
+            self.assertEqual(r.json()["status"], expected)
+        self.assertEqual(self.queue().status_code, 201)  # a user can ask again after a final failure
+        self.assertEqual(Clip.objects.get().status, "queued")
+
+    def test_montage_queue_dedupe_and_segments(self):
+        body = {"kind": "montage", "rounds": [self.h.round_number], "steamid": self.h.steamid}
+        url = f"/api/v1/matches/{self.match.id}/clips"
+        r = self.c.post(url, body, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()["rounds"], [self.h.round_number])
+        self.assertEqual(self.c.post(url, body, format="json").json()["id"], r.json()["id"])
+        # A moment clip of the same round can exist next to the montage.
+        self.assertEqual(self.queue().status_code, 201)
+        job = self.agent().post("/api/v1/render/claim", {"agent": "pc1"}, format="json", **AGENT).json()["job"]
+        self.assertEqual(job["id"], r.json()["id"])
+        self.assertEqual(len(job["segments"]), 1)
+        self.assertLess(job["segments"][0][0], job["segments"][0][1])
+
+    def test_montage_validation(self):
+        url = f"/api/v1/matches/{self.match.id}/clips"
+        for rounds in [[], "1", [99], list(range(1, 20))]:
+            r = self.c.post(url, {"kind": "montage", "rounds": rounds, "steamid": self.h.steamid}, format="json")
+            self.assertEqual(r.status_code, 400, rounds)
+
+
+    def credits(self):
+        return User.objects.get(username="owner").credits
+
+    def test_options_set_the_price_and_are_charged(self):
+        start = self.credits()
+        r = self.queue(options={"quality": "1440p", "fps": 120, "slowmo": True, "priority": "fast"})
+        self.assertEqual(r.status_code, 201, r.content)
+        price = 2 + 3 + 4 + 1 + 3  # moment + 1440p + 120fps + slow-mo + fast queue
+        self.assertEqual(r.json()["credit_cost"], price)
+        self.assertEqual(self.credits(), start - price)
+        # Asking again for the same options is free and returns the same clip.
+        self.assertEqual(self.queue(options={"quality": "1440p", "fps": 120, "slowmo": True, "priority": "fast"}).json()["id"], r.json()["id"])
+        self.assertEqual(self.credits(), start - price)
+        # Different options are a different clip.
+        other = self.queue(options={"quality": "720p"})
+        self.assertNotEqual(other.json()["id"], r.json()["id"])
+
+    def test_bad_options_and_no_credits(self):
+        for bad in [{"quality": "8k"}, {"fps": 30}, {"format": "1:1"}, {"hud": "yes"}, {"bogus": 1}, "text"]:
+            self.assertEqual(self.queue(options=bad).status_code, 400, bad)
+        User.objects.filter(username="owner").update(credits=1)
+        r = self.queue()
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("credits", r.content.decode().lower())
+        self.assertEqual(self.credits(), 1)
+        self.assertFalse(Clip.objects.exists())
+
+    def test_final_failure_refunds_once(self):
+        start = self.credits()
+        clip_id = self.queue().json()["id"]
+        a = self.agent()
+        for _ in range(3):
+            a.post("/api/v1/render/claim", {"agent": "pc1"}, format="json", **AGENT)
+            a.post(f"/api/v1/render/jobs/{clip_id}/fail", {"agent": "pc1", "error": "x"}, format="json", **AGENT)
+        self.assertEqual(Clip.objects.get().status, "failed")
+        self.assertEqual(self.credits(), start)  # charged 3, refunded 3
+        self.assertTrue(Clip.objects.get().refunded)
+
+    def test_fast_jobs_are_claimed_first_and_get_kill_ticks(self):
+        slow = self.queue(options={"priority": "economy"}).json()["id"]
+        fast = self.queue(options={"priority": "fast", "quality": "720p"}).json()["id"]
+        job = self.agent().post("/api/v1/render/claim", {"agent": "pc1"}, format="json", **AGENT).json()["job"]
+        self.assertEqual(job["id"], fast)
+        self.assertEqual(job["options"]["quality"], "720p")
+        self.assertTrue(job["kill_ticks"])  # a1's two kills in the fixture
+        self.assertNotEqual(job["id"], slow)
+
+
+class MergeTests(TestCase):
+    def test_merge_sorts_and_joins(self):
+        from .clips import _merge
+        self.assertEqual(_merge([(500, 600), (100, 200), (180, 300)]), [[100, 300], [500, 600]])
