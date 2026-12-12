@@ -2,7 +2,7 @@
 
 **Analyze. Relive. Improve.** — CS2 demo analysis, highlights & AI coaching.
 
-Full requirements: [docs/PROJECT_REQUIREMENTS.md](docs/PROJECT_REQUIREMENTS.md) · Brand: [docs/BRAND_GUIDELINES.md](docs/BRAND_GUIDELINES.md) · Roadmap status: [docs/ROADMAP.md](docs/ROADMAP.md)
+Full requirements: [docs/PROJECT_REQUIREMENTS.md](docs/PROJECT_REQUIREMENTS.md) · Brand: [docs/BRAND_GUIDELINES.md](docs/BRAND_GUIDELINES.md) · Roadmap status: [docs/ROADMAP.md](docs/ROADMAP.md) · **What is done and what is next: [docs/STATUS_AND_NEXT.md](docs/STATUS_AND_NEXT.md)** (about 58% of the spec)
 
 ## Repository layout (spec §18, only what exists today)
 
@@ -11,8 +11,13 @@ demolens/
 ├── apps/web/                 # Next.js + TypeScript + Tailwind (design direction C+D)
 ├── services/
 │   ├── parser-worker/        # Phase 0: demoparser2 wrapper, metrics, highlights, benchmark
-│   └── core-api/             # Phase 1: Django REST Framework core
-├── packages/design-system/   # Design tokens (JSON + CSS variables)
+│   ├── core-api/             # Django REST Framework core (accounts, matches, aigw = AI gateway)
+│   └── render-agent/         # Desktop agent: links to an account, imports FACEIT demos, records clips (CS2 + HLAE)
+├── packages/
+│   ├── design-system/        # Design tokens (JSON + CSS variables)
+│   ├── sdk-python/           # Developer API client + webhook signature check
+│   └── sdk-js/               # Same for JavaScript
+├── scripts/                  # extract_radars.py (reads your local CS2 install; images are git-ignored)
 ├── infra/docker/             # Docker Compose for Postgres/Redis/MinIO (local dev)
 ├── brand/                    # Logos, colors, UI concepts
 └── docs/                     # Requirements, metrics formulas, Phase 0 report
