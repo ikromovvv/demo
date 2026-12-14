@@ -11,6 +11,7 @@ import { ClipError, ClipsProvider } from "./clips";
 import { ActionCards, BestMoments, MatchHero } from "./matchpage";
 import { MatchCoachPanel } from "./CoachPanel";
 import { Replay2D } from "./Replay2D";
+import { IntegrityBanner } from "./IntegrityBanner";
 
 export function MatchDetail({ id }: { id: string }) {
   const [m, setM] = useState<MatchView | null>(id === "sample" ? sampleMatch() : null);
@@ -37,6 +38,7 @@ export function MatchDetail({ id }: { id: string }) {
     <ClipsProvider matchId={m.id} enabled={!m.isSample}>
     <div className="space-y-6">
       {m.isSample && <SampleNotice />}
+      {!m.isSample && hasMe && <IntegrityBanner matchId={m.id} />}
       <MatchHero m={m} me={me} hasMe={hasMe} />
       <ActionCards m={m} me={hasMe ? me : ""} />
       <ClipError />

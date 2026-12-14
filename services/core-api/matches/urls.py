@@ -5,6 +5,7 @@ from .coach import CareerCoachView, MatchCoachView
 from .analytics import AnalyticsView, HeatmapView, HighlightLibraryView, LeaderboardView, PositionsView, PublicProfileView, UtilityView
 from .faceit_history import AgentDemoView, FaceitImportView, FaceitMatchesView
 from .clips import ClaimView, JobCompleteView, JobDemoView, JobFailView, MatchClipsView, AgentHeartbeatView
+from .review import AppealDecideView, AppealView, IntegrityView, ReviewMatchView, ReviewQueueView
 from .views import DemoUploadView, DemoViewSet, HighlightViewSet, MatchViewSet, MyStatsView
 
 router = DefaultRouter(trailing_slash=False)
@@ -26,6 +27,11 @@ urlpatterns = [
     path("matches/<int:match_id>/utility", UtilityView.as_view()),
     path("matches/<int:match_id>/coach", MatchCoachView.as_view()),
     path("coach", CareerCoachView.as_view()),
+    path("matches/<int:match_id>/integrity", IntegrityView.as_view()),
+    path("matches/<int:match_id>/appeal", AppealView.as_view()),
+    path("staff/review", ReviewQueueView.as_view()),
+    path("staff/matches/<int:match_id>/review", ReviewMatchView.as_view()),
+    path("staff/appeals/<int:appeal_id>/decide", AppealDecideView.as_view()),
     path("players/<str:username>", PublicProfileView.as_view()),
     path("render/demos", AgentDemoView.as_view()),
     path("render/heartbeat", AgentHeartbeatView.as_view()),

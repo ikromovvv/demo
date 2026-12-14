@@ -220,3 +220,25 @@ class Clip(models.Model):
 
     def __str__(self):
         return f"{self.kind} r{self.round_number} {self.player_name} ({self.status})"
+
+
+class Appeal(models.Model):
+    """A player's request for a human to look again at a match that is flagged or held out of the rankings (spec §8: moderation
+    decisions need an audit trail and an appeal path). Only a reviewer decides; the risk score never punishes anyone by itself."""
+    class Status(models.TextChoices):
+        OPEN = "open"
+        ACCEPTED = "accepted"
+        REJECTED = "rejected"
+
+    match = models.ForeignKey(Match, on_delete=models.CASCADE, related_name="appeals")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="appeals")
+    message = models.CharField(max_length=1000)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN, db_index=True)
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    decision_note = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [models.UniqueConstraint(fields=["match", "user"], condition=models.Q(status="open"), name="one_open_appeal")]

@@ -48,6 +48,7 @@ export interface Me {
   username: string;
   email: string | null;
   email_verified?: boolean;
+  is_staff?: boolean;
   role: string;
   steam_id: string | null;
   faceit_id: string | null;
@@ -223,7 +224,7 @@ export const requestClip = (
   });
 
 /* ---------- notifications (spec §5.10) ---------- */
-export type NotifKind = "analysis_done" | "highlight" | "video_ready" | "video_failed" | "team_invite" | "friend_request" | "demo_expiring" | "tournament_start" | "tournament_end";
+export type NotifKind = "analysis_done" | "highlight" | "video_ready" | "video_failed" | "team_invite" | "friend_request" | "demo_expiring" | "tournament_start" | "tournament_end" | "appeal_accepted" | "appeal_rejected";
 export interface Notif { id: number; kind: NotifKind; data: Record<string, string | number>; url: string; read: boolean; created_at: string }
 export const getNotifications = () => call<{ results: Notif[]; unread: number }>("/auth/notifications");
 export const markNotificationsRead = (body: { all: true } | { read: number[] }) =>
@@ -395,3 +396,14 @@ export const confirmEmail = (token: string) => call<{ verified: boolean }>("/aut
 export const telegramStatus = () => call<{ enabled: boolean; bot: string; linked: boolean }>("/auth/telegram/status");
 export const telegramLink = () => call<{ url: string; expires_minutes: number }>("/auth/telegram/link", { method: "POST" });
 export const telegramUnlink = () => call<{ linked: boolean }>("/auth/telegram/unlink", { method: "POST" });
+
+/* ---------- integrity review and appeals ---------- */
+export interface AppealDto { id: number; status: "open" | "accepted" | "rejected"; message: string; decision_note: string; created_at: string; decided_at: string | null }
+export interface IntegrityDto { status: "ok" | "held" | "flagged"; can_appeal: boolean; appeals: AppealDto[] }
+export const getIntegrity = (matchId: string | number) => call<IntegrityDto>(`/matches/${matchId}/integrity`);
+export const openAppeal = (matchId: string | number, message: string) => call<AppealDto>(`/matches/${matchId}/appeal`, json("POST", { message }));
+export interface ReviewMatchBrief { id: number; map: string; rounds: number; verification: string; risk_score: number; review_status: string; created_at: string; flags: { code: string; weight: number; detail: string }[] }
+export interface ReviewQueue { threshold: number; appeals: (AppealDto & { user: string; match: ReviewMatchBrief })[]; unreviewed: ReviewMatchBrief[] }
+export const getReviewQueue = () => call<ReviewQueue>("/staff/review");
+export const decideAppeal = (id: number, decision: "accept" | "reject", note: string) => call<AppealDto>(`/staff/appeals/${id}/decide`, json("POST", { decision, note }));
+export const reviewMatch = (id: number, status: "cleared" | "flagged", note: string) => call<{ review_status: string }>(`/staff/matches/${id}/review`, json("POST", { status, note }));
