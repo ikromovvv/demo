@@ -13,6 +13,7 @@ urlpatterns = [
     path("api/v1/auth/", include("accounts.urls")),
     path("api/v1/", include("matches.urls")),
     path("api/v1/", include("aigw.urls")),
+    path("api/v1/", include("tournaments.urls")),
     path("api/v1/", include((__import__("accounts.apikeys", fromlist=["x"]).dev_urlpatterns, "dev"))),
 ]
 

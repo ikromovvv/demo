@@ -1,0 +1,49 @@
+from django.conf import settings
+from django.db import models
+
+
+class Tournament(models.Model):
+    """A single-elimination bracket run by its owner (spec §5.9 community, Phase 6 "tournaments and brackets")."""
+    class Status(models.TextChoices):
+        OPEN = "open"
+        RUNNING = "running"
+        FINISHED = "finished"
+        CANCELLED = "cancelled"
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="tournaments_owned")
+    name = models.CharField(max_length=80)
+    description = models.CharField(max_length=500, blank=True)
+    max_players = models.PositiveSmallIntegerField(default=16)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
+    champion = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="tournaments_won")
+    created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+
+class Entry(models.Model):
+    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="entries")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="tournament_entries")
+    seed = models.PositiveSmallIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["tournament", "user"], name="uniq_tournament_entry")]
+        ordering = ["created_at", "id"]
+
+
+class Fixture(models.Model):
+    """One bracket slot. Round 1 is the first round; slot counts from the top of the bracket. A missing player in round 1 is a bye."""
+    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="fixtures")
+    round = models.PositiveSmallIntegerField()
+    slot = models.PositiveSmallIntegerField()
+    player_a = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    player_b = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    winner = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    bye = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["tournament", "round", "slot"], name="uniq_fixture_slot")]
+        ordering = ["round", "slot"]

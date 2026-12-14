@@ -222,7 +222,7 @@ export const requestClip = (
   });
 
 /* ---------- notifications (spec §5.10) ---------- */
-export type NotifKind = "analysis_done" | "highlight" | "video_ready" | "video_failed" | "team_invite" | "friend_request" | "demo_expiring";
+export type NotifKind = "analysis_done" | "highlight" | "video_ready" | "video_failed" | "team_invite" | "friend_request" | "demo_expiring" | "tournament_start" | "tournament_end";
 export interface Notif { id: number; kind: NotifKind; data: Record<string, string | number>; url: string; read: boolean; created_at: string }
 export const getNotifications = () => call<{ results: Notif[]; unread: number }>("/auth/notifications");
 export const markNotificationsRead = (body: { all: true } | { read: number[] }) =>
@@ -367,3 +367,22 @@ export interface CareerCoach {
 }
 export const getMatchCoach = (matchId: string) => call<MatchCoach>(`/matches/${matchId}/coach`);
 export const getCareerCoach = () => call<CareerCoach>("/coach");
+
+/* ---------- tournaments ---------- */
+export type TournamentStatus = "open" | "running" | "finished" | "cancelled";
+export interface TournamentBrief { id: number; name: string; status: TournamentStatus; max_players: number; owner: string; players: number; champion: string | null; created_at: string }
+export interface TFixture { id: number; slot: number; bye: boolean; a: { id: number; name: string } | null; b: { id: number; name: string } | null; winner: number | null }
+export interface TournamentDetail extends TournamentBrief {
+  description: string; is_owner: boolean; joined: boolean;
+  entries: { id: number; name: string; seed: number | null }[]; rounds: { round: number; fixtures: TFixture[] }[];
+}
+export const listTournaments = (mine = false) => call<TournamentBrief[]>(`/tournaments${mine ? "?mine=1" : ""}`);
+export const getTournament = (id: string | number) => call<TournamentDetail>(`/tournaments/${id}`);
+export const createTournament = (name: string, max_players: number, description: string) =>
+  call<TournamentDetail>("/tournaments", json("POST", { name, max_players, description }));
+export const joinTournament = (id: number) => call<TournamentDetail>(`/tournaments/${id}/join`, { method: "POST" });
+export const leaveTournament = (id: number) => call<TournamentDetail>(`/tournaments/${id}/join`, { method: "DELETE" });
+export const startTournament = (id: number) => call<TournamentDetail>(`/tournaments/${id}/start`, { method: "POST" });
+export const cancelTournament = (id: number) => call<TournamentDetail>(`/tournaments/${id}/cancel`, { method: "POST" });
+export const reportResult = (id: number, fixtureId: number, winner: number) =>
+  call<TournamentDetail>(`/tournaments/${id}/fixtures/${fixtureId}/result`, json("POST", { winner }));

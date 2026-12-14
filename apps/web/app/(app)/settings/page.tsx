@@ -8,7 +8,7 @@ import { FaceitButton, SteamButton } from "@/components/SteamButton";
 import { API_URL, deleteAccount, downloadMyData, setToken, getEntitlements, type Meter, approveDevice, createApiKey, createWebhook, deleteWebhook, enableWebhook, listWebhooks, testWebhook, listApiKeys, revokeApiKey, updateMe, getMe, getNotifPrefs, getToken, listDevices, logout, providerUnlink, revokeDevice, setNotifPrefs, type DeviceDto, type Me, type NotifKind } from "@/lib/api";
 import { LANGS, useI18n, type Lang } from "@/lib/i18n";
 
-const KINDS: NotifKind[] = ["analysis_done", "highlight", "video_ready", "video_failed", "team_invite", "friend_request", "demo_expiring"];
+const KINDS: NotifKind[] = ["analysis_done", "highlight", "video_ready", "video_failed", "team_invite", "friend_request", "demo_expiring", "tournament_start", "tournament_end"];
 
 const PRIVACY = [
   ["profile_visibility", "priv.profile"], ["stats_visibility", "priv.stats"],

@@ -37,10 +37,9 @@ Downloads, records clips with CS2 + HLAE on the owner's PC.
 
 ## Decisions that need the owner
 
-1. **Clip rendering for ordinary users.** Today clips are recorded on the user's own PC (agent). For "press a button on the phone and
-   the site makes it", options are: (a) GPU Windows render farm running CS2 + HLAE (best video, costs money, Steam-account and Valve-terms
-   question needs legal review), (b) server-made 2D clip videos from the stored positions (cheap, no CS2, not a POV video), (c) 3D replay
-   in the browser, (d) keep the agent as an optional extra. Recommended order: b first, then a pilot of a on one GPU machine.
+1. **Clip rendering for ordinary users.** DECIDED: no 2D clip videos (owner rejected them). Users must not need their own PC: the
+   same agent code will run on a GPU Windows server as a render worker (CS2 + HLAE) and the site makes the clip. Until that exists, clips
+   are recorded on the owner's PC. Open: Steam-account and Valve-terms question needs legal review before a pilot; cost per clip must be measured.
 2. **Anthropic key** for the real AI test, and whether to switch `AI_MODEL` to a cheaper model.
 3. **Retention period** (`DEMO_RETENTION_DAYS`), plan limits and prices (all current numbers are placeholders).
 4. **Repository visibility.** The GitHub repo is public; add a LICENSE or make it private.
@@ -49,7 +48,7 @@ Downloads, records clips with CS2 + HLAE on the owner's PC.
 ## Next steps
 
 Product, roughly in order:
-1. Server-made 2D clip videos (works from a phone); then a one-machine GPU pilot to measure time and cost per POV clip.
+1. One-machine GPU Windows pilot running the agent as a server-side render worker (measure time and cost per POV clip).
 2. Verify the unverified items above in a browser; fix what breaks.
 3. Real AI test with a key; compare prompts against a small benchmark set.
 4. Web Push and Telegram notifications, digests, email address verification.
@@ -69,3 +68,18 @@ Launch preparation:
 5. Legal: privacy policy, terms, FACEIT/Steam API terms, no Valve art in the repo (radar images are git-ignored), a documented backup deletion schedule.
 6. Desktop agent: packaged installer (PyInstaller) and code signing, update channel, HLAE/ffmpeg bootstrap.
 7. Closed beta with 20-50 players; measure parse time, storage and AI cost per user; then open up.
+
+## Possible later expansion: other games (not planned before the CS2 launch)
+
+The spec is about CS2, and the parser, metrics (HLTV-style rating, KAST, opening duels, utility), 2D replay and coach rules are CS2-specific.
+Reusable for any game: accounts, friends, teams, notifications, entitlements, AI gateway, developer API, webhooks.
+A later expansion would need a "game adapter" layer that turns each game's data into common events (kill, damage, position) plus
+per-game metrics and pages.
+
+- **PUBG:** feasible. Use the official PUBG API telemetry (kills, damage, positions, placement; free key, rate limits, only recent matches)
+  instead of parsing `.replay` files (unofficial Unreal Engine format that breaks between patches). Different metrics (placement, zone play,
+  engagements, damage). Roughly one project phase of work.
+- **Mobile Legends: Bang Bang:** not realistically feasible. No public API and replays live inside the app in a closed format; scraping or
+  reverse engineering would breach the game's terms. The only legitimate route is users uploading the post-match stats screenshot and
+  reading it with OCR/vision: unreliable, totals only, not demo analysis.
+- Check each game's current API terms before committing to any of this.

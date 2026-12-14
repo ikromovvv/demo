@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     "accounts",
     "matches",
     "aigw",
+    "tournaments",
 ]
 
 MIDDLEWARE = [
