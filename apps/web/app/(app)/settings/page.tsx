@@ -351,7 +351,8 @@ function NotificationPrefs() {
   const [mailOn, setMailOn] = useState<boolean | null>(null);
   const [mail, setMail] = useState<{ has: boolean; verified: boolean }>({ has: false, verified: false });
   const [mailMsg, setMailMsg] = useState("");
-  useEffect(() => { getMe().then((m) => { setMailOn(!!m.email_notifications); setMail({ has: !!m.email, verified: !!m.email_verified }); }).catch(() => {}); }, []);
+  const [digestOn, setDigestOn] = useState(false);
+  useEffect(() => { getMe().then((m) => { setMailOn(!!m.email_notifications); setDigestOn(!!m.weekly_digest); setMail({ has: !!m.email, verified: !!m.email_verified }); }).catch(() => {}); }, []);
   const [kinds, setKinds] = useState<Record<NotifKind, boolean> | null>(null);
   useEffect(() => { getNotifPrefs().then((r) => setKinds(r.kinds)).catch(() => {}); }, []);
   if (!kinds) return null;
@@ -363,6 +364,13 @@ function NotificationPrefs() {
           <input type="checkbox" checked={mailOn} disabled={!mail.verified} className="mt-0.5 h-4 w-4 accent-primary"
             onChange={(e) => { const on = e.target.checked; setMailOn(on); updateMe({ email_notifications: on }).catch(() => setMailOn(!on)); }} />
           <span>{t("notif.email")}<span className="block text-xs text-muted">{t("notif.emailHelp")}</span></span>
+        </label>
+      )}
+      {mailOn !== null && (
+        <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-xl border border-line p-3 text-sm">
+          <input type="checkbox" checked={digestOn} disabled={!mail.verified} className="mt-0.5 h-4 w-4 accent-primary"
+            onChange={(e) => { const on = e.target.checked; setDigestOn(on); updateMe({ weekly_digest: on }).catch(() => setDigestOn(!on)); }} />
+          <span>{t("notif.digest")}<span className="block text-xs text-muted">{t("notif.digestHelp")}</span></span>
         </label>
       )}
       <PushDevice />

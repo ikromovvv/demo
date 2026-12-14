@@ -1,0 +1,117 @@
+"""Weekly summary email (spec §5.10). Strictly opt-in (`weekly_digest`, needs a verified address), once a week on Monday morning in
+the user's own time zone, only for people who played, never marketing. The numbers come from the user's own analysed matches."""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from django.conf import settings
+from django.core.mail import send_mail
+from django.db.models import Avg, Count, Q, Sum
+from django.utils import timezone
+
+log = logging.getLogger(__name__)
+SEND_WEEKDAY, SEND_FROM_HOUR = 0, 9  # Monday, 09:00 local; a later hour that day still counts if the worker was down
+MIN_GAP = timedelta(days=6)
+
+TEXT = {
+    "en": {
+        "subject": "Your DemoLens week: {n} match(es)",
+        "head": "Your week in DemoLens ({a} - {b})",
+        "line": "Matches analysed: {n}\nAverage rating: {rating}{delta}\nK/D: {kd}   ADR: {adr}   Headshots: {hs}%",
+        "delta": " ({sign}{d} vs the week before)",
+        "best": "Best match: {map}, rating {rating} ({kills}/{deaths}): {url}",
+        "worst": "Toughest match: {map}, rating {rating} ({kills}/{deaths}): {url}",
+        "off": "You get this weekly summary because you turned it on. Turn it off in Settings:",
+        "cta": "Open DemoLens",
+    },
+    "uz": {
+        "subject": "DemoLens haftangiz: {n} ta match",
+        "head": "DemoLens'dagi haftangiz ({a} - {b})",
+        "line": "Tahlil qilingan matchlar: {n}\nOʻrtacha reyting: {rating}{delta}\nK/D: {kd}   ADR: {adr}   Headshot: {hs}%",
+        "delta": " (oldingi haftaga nisbatan {sign}{d})",
+        "best": "Eng yaxshi match: {map}, reyting {rating} ({kills}/{deaths}): {url}",
+        "worst": "Eng qiyin match: {map}, reyting {rating} ({kills}/{deaths}): {url}",
+        "off": "Bu haftalik xulosani oʻzingiz yoqqaningiz uchun olasiz. Oʻchirish uchun Sozlamalar:",
+        "cta": "DemoLens'ni ochish",
+    },
+}
+
+
+def _rows(user, start, end):
+    from matches.models import PlayerMatchStat
+
+    me = Q(user=user) | (Q(steamid=user.steam_id) if user.steam_id else Q(pk__in=[]))
+    return PlayerMatchStat.objects.filter(me, match__demo__uploads__user=user, match__created_at__gte=start, match__created_at__lt=end).distinct()
+
+
+def summary(user, now=None) -> dict | None:
+    """Stats for the last 7 days (and the average rating of the 7 before, for the change). None when the user played nothing."""
+    now = now or timezone.now()
+    week, before = now - timedelta(days=7), now - timedelta(days=14)
+    rows = _rows(user, week, now)
+    a = rows.aggregate(n=Count("id"), kills=Sum("kills"), deaths=Sum("deaths"), rounds=Sum("rounds"), dmg=Sum("damage"), hs=Sum("headshot_kills"), rating=Avg("rating"))
+    if not a["n"]:
+        return None
+    prev = _rows(user, before, week).aggregate(r=Avg("rating"))["r"]
+    ordered = list(rows.exclude(rating=None).select_related("match").order_by("rating"))
+    pick = lambda s: {"match": s.match_id, "map": s.match.map_name.replace("de_", ""), "rating": round(s.rating, 2), "kills": s.kills, "deaths": s.deaths}  # noqa: E731
+    return {
+        "n": a["n"], "rating": round(a["rating"], 2) if a["rating"] is not None else None,
+        "delta": round(a["rating"] - prev, 2) if a["rating"] is not None and prev is not None else None,
+        "kd": round(a["kills"] / max(a["deaths"], 1), 2), "adr": round(a["dmg"] / a["rounds"], 1) if a["rounds"] else 0,
+        "hs": round(100 * a["hs"] / a["kills"]) if a["kills"] else 0,
+        "best": pick(ordered[-1]) if ordered else None, "worst": pick(ordered[0]) if len(ordered) > 1 else None,
+        "from": week, "to": now,
+    }
+
+
+def render(user, s: dict) -> tuple[str, str]:
+    t = TEXT["uz" if user.language == "uz" else "en"]
+    base = settings.FRONTEND_URL.rstrip("/")
+    delta = ""
+    if s["delta"] is not None:
+        delta = t["delta"].format(sign="+" if s["delta"] >= 0 else "-", d=abs(s["delta"]))
+    lines = [t["head"].format(a=s["from"].date().isoformat(), b=s["to"].date().isoformat()), "",
+             t["line"].format(n=s["n"], rating=s["rating"] if s["rating"] is not None else "-", delta=delta, kd=s["kd"], adr=s["adr"], hs=s["hs"])]
+    for key in ("best", "worst"):
+        m = s[key]
+        if m:
+            lines += ["", t[key].format(map=m["map"], rating=m["rating"], kills=m["kills"], deaths=m["deaths"], url=f"{base}/matches/{m['match']}")]
+    lines += ["", f"{t['cta']}: {base}/dashboard", "", "--", f"{t['off']} {base}/settings#notifications", ""]
+    return t["subject"].format(n=s["n"]), "\n".join(lines)
+
+
+def due(user, now=None) -> bool:
+    """Monday (or later that day) in the user's time zone, and not already sent in the last 6 days."""
+    now = now or timezone.now()
+    try:
+        local = now.astimezone(ZoneInfo(user.timezone or "UTC"))
+    except Exception:  # noqa: BLE001  an unknown zone name falls back to UTC rather than blocking the digest
+        local = now.astimezone(ZoneInfo("UTC"))
+    if local.weekday() != SEND_WEEKDAY or local.hour < SEND_FROM_HOUR:
+        return False
+    return user.last_digest_at is None or now - user.last_digest_at >= MIN_GAP
+
+
+def send_due(now=None) -> int:
+    """Called hourly by Celery beat; returns how many emails went out. One user's failure never stops the others."""
+    from .models import User
+
+    now = now or timezone.now()
+    sent = 0
+    for u in User.objects.filter(weekly_digest=True, email_verified=True, is_active=True).exclude(email__isnull=True).exclude(email=""):
+        try:
+            if not due(u, now):
+                continue
+            s = summary(u, now)
+            User.objects.filter(pk=u.pk).update(last_digest_at=now)  # even when nothing to say: do not recheck every hour
+            if not s:
+                continue
+            subject, body = render(u, s)
+            send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [u.email], fail_silently=False)
+            sent += 1
+        except Exception:  # noqa: BLE001
+            log.exception("weekly digest failed for user %s", u.pk)
+    return sent

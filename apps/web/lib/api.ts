@@ -61,10 +61,11 @@ export interface Me {
   match_visibility?: string;
   highlight_visibility?: string;
   email_notifications?: boolean;
+  weekly_digest?: boolean;
 }
 
 export const getMe = () => call<Me>("/auth/me");
-export const updateMe = (patch: Partial<Pick<Me, "username" | "show_steam_id" | "profile_visibility" | "stats_visibility" | "match_visibility" | "highlight_visibility" | "email_notifications">> & { language?: string }) =>
+export const updateMe = (patch: Partial<Pick<Me, "username" | "show_steam_id" | "profile_visibility" | "stats_visibility" | "match_visibility" | "highlight_visibility" | "email_notifications" | "weekly_digest">> & { language?: string }) =>
   call<Me>("/auth/me", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
 export const logout = () => call<null>("/auth/logout", { method: "POST" }).finally(() => setToken(null));
 

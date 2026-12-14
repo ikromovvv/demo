@@ -140,6 +140,13 @@ def save_result(demo: Demo, result: dict) -> Match:
     return match
 
 
+@shared_task(name="matches.tasks.send_weekly_digests")
+def send_weekly_digests() -> int:
+    from accounts.digest import send_due
+
+    return send_due()
+
+
 @shared_task(name="matches.tasks.enforce_retention")
 def enforce_retention() -> dict:
     """Daily raw-demo retention (scheduled by Celery beat). Does nothing unless DEMO_RETENTION_DAYS > 0."""

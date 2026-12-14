@@ -13,6 +13,8 @@ class User(AbstractUser):
     # Email channel: opt-in, off by default (spec §5.10)
     email_notifications = models.BooleanField(default=False)
     telegram_chat_id = models.BigIntegerField(null=True, blank=True, unique=True)  # set by the bot's /start <code>; accounts/telegram.py
+    weekly_digest = models.BooleanField(default=False)  # opt-in Monday summary email; accounts/digest.py
+    last_digest_at = models.DateTimeField(null=True, blank=True)
     email_verified = models.BooleanField(default=False)  # the owner proved they control `email` (accounts/emailverify.py)
 
     class Role(models.TextChoices):

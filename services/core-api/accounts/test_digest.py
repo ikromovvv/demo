@@ -1,0 +1,70 @@
+from datetime import datetime, timedelta, timezone as dtz
+from django.core import mail
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from matches.models import Match
+from matches.test_analytics import STEAM, make_match
+
+from . import digest
+from .models import User
+
+MON_9 = datetime(2026, 12, 14, 9, 30, tzinfo=dtz.utc)  # a Monday
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend", FRONTEND_URL="https://app.example.com")
+class DigestTests(TestCase):
+    def setUp(self):
+        self.u = User.objects.create_user("dg", email="dg@example.com", password="x" * 12, steam_id=STEAM, email_verified=True, weekly_digest=True)
+        self.m = make_match(self.u, "1-dg.dem", (13, 5, 1))
+        Match.objects.filter(pk=self.m.pk).update(created_at=MON_9 - timedelta(days=2))
+
+    def test_sends_a_summary_with_links_in_the_app_only(self):
+        self.assertEqual(digest.send_due(MON_9), 1)
+        msg = mail.outbox[0]
+        self.assertIn("1 match", msg.subject)
+        self.assertIn(f"https://app.example.com/matches/{self.m.id}", msg.body)
+        self.assertIn("/settings#notifications", msg.body)
+        self.assertEqual(msg.to, ["dg@example.com"])
+
+    def test_only_on_monday_morning_and_only_once_a_week(self):
+        self.assertEqual(digest.send_due(MON_9 - timedelta(days=1)), 0)  # Sunday
+        self.assertEqual(digest.send_due(MON_9.replace(hour=7)), 0)  # too early
+        self.assertEqual(digest.send_due(MON_9), 1)
+        self.assertEqual(digest.send_due(MON_9 + timedelta(hours=2)), 0)  # already sent
+        self.assertEqual(digest.send_due(MON_9 + timedelta(days=7)), 0)  # a week on, but nothing was played in that week
+
+    def test_uses_the_users_time_zone_and_language(self):
+        User.objects.filter(pk=self.u.pk).update(timezone="Asia/Tashkent", language="uz")  # UTC+5: 09:30 UTC is already 14:30 there
+        self.assertEqual(digest.send_due(MON_9.replace(hour=3, minute=30)), 0)  # 08:30 in Tashkent: too early
+        self.assertEqual(digest.send_due(MON_9.replace(hour=4, minute=30)), 1)  # 09:30 in Tashkent
+        self.assertIn("haftangiz", mail.outbox[0].subject)
+
+    def test_off_unverified_or_quiet_users_get_nothing(self):
+        User.objects.filter(pk=self.u.pk).update(weekly_digest=False)
+        self.assertEqual(digest.send_due(MON_9), 0)
+        User.objects.filter(pk=self.u.pk).update(weekly_digest=True, email_verified=False)
+        self.assertEqual(digest.send_due(MON_9), 0)
+        User.objects.filter(pk=self.u.pk).update(email_verified=True)
+        Match.objects.filter(pk=self.m.pk).update(created_at=MON_9 - timedelta(days=10))
+        self.assertEqual(digest.send_due(MON_9), 0)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_change_against_the_week_before_and_best_match(self):
+        s = digest.summary(self.u, MON_9)
+        self.assertEqual((s["n"], s["delta"]), (1, None))
+        m2 = make_match(self.u, "2-dg.dem", (13, 2, 1))
+        Match.objects.filter(pk=m2.pk).update(created_at=MON_9 - timedelta(days=9))
+        s = digest.summary(self.u, MON_9)
+        self.assertIsNotNone(s["delta"])
+        self.assertEqual(s["best"]["match"], self.m.id)
+
+    def test_setting_needs_a_verified_address(self):
+        User.objects.filter(pk=self.u.pk).update(email_verified=False, weekly_digest=False)
+        c = APIClient()
+        c.force_authenticate(User.objects.get(pk=self.u.pk))
+        self.assertEqual(c.patch("/api/v1/auth/me", {"weekly_digest": True}, format="json").status_code, 400)
+        User.objects.filter(pk=self.u.pk).update(email_verified=True)
+        c.force_authenticate(User.objects.get(pk=self.u.pk))
+        self.assertTrue(c.patch("/api/v1/auth/me", {"weekly_digest": True}, format="json").json()["weekly_digest"])
