@@ -30,7 +30,8 @@ import secure_store
 import worker
 from record_clip import CS2_EXE, HLAE_DIR, WORK_ROOT, RenderError, find_ffmpeg, render_clip
 
-HERE = Path(__file__).resolve().parent
+FROZEN = bool(getattr(sys, "frozen", False))  # built with PyInstaller (packaging/build.ps1)
+HERE = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
 DEMO_CACHE = WORK_ROOT / "demos"
 OUT_DIR = WORK_ROOT / "out"
 POLL_SECONDS = 5
@@ -278,10 +279,14 @@ def run_job(api: Api, job: dict) -> None:
 
 def main() -> None:
     # Windows consoles default to cp1252; errors from ffmpeg/CS2 may contain any character.
+    if sys.stdout is None or sys.stderr is None:  # the windowless build has no console: keep a log file instead
+        WORK_ROOT.mkdir(parents=True, exist_ok=True)
+        sys.stdout = sys.stderr = open(WORK_ROOT / "agent.log", "a", encoding="utf-8", buffering=1)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     load_env()
     ap = argparse.ArgumentParser()
     ap.add_argument("--once", action="store_true")
+    ap.add_argument("--version", action="store_true", help="print the agent version and exit")
     ap.add_argument("--install-autostart", action="store_true", help="start this agent when you sign in to this computer")
     ap.add_argument("--uninstall-autostart", action="store_true", help="remove that entry")
     ap.add_argument("--status", action="store_true", help="show link, token protection and auto-start state, then exit")
@@ -291,8 +296,11 @@ def main() -> None:
     ap.add_argument("--hourly-usd", type=float, default=None, help="with --stats: the machine's price per hour")
     ap.add_argument("--utilisation", type=float, default=1.0, help="with --stats: share of each hour spent rendering (0-1)")
     args = ap.parse_args()
+    if args.version:
+        print(VERSION)
+        return
     if args.install_autostart:
-        print("auto-start installed:", autostart.install(Path(__file__).resolve(), extra=("--worker",) if args.worker else ()))
+        print("auto-start installed:", autostart.install(Path(sys.executable if FROZEN else __file__).resolve(), extra=("--worker",) if args.worker else ()))
         return
     if args.uninstall_autostart:
         print("auto-start removed" if autostart.uninstall() else "auto-start was not installed")

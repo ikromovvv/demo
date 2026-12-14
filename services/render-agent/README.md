@@ -57,3 +57,16 @@ own render farm.
 - Tests: `python -m unittest discover -s tests` (no network, no registry changes).
 
 Not done yet: a packaged installer (.exe/MSI) and code signing, an update channel, macOS/Linux recording (HLAE is Windows only).
+
+## Windows package (v0.3.0+)
+`powershell -ExecutionPolicy Bypass -File packaging\build.ps1` builds `packaging\dist\DemoLensAgent-<version>-win64.zip` (+ `.sha256`)
+with PyInstaller in its own virtual environment: no Python needed on the user's PC. The zip holds `DemoLensAgent.exe` (console: shows the
+link code, `--status`, `--preflight`), `DemoLensAgentBg.exe` (windowless twin that auto-start uses; it logs to `<work dir>\agent.log`),
+`install.ps1` and `uninstall.ps1`.
+
+Install (per user, no administrator rights): unzip, then
+`powershell -ExecutionPolicy Bypass -File install.ps1 -ApiUrl https://<api host>/api/v1`
+It copies the program to `%LOCALAPPDATA%\Programs\DemoLensAgent`, writes `.env` (an upgrade keeps the old one), adds a Start menu
+shortcut and the sign-in auto-start. `-NoAutostart`, `-NoShortcut` and `-InstallDir` change that. `uninstall.ps1` removes the auto-start
+entry, the shortcut and the folder; it leaves the linked-device token and clips (remove the device under Settings -> Desktop agents).
+The package is **not code-signed**: Windows SmartScreen will warn. Publish the `.sha256` beside the download so people can verify it.

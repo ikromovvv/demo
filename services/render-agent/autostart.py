@@ -13,6 +13,10 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
 def command(script: Path, python: str | None = None, extra: tuple[str, ...] = ()) -> list[str]:
+    if getattr(sys, "frozen", False):  # packaged build: the program is the exe; start the windowless twin when it is installed beside it
+        exe = Path(sys.executable)
+        bg = exe.with_name(exe.stem + "Bg" + exe.suffix)
+        return [str(bg if bg.exists() else exe), *extra]
     py = Path(python or sys.executable)
     if sys.platform == "win32" and py.name.lower() == "python.exe" and (py.with_name("pythonw.exe")).exists():
         py = py.with_name("pythonw.exe")  # windowless

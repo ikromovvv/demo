@@ -97,3 +97,22 @@ class WorkerAutostart(unittest.TestCase):
         import autostart
         self.assertEqual(autostart.command(Path("a.py"), "py.exe", ("--worker",))[-1], "--worker")
         self.assertEqual(autostart.command(Path("a.py"), "py.exe")[-1], "a.py")
+
+
+class FrozenAutostart(unittest.TestCase):
+    def test_packaged_build_registers_the_windowless_twin_without_a_script(self):
+        import autostart
+        d = Path(tempfile.mkdtemp())
+        (d / "DemoLensAgent.exe").write_text("x")
+        old_exe, old_frozen = sys.executable, getattr(sys, "frozen", None)
+        sys.executable, sys.frozen = str(d / "DemoLensAgent.exe"), True
+        try:
+            self.assertEqual(autostart.command(Path("agent.py"), extra=("--worker",)), [str(d / "DemoLensAgent.exe"), "--worker"])  # no twin yet
+            (d / "DemoLensAgentBg.exe").write_text("x")
+            self.assertEqual(autostart.command(Path("agent.py")), [str(d / "DemoLensAgentBg.exe")])
+        finally:
+            sys.executable = old_exe
+            if old_frozen is None:
+                del sys.frozen
+            else:
+                sys.frozen = old_frozen

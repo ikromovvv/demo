@@ -23,3 +23,8 @@ services/render-agent/out/
 
 # CS2 radar art is Valve content: extracted locally by scripts/extract_radars.py, not committed
 apps/web/public/radars/*.png
+
+# render agent packaging output
+services/render-agent/packaging/.build-venv/
+services/render-agent/packaging/build/
+services/render-agent/packaging/dist/
