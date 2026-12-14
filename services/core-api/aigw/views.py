@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 from matches.analytics import _mine, _visible
 from matches.coach import CareerCoachView, _match_findings
 
-from . import gateway, prompts
+from . import gateway, grounding, prompts
 from .models import AiReport
 
 MAX_MESSAGE = 600
@@ -69,14 +69,17 @@ class ExplainView(AiBase):
         key = hashlib.sha256(f"{lang}|{body}".encode()).hexdigest()
         saved = AiReport.objects.filter(user=request.user, match=match, lang=lang, input_hash=key).first()
         if saved:
-            return Response({"text": saved.text, "cached": True, **_money(request)})
+            return Response({"text": saved.text, "cached": True, "ungrounded": grounding.check(saved.text, body)["ungrounded"], **_money(request)})
         try:
             c = gateway.complete(request.user, "explain", prompts.explain_system(lang),
                                  [{"role": "user", "content": prompts.EXPLAIN_TASK + "\n\nFindings (JSON):\n" + body}])
         except gateway.AiError as e:
             return _fail(e)
+        verdict = grounding.check(c.text, body)
+        if verdict["accusation"]:  # never show or cache an answer that accuses the player
+            raise ValidationError({"detail": "The AI answer was discarded because it did not follow the coaching rules. Try again.", "code": "ai_unsafe"})
         AiReport.objects.update_or_create(user=request.user, match=match, lang=lang, input_hash=key, defaults={"text": c.text, "model": c.model[:48]})
-        return Response({"text": c.text, "cached": False, **_money(request)})
+        return Response({"text": c.text, "cached": False, "ungrounded": verdict["ungrounded"], **_money(request)})
 
 
 def clean_history(raw) -> list[dict]:
@@ -128,4 +131,8 @@ class ChatView(AiBase):
             c = gateway.complete(request.user, "chat", prompts.chat_system(lang, json.dumps(context, sort_keys=True)), messages, max_tokens=1500)
         except gateway.AiError as e:
             return _fail(e)
-        return Response({"reply": c.text, **_money(request)}, status=status.HTTP_200_OK)
+        evidence = json.dumps(context, sort_keys=True) + " " + message + " " + " ".join(m["content"] for m in history)
+        verdict = grounding.check(c.text, evidence)
+        if verdict["accusation"]:
+            raise ValidationError({"detail": "The AI answer was discarded because it did not follow the coaching rules. Try again.", "code": "ai_unsafe"})
+        return Response({"reply": c.text, "ungrounded": verdict["ungrounded"], **_money(request)}, status=status.HTTP_200_OK)

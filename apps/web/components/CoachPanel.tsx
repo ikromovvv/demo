@@ -7,7 +7,7 @@ import { useI18n, useT } from "@/lib/i18n";
 /** Localized text for an AI failure: the server sends a machine code; fall back to its own message. */
 export function aiError(e: unknown, t: ReturnType<typeof useT>): string {
   const code = (e as { code?: string }).code;
-  return code && ["budget", "unavailable", "refused", "busy"].includes(code) ? t(`ai.err.${code}` as never) : (e as Error).message;
+  return code && ["budget", "unavailable", "refused", "busy", "ai_unsafe"].includes(code) ? t(`ai.err.${code}` as never) : (e as Error).message;
 }
 
 export function AiNote({ matchId, canExplain }: { matchId: string; canExplain: boolean }) {
@@ -17,10 +17,11 @@ export function AiNote({ matchId, canExplain }: { matchId: string; canExplain: b
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [money, setMoney] = useState<{ spent_usd: number; budget_usd: number } | null>(null);
+  const [shaky, setShaky] = useState<string[]>([]);
   if (!canExplain) return null;
   const run = () => {
     setBusy(true); setErr("");
-    explainMatch(matchId, lang).then((r) => { setText(r.text); setMoney(r); }).catch((e) => setErr(aiError(e, t))).finally(() => setBusy(false));
+    explainMatch(matchId, lang).then((r) => { setText(r.text); setMoney(r); setShaky(r.ungrounded ?? []); }).catch((e) => setErr(aiError(e, t))).finally(() => setBusy(false));
   };
   return (
     <div className="mt-3 border-t border-line pt-3">
@@ -29,6 +30,7 @@ export function AiNote({ matchId, canExplain }: { matchId: string; canExplain: b
       {text && (
         <div aria-live="polite">
           <p className="whitespace-pre-wrap text-sm">{text}</p>
+          {shaky.length > 0 && <p role="note" className="mt-1.5 text-xs text-warning">{t("ai.shaky", { n: shaky.join(", ") })}</p>}
           <p className="mt-1.5 text-[11px] text-muted">{t("ai.label")}{money ? ` · ${t("ai.spent", { s: money.spent_usd.toFixed(3), b: money.budget_usd.toFixed(2) })}` : ""}</p>
         </div>
       )}

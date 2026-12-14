@@ -354,10 +354,10 @@ export const getHeatmap = (matchId: string, steamid: string, side: string) =>
 export interface AiMoney { spent_usd: number; budget_usd: number }
 export const getAiUsage = () => call<AiMoney & { enabled: boolean; model: string }>("/ai/usage");
 export const explainMatch = (matchId: string, lang: string) =>
-  call<{ text: string; cached: boolean } & AiMoney>(`/ai/matches/${matchId}/explain`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang }) });
+  call<{ text: string; cached: boolean; ungrounded?: string[] } & AiMoney>(`/ai/matches/${matchId}/explain`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang }) });
 export interface ChatTurn { role: "user" | "assistant"; content: string }
 export const chatCoach = (message: string, history: ChatTurn[], lang: string) =>
-  call<{ reply: string } & AiMoney>("/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, history, lang }) });
+  call<{ reply: string; ungrounded?: string[] } & AiMoney>("/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, history, lang }) });
 
 /* ---------- rule-based coach (spec §5.8) ---------- */
 export interface Finding { id: string; kind: "issue" | "strength"; severity: number; confidence: "high" | "medium" | "low"; rounds: number[]; params: Record<string, number | string> }
