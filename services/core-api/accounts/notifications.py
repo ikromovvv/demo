@@ -25,6 +25,9 @@ def notify(user, kind: str, *, url: str = "", dedupe_key: str = "", **data) -> N
     from .push import send_for as push_for
 
     push_for(user, n)
+    from .telegram import send_for as telegram_for
+
+    telegram_for(user, n)
     stale = list(Notification.objects.filter(user=user).values_list("id", flat=True)[KEEP_PER_USER:])
     if stale:
         Notification.objects.filter(id__in=stale).delete()

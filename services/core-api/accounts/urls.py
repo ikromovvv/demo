@@ -6,6 +6,7 @@ from .apikeys import ApiKeyDetailView, ApiKeysView
 from .webhooks import WebhookDeliveriesView, WebhookDetailView, WebhooksView, WebhookTestView
 from .entitlements import EntitlementsView
 from .privacy import DeleteAccountView, ExportView
+from .telegram import TelegramLinkView, TelegramStatusView, TelegramUnlinkView
 from .push import PushConfigView, PushSubscribeView, PushUnsubscribeView
 from .emailverify import VerifyConfirmView, VerifyRequestView
 from .friends import FriendAnswerView, FriendDetailView, FriendRequestView, FriendsView
@@ -39,6 +40,9 @@ urlpatterns = [
     path("webhooks/<int:pk>/test", WebhookTestView.as_view()),
     path("webhooks/<int:pk>/deliveries", WebhookDeliveriesView.as_view()),
     path("me/export", ExportView.as_view()),
+    path("telegram/status", TelegramStatusView.as_view()),
+    path("telegram/link", TelegramLinkView.as_view()),
+    path("telegram/unlink", TelegramUnlinkView.as_view()),
     path("push/config", PushConfigView.as_view()),
     path("push/subscribe", PushSubscribeView.as_view()),
     path("push/unsubscribe", PushUnsubscribeView.as_view()),

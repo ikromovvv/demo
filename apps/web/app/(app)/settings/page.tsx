@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, LogOut, ShieldCheck } from "lucide-react";
 import { FaceitButton, SteamButton } from "@/components/SteamButton";
 import { disablePush, enablePush, isPushOn, pushConfig, pushSupported } from "@/lib/push";
-import { API_URL, deleteAccount, downloadMyData, setToken, getEntitlements, type Meter, approveDevice, createApiKey, createWebhook, deleteWebhook, enableWebhook, listWebhooks, testWebhook, listApiKeys, revokeApiKey, updateMe, getMe, getNotifPrefs, requestEmailVerification, getToken, listDevices, logout, providerUnlink, revokeDevice, setNotifPrefs, type DeviceDto, type Me, type NotifKind } from "@/lib/api";
+import { API_URL, deleteAccount, downloadMyData, setToken, getEntitlements, type Meter, approveDevice, createApiKey, createWebhook, deleteWebhook, enableWebhook, listWebhooks, testWebhook, listApiKeys, revokeApiKey, updateMe, getMe, getNotifPrefs, requestEmailVerification, telegramLink, telegramStatus, telegramUnlink, getToken, listDevices, logout, providerUnlink, revokeDevice, setNotifPrefs, type DeviceDto, type Me, type NotifKind } from "@/lib/api";
 import { LANGS, useI18n, type Lang } from "@/lib/i18n";
 
 const KINDS: NotifKind[] = ["analysis_done", "highlight", "video_ready", "video_failed", "team_invite", "friend_request", "demo_expiring", "tournament_start", "tournament_end"];
@@ -310,6 +310,42 @@ function PushDevice() {
   );
 }
 
+function TelegramConnect() {
+  const { t } = useI18n();
+  const [st, setSt] = useState<{ enabled: boolean; linked: boolean } | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const [msg, setMsg] = useState("");
+  useEffect(() => { telegramStatus().then(setSt).catch(() => {}); }, []);
+  // After the link is opened, check every 3 s for up to 2 minutes whether the bot saw the Start press.
+  useEffect(() => {
+    if (!waiting) return;
+    let n = 0;
+    const h = setInterval(() => {
+      n += 1;
+      telegramStatus().then((s) => { if (s.linked) { setSt(s); setWaiting(false); } }).catch(() => {});
+      if (n >= 40) setWaiting(false);
+    }, 3000);
+    return () => clearInterval(h);
+  }, [waiting]);
+  if (!st || !st.enabled) return null;
+  const connect = () => {
+    setMsg("");
+    telegramLink().then((r) => { window.open(r.url, "_blank", "noopener,noreferrer"); setWaiting(true); }).catch((e: Error) => setMsg(e.message));
+  };
+  const disconnect = () => { telegramUnlink().then(() => setSt({ ...st, linked: false })).catch((e: Error) => setMsg(e.message)); };
+  return (
+    <div className="mt-3 rounded-xl border border-line p-3 text-sm">
+      <div className="flex items-start justify-between gap-3">
+        <span>{t("tg.title")}<span className="block text-xs text-muted">{st.linked ? t("tg.linked") : waiting ? t("tg.waiting") : t("tg.help")}</span></span>
+        {st.linked
+          ? <button type="button" onClick={disconnect} className="shrink-0 rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">{t("tg.disconnect")}</button>
+          : <button type="button" onClick={connect} disabled={waiting} className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{t("tg.connect")}</button>}
+      </div>
+      {msg && <p role="alert" className="mt-2 text-xs text-error">{msg}</p>}
+    </div>
+  );
+}
+
 function NotificationPrefs() {
   const { t } = useI18n();
   const [mailOn, setMailOn] = useState<boolean | null>(null);
@@ -330,6 +366,7 @@ function NotificationPrefs() {
         </label>
       )}
       <PushDevice />
+      <TelegramConnect />
       {mailOn !== null && !mail.verified && (
         <div className="mt-2 text-sm">
           {!mail.has ? <p className="text-muted">{t("ve.noEmail")}</p> : (

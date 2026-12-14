@@ -390,3 +390,8 @@ export const reportResult = (id: number, fixtureId: number, winner: number) =>
 
 export const requestEmailVerification = () => call<{ verified: boolean; sent?: boolean }>("/auth/email/verify-request", { method: "POST" });
 export const confirmEmail = (token: string) => call<{ verified: boolean }>("/auth/email/verify", json("POST", { token }));
+
+/* ---------- Telegram ---------- */
+export const telegramStatus = () => call<{ enabled: boolean; bot: string; linked: boolean }>("/auth/telegram/status");
+export const telegramLink = () => call<{ url: string; expires_minutes: number }>("/auth/telegram/link", { method: "POST" });
+export const telegramUnlink = () => call<{ linked: boolean }>("/auth/telegram/unlink", { method: "POST" });

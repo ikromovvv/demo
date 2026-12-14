@@ -12,6 +12,7 @@ class User(AbstractUser):
     notify_off = models.JSONField(default=list, blank=True)
     # Email channel: opt-in, off by default (spec §5.10)
     email_notifications = models.BooleanField(default=False)
+    telegram_chat_id = models.BigIntegerField(null=True, blank=True, unique=True)  # set by the bot's /start <code>; accounts/telegram.py
     email_verified = models.BooleanField(default=False)  # the owner proved they control `email` (accounts/emailverify.py)
 
     class Role(models.TextChoices):
@@ -212,3 +213,10 @@ class PushSubscription(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class TelegramLinkCode(models.Model):
+    """One-time code in a t.me deep link that connects a Telegram chat to an account. Valid 15 minutes, used once."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="telegram_codes")
+    code = models.CharField(max_length=40, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)

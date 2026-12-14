@@ -132,6 +132,12 @@ VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "")
 VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY", "")
 VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:admin@localhost")  # a contact the push services can reach; set a real one in production
 
+# Telegram bot (create one with @BotFather). Off while the token is empty. The webhook secret protects POST /api/v1/telegram/webhook;
+# without a public URL use `manage.py telegram_poll` instead. Never commit these values.
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_BOT_USERNAME = os.environ.get("TELEGRAM_BOT_USERNAME", "").lstrip("@")
+TELEGRAM_WEBHOOK_SECRET = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+
 # Raw-demo retention in days; 0 = off (spec §7.4 leaves the period to cost/legal review). See matches/retention.py.
 DEMO_RETENTION_DAYS = int(os.environ.get("DEMO_RETENTION_DAYS", "0"))
 

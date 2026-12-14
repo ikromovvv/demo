@@ -14,6 +14,7 @@ urlpatterns = [
     path("api/v1/", include("matches.urls")),
     path("api/v1/", include("aigw.urls")),
     path("api/v1/", include("tournaments.urls")),
+    path("api/v1/telegram/webhook", __import__("accounts.telegram", fromlist=["x"]).WebhookView.as_view()),
     path("api/v1/", include((__import__("accounts.apikeys", fromlist=["x"]).dev_urlpatterns, "dev"))),
 ]
 
