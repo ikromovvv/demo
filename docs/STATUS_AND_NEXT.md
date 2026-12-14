@@ -83,3 +83,6 @@ per-game metrics and pages.
   reverse engineering would breach the game's terms. The only legitimate route is users uploading the post-match stats screenshot and
   reading it with OCR/vision: unreliable, totals only, not demo analysis.
 - Check each game's current API terms before committing to any of this.
+- **Mobile Legends update:** the owner supplied an integration document showing an unofficial community API (Rone Arena) for profiles, match
+  history and hero data, so that part looks feasible (earlier note above was too pessimistic). Replay and 3D remain unproven. Summary and
+  caveats: [MLBB_PLAN.md](MLBB_PLAN.md).

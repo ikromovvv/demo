@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  BarChart3, Brain, Clapperboard, Crown, LayoutDashboard, Medal, Menu, Search, Settings, Swords, Trophy, UserPlus, Users, X,
+  BarChart3, Clapperboard, Crown, LayoutDashboard, Menu, Search, Settings, Swords, Trophy, X,
 } from "lucide-react";
 import { getMe, getToken, type Me } from "@/lib/api";
 import { LangSwitch, useT, type Key } from "@/lib/i18n";
@@ -15,10 +15,6 @@ export const SECTIONS: { href: string; label: Key; icon: typeof Swords }[] = [
   { href: "/dashboard", label: "nav.dashboard", icon: LayoutDashboard },
   { href: "/matches", label: "nav.matches", icon: Swords },
   { href: "/highlights", label: "nav.highlights", icon: Clapperboard },
-  { href: "/coach", label: "nav.coach", icon: Brain },
-  { href: "/friends", label: "nav.friends", icon: UserPlus },
-  { href: "/teams", label: "nav.teams", icon: Users },
-  { href: "/tournaments", label: "nav.tournaments", icon: Medal },
   { href: "/analytics", label: "nav.analytics", icon: BarChart3 },
   { href: "/leaderboard", label: "nav.leaderboard", icon: Trophy },
 ];
