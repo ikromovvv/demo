@@ -7,3 +7,4 @@ psycopg[binary]>=3.2
 -e ../parser-worker
 zstandard>=0.22
 anthropic>=1
+pywebpush>=2

@@ -9,7 +9,7 @@ export const getToken = () => (typeof window === "undefined" ? null : window.loc
 export const setToken = (t: string | null) =>
   t ? window.localStorage.setItem(TOKEN_KEY, t) : window.localStorage.removeItem(TOKEN_KEY);
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getToken();
   const res = await fetch(`${API_URL}${path}`, {
     ...init,

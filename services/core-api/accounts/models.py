@@ -195,3 +195,20 @@ class WebhookDelivery(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["webhook", "event_id"], name="uniq_webhook_event")]
         ordering = ["-created_at"]
+
+
+class PushSubscription(models.Model):
+    """A browser/device that agreed to receive Web Push notifications (spec §5.10). The endpoint is the push service's URL for this
+    browser; p256dh/auth are the keys the message is encrypted to. Created only by the signed-in owner; removed on unsubscribe,
+    on 404/410 from the push service, or after repeated failures."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="push_subscriptions")
+    endpoint = models.URLField(max_length=600, unique=True)
+    p256dh = models.CharField(max_length=200)
+    auth = models.CharField(max_length=100)
+    user_agent = models.CharField(max_length=200, blank=True)
+    failures = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_ok_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]

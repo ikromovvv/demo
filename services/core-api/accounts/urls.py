@@ -6,6 +6,7 @@ from .apikeys import ApiKeyDetailView, ApiKeysView
 from .webhooks import WebhookDeliveriesView, WebhookDetailView, WebhooksView, WebhookTestView
 from .entitlements import EntitlementsView
 from .privacy import DeleteAccountView, ExportView
+from .push import PushConfigView, PushSubscribeView, PushUnsubscribeView
 from .emailverify import VerifyConfirmView, VerifyRequestView
 from .friends import FriendAnswerView, FriendDetailView, FriendRequestView, FriendsView
 from .devices import (DeviceApproveView, DeviceCodeView, DeviceDetailView, DeviceRefreshView, DevicesView,
@@ -38,6 +39,9 @@ urlpatterns = [
     path("webhooks/<int:pk>/test", WebhookTestView.as_view()),
     path("webhooks/<int:pk>/deliveries", WebhookDeliveriesView.as_view()),
     path("me/export", ExportView.as_view()),
+    path("push/config", PushConfigView.as_view()),
+    path("push/subscribe", PushSubscribeView.as_view()),
+    path("push/unsubscribe", PushUnsubscribeView.as_view()),
     path("email/verify-request", VerifyRequestView.as_view()),
     path("email/verify", VerifyConfirmView.as_view()),
     path("me/delete", DeleteAccountView.as_view()),

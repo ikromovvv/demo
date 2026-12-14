@@ -47,6 +47,16 @@ class _Safe(dict):
         return ""
 
 
+def text_for(user, kind: str, data: dict) -> str:
+    """The notification's text in the user's language ("" for a kind without a template)."""
+    t = TEXT["uz" if user.language == "uz" else "en"]
+    if kind not in t:
+        return ""
+    params = _Safe({k: str(v) for k, v in data.items()})
+    params["map"] = str(data.get("map", "")).replace("de_", "")
+    return t[kind].format_map(params)
+
+
 def render(user, kind: str, data: dict, url: str) -> tuple[str, str] | None:
     t = TEXT["uz" if user.language == "uz" else "en"]
     if kind not in t:

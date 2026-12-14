@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CheckCircle2, LogOut, ShieldCheck } from "lucide-react";
 import { FaceitButton, SteamButton } from "@/components/SteamButton";
+import { disablePush, enablePush, isPushOn, pushConfig, pushSupported } from "@/lib/push";
 import { API_URL, deleteAccount, downloadMyData, setToken, getEntitlements, type Meter, approveDevice, createApiKey, createWebhook, deleteWebhook, enableWebhook, listWebhooks, testWebhook, listApiKeys, revokeApiKey, updateMe, getMe, getNotifPrefs, requestEmailVerification, getToken, listDevices, logout, providerUnlink, revokeDevice, setNotifPrefs, type DeviceDto, type Me, type NotifKind } from "@/lib/api";
 import { LANGS, useI18n, type Lang } from "@/lib/i18n";
 
@@ -281,6 +282,34 @@ function Devices() {
   );
 }
 
+function PushDevice() {
+  const { t } = useI18n();
+  const [cfg, setCfg] = useState<{ enabled: boolean; public_key: string } | null>(null);
+  const [on, setOn] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  useEffect(() => { pushConfig().then(setCfg).catch(() => {}); isPushOn().then(setOn).catch(() => {}); }, []);
+  if (!cfg || !cfg.enabled || !pushSupported()) return null;
+  const toggle = async () => {
+    setBusy(true); setMsg("");
+    try {
+      if (on) { await disablePush(); setOn(false); } else { await enablePush(cfg.public_key); setOn(true); }
+    } catch (e) {
+      setMsg((e as { code?: string }).code === "denied" ? t("push.denied") : (e as Error).message);
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="mt-3 rounded-xl border border-line p-3 text-sm">
+      <div className="flex items-start justify-between gap-3">
+        <span>{t("push.title")}<span className="block text-xs text-muted">{t("push.help")}</span></span>
+        <button type="button" onClick={toggle} disabled={busy} aria-pressed={on}
+          className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold ${on ? "border border-line" : "bg-primary text-white"} disabled:opacity-50`}>{on ? t("push.off") : t("push.on")}</button>
+      </div>
+      {msg && <p role="alert" className="mt-2 text-xs text-error">{msg}</p>}
+    </div>
+  );
+}
+
 function NotificationPrefs() {
   const { t } = useI18n();
   const [mailOn, setMailOn] = useState<boolean | null>(null);
@@ -300,6 +329,7 @@ function NotificationPrefs() {
           <span>{t("notif.email")}<span className="block text-xs text-muted">{t("notif.emailHelp")}</span></span>
         </label>
       )}
+      <PushDevice />
       {mailOn !== null && !mail.verified && (
         <div className="mt-2 text-sm">
           {!mail.has ? <p className="text-muted">{t("ve.noEmail")}</p> : (

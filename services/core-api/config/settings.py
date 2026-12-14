@@ -127,6 +127,11 @@ DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "DemoLens <no-reply@lo
 FACEIT_IMPORTS_PER_HOUR_USER = int(os.environ.get("FACEIT_IMPORTS_PER_HOUR_USER", "20"))
 FACEIT_IMPORTS_PER_HOUR_TOTAL = int(os.environ.get("FACEIT_IMPORTS_PER_HOUR_TOTAL", "300"))
 
+# Web Push (VAPID). Push is off while the keys are empty. Generate a pair with `manage.py generate_vapid`; keep the private key secret.
+VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "")
+VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY", "")
+VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:admin@localhost")  # a contact the push services can reach; set a real one in production
+
 # Raw-demo retention in days; 0 = off (spec §7.4 leaves the period to cost/legal review). See matches/retention.py.
 DEMO_RETENTION_DAYS = int(os.environ.get("DEMO_RETENTION_DAYS", "0"))
 
