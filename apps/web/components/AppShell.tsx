@@ -59,6 +59,26 @@ function NavList({ onNavigate, staff }: { onNavigate?: () => void; staff?: boole
   );
 }
 
+/** Thumb-reach navigation on phones (the sidebar is a drawer there). Hidden from large screens. */
+function BottomBar() {
+  const path = usePathname();
+  const t = useT();
+  return (
+    <nav aria-label={t("shell.mobileNav")} className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-[#0d1220]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+      {SECTIONS.map(({ href, label, icon: Icon }) => {
+        const active = path === href || path.startsWith(`${href}/`);
+        return (
+          <Link key={href} href={href} aria-current={active ? "page" : undefined}
+            className={`flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 text-[11px] ${active ? "font-semibold text-primary" : "text-muted"}`}>
+            <Icon size={20} aria-hidden="true" />
+            <span className="max-w-full truncate">{t(label)}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
@@ -92,7 +112,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       <div className="min-w-0">
-        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-line/60 bg-bg/80 px-4 py-3 backdrop-blur md:px-8">
+        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-line/60 bg-bg/80 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur md:px-8">
           <button aria-label={t("shell.openMenu")} onClick={() => setOpen(true)} className="rounded-lg p-2 hover:bg-elevated lg:hidden"><Menu size={20} /></button>
           <form role="search" className="relative max-w-md flex-1" onSubmit={(e) => e.preventDefault()}>
             <label htmlFor="q" className="sr-only">{t("shell.searchLabel")}</label>
@@ -123,10 +143,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
         </header>
-        <main id="main" className="mx-auto max-w-7xl px-4 py-6 md:px-8">
+        <main id="main" className="mx-auto max-w-7xl px-4 py-6 pb-24 md:px-8 lg:pb-6">
           {children}
         </main>
       </div>
+      <BottomBar />
     </div>
   );
 }

@@ -61,7 +61,7 @@ export default function Landing() {
       <div className="grid-bg pointer-events-none absolute inset-0" />
       <div className="pointer-events-none absolute -right-40 top-0 h-[640px] w-[900px] bg-[radial-gradient(closest-side,rgba(133,92,255,0.22),transparent)]" />
 
-      <header className="relative z-10 mx-auto flex max-w-7xl items-center justify-between gap-6 px-6 py-5">
+      <header className="relative z-10 mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-5 sm:gap-6 sm:px-6">
         <Logo />
         <nav aria-label="Primary" className="hidden rounded-full border border-line bg-surface/70 p-1 backdrop-blur md:block">
           <ul className="flex items-center gap-1 text-sm">
@@ -80,8 +80,8 @@ export default function Landing() {
         </nav>
         <div className="flex items-center gap-2">
           <LangSwitch className="mr-1" />
-          <button aria-label={t("land.search")} className="rounded-full p-2 text-muted hover:bg-elevated hover:text-ink"><Search size={18} /></button>
-          <button aria-label={t("shell.notifications")} className="rounded-full p-2 text-muted hover:bg-elevated hover:text-ink"><Bell size={18} /></button>
+          <button aria-label={t("land.search")} className="hidden rounded-full p-2 sm:block text-muted hover:bg-elevated hover:text-ink"><Search size={18} /></button>
+          <button aria-label={t("shell.notifications")} className="hidden rounded-full p-2 sm:block text-muted hover:bg-elevated hover:text-ink"><Bell size={18} /></button>
           <Link href="/login" className="ml-1 rounded-full border border-line px-4 py-1.5 text-sm font-medium hover:border-primary">
             {t("shell.signIn")}
           </Link>

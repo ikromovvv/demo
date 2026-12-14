@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CheckCircle2, LogOut, ShieldCheck } from "lucide-react";
+import { InstallApp } from "@/components/InstallApp";
 import { FaceitButton, SteamButton } from "@/components/SteamButton";
 import { disablePush, enablePush, isPushOn, pushConfig, pushSupported } from "@/lib/push";
 import { API_URL, deleteAccount, downloadMyData, setToken, getEntitlements, type Meter, approveDevice, createApiKey, createWebhook, deleteWebhook, enableWebhook, listWebhooks, testWebhook, listApiKeys, revokeApiKey, updateMe, getMe, getNotifPrefs, requestEmailVerification, telegramLink, telegramStatus, telegramUnlink, getToken, listDevices, logout, providerUnlink, revokeDevice, setNotifPrefs, type DeviceDto, type Me, type NotifKind } from "@/lib/api";
@@ -346,6 +347,17 @@ function TelegramConnect() {
   );
 }
 
+function InstallSection() {
+  const { t } = useI18n();
+  return (
+    <section aria-labelledby="pwa" className="card p-5">
+      <h2 id="pwa" className="font-semibold">{t("pwa.title")}</h2>
+      <p className="mb-3 text-sm text-muted">{t("pwa.lead")}</p>
+      <InstallApp />
+    </section>
+  );
+}
+
 function NotificationPrefs() {
   const { t } = useI18n();
   const [mailOn, setMailOn] = useState<boolean | null>(null);
@@ -482,6 +494,8 @@ export default function SettingsPage() {
       <Webhooks />
 
       <NotificationPrefs />
+
+      <InstallSection />
 
       <section aria-labelledby="lng" className="card p-5">
         <h2 id="lng" className="font-semibold">{t("set.language")}</h2>
