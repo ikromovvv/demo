@@ -138,3 +138,11 @@ def save_result(demo: Demo, result: dict) -> Match:
     demo.processed_at = timezone.now()
     demo.save(update_fields=["status", "parser_version", "processed_at"])
     return match
+
+
+@shared_task(name="matches.tasks.enforce_retention")
+def enforce_retention() -> dict:
+    """Daily raw-demo retention (scheduled by Celery beat). Does nothing unless DEMO_RETENTION_DAYS > 0."""
+    from .retention import run
+
+    return run(apply=True)

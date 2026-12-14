@@ -39,5 +39,5 @@ Thank you,
 
 ---
 
-Before sending, have ready: a privacy policy and terms page (not written yet), the app's public URL, and a screenshot or short video of
+Before sending, have ready: the privacy policy and terms pages (drafts exist at /privacy and /terms; fill the placeholders and get them reviewed), the app's public URL, and a screenshot or short video of
 the import button.

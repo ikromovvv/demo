@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { BarChart3, Bell, Brain, Clapperboard, Search, ShieldCheck, Upload, Users } from "lucide-react";
+import { LegalLinks } from "@/components/Legal";
 import { Logo } from "@/components/Logo";
 import { LangSwitch, useT, type Key } from "@/lib/i18n";
 
@@ -135,6 +136,7 @@ export default function Landing() {
           </ul>
         </section>
       </main>
+      <LegalLinks className="py-8" />
     </div>
   );
 }

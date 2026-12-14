@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ShieldCheck } from "lucide-react";
+import { LegalLinks } from "@/components/Legal";
 import { Logo } from "@/components/Logo";
 import { FaceitButton, SteamButton } from "@/components/SteamButton";
 import { login, register, setToken } from "@/lib/api";
@@ -88,6 +89,7 @@ export default function LoginPage() {
           {t("login.trust")}
         </p>
         <Link href="/" className="mt-3 block text-xs text-muted hover:text-ink">{t("login.back")}</Link>
+        <LegalLinks className="mt-4" />
       </main>
     </div>
   );

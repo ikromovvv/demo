@@ -132,3 +132,14 @@ class RetentionTests(TestCase):
         self.assertTrue(default_storage.exists(self.demo.file.name))
         self.assertIsNone(self.demo.raw_retention_until)
         self.assertIsNone(self.demo.retention_warned_at)
+
+
+class SchedulerWiring(TestCase):
+    def test_task_is_registered_scheduled_and_off_by_default(self):
+        from config.celery import app
+        from matches.tasks import enforce_retention
+
+        self.assertIn("matches.tasks.enforce_retention", app.tasks)
+        self.assertEqual(app.conf.beat_schedule["enforce-retention-daily"]["task"], "matches.tasks.enforce_retention")
+        with self.settings(DEMO_RETENTION_DAYS=0):
+            self.assertFalse(enforce_retention()["enabled"])

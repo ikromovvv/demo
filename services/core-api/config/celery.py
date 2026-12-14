@@ -38,3 +38,10 @@ def _clear_request_id(task_id=None, **_):
     token = _tokens.pop(task_id, None)
     if token is not None:
         request_id_var.reset(token)
+
+
+# Periodic jobs. Needs a beat process next to the worker: `celery -A config beat`. Without Redis (eager dev mode) nothing is scheduled;
+# run `manage.py enforce_retention --apply` from cron / Task Scheduler instead.
+app.conf.beat_schedule = {
+    "enforce-retention-daily": {"task": "matches.tasks.enforce_retention", "schedule": 24 * 3600.0},
+}
