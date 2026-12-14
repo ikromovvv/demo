@@ -14,6 +14,8 @@ export function NotificationBell() {
   const [items, setItems] = useState<Notif[]>([]);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false); // the token lives in localStorage: render nothing until the client has mounted, so server and client markup agree
+  useEffect(() => setMounted(true), []);
   const box = useRef<HTMLDivElement>(null);
 
   const load = useCallback(() => {
@@ -36,7 +38,7 @@ export function NotificationBell() {
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
 
-  if (!getToken()) return null;
+  if (!mounted || !getToken()) return null;
   const text = (n: Notif) => t(`notif.${n.kind}` as never, { ...n.data, map: String(n.data.map ?? "").replace("de_", ""),
     ...(n.data.role ? { role: t(`tm.role.${n.data.role}` as never) } : {}) });
   const readAll = () => markNotificationsRead({ all: true }).then((r) => { setUnread(r.unread); setItems((xs) => xs.map((x) => ({ ...x, read: true }))); }).catch(() => {});

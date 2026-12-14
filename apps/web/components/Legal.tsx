@@ -154,7 +154,7 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
   const other = kind === "privacy" ? { href: "/terms", label: lang === "uz" ? "Foydalanish shartlari" : "Terms of Service" } : { href: "/privacy", label: lang === "uz" ? "Maxfiylik siyosati" : "Privacy Policy" };
   return (
     <div className="mx-auto min-h-dvh max-w-3xl px-4 py-8">
-      <div className="flex items-center justify-between"><Link href="/"><Logo /></Link><LangSwitch /></div>
+      <div className="flex items-center justify-between"><Logo href="/" /><LangSwitch /></div>
       <main id="main" className="mt-8">
         <h1 className="text-3xl font-bold">{d.title}</h1>
         <p className="mt-1 text-sm text-muted">{d.updated}</p>
