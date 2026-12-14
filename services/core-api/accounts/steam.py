@@ -27,7 +27,6 @@ from django.core.cache import cache
 from django.db import transaction
 from django.http import HttpResponseRedirect
 from rest_framework import permissions, status
-from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
@@ -210,8 +209,10 @@ class SteamExchangeView(APIView):
             return Response({"detail": "Invalid or expired sign-in code."}, status=status.HTTP_400_BAD_REQUEST)
         cache.delete(f"login-code:{code}")  # one-time
         user = User.objects.get(pk=uid)
-        token, _ = Token.objects.get_or_create(user=user)
-        return Response({"token": token.key, "user": MeSerializer(user).data})
+        from . import sessions
+
+        raw = sessions.issue(request, user)
+        return Response({"token": raw, "user": MeSerializer(user).data})
 
 
 class SteamUnlinkView(APIView):

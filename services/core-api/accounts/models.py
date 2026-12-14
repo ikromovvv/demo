@@ -77,7 +77,7 @@ class TeamMembership(models.Model):
         constraints = [models.UniqueConstraint(fields=["team", "user"], name="uniq_team_member")]
 
 
-NOTIFICATION_KINDS = ("analysis_done", "highlight", "video_ready", "video_failed", "team_invite", "friend_request", "demo_expiring", "tournament_start", "tournament_end", "appeal_accepted", "appeal_rejected", "pro_ended", "ticket_reply")
+NOTIFICATION_KINDS = ("analysis_done", "highlight", "video_ready", "video_failed", "team_invite", "friend_request", "demo_expiring", "tournament_start", "tournament_end", "appeal_accepted", "appeal_rejected", "pro_ended", "ticket_reply", "new_login")
 KEEP_PER_USER = 200
 
 
@@ -233,3 +233,24 @@ class RecoveryCode(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="recovery_codes")
     code_hash = models.CharField(max_length=64, db_index=True)
     used_at = models.DateTimeField(null=True, blank=True)
+
+
+class LoginSession(models.Model):
+    """One signed-in browser/device. Its token is random and stored only as a SHA-256 (accounts/sessions.py)."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="login_sessions")
+    key_hash = models.CharField(max_length=64, unique=True)
+    user_agent = models.CharField(max_length=300, blank=True)
+    ip = models.CharField(max_length=45, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_seen = models.DateTimeField()
+
+
+class KnownDevice(models.Model):
+    """Browser+OS combinations this account has signed in from: the basis of the new-device alert."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="known_devices")
+    fingerprint = models.CharField(max_length=32)
+    label = models.CharField(max_length=80)
+    first_seen = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "fingerprint"], name="one_known_device")]

@@ -107,7 +107,7 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.TokenAuthentication",
+        "accounts.session_auth.SessionAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
@@ -199,6 +199,7 @@ LOGGING = {
         "demolens.access": {"level": "INFO"},
     },
 }
+TRUST_FORWARDED_FOR = os.environ.get("TRUST_FORWARDED_FOR", "0") == "1"  # behind our own reverse proxy only: the client IP then comes from X-Forwarded-For
 SENTRY_DSN = os.environ.get("SENTRY_DSN", "")
 from config.observability import init_sentry  # noqa: E402
 

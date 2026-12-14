@@ -7,6 +7,7 @@ from .webhooks import WebhookDeliveriesView, WebhookDetailView, WebhooksView, We
 from .entitlements import EntitlementsView
 from .privacy import DeleteAccountView, ExportView
 from .telegram import TelegramLinkView, TelegramStatusView, TelegramUnlinkView
+from .sessions import RevokeOthersView, SessionDetailView, SessionsView
 from .security import ChangePasswordView, ForgotPasswordView, ResetPasswordView, TwoFactorDisableView, TwoFactorEnableView, TwoFactorSetupView, TwoFactorStatusView
 from .push import PushConfigView, PushSubscribeView, PushUnsubscribeView
 from .emailverify import VerifyConfirmView, VerifyRequestView
@@ -36,6 +37,9 @@ urlpatterns = [
     path("2fa/enable", TwoFactorEnableView.as_view()),
     path("2fa/disable", TwoFactorDisableView.as_view()),
     path("logout", LogoutView.as_view()),
+    path("sessions", SessionsView.as_view()),
+    path("sessions/revoke-others", RevokeOthersView.as_view()),
+    path("sessions/<int:pk>", SessionDetailView.as_view()),
     path("me", MeView.as_view()),
     path("device/code", DeviceCodeView.as_view()),
     path("device/token", DeviceTokenView.as_view()),

@@ -27,7 +27,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from . import totp
+from . import sessions, totp
 from .models import RecoveryCode, User
 
 SALT = "password-reset"
@@ -56,7 +56,7 @@ def _check_password(user, password: str) -> None:
 
 
 def _end_sessions(user) -> None:
-    Token.objects.filter(user=user).delete()
+    sessions.end_all(user)
 
 
 class ForgotPasswordView(APIView):
@@ -124,8 +124,7 @@ class ChangePasswordView(APIView):
         u.set_password(password)
         u.save(update_fields=["password"])
         _end_sessions(u)
-        token = Token.objects.create(user=u)
-        return Response({"changed": True, "token": token.key})
+        return Response({"changed": True, "token": sessions.issue(request, u)})
 
 
 # ------------------------------------------------------------------ two-factor

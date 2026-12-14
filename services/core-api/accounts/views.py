@@ -1,10 +1,12 @@
 from django.contrib.auth import authenticate
 from rest_framework import generics, permissions, status
 from rest_framework.authtoken.models import Token
+from . import sessions
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from adminpanel import flags
+from .models import LoginSession
 from .security import login_check
 from .serializers import MeSerializer, RegisterSerializer
 
@@ -19,8 +21,8 @@ class RegisterView(generics.CreateAPIView):
         s = self.get_serializer(data=request.data)
         s.is_valid(raise_exception=True)
         user = s.save()
-        token, _ = Token.objects.get_or_create(user=user)
-        return Response({"token": token.key, "user": MeSerializer(user).data}, status=status.HTTP_201_CREATED)
+        raw = sessions.issue(request, user)
+        return Response({"token": raw, "user": MeSerializer(user).data}, status=status.HTTP_201_CREATED)
 
 
 class LoginView(APIView):
@@ -31,13 +33,17 @@ class LoginView(APIView):
         if user is None:
             return Response({"detail": "Invalid credentials."}, status=status.HTTP_400_BAD_REQUEST)
         login_check(user, request.data.get("otp"))  # raises otp_required / otp_invalid when the account uses two-factor
-        token, _ = Token.objects.get_or_create(user=user)
-        return Response({"token": token.key, "user": MeSerializer(user).data})
+        raw = sessions.issue(request, user, notify_new_device=True)
+        return Response({"token": raw, "user": MeSerializer(user).data})
 
 
 class LogoutView(APIView):
     def post(self, request):
-        Token.objects.filter(user=request.user).delete()
+        """Ends this session only; other devices stay signed in."""
+        if isinstance(request.auth, LoginSession):
+            request.auth.delete()
+        else:
+            Token.objects.filter(user=request.user).delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

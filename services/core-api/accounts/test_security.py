@@ -89,7 +89,7 @@ class ResetTests(TestCase):
         self.assertEqual(bad.status_code, 400)
         ok = self.c.post("/api/v1/auth/password/change", {"current": PW, "password": NEW}, format="json")
         self.assertEqual(ok.status_code, 200)
-        self.assertTrue(Token.objects.filter(key=ok.json()["token"], user=self.u).exists())
+        self.assertEqual(APIClient(HTTP_AUTHORIZATION="Token " + ok.json()["token"]).get("/api/v1/auth/me").status_code, 200)
         self.u.refresh_from_db()
         self.assertTrue(self.u.check_password(NEW))
 

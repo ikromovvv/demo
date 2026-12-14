@@ -9,11 +9,11 @@ from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.authtoken.models import Token
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts import sessions
 from accounts.models import Device
 from billing import service as billing
 from matches.models import Appeal, AuditLog, Clip, Demo, Match
@@ -116,7 +116,7 @@ class UserAction(APIView):
                     raise PermissionDenied("Only a superuser can suspend or restore staff accounts.")
                 User.objects.filter(pk=u.pk).update(is_active=(action == "restore"))
                 if action == "suspend":
-                    Token.objects.filter(user=u).delete()
+                    sessions.end_all(u)
                     Device.objects.filter(user=u, revoked_at__isnull=True).update(revoked_at=timezone.now())
             elif action == "grant_pro":
                 try:

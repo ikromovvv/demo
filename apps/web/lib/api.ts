@@ -237,7 +237,7 @@ export const requestClip = (
   });
 
 /* ---------- notifications (spec §5.10) ---------- */
-export type NotifKind = "analysis_done" | "highlight" | "video_ready" | "video_failed" | "team_invite" | "friend_request" | "demo_expiring" | "tournament_start" | "tournament_end" | "appeal_accepted" | "appeal_rejected" | "pro_ended" | "ticket_reply";
+export type NotifKind = "analysis_done" | "highlight" | "video_ready" | "video_failed" | "team_invite" | "friend_request" | "demo_expiring" | "tournament_start" | "tournament_end" | "appeal_accepted" | "appeal_rejected" | "pro_ended" | "ticket_reply" | "new_login";
 export interface Notif { id: number; kind: NotifKind; data: Record<string, string | number>; url: string; read: boolean; created_at: string }
 export const getNotifications = () => call<{ results: Notif[]; unread: number }>("/auth/notifications");
 export const markNotificationsRead = (body: { all: true } | { read: number[] }) =>
@@ -481,3 +481,9 @@ export const closeTicket = (id: number) => jpost<TicketDetail>(`/support/tickets
 export const staffTickets = (status: string, q: string, mine: boolean) => call<{ results: Ticket[]; counts: Record<string, number> }>(`/admin/support?status=${status}&q=${encodeURIComponent(q)}${mine ? "&mine=1" : ""}`);
 export const staffTicket = (id: number) => call<TicketDetail>(`/admin/support/${id}`);
 export const staffTicketAct = (id: number, body: Record<string, unknown>) => jpost<TicketDetail>(`/admin/support/${id}`, body);
+
+// ---- active sessions
+export interface LoginSessionRow { id: number; browser: string; os: string; ip: string | null; created_at: string; last_seen: string | null; current: boolean; legacy: boolean }
+export const getSessions = () => call<{ results: LoginSessionRow[] }>("/auth/sessions");
+export const endSession = (id: number) => call<null>(`/auth/sessions/${id}`, { method: "DELETE" });
+export const endOtherSessions = () => jpost<{ ended: number }>("/auth/sessions/revoke-others", {});

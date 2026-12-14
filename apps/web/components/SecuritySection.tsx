@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { changePassword, setToken, twoFactorDisable, twoFactorEnable, twoFactorSetup, twoFactorStatus, type TwoFactorStatus } from "@/lib/api";
+import { changePassword, endOtherSessions, endSession, getSessions, setToken, type LoginSessionRow, twoFactorDisable, twoFactorEnable, twoFactorSetup, twoFactorStatus, type TwoFactorStatus } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 
 const field = "w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm focus:border-primary focus:outline-none";
@@ -119,6 +119,37 @@ function TwoFactor({ st, reload }: { st: TwoFactorStatus; reload: () => void }) 
   );
 }
 
+function Sessions() {
+  const t = useT();
+  const [rows, setRows] = useState<LoginSessionRow[] | null>(null);
+  const [note, setNote] = useState("");
+  const load = useCallback(() => { getSessions().then((r) => setRows(r.results)).catch(() => setRows([])); }, []);
+  useEffect(load, [load]);
+  const when = (s: string | null) => (s ? new Date(s).toLocaleString() : "—");
+  if (!rows) return null;
+  const others = rows.filter((r) => !r.current).length;
+  return (
+    <div className="border-t border-line pt-4">
+      <h3 className="font-medium">{t("ss.title")}</h3>
+      <p className="mb-3 text-sm text-muted">{t("ss.lead")}</p>
+      <ul className="space-y-2">
+        {rows.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-bg px-3 py-2 text-sm">
+            <div className="min-w-0 flex-1">
+              <p className="font-medium">{r.legacy ? t("ss.legacy") : `${r.browser} · ${r.os}`}{r.current && <span className="ml-2 rounded bg-primary/20 px-1.5 py-0.5 text-xs text-primary">{t("ss.current")}</span>}</p>
+              <p className="text-xs text-muted">{r.ip ? `${r.ip} · ` : ""}{t("ss.since")} {when(r.created_at)}{r.last_seen ? ` · ${t("ss.last")} ${when(r.last_seen)}` : ""}</p>
+            </div>
+            {!r.current && <button className="rounded-lg border border-line px-3 py-1.5 text-xs hover:border-error" onClick={() => { endSession(r.id).then(() => { setNote(""); load(); }).catch(() => {}); }}>{t("ss.end")}</button>}
+          </li>
+        ))}
+      </ul>
+      {others === 0 && <p className="mt-2 text-sm text-muted">{t("ss.none")}</p>}
+      {others > 0 && <button className="mt-3 rounded-lg border border-line px-4 py-2 text-sm hover:border-error" onClick={() => { endOtherSessions().then((r) => { setNote(t("ss.ended", { n: r.ended })); load(); }).catch(() => {}); }}>{t("ss.endOthers")}</button>}
+      {note && <p role="status" className="mt-2 text-sm text-success">{note}</p>}
+    </div>
+  );
+}
+
 export function SecuritySection() {
   const t = useT();
   const [st, setSt] = useState<TwoFactorStatus | null>(null);
@@ -134,6 +165,7 @@ export function SecuritySection() {
         <p className="mb-3 text-sm text-muted">{t("2fa.lead")}</p>
         <TwoFactor st={st} reload={reload} />
       </div>
+      <Sessions />
     </section>
   );
 }
