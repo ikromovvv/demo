@@ -407,3 +407,13 @@ export interface ReviewQueue { threshold: number; appeals: (AppealDto & { user: 
 export const getReviewQueue = () => call<ReviewQueue>("/staff/review");
 export const decideAppeal = (id: number, decision: "accept" | "reject", note: string) => call<AppealDto>(`/staff/appeals/${id}/decide`, json("POST", { decision, note }));
 export const reviewMatch = (id: number, status: "cleared" | "flagged", note: string) => call<{ review_status: string }>(`/staff/matches/${id}/review`, json("POST", { status, note }));
+
+/* ---------- economy ---------- */
+export type BuyType = "pistol" | "eco" | "force" | "full";
+export interface EconSide { players: number; equip: number; bank: number; spent: number; start_money: number; type: BuyType }
+export interface EconomyData {
+  map: string; upsets: number[]; thresholds: { eco_below: number; full_from: number };
+  rounds: { round: number; winner: string; T: EconSide; CT: EconSide }[];
+  record: Record<"T" | "CT", Record<BuyType, { rounds: number; won: number }>>;
+}
+export const getEconomy = (matchId: string | number) => call<EconomyData>(`/matches/${matchId}/economy`);

@@ -5,6 +5,7 @@ from .coach import CareerCoachView, MatchCoachView
 from .analytics import AnalyticsView, HeatmapView, HighlightLibraryView, LeaderboardView, PositionsView, PublicProfileView, UtilityView
 from .faceit_history import AgentDemoView, FaceitImportView, FaceitMatchesView
 from .clips import ClaimView, JobCompleteView, JobDemoView, JobFailView, MatchClipsView, AgentHeartbeatView
+from .economy import EconomyView
 from .review import AppealDecideView, AppealView, IntegrityView, ReviewMatchView, ReviewQueueView
 from .views import DemoUploadView, DemoViewSet, HighlightViewSet, MatchViewSet, MyStatsView
 
@@ -27,6 +28,7 @@ urlpatterns = [
     path("matches/<int:match_id>/utility", UtilityView.as_view()),
     path("matches/<int:match_id>/coach", MatchCoachView.as_view()),
     path("coach", CareerCoachView.as_view()),
+    path("matches/<int:match_id>/economy", EconomyView.as_view()),
     path("matches/<int:match_id>/integrity", IntegrityView.as_view()),
     path("matches/<int:match_id>/appeal", AppealView.as_view()),
     path("staff/review", ReviewQueueView.as_view()),

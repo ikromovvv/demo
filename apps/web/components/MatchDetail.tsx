@@ -12,6 +12,7 @@ import { ActionCards, BestMoments, MatchHero } from "./matchpage";
 import { MatchCoachPanel } from "./CoachPanel";
 import { Replay2D } from "./Replay2D";
 import { IntegrityBanner } from "./IntegrityBanner";
+import { EconomyPanel } from "./EconomyPanel";
 
 export function MatchDetail({ id }: { id: string }) {
   const [m, setM] = useState<MatchView | null>(id === "sample" ? sampleMatch() : null);
@@ -53,6 +54,8 @@ export function MatchDetail({ id }: { id: string }) {
         <h2 id="rounds" className="mb-3 font-semibold">{t("mp.roundsH")}</h2>
         <RoundTimeline match={m} me={me} />
       </section>
+
+      {!m.isSample && <EconomyPanel matchId={m.id} />}
 
       {!m.isSample && <Replay2D matchId={m.id} rounds={m.rounds.map((r) => r.number)} me={hasMe ? me : ""} />}
 

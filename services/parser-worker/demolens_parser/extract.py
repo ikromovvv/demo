@@ -198,6 +198,28 @@ def sample_events(p, rounds: list[Round], samples: dict) -> dict:
 MIN_BLIND_S = 0.5  # shorter than this the victim barely noticed; not counted as a blind
 
 
+def economy_stats(p, rounds: list[Round]) -> list[dict]:
+    """Per round and side, read at freeze-time end (after buying): players, total equipment value, money left in the bank and
+    money spent this round. [{round, T: {players, equip, bank, spent}, CT: {...}}]. Empty when the demo lacks the properties."""
+    starts = [r.start_tick for r in rounds]
+    if not starts:
+        return []
+    df = p.parse_ticks(["current_equip_value", "balance", "cash_spent_this_round", "team_num"], ticks=starts)
+    by_tick: dict[int, list[dict]] = {}
+    for row in _records(df):
+        by_tick.setdefault(int(row["tick"]), []).append(row)
+    out = []
+    for r in rounds:
+        entry = {"round": r.number}
+        for side, roster in ((T, r.t_players), (CT, r.ct_players)):
+            rows = [x for x in by_tick.get(r.start_tick, []) if _sid(x.get("steamid")) in set(roster) and _team(x.get("team_num")) == side]
+            entry[side] = {"players": len(rows), "equip": int(sum(int(x.get("current_equip_value") or 0) for x in rows)),
+                           "bank": int(sum(int(x.get("balance") or 0) for x in rows)),
+                           "spent": int(sum(int(x.get("cash_spent_this_round") or 0) for x in rows))}
+        out.append(entry)
+    return out
+
+
 def utility_stats(p, rounds: list[Round], events: dict) -> dict:
     """Per player utility summary: {steamid: {smokes, flashes, hes, fires, enemies_blinded, enemy_blind_s,
     team_blinded, team_blind_s}}. Throw counts come from the detonation events; blinds from `player_blind`, split into
@@ -383,6 +405,10 @@ def extract(path: str) -> MatchData:
         if positions:
             positions["events"] = sample_events(p, rounds, positions)
             positions["utility"] = utility_stats(p, rounds, positions["events"])
+            try:
+                positions["economy"] = economy_stats(p, rounds)
+            except Exception as exc:  # noqa: BLE001  an extra of an extra
+                warnings.append(f"economy unavailable: {type(exc).__name__}")
     except Exception as exc:  # noqa: BLE001  positions are an extra; a failure must not lose the match
         warnings.append(f"positions unavailable: {type(exc).__name__}")
         positions = {}

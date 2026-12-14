@@ -86,3 +86,15 @@ def test_utility_stats_counts_throws_and_splits_blinds_by_side():
     assert (u["flashes"], u["smokes"]) == (2, 1)
     assert (u["enemies_blinded"], u["enemy_blind_s"]) == (1, 2.5)
     assert (u["team_blinded"], u["team_blind_s"]) == (2, 2.0)
+
+
+def test_economy_reads_each_side_at_freeze_end_and_ignores_other_players():
+    from demolens_parser.extract import economy_stats
+
+    def e(sid, team, equip, bal, spent):
+        return {"tick": 100, "steamid": sid, "team_num": team, "current_equip_value": equip, "balance": bal, "cash_spent_this_round": spent}
+
+    rnd = Round(number=2, start_tick=100, end_tick=200, winner="T", t_players=["1", "2"], ct_players=["3"])
+    rows = [e("1", 2, 3000, 500, 4000), e("2", 2, 1000, 2000, 200), e("3", 3, 700, 4000, 0), e("9", 3, 9999, 9, 9)]  # 9 is not on the roster
+    out = economy_stats(FakeParser(rows), [rnd])
+    assert out == [{"round": 2, "T": {"players": 2, "equip": 4000, "bank": 2500, "spent": 4200}, "CT": {"players": 1, "equip": 700, "bank": 4000, "spent": 0}}]
