@@ -28,7 +28,7 @@ from pathlib import Path
 
 HLAE_DIR = Path(os.environ.get("HLAE_DIR", str(Path.home() / "demolens-tools" / "hlae")))
 WORK_ROOT = Path(os.environ.get("RENDER_WORK_DIR", str(Path.home() / "demolens-tools" / "work")))
-CS2_EXE = Path(r"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe")
+CS2_EXE = Path(os.environ.get("CS2_EXE") or r"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe")
 TICKRATE = 64
 
 SCRIPT = r"""

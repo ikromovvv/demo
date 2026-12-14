@@ -1,0 +1,71 @@
+# GPU render worker: pilot runbook
+
+Goal of the pilot: one Windows machine with an NVIDIA GPU renders POV clips for the site, so users need no PC of their own, and we
+**measure time and cost per clip** before deciding on a pool. Nothing below has been run on a cloud machine yet; the agent code,
+the checks and the statistics are tested, the machine is not.
+
+## What the worker is
+The same `services/render-agent` code, started with `--worker`:
+- polls the API for clip jobs with the **operator token** (it may render any user's queued clip, so the token is a server secret);
+- one job at a time; on Ctrl+C / SIGTERM / Ctrl+Break it finishes the current job, then exits (no half-rendered clip left claimed);
+- no Downloads-folder watcher (that is for a player's own PC);
+- trims the demo cache to `DEMO_CACHE_MAX_GB` (default 30) after each job;
+- writes one line per job to `<work dir>\worker-stats.jsonl`.
+The server already requeues a clip whose claim timed out, retries up to 3 times, refunds credits when it finally fails and records
+a heartbeat for `/api/v1/metrics`.
+
+## Open questions the owner must settle first (not technical)
+1. **Steam account.** CS2 must be installed and Steam signed in on the worker. Use a dedicated Steam account created for this
+   purpose; never share a personal account. Check the Steam Subscriber Agreement and Valve's rules for automated/server-side use
+   of the game client and for publishing recordings (spec risk: legal review of Valve assets and terms). CS2 is launched with
+   `-insecure`, so VAC is off for that session.
+2. **Demo licensing/privacy.** The worker downloads demos of whoever requested a clip. The privacy policy draft must say so.
+3. **Budget.** Decide the monthly ceiling before renting a machine (see "Cost" below).
+
+## Machine
+- Windows with a **real desktop session** and an NVIDIA GPU with NVENC (cloud examples: AWS G4dn/G5, Azure NV-series, GCP with an
+  NVIDIA GPU, or a rented dedicated GPU box). Check current prices; do not assume.
+- CS2 renders through the game window, so it needs a logged-in interactive session. A disconnected RDP session can stop GPU
+  rendering: use auto-logon plus a virtual display or keep the session connected. **This is the biggest unknown of the pilot.**
+- Disk: 60+ GB free (game, demo cache, outputs). Work dir without spaces (e.g. `D:\dl\work`).
+
+## Install
+1. Install Steam, sign in with the dedicated account, install CS2 (free). Install ffmpeg (`winget install Gyan.FFmpeg`) and HLAE
+   (unzip, point its `ffmpeg\ffmpeg.ini` at ffmpeg). Install Python 3.12.
+2. Copy `services/render-agent` to the machine. Create `.env` next to `agent.py` (never commit it):
+   ```
+   API_URL=https://<your api host>/api/v1
+   RENDER_AGENT_TOKEN=<server value of RENDER_AGENT_TOKEN>
+   AGENT_NAME=gpu-1
+   RENDER_WORK_DIR=D:\dl\work
+   HLAE_DIR=D:\dl\hlae
+   CS2_EXE=D:\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe   # only if not in the default place
+   ```
+3. Check the machine: `python agent.py --preflight` prints `[ok]` or `[FAIL]` for GPU, ffmpeg NVENC, CS2, HLAE, work dir, free disk and
+   API reachability, and exits non-zero if anything fails.
+4. Try one job by hand: request a clip on the site, run `python agent.py --worker --once`.
+5. Start at every sign-in: `python agent.py --worker --install-autostart` (per user, no admin rights).
+
+## Network and security
+- The worker only makes outbound HTTPS calls to the API. Open no inbound ports; keep RDP behind a VPN or an allow-list.
+- The operator token can claim any queued clip and download its demo: store it only in that machine's `.env`, rotate it by changing
+  `RENDER_AGENT_TOKEN` on the API and the worker together.
+- The machine runs a game client with VAC off: do not sign in to personal accounts on it and keep it off the internal network.
+
+## Measure (the point of the pilot)
+After a day of real jobs:
+```
+python agent.py --stats --hourly-usd <machine price per hour> --utilisation 0.3
+```
+prints jobs, failures, average / median / 95th percentile seconds per clip, seconds of rendering per second of video, clips per busy
+hour and **USD per clip**. `--utilisation` is the share of each hour the machine really renders: an idle hour is paid for, so the
+true cost per clip is the busy cost divided by utilisation. Run it at 1.0 for the best case and at your expected load for the real one.
+
+Pilot is a success when: preflight is green and survives a reboot and an RDP disconnect; at least 95% of 50 consecutive jobs succeed;
+the median clip finishes in a time users accept; and the cost per clip fits the credit price (`matches/pricing.py`: credits are
+placeholders until this number is known).
+
+## Not built yet
+Several workers at once (the claim endpoint already hands each worker a different job), automatic scaling, a worker-specific token
+per machine, Linux workers (HLAE is Windows only), a packaged installer, alerting when the worker is offline beyond the existing
+`/metrics` heartbeat.

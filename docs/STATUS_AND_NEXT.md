@@ -48,7 +48,7 @@ Downloads, records clips with CS2 + HLAE on the owner's PC.
 ## Next steps
 
 Product, roughly in order:
-1. One-machine GPU Windows pilot running the agent as a server-side render worker (measure time and cost per POV clip).
+1. One-machine GPU Windows pilot running the agent as a server-side render worker (measure time and cost per POV clip). Code and runbook are ready (`docs/GPU_WORKER_RUNBOOK.md`, `agent.py --worker|--preflight|--stats`); the cloud machine and Steam account are the owner's decision.
 2. Verify the unverified items above in a browser; fix what breaks.
 3. Real AI test with a key; compare prompts against a small benchmark set.
 4. Web Push and Telegram notifications, digests, email address verification.

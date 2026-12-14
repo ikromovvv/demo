@@ -12,11 +12,11 @@ NAME = "DemoLensAgent"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
-def command(script: Path, python: str | None = None) -> list[str]:
+def command(script: Path, python: str | None = None, extra: tuple[str, ...] = ()) -> list[str]:
     py = Path(python or sys.executable)
     if sys.platform == "win32" and py.name.lower() == "python.exe" and (py.with_name("pythonw.exe")).exists():
         py = py.with_name("pythonw.exe")  # windowless
-    return [str(py), str(script)]
+    return [str(py), str(script), *extra]
 
 
 def _quote(parts: list[str]) -> str:
@@ -31,8 +31,8 @@ def mac_path(home: Path) -> Path:
     return home / "Library" / "LaunchAgents" / "com.demolens.agent.plist"
 
 
-def install(script: Path, *, platform: str = sys.platform, home: Path | None = None, winreg=None, python: str | None = None) -> str:
-    cmd = command(script, python)
+def install(script: Path, *, platform: str = sys.platform, home: Path | None = None, winreg=None, python: str | None = None, extra: tuple[str, ...] = ()) -> str:
+    cmd = command(script, python, extra)
     home = home or Path.home()
     if platform == "win32":
         winreg = winreg or __import__("winreg")

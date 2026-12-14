@@ -27,12 +27,15 @@ from pathlib import Path
 
 import autostart
 import secure_store
-from record_clip import WORK_ROOT, RenderError, render_clip
+import worker
+from record_clip import CS2_EXE, HLAE_DIR, WORK_ROOT, RenderError, find_ffmpeg, render_clip
 
 HERE = Path(__file__).resolve().parent
 DEMO_CACHE = WORK_ROOT / "demos"
 OUT_DIR = WORK_ROOT / "out"
 POLL_SECONDS = 5
+STATS_FILE = WORK_ROOT / "worker-stats.jsonl"
+DEMO_CACHE_MAX_BYTES = int(float(os.environ.get("DEMO_CACHE_MAX_GB", "30")) * 1024 ** 3)
 
 
 def load_env() -> None:
@@ -250,6 +253,8 @@ def import_downloads(api: Api) -> None:
 
 def run_job(api: Api, job: dict) -> None:
     log(f"job {job['id']}: {job['player_name']} {len(job.get('segments') or [1])} segment(s)")
+    t0 = time.time()
+    tick_s = sum(max(0, e - s) for s, e in (job.get("segments") or [[job["start_tick"], job["end_tick"]]])) / (job.get("tickrate") or 64)
     try:
         demo = api.download_demo(job)
         out = OUT_DIR / f"clip-{job['id']}.mp4"
@@ -257,11 +262,14 @@ def run_job(api: Api, job: dict) -> None:
         seconds = render_clip(demo, job["player_name"], segments, out, tickrate=job.get("tickrate") or 64,
                               options=job.get("options"), kill_ticks=job.get("kill_ticks"), log=log)
         api.complete(job["id"], out, seconds)
+        worker.record(STATS_FILE, job=job["id"], ok=True, wall_s=round(time.time() - t0, 1), video_s=round(seconds, 1), game_s=round(tick_s, 1),
+                      options=job.get("options"))
         out.unlink(missing_ok=True)
         log(f"job {job['id']}: uploaded")
     except (RenderError, OSError, urllib.error.URLError, ValueError) as e:
         detail = str(e) if isinstance(e, RenderError) else "".join(traceback.format_exception_only(e)).strip()
         log(f"job {job['id']} failed: {detail}")
+        worker.record(STATS_FILE, job=job["id"], ok=False, wall_s=round(time.time() - t0, 1), error=detail[:200])
         try:
             log(f"job {job['id']}: now {api.fail(job['id'], detail)}")
         except urllib.error.URLError as e2:
@@ -277,9 +285,14 @@ def main() -> None:
     ap.add_argument("--install-autostart", action="store_true", help="start this agent when you sign in to this computer")
     ap.add_argument("--uninstall-autostart", action="store_true", help="remove that entry")
     ap.add_argument("--status", action="store_true", help="show link, token protection and auto-start state, then exit")
+    ap.add_argument("--worker", action="store_true", help="server mode: no Downloads watcher, finish the current job on stop, trim the demo cache")
+    ap.add_argument("--preflight", action="store_true", help="check this machine can render (GPU, ffmpeg NVENC, CS2, HLAE, disk, API), then exit")
+    ap.add_argument("--stats", action="store_true", help="print time and cost per clip from this machine's job log, then exit")
+    ap.add_argument("--hourly-usd", type=float, default=None, help="with --stats: the machine's price per hour")
+    ap.add_argument("--utilisation", type=float, default=1.0, help="with --stats: share of each hour spent rendering (0-1)")
     args = ap.parse_args()
     if args.install_autostart:
-        print("auto-start installed:", autostart.install(Path(__file__).resolve()))
+        print("auto-start installed:", autostart.install(Path(__file__).resolve(), extra=("--worker",) if args.worker else ()))
         return
     if args.uninstall_autostart:
         print("auto-start removed" if autostart.uninstall() else "auto-start was not installed")
@@ -288,11 +301,33 @@ def main() -> None:
         print(f"version {VERSION}\nlinked: {'yes' if secure_store.load(DEVICE_FILE).get('refresh') else 'no'}\n"
               f"token protection: {secure_store.protection()}\nauto-start: {'on' if autostart.installed() else 'off'}")
         return
+    if args.stats:
+        print(json.dumps(worker.summarize(STATS_FILE, args.hourly_usd, args.utilisation), indent=2))
+        return
+    if args.preflight:
+        base = os.environ.get("API_URL", "http://localhost:8000/api/v1")
+
+        def http_get(url: str) -> int:
+            with urllib.request.urlopen(url, timeout=10) as r:
+                return r.status
+
+        try:
+            ffm = find_ffmpeg()
+        except Exception:  # noqa: BLE001
+            ffm = None
+        checks = worker.preflight(cs2_exe=CS2_EXE, hlae_dir=HLAE_DIR, work_dir=WORK_ROOT, ffmpeg=ffm, api_ready_url=f"{base}/ready", http_get=http_get)
+        for name, ok, detail in checks:
+            print(f"[{'ok' if ok else 'FAIL'}] {name}: {detail}")
+        sys.exit(0 if all(ok for _, ok, _ in checks) else 1)
     api = Api(os.environ.get("API_URL", "http://localhost:8000/api/v1"), os.environ.get("RENDER_AGENT_TOKEN", ""),
               os.environ.get("AGENT_NAME") or os.environ.get("COMPUTERNAME", "agent"))
     log(f"render agent '{api.agent}' polling {api.base} ({'operator token' if api.token else 'linked device'})")
     last_beat = 0.0
-    while True:
+    stop = worker.Stop()
+    if args.worker:
+        stop.install()
+        log("worker mode: Downloads watcher off, stops after the current job on Ctrl+C / SIGTERM")
+    while not stop.flag:
         if time.time() - last_beat > 30:
             try:
                 api.heartbeat("idle")
@@ -304,7 +339,7 @@ def main() -> None:
         except urllib.error.URLError as e:
             log(f"API unreachable: {e}")
             job = None
-        if not job:
+        if not job and not args.worker:
             import_downloads(api)
         if job:
             try:
@@ -312,12 +347,18 @@ def main() -> None:
             except (urllib.error.URLError, OSError):
                 pass
             run_job(api, job)
+            if args.worker:
+                worker.trim_cache(DEMO_CACHE, DEMO_CACHE_MAX_BYTES)
         elif args.once:
             log("no job")
         if args.once:
             return
         if not job:
-            time.sleep(POLL_SECONDS)
+            for _ in range(POLL_SECONDS):  # short sleeps so a stop request is noticed quickly
+                if stop.flag:
+                    break
+                time.sleep(1)
+    log("stopped")
 
 
 if __name__ == "__main__":
