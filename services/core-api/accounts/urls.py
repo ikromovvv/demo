@@ -8,6 +8,7 @@ from .entitlements import EntitlementsView
 from .privacy import DeleteAccountView, ExportView
 from .telegram import TelegramLinkView, TelegramStatusView, TelegramUnlinkView
 from .sessions import RevokeOthersView, SessionDetailView, SessionsView
+from .oauth import CallbackView as OAuthCallbackView, ProvidersView, StartView as OAuthStartView, UnlinkView as OAuthUnlinkView
 from .security import ChangePasswordView, ForgotPasswordView, ResetPasswordView, TwoFactorDisableView, TwoFactorEnableView, TwoFactorSetupView, TwoFactorStatusView
 from .push import PushConfigView, PushSubscribeView, PushUnsubscribeView
 from .emailverify import VerifyConfirmView, VerifyRequestView
@@ -23,6 +24,10 @@ urlpatterns = [
     path("steam/callback", SteamCallbackView.as_view()),
     path("steam/exchange", SteamExchangeView.as_view()),
     path("steam/unlink", SteamUnlinkView.as_view()),
+    path("oauth/providers", ProvidersView.as_view()),
+    path("oauth/<str:provider>/start", OAuthStartView.as_view()),
+    path("oauth/<str:provider>/callback", OAuthCallbackView.as_view()),
+    path("oauth/<str:provider>/unlink", OAuthUnlinkView.as_view()),
     path("faceit/start", FaceitStartView.as_view()),
     path("faceit/callback", FaceitCallbackView.as_view()),
     path("faceit/unlink", FaceitUnlinkView.as_view()),

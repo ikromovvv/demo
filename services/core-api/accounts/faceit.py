@@ -199,7 +199,9 @@ class FaceitCallbackView(APIView):
 class FaceitUnlinkView(APIView):
     def post(self, request):
         user = request.user
-        if not user.has_usable_password() and not user.steam_id:
+        from .oauth import other_ways
+
+        if not other_ways(user, "faceit"):
             return Response({"detail": "FACEIT is your only way to sign in. Link Steam or set a password first."},
                             status=status.HTTP_400_BAD_REQUEST)
         user.faceit_id = None

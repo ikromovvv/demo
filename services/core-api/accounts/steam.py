@@ -218,7 +218,9 @@ class SteamExchangeView(APIView):
 class SteamUnlinkView(APIView):
     def post(self, request):
         user = request.user
-        if not user.has_usable_password() and not user.faceit_id:
+        from .oauth import other_ways
+
+        if not other_ways(user, "steam"):
             return Response({"detail": "Set a password first: Steam is your only way to sign in."}, status=status.HTTP_400_BAD_REQUEST)
         from matches.models import PlayerMatchStat
 

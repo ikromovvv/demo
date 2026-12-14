@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { LegalLinks } from "@/components/Legal";
 import { Logo } from "@/components/Logo";
+import { OAuthSignIn } from "@/components/OAuthButtons";
 import { FaceitButton, SteamButton } from "@/components/SteamButton";
 import { login, register, setToken } from "@/lib/api";
 import { LangSwitch, useT } from "@/lib/i18n";
@@ -52,6 +53,7 @@ export default function LoginPage() {
           <div className="space-y-2">
             <SteamButton onError={setError} />
             <FaceitButton onError={setError} />
+            <OAuthSignIn onError={setError} />
           </div>
           <p className="mt-2 text-center text-xs text-muted">{t("login.steamHint")}</p>
         </div>

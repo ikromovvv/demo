@@ -5,10 +5,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CheckCircle2, LogOut, ShieldCheck } from "lucide-react";
 import { InstallApp } from "@/components/InstallApp";
+import { OAuthButton, useProviders } from "@/components/OAuthButtons";
 import { SecuritySection } from "@/components/SecuritySection";
 import { FaceitButton, SteamButton } from "@/components/SteamButton";
 import { disablePush, enablePush, isPushOn, pushConfig, pushSupported } from "@/lib/push";
-import { API_URL, deleteAccount, downloadMyData, setToken, getEntitlements, type Meter, approveDevice, createApiKey, createWebhook, deleteWebhook, enableWebhook, listWebhooks, testWebhook, listApiKeys, revokeApiKey, updateMe, getMe, getNotifPrefs, requestEmailVerification, telegramLink, telegramStatus, telegramUnlink, getToken, listDevices, logout, providerUnlink, revokeDevice, setNotifPrefs, type DeviceDto, type Me, type NotifKind } from "@/lib/api";
+import { API_URL, deleteAccount, downloadMyData, setToken, getEntitlements, type Meter, approveDevice, createApiKey, createWebhook, deleteWebhook, enableWebhook, listWebhooks, testWebhook, listApiKeys, revokeApiKey, updateMe, getMe, getNotifPrefs, requestEmailVerification, telegramLink, telegramStatus, telegramUnlink, getToken, listDevices, logout, oauthUnlink, providerUnlink, revokeDevice, setNotifPrefs, type DeviceDto, type Me, type NotifKind } from "@/lib/api";
 import { LANGS, useI18n, type Lang } from "@/lib/i18n";
 
 const KINDS: NotifKind[] = ["analysis_done", "highlight", "video_ready", "video_failed", "team_invite", "friend_request", "demo_expiring", "tournament_start", "tournament_end", "appeal_accepted", "appeal_rejected", "pro_ended", "ticket_reply", "new_login"];
@@ -348,6 +349,35 @@ function TelegramConnect() {
   );
 }
 
+function LinkedProviders({ me, setMe, setMsg }: { me: Me | null; setMe: (m: Me) => void; setMsg: (m: string) => void }) {
+  const { t } = useI18n();
+  const configured = useProviders();
+  const linked = me?.oauth ?? {};
+  const shown = (["google", "discord"] as const).filter((p) => configured[p] || linked[p]);
+  if (shown.length === 0) return null;
+  return (
+    <section aria-labelledby="oa" className="card p-5">
+      <h2 id="oa" className="font-semibold">{t("oa.title")}</h2>
+      <p className="mt-1 text-sm text-muted">{t("oa.text")}</p>
+      <ul className="mt-4 space-y-3">
+        {shown.map((p) => (
+          <li key={p} className="flex flex-wrap items-center gap-3">
+            {linked[p] !== undefined ? (
+              <>
+                <span className="inline-flex items-center gap-2 rounded-xl bg-success/10 px-3 py-2 text-sm text-success ring-1 ring-success/30">
+                  <CheckCircle2 size={16} aria-hidden="true" /> {p === "google" ? "Google" : "Discord"} · <span className="font-semibold">{linked[p] || t("set.linked")}</span>
+                </span>
+                <button onClick={() => oauthUnlink(p).then(setMe).catch((e: Error) => setMsg(e.message))} className="ml-auto rounded-lg border border-line px-3 py-1.5 text-sm hover:border-error hover:text-error">{t("set.unlink")}</button>
+              </>
+            ) : (
+              <div className="w-full max-w-xs"><OAuthButton provider={p} link next="/settings" onError={setMsg} /></div>
+            )}
+          </li>))}
+      </ul>
+    </section>
+  );
+}
+
 function InstallSection() {
   const { t } = useI18n();
   return (
@@ -538,6 +568,8 @@ export default function SettingsPage() {
           </div>
         )}
       </section>
+
+      <LinkedProviders me={me} setMe={setMe} setMsg={setMsg} />
 
       {msg && <p role="alert" className="text-sm text-error">{msg}</p>}
 

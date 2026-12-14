@@ -27,7 +27,11 @@ class RegisterSerializer(serializers.ModelSerializer):
 
 class MeSerializer(serializers.ModelSerializer):
     has_password = serializers.SerializerMethodField()
+    oauth = serializers.SerializerMethodField()  # linked Google/Discord accounts: {provider: display name}
     admin_scopes = serializers.SerializerMethodField()  # the effective admin-panel areas (superuser: all)
+
+    def get_oauth(self, obj):
+        return {i.provider: i.display for i in obj.oauth_identities.all()}
 
     def get_admin_scopes(self, obj):
         from adminpanel.perms import scopes_of
@@ -38,7 +42,7 @@ class MeSerializer(serializers.ModelSerializer):
         fields = [
             "id", "username", "email", "role", "steam_id", "show_steam_id", "language", "timezone",
             "profile_visibility", "match_visibility", "highlight_visibility", "stats_visibility",
-            "ai_training_opt_in", "email_notifications", "weekly_digest", "totp_enabled", "email_verified", "is_staff", "admin_scopes", "has_password", "faceit_id", "faceit_nickname", "credits",
+            "ai_training_opt_in", "email_notifications", "weekly_digest", "totp_enabled", "email_verified", "is_staff", "admin_scopes", "oauth", "has_password", "faceit_id", "faceit_nickname", "credits",
         ]
         read_only_fields = ["id", "role", "steam_id", "email", "faceit_id", "faceit_nickname", "credits", "email_verified", "is_staff", "totp_enabled"]
 

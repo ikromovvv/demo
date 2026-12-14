@@ -254,3 +254,18 @@ class KnownDevice(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["user", "fingerprint"], name="one_known_device")]
+
+
+class OAuthIdentity(models.Model):
+    """A Google or Discord account linked to a DemoLens account (accounts/oauth.py). Steam and FACEIT keep their own columns."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="oauth_identities")
+    provider = models.CharField(max_length=12)
+    subject = models.CharField(max_length=64)  # the provider's stable account id
+    display = models.CharField(max_length=64, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["provider", "subject"], name="one_identity_per_provider_account"),
+            models.UniqueConstraint(fields=["user", "provider"], name="one_identity_per_provider_per_user"),
+        ]

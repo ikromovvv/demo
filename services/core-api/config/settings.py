@@ -155,6 +155,15 @@ FACEIT_API_KEY = os.environ.get("FACEIT_API_KEY", "")
 # Must match the client's Redirect URI exactly. FACEIT requires https (local: https://localhost:3000/...).
 FACEIT_REDIRECT_URI = os.environ.get("FACEIT_REDIRECT_URI", "")
 
+# Google and Discord sign-in (OAuth apps from console.cloud.google.com / discord.com/developers). Redirect URI, on the web app's origin:
+# {web origin}/api/v1/auth/oauth/google/callback and .../discord/callback (see accounts/oauth.py).
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
+GOOGLE_REDIRECT_URI = os.environ.get("GOOGLE_REDIRECT_URI", "")
+DISCORD_CLIENT_ID = os.environ.get("DISCORD_CLIENT_ID", "")
+DISCORD_CLIENT_SECRET = os.environ.get("DISCORD_CLIENT_SECRET", "")
+DISCORD_REDIRECT_URI = os.environ.get("DISCORD_REDIRECT_URI", "")
+
 # Shared secret render agents send as "Authorization: Agent <token>". Empty disables the agent API.
 RENDER_AGENT_TOKEN = os.environ.get("RENDER_AGENT_TOKEN", "")
 METRICS_TOKEN = os.environ.get("METRICS_TOKEN", "")  # Prometheus scrape token; the endpoint is closed while unset

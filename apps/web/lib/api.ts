@@ -61,6 +61,7 @@ export interface Me {
   email_verified?: boolean;
   is_staff?: boolean;
   admin_scopes?: string[];
+  oauth?: Record<string, string>;
   role: string;
   steam_id: string | null;
   faceit_id: string | null;
@@ -487,3 +488,12 @@ export interface LoginSessionRow { id: number; browser: string; os: string; ip: 
 export const getSessions = () => call<{ results: LoginSessionRow[] }>("/auth/sessions");
 export const endSession = (id: number) => call<null>(`/auth/sessions/${id}`, { method: "DELETE" });
 export const endOtherSessions = () => jpost<{ ended: number }>("/auth/sessions/revoke-others", {});
+
+// ---- Google / Discord sign-in
+export type OAuthProvider = "google" | "discord";
+export const oauthProviders = () => call<Record<string, boolean>>("/auth/oauth/providers");
+export async function oauthSignIn(provider: OAuthProvider, next: string) {
+  const { url } = await jpost<{ url: string }>(`/auth/oauth/${provider}/start`, { next });
+  window.location.assign(url);
+}
+export const oauthUnlink = (provider: OAuthProvider) => jpost<Me>(`/auth/oauth/${provider}/unlink`, {});
