@@ -7,6 +7,7 @@ from .webhooks import WebhookDeliveriesView, WebhookDetailView, WebhooksView, We
 from .entitlements import EntitlementsView
 from .privacy import DeleteAccountView, ExportView
 from .telegram import TelegramLinkView, TelegramStatusView, TelegramUnlinkView
+from .security import ChangePasswordView, ForgotPasswordView, ResetPasswordView, TwoFactorDisableView, TwoFactorEnableView, TwoFactorSetupView, TwoFactorStatusView
 from .push import PushConfigView, PushSubscribeView, PushUnsubscribeView
 from .emailverify import VerifyConfirmView, VerifyRequestView
 from .friends import FriendAnswerView, FriendDetailView, FriendRequestView, FriendsView
@@ -27,6 +28,13 @@ urlpatterns = [
     path("exchange", SteamExchangeView.as_view()),  # one-time login code -> token (Steam and FACEIT)
     path("register", RegisterView.as_view()),
     path("login", LoginView.as_view()),
+    path("password/forgot", ForgotPasswordView.as_view()),
+    path("password/reset", ResetPasswordView.as_view()),
+    path("password/change", ChangePasswordView.as_view()),
+    path("2fa/status", TwoFactorStatusView.as_view()),
+    path("2fa/setup", TwoFactorSetupView.as_view()),
+    path("2fa/enable", TwoFactorEnableView.as_view()),
+    path("2fa/disable", TwoFactorDisableView.as_view()),
     path("logout", LogoutView.as_view()),
     path("me", MeView.as_view()),
     path("device/code", DeviceCodeView.as_view()),

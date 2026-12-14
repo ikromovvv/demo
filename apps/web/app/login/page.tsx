@@ -16,6 +16,7 @@ export default function LoginPage() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [needOtp, setNeedOtp] = useState(false);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -26,10 +27,13 @@ export default function LoginPage() {
     try {
       const u = String(f.get("username"));
       const p = String(f.get("password"));
-      const r = mode === "login" ? await login(u, p) : await register(u, String(f.get("email")), p);
+      const otp = String(f.get("otp") ?? "").trim();
+      const r = mode === "login" ? await login(u, p, otp || undefined) : await register(u, String(f.get("email")), p);
       setToken(r.token);
       router.push("/matches");
     } catch (err) {
+      const code = (err as Error & { code?: string }).code;
+      if (code === "otp_required") { setNeedOtp(true); setError(null); return; }
       setError((err as Error).message === "Failed to fetch" ? t("err.api") : (err as Error).message);
     } finally {
       setBusy(false);
@@ -76,11 +80,19 @@ export default function LoginPage() {
               </p>
             )}
           </div>
+          {mode === "login" && needOtp && (
+            <div>
+              <label htmlFor="otp" className="mb-1 block text-sm text-muted">{t("2fa.loginCode")}</label>
+              <input id="otp" name="otp" required autoFocus inputMode="numeric" autoComplete="one-time-code" className={field} />
+              <p className="mt-1.5 text-xs text-muted">{t("2fa.loginHint")}</p>
+            </div>
+          )}
           {error && <p role="alert" className="text-sm text-error">{error}</p>}
           <button disabled={busy} className="btn-primary w-full rounded-xl py-2.5 text-sm font-semibold text-white disabled:opacity-60">
             {busy ? t("login.wait") : mode === "login" ? t("login.submit") : t("login.create")}
           </button>
         </form>
+        {mode === "login" && <Link href="/forgot-password" className="mt-4 block text-sm text-muted hover:text-ink">{t("pw.forgotLink")}</Link>}
         <button onClick={() => setMode(mode === "login" ? "register" : "login")} className="mt-4 text-sm text-primary hover:underline">
           {mode === "login" ? t("login.toRegister") : t("login.toLogin")}
         </button>

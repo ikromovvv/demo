@@ -29,12 +29,23 @@ export async function call<T>(path: string, init: RequestInit = {}): Promise<T> 
   return body as T;
 }
 
-export const login = (username: string, password: string) =>
+export const login = (username: string, password: string, otp?: string) =>
   call<{ token: string }>("/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, ...(otp ? { otp } : {}) }),
   });
+
+const jpost = <T,>(path: string, body: unknown) =>
+  call<T>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export const forgotPassword = (email: string) => jpost<{ sent: true }>("/auth/password/forgot", { email });
+export const resetPassword = (token: string, password: string) => jpost<{ reset: true }>("/auth/password/reset", { token, password });
+export const changePassword = (current: string, password: string) => jpost<{ token: string }>("/auth/password/change", { current, password });
+export interface TwoFactorStatus { enabled: boolean; recovery_left: number; has_password: boolean }
+export const twoFactorStatus = () => call<TwoFactorStatus>("/auth/2fa/status");
+export const twoFactorSetup = () => jpost<{ secret: string; uri: string }>("/auth/2fa/setup", {});
+export const twoFactorEnable = (code: string) => jpost<{ recovery_codes: string[] }>("/auth/2fa/enable", { code });
+export const twoFactorDisable = (password: string, code: string) => jpost<{ enabled: false }>("/auth/2fa/disable", { password, code });
 
 export const register = (username: string, email: string, password: string) =>
   call<{ token: string }>("/auth/register", {

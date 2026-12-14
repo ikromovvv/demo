@@ -112,7 +112,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 20,
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.UserRateThrottle", "rest_framework.throttling.AnonRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"user": "600/hour", "anon": "60/hour", "upload": "30/day", "device_code": "30/hour", "device_approve": "20/hour", "ai": "30/hour", "apikey": "1000/hour", "account": "10/hour", "promo": "10/hour"},
+    "DEFAULT_THROTTLE_RATES": {"user": "600/hour", "anon": "60/hour", "upload": "30/day", "device_code": "30/hour", "device_approve": "20/hour", "ai": "30/hour", "apikey": "1000/hour", "account": "10/hour", "promo": "10/hour", "reset": "10/hour"},
 }
 
 # Email notifications (opt-in per user). Dev default prints to the console; set EMAIL_HOST (+ credentials) in the environment to send.

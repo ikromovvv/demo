@@ -13,6 +13,9 @@ class User(AbstractUser):
     # Email channel: opt-in, off by default (spec §5.10)
     email_notifications = models.BooleanField(default=False)
     telegram_chat_id = models.BigIntegerField(null=True, blank=True, unique=True)  # set by the bot's /start <code>; accounts/telegram.py
+    totp_secret = models.TextField(blank=True, default="")  # encrypted (accounts/totp.py); active only when totp_enabled
+    totp_enabled = models.BooleanField(default=False)
+    totp_last_step = models.BigIntegerField(default=0)  # newest accepted time step: a code cannot be replayed
     weekly_digest = models.BooleanField(default=False)  # opt-in Monday summary email; accounts/digest.py
     last_digest_at = models.DateTimeField(null=True, blank=True)
     email_verified = models.BooleanField(default=False)  # the owner proved they control `email` (accounts/emailverify.py)
@@ -222,3 +225,10 @@ class TelegramLinkCode(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="telegram_codes")
     code = models.CharField(max_length=40, unique=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class RecoveryCode(models.Model):
+    """One-time codes for when the authenticator phone is lost. Only the SHA-256 is stored."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="recovery_codes")
+    code_hash = models.CharField(max_length=64, db_index=True)
+    used_at = models.DateTimeField(null=True, blank=True)

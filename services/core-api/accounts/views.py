@@ -4,6 +4,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .security import login_check
 from .serializers import MeSerializer, RegisterSerializer
 
 
@@ -26,6 +27,7 @@ class LoginView(APIView):
         user = authenticate(username=request.data.get("username"), password=request.data.get("password"))
         if user is None:
             return Response({"detail": "Invalid credentials."}, status=status.HTTP_400_BAD_REQUEST)
+        login_check(user, request.data.get("otp"))  # raises otp_required / otp_invalid when the account uses two-factor
         token, _ = Token.objects.get_or_create(user=user)
         return Response({"token": token.key, "user": MeSerializer(user).data})
 
