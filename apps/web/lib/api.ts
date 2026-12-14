@@ -60,6 +60,7 @@ export interface Me {
   email: string | null;
   email_verified?: boolean;
   is_staff?: boolean;
+  admin_scopes?: string[];
   role: string;
   steam_id: string | null;
   faceit_id: string | null;
@@ -441,3 +442,29 @@ export const getBilling = () => call<BillingState>("/billing");
 export const redeemPromo = (code: string) => call<BillingState>("/billing/promo", json("POST", { code }));
 export const cancelPro = () => call<BillingState>("/billing/cancel", { method: "POST" });
 export const resumePro = () => call<BillingState>("/billing/resume", { method: "POST" });
+
+// ---- admin panel (staff only; each area needs its own scope)
+export interface AdminUser { id: number; username: string; email: string; role: string; is_active: boolean; is_staff: boolean; date_joined: string; last_login: string | null; credits: number; steam_id: string | null; faceit: string | null; totp: boolean }
+export interface AdminAudit { id: number; at: string; actor: string | null; action: string; match: number | null; target_user: string | null; detail: Record<string, unknown> }
+export interface AdminUserDetail extends AdminUser { admin_scopes: string[]; subscription_end: string | null; matches: number; devices: number; audit: AdminAudit[] }
+export interface AdminOverview {
+  users: { total: number; new_7d: number; pro: number; suspended: number }; matches: { total: number; held_or_flagged: number };
+  demos: { by_status: Record<string, number>; failed_24h: number; stuck_parsing: number }; clips: { by_status: Record<string, number>; failed_24h: number };
+  storage: { demo_files: number; demo_bytes: number; clip_files: number; clip_bytes: number }; render_agent_last_seen: number | null; open_appeals: number;
+}
+export interface AdminProcessing {
+  demos: { id: number; name: string; status: string; error: string; attempts: number; source: string; size_bytes: number; created_at: string; has_file: boolean }[];
+  clips: { id: number; match: number; kind: string; status: string; attempts: number; agent: string; error: string; created_at: string; claimed_at: string | null }[];
+  agents: { id: number; name: string; user: string; version: string; os: string; last_seen: string | null; health: Record<string, unknown> }[];
+  render_agent_last_seen: number | null;
+}
+export const adminOverview = () => call<AdminOverview>("/admin/overview");
+export const adminUsers = (q: string, suspended: boolean) => call<{ results: AdminUser[] }>(`/admin/users?q=${encodeURIComponent(q)}${suspended ? "&suspended=1" : ""}`);
+export const adminUser = (id: number) => call<AdminUserDetail>(`/admin/users/${id}`);
+export const adminUserAction = (id: number, body: Record<string, unknown>) => jpost<AdminUser>(`/admin/users/${id}/action`, body);
+export const adminProcessing = () => call<AdminProcessing>("/admin/processing");
+export const adminReprocess = (id: number, reason: string) => jpost<{ id: number }>(`/admin/demos/${id}/reprocess`, { reason });
+export const adminAudit = (action: string, actor: string) => call<{ results: AdminAudit[] }>(`/admin/audit?action=${encodeURIComponent(action)}&actor=${encodeURIComponent(actor)}`);
+export const adminFlags = () => call<{ flags: { key: string; description: string; enabled: boolean }[] }>("/admin/flags");
+export const adminSetFlag = (key: string, enabled: boolean, reason: string) =>
+  call<{ key: string }>("/admin/flags", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, enabled, reason }) });

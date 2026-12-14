@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from adminpanel import flags
 from .models import Demo, DemoUpload, Highlight, Match, PlayerMatchStat
 from .serializers import DemoSerializer, HighlightSerializer, MatchDetailSerializer, MatchListSerializer
 from .tasks import process_demo
@@ -35,6 +36,8 @@ class DemoUploadView(APIView):
     throttle_scope = "upload"
 
     def post(self, request):
+        if not flags.is_on("uploads"):
+            return Response({"detail": "Uploads are paused right now. Try again later.", "code": "uploads_paused"}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         f = request.FILES.get("file")
         if f is None:
             raise ValidationError({"file": "Attach a .dem file."})

@@ -15,6 +15,7 @@ class User(AbstractUser):
     telegram_chat_id = models.BigIntegerField(null=True, blank=True, unique=True)  # set by the bot's /start <code>; accounts/telegram.py
     totp_secret = models.TextField(blank=True, default="")  # encrypted (accounts/totp.py); active only when totp_enabled
     totp_enabled = models.BooleanField(default=False)
+    admin_scopes = models.JSONField(default=list, blank=True)  # staff only: which admin-panel areas this person may use (adminpanel/perms.py)
     totp_last_step = models.BigIntegerField(default=0)  # newest accepted time step: a code cannot be replayed
     weekly_digest = models.BooleanField(default=False)  # opt-in Monday summary email; accounts/digest.py
     last_digest_at = models.DateTimeField(null=True, blank=True)

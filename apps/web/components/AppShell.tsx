@@ -19,7 +19,7 @@ export const SECTIONS: { href: string; label: Key; icon: typeof Swords }[] = [
   { href: "/leaderboard", label: "nav.leaderboard", icon: Trophy },
 ];
 
-function NavList({ onNavigate, staff }: { onNavigate?: () => void; staff?: boolean }) {
+function NavList({ onNavigate, staff, admin }: { onNavigate?: () => void; staff?: boolean; admin?: boolean }) {
   const path = usePathname();
   const t = useT();
   const item = (href: string, label: Key, Icon: typeof Swords) => {
@@ -44,7 +44,7 @@ function NavList({ onNavigate, staff }: { onNavigate?: () => void; staff?: boole
   };
   return (
     <div className="flex h-full flex-col">
-      <ul className="space-y-1">{SECTIONS.map((s) => item(s.href, s.label, s.icon))}{staff && item("/review", "nav.review", ShieldCheck)}</ul>
+      <ul className="space-y-1">{SECTIONS.map((s) => item(s.href, s.label, s.icon))}{staff && item("/review", "nav.review", ShieldCheck)}{admin && item("/admin", "nav.admin", Settings)}</ul>
       <div className="mt-auto space-y-3 pt-6">
         <ul>{item("/settings", "nav.settings", Settings)}</ul>
         <Link
@@ -94,7 +94,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Logo href="/" />
         </div>
         <nav aria-label="App" className="flex-1">
-          <NavList staff={!!me?.is_staff} />
+          <NavList staff={!!me?.is_staff} admin={!!me?.admin_scopes?.length} />
         </nav>
       </aside>
 
@@ -106,7 +106,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Logo />
               <button aria-label={t("shell.closeMenu")} onClick={() => setOpen(false)} className="rounded-lg p-2 hover:bg-elevated"><X size={18} /></button>
             </div>
-            <NavList staff={!!me?.is_staff} onNavigate={() => setOpen(false)} />
+            <NavList staff={!!me?.is_staff} admin={!!me?.admin_scopes?.length} onNavigate={() => setOpen(false)} />
           </nav>
         </div>
       )}

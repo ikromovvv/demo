@@ -4,6 +4,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from adminpanel import flags
 from .security import login_check
 from .serializers import MeSerializer, RegisterSerializer
 
@@ -13,6 +14,8 @@ class RegisterView(generics.CreateAPIView):
     serializer_class = RegisterSerializer
 
     def create(self, request, *args, **kwargs):
+        if not flags.is_on("registration"):
+            return Response({"detail": "New sign-ups are paused right now.", "code": "registration_paused"}, status=status.HTTP_403_FORBIDDEN)
         s = self.get_serializer(data=request.data)
         s.is_valid(raise_exception=True)
         user = s.save()

@@ -27,13 +27,18 @@ class RegisterSerializer(serializers.ModelSerializer):
 
 class MeSerializer(serializers.ModelSerializer):
     has_password = serializers.SerializerMethodField()
+    admin_scopes = serializers.SerializerMethodField()  # the effective admin-panel areas (superuser: all)
+
+    def get_admin_scopes(self, obj):
+        from adminpanel.perms import scopes_of
+        return scopes_of(obj)
 
     class Meta:
         model = User
         fields = [
             "id", "username", "email", "role", "steam_id", "show_steam_id", "language", "timezone",
             "profile_visibility", "match_visibility", "highlight_visibility", "stats_visibility",
-            "ai_training_opt_in", "email_notifications", "weekly_digest", "totp_enabled", "email_verified", "is_staff", "has_password", "faceit_id", "faceit_nickname", "credits",
+            "ai_training_opt_in", "email_notifications", "weekly_digest", "totp_enabled", "email_verified", "is_staff", "admin_scopes", "has_password", "faceit_id", "faceit_nickname", "credits",
         ]
         read_only_fields = ["id", "role", "steam_id", "email", "faceit_id", "faceit_nickname", "credits", "email_verified", "is_staff", "totp_enabled"]
 

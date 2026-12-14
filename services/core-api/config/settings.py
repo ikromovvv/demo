@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "aigw",
     "tournaments",
     "billing",
+    "adminpanel",
 ]
 
 MIDDLEWARE = [
