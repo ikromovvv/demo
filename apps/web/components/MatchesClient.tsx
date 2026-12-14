@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronRight, Clapperboard, FileUp, Loader2, LogIn, XCircle } from "lucide-react";
-import { getDemo, getToken, listDemos, listFaceitMatches, listMatches, type FaceitMatchDto, uploadDemo, type DemoDto, type MatchListDto } from "@/lib/api";
+import { getDemo, getToken, importFaceitMatch, listDemos, listFaceitMatches, listMatches, type FaceitMatchDto, uploadDemo, type DemoDto, type MatchListDto } from "@/lib/api";
 import { mapLabel } from "@/lib/data";
 import { useT, type T } from "@/lib/i18n";
 import { fmtDuration } from "@/lib/moments";
@@ -54,6 +54,25 @@ function MatchRow({ c }: { c: CardData }) {
   const won = c.pending ? c.pending.won : c.meTeam && left && right ? (left.score === right.score ? null : left.score > right.score) : null;
   const score = c.pending ? c.pending.score : left && right ? [left.score, right.score] : null;
   const time = c.date ? new Date(c.date) : null;
+  const [fetching, setFetching] = useState(false);
+  const [hint, setHint] = useState("");
+  const importing = fetching || c.pending?.state === "importing";
+  // One button: the server fetches the demo itself. Until FACEIT grants this server the Downloads API, fall back to opening the
+  // match room (the PC agent then imports the file from Downloads) and point at the drop zone above for a manual upload.
+  const download = () => {
+    if (!c.pending) return;
+    const id = c.pending.id;
+    setHint("");
+    setFetching(true);
+    importFaceitMatch(id)
+      .catch((e: Error & { code?: string }) => {
+        if (e.code === "downloads_scope") {
+          window.open(`https://www.faceit.com/en/cs2/room/${id}`, "_blank", "noopener,noreferrer");
+          setHint(t("ml.fallbackHint"));
+        } else setHint(e.message);
+      })
+      .finally(() => setFetching(false));
+  };
   return (
     <Wrap c={c} className={`group relative grid grid-cols-[minmax(0,1.6fr)_130px_110px_110px_90px_150px] items-center gap-3 overflow-hidden border-b border-line px-4 py-3 transition-colors last:border-0 max-md:grid-cols-[minmax(0,1fr)_auto] ${c.pending ? "" : "hover:bg-elevated/60"}`}>
       <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${won === null ? "bg-line" : won ? "bg-success" : "bg-error"}`} />
@@ -69,6 +88,7 @@ function MatchRow({ c }: { c: CardData }) {
           </p>
           <p className="flex items-center gap-2 text-xs text-muted">
             {c.pending?.state === "failed" && <span className="max-w-[28rem] truncate text-error" title={c.pending.error}>{c.pending.error}</span>}
+            {hint && <span role="status" className="max-w-[28rem] text-warning">{hint}</span>}
             {c.pending && <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-bold text-warning">{t("ml.noDemo")}</span>}
             {c.source && <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${c.source === "faceit" ? "bg-primary/15 text-primary" : "bg-elevated"}`}>{c.source === "faceit" ? "FACEIT" : t("ml.other")}</span>}
             {time ? `${fmtDay(time)} · ${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}` : fmtDuration(c.duration, t)}
@@ -95,10 +115,11 @@ function MatchRow({ c }: { c: CardData }) {
         {c.clips > 0 && <span className="inline-flex items-center gap-1 rounded-full bg-error/10 px-2 py-0.5 text-xs font-bold text-error ring-1 ring-error/40"><Clapperboard size={12} aria-hidden="true" /> {c.clips}</span>}
       </p>
       {c.pending ? (
-        <a href={`https://www.faceit.com/en/cs2/room/${c.pending.id}`} target="_blank" rel="noopener noreferrer" title={t("ml.agentHint")}
-          className="whitespace-nowrap rounded-full bg-elevated px-3 py-1 text-center text-xs font-semibold ring-1 ring-line hover:ring-primary max-md:hidden">
-          {t("ml.uploadIt")} ↗
-        </a>
+        <button type="button" onClick={download} disabled={importing} title={t("ml.agentHint")}
+          className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60">
+          {importing && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}
+          {importing ? t("ml.importing") : c.pending.state === "failed" ? t("ml.retry") : t("ml.download")}
+        </button>
       ) : (
         <ChevronRight size={16} className="text-muted transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
       )}
