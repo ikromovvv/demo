@@ -47,6 +47,7 @@ export interface Me {
   id: number;
   username: string;
   email: string | null;
+  email_verified?: boolean;
   role: string;
   steam_id: string | null;
   faceit_id: string | null;
@@ -386,3 +387,6 @@ export const startTournament = (id: number) => call<TournamentDetail>(`/tourname
 export const cancelTournament = (id: number) => call<TournamentDetail>(`/tournaments/${id}/cancel`, { method: "POST" });
 export const reportResult = (id: number, fixtureId: number, winner: number) =>
   call<TournamentDetail>(`/tournaments/${id}/fixtures/${fixtureId}/result`, json("POST", { winner }));
+
+export const requestEmailVerification = () => call<{ verified: boolean; sent?: boolean }>("/auth/email/verify-request", { method: "POST" });
+export const confirmEmail = (token: string) => call<{ verified: boolean }>("/auth/email/verify", json("POST", { token }));

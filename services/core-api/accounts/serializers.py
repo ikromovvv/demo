@@ -33,9 +33,14 @@ class MeSerializer(serializers.ModelSerializer):
         fields = [
             "id", "username", "email", "role", "steam_id", "show_steam_id", "language", "timezone",
             "profile_visibility", "match_visibility", "highlight_visibility", "stats_visibility",
-            "ai_training_opt_in", "email_notifications", "has_password", "faceit_id", "faceit_nickname", "credits",
+            "ai_training_opt_in", "email_notifications", "email_verified", "has_password", "faceit_id", "faceit_nickname", "credits",
         ]
-        read_only_fields = ["id", "role", "steam_id", "email", "faceit_id", "faceit_nickname", "credits"]
+        read_only_fields = ["id", "role", "steam_id", "email", "faceit_id", "faceit_nickname", "credits", "email_verified"]
+
+    def validate_email_notifications(self, v):
+        if v and not (self.instance and self.instance.email_verified):
+            raise serializers.ValidationError("Verify your email address first.")
+        return v
 
     def get_has_password(self, obj):
         return obj.has_usable_password()

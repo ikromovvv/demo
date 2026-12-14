@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CheckCircle2, LogOut, ShieldCheck } from "lucide-react";
 import { FaceitButton, SteamButton } from "@/components/SteamButton";
-import { API_URL, deleteAccount, downloadMyData, setToken, getEntitlements, type Meter, approveDevice, createApiKey, createWebhook, deleteWebhook, enableWebhook, listWebhooks, testWebhook, listApiKeys, revokeApiKey, updateMe, getMe, getNotifPrefs, getToken, listDevices, logout, providerUnlink, revokeDevice, setNotifPrefs, type DeviceDto, type Me, type NotifKind } from "@/lib/api";
+import { API_URL, deleteAccount, downloadMyData, setToken, getEntitlements, type Meter, approveDevice, createApiKey, createWebhook, deleteWebhook, enableWebhook, listWebhooks, testWebhook, listApiKeys, revokeApiKey, updateMe, getMe, getNotifPrefs, requestEmailVerification, getToken, listDevices, logout, providerUnlink, revokeDevice, setNotifPrefs, type DeviceDto, type Me, type NotifKind } from "@/lib/api";
 import { LANGS, useI18n, type Lang } from "@/lib/i18n";
 
 const KINDS: NotifKind[] = ["analysis_done", "highlight", "video_ready", "video_failed", "team_invite", "friend_request", "demo_expiring", "tournament_start", "tournament_end"];
@@ -284,7 +284,9 @@ function Devices() {
 function NotificationPrefs() {
   const { t } = useI18n();
   const [mailOn, setMailOn] = useState<boolean | null>(null);
-  useEffect(() => { getMe().then((m) => setMailOn(!!m.email_notifications)).catch(() => {}); }, []);
+  const [mail, setMail] = useState<{ has: boolean; verified: boolean }>({ has: false, verified: false });
+  const [mailMsg, setMailMsg] = useState("");
+  useEffect(() => { getMe().then((m) => { setMailOn(!!m.email_notifications); setMail({ has: !!m.email, verified: !!m.email_verified }); }).catch(() => {}); }, []);
   const [kinds, setKinds] = useState<Record<NotifKind, boolean> | null>(null);
   useEffect(() => { getNotifPrefs().then((r) => setKinds(r.kinds)).catch(() => {}); }, []);
   if (!kinds) return null;
@@ -293,10 +295,22 @@ function NotificationPrefs() {
       <h2 id="ntf" className="font-semibold">{t("notif.title")}</h2>
       {mailOn !== null && (
         <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-xl border border-line p-3 text-sm">
-          <input type="checkbox" checked={mailOn} className="mt-0.5 h-4 w-4 accent-primary"
+          <input type="checkbox" checked={mailOn} disabled={!mail.verified} className="mt-0.5 h-4 w-4 accent-primary"
             onChange={(e) => { const on = e.target.checked; setMailOn(on); updateMe({ email_notifications: on }).catch(() => setMailOn(!on)); }} />
           <span>{t("notif.email")}<span className="block text-xs text-muted">{t("notif.emailHelp")}</span></span>
         </label>
+      )}
+      {mailOn !== null && !mail.verified && (
+        <div className="mt-2 text-sm">
+          {!mail.has ? <p className="text-muted">{t("ve.noEmail")}</p> : (
+            <>
+              <p className="text-muted">{t("ve.need")}</p>
+              <button type="button" onClick={() => { setMailMsg(""); requestEmailVerification().then(() => setMailMsg(t("ve.sent"))).catch((e: Error) => setMailMsg(e.message)); }}
+                className="mt-2 rounded-lg border border-line px-3 py-1.5 text-xs font-semibold hover:border-primary">{t("ve.send")}</button>
+              {mailMsg && <p role="status" className="mt-1 text-xs text-muted">{mailMsg}</p>}
+            </>
+          )}
+        </div>
       )}
       <ul className="mt-3 space-y-2">
         {KINDS.map((k) => (

@@ -62,7 +62,7 @@ def render(user, kind: str, data: dict, url: str) -> tuple[str, str] | None:
 
 def send_for(user, n) -> bool:
     """Email this notification if the user opted in and has an address. Returns whether a message was sent."""
-    if not user.email_notifications or not user.email or not user.is_active:
+    if not user.email_notifications or not user.email or not user.email_verified or not user.is_active:
         return False
     key = f"email-rate:{user.pk}"
     sent = cache.get(key, 0)

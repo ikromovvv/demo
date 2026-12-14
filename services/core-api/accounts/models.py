@@ -12,6 +12,7 @@ class User(AbstractUser):
     notify_off = models.JSONField(default=list, blank=True)
     # Email channel: opt-in, off by default (spec §5.10)
     email_notifications = models.BooleanField(default=False)
+    email_verified = models.BooleanField(default=False)  # the owner proved they control `email` (accounts/emailverify.py)
 
     class Role(models.TextChoices):
         USER = "user", "User"
