@@ -225,7 +225,7 @@ export const requestClip = (
   });
 
 /* ---------- notifications (spec §5.10) ---------- */
-export type NotifKind = "analysis_done" | "highlight" | "video_ready" | "video_failed" | "team_invite" | "friend_request" | "demo_expiring" | "tournament_start" | "tournament_end" | "appeal_accepted" | "appeal_rejected";
+export type NotifKind = "analysis_done" | "highlight" | "video_ready" | "video_failed" | "team_invite" | "friend_request" | "demo_expiring" | "tournament_start" | "tournament_end" | "appeal_accepted" | "appeal_rejected" | "pro_ended";
 export interface Notif { id: number; kind: NotifKind; data: Record<string, string | number>; url: string; read: boolean; created_at: string }
 export const getNotifications = () => call<{ results: Notif[]; unread: number }>("/auth/notifications");
 export const markNotificationsRead = (body: { all: true } | { read: number[] }) =>
@@ -418,3 +418,15 @@ export interface EconomyData {
   record: Record<"T" | "CT", Record<BuyType, { rounds: number; won: number }>>;
 }
 export const getEconomy = (matchId: string | number) => call<EconomyData>(`/matches/${matchId}/economy`);
+
+/* ---------- billing / Pro ---------- */
+export interface PlanLimits { api_keys: number; webhooks: number; ai_budget_x: number; storage_bytes: number }
+export interface BillingState {
+  plan: "free" | "pro"; provider: string | null; plans: { free: PlanLimits; pro: PlanLimits };
+  subscription: { active: boolean; period_end: string; source: string; cancel_at_period_end: boolean } | null;
+  history: { id: number; kind: string; days: number; amount_minor: number; currency: string; note: string; created_at: string }[];
+}
+export const getBilling = () => call<BillingState>("/billing");
+export const redeemPromo = (code: string) => call<BillingState>("/billing/promo", json("POST", { code }));
+export const cancelPro = () => call<BillingState>("/billing/cancel", { method: "POST" });
+export const resumePro = () => call<BillingState>("/billing/resume", { method: "POST" });

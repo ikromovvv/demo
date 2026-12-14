@@ -9,7 +9,7 @@ import { disablePush, enablePush, isPushOn, pushConfig, pushSupported } from "@/
 import { API_URL, deleteAccount, downloadMyData, setToken, getEntitlements, type Meter, approveDevice, createApiKey, createWebhook, deleteWebhook, enableWebhook, listWebhooks, testWebhook, listApiKeys, revokeApiKey, updateMe, getMe, getNotifPrefs, requestEmailVerification, telegramLink, telegramStatus, telegramUnlink, getToken, listDevices, logout, providerUnlink, revokeDevice, setNotifPrefs, type DeviceDto, type Me, type NotifKind } from "@/lib/api";
 import { LANGS, useI18n, type Lang } from "@/lib/i18n";
 
-const KINDS: NotifKind[] = ["analysis_done", "highlight", "video_ready", "video_failed", "team_invite", "friend_request", "demo_expiring", "tournament_start", "tournament_end", "appeal_accepted", "appeal_rejected"];
+const KINDS: NotifKind[] = ["analysis_done", "highlight", "video_ready", "video_failed", "team_invite", "friend_request", "demo_expiring", "tournament_start", "tournament_end", "appeal_accepted", "appeal_rejected", "pro_ended"];
 
 const PRIVACY = [
   ["profile_visibility", "priv.profile"], ["stats_visibility", "priv.stats"],

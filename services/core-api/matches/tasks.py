@@ -140,6 +140,13 @@ def save_result(demo: Demo, result: dict) -> Match:
     return match
 
 
+@shared_task(name="matches.tasks.expire_pro")
+def expire_pro() -> int:
+    from billing.service import expire_due
+
+    return expire_due()
+
+
 @shared_task(name="matches.tasks.send_weekly_digests")
 def send_weekly_digests() -> int:
     from accounts.digest import send_due
