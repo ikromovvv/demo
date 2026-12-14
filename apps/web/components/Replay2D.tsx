@@ -28,7 +28,7 @@ function projector(b: [number, number, number, number]) {
   return (x: number, y: number): [number, number] => [ox + (x - x0) * k, SIZE - (oy + (y - y0) * k)];
 }
 
-type Pt = [number, number, number, number];
+type Pt = number[]; // x, y, yaw, hp (+ z, unused in 2D)
 function at(arr: (Pt | null)[], i: number, f: number): Pt | null {
   const a = arr[i], b = arr[i + 1];
   if (a && b) return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2], f < 0.5 ? a[3] : b[3]];

@@ -98,3 +98,11 @@ def test_economy_reads_each_side_at_freeze_end_and_ignores_other_players():
     rows = [e("1", 2, 3000, 500, 4000), e("2", 2, 1000, 2000, 200), e("3", 3, 700, 4000, 0), e("9", 3, 9999, 9, 9)]  # 9 is not on the roster
     out = economy_stats(FakeParser(rows), [rnd])
     assert out == [{"round": 2, "T": {"players": 2, "equip": 4000, "bank": 2500, "spent": 4200}, "CT": {"players": 1, "equip": 700, "bank": 4000, "spent": 0}}]
+
+
+def test_height_is_kept_as_a_fifth_value_when_the_source_has_it():
+    rnd = Round(number=1, start_tick=100, end_tick=100, winner="T", t_players=["1"], ct_players=["2"])
+    rows = [{**row(100, "1", 1, 2), "Z": -163.6}, {**row(100, "2", 3, 4), "Z": float("nan")}]
+    out = sample_positions(FakeParser(rows), [rnd], {"1", "2"})["rounds"]["1"]["p"]
+    assert out["1"] == [[1, 2, 10, 100, -164]]
+    assert out["2"] == [[3, 4, 10, 100]]  # a NaN height is left out, not invented

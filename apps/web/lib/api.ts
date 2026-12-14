@@ -338,7 +338,7 @@ export const answerInvite = (id: number, accept: boolean) => call<unknown>("/aut
 export interface RoundPositions {
   step: number; tickrate: number; map: string; round: number; winner: string; bounds: [number, number, number, number] | null;
   t_players: string[]; ct_players: string[]; names: Record<string, string>; t: number[]; start_tick: number;
-  p: Record<string, ([number, number, number, number] | null)[]>; // x, y, yaw, hp
+  p: Record<string, (number[] | null)[]>; // x, y, yaw, hp, z (z only for matches analysed after height was recorded)
   kills: { tick: number; attacker: string | null; victim: string; weapon: string; headshot: boolean }[];
   events: ReplayEvent[];
 }

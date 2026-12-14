@@ -110,18 +110,22 @@ POSITION_STEP = 32  # ticks between samples: 0.5 s at 64 tick, enough for a smoo
 def sample_positions(p, rounds: list[Round], valid: set[str]) -> dict:
     """Player positions for a 2D replay and heatmaps, one sample every POSITION_STEP ticks of each live round.
 
-    {"step": 32, "rounds": {"<n>": {"t": [tick, ...], "p": {steamid: [[x, y, yaw, hp] | None, ...]}}}}
+    {"step": 32, "rounds": {"<n>": {"t": [tick, ...], "p": {steamid: [[x, y, yaw, hp, z?] | None, ...]}}}}
     x/y are world units, rounded to integers; None = the player had no sample at that tick. Dead players keep hp 0 and
     their last position. The map image/calibration is not stored: the viewer fits the data's own bounds."""
     ticks = sorted({t for r in rounds for t in range(r.start_tick, r.end_tick + 1, POSITION_STEP)})
     if not ticks:
         return {}
-    df = p.parse_ticks(["X", "Y", "yaw", "health"], ticks=ticks)
+    df = p.parse_ticks(["X", "Y", "Z", "yaw", "health"], ticks=ticks)
+    zs = df["Z"] if "Z" in df else [None] * len(df)  # height, for the 3D view; a source without it just stays 2D
     by_tick: dict[int, dict[str, list]] = {}
-    for tick, sid, x, y, yaw, hp in zip(df["tick"], df["steamid"], df["X"], df["Y"], df["yaw"], df["health"]):
+    for tick, sid, x, y, z, yaw, hp in zip(df["tick"], df["steamid"], df["X"], df["Y"], zs, df["yaw"], df["health"]):
         s = _sid(sid)
         if s in valid and x == x and y == y:  # NaN check
-            by_tick.setdefault(int(tick), {})[s] = [round(float(x)), round(float(y)), round(float(yaw)) if yaw == yaw else 0, int(hp) if hp == hp else 0]
+            sample = [round(float(x)), round(float(y)), round(float(yaw)) if yaw == yaw else 0, int(hp) if hp == hp else 0]
+            if z is not None and z == z:
+                sample.append(round(float(z)))
+            by_tick.setdefault(int(tick), {})[s] = sample
     out: dict[str, dict] = {}
     for r in rounds:
         ts = [t for t in range(r.start_tick, r.end_tick + 1, POSITION_STEP)]

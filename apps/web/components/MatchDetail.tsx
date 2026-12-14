@@ -13,6 +13,7 @@ import { MatchCoachPanel } from "./CoachPanel";
 import { Replay2D } from "./Replay2D";
 import { IntegrityBanner } from "./IntegrityBanner";
 import { EconomyPanel } from "./EconomyPanel";
+import { Replay3DLauncher } from "./Replay3D";
 
 export function MatchDetail({ id }: { id: string }) {
   const [m, setM] = useState<MatchView | null>(id === "sample" ? sampleMatch() : null);
@@ -56,6 +57,8 @@ export function MatchDetail({ id }: { id: string }) {
       </section>
 
       {!m.isSample && <EconomyPanel matchId={m.id} />}
+
+      {!m.isSample && <Replay3DLauncher matchId={m.id} rounds={m.rounds.map((r) => r.number)} me={hasMe ? me : ""} />}
 
       {!m.isSample && <Replay2D matchId={m.id} rounds={m.rounds.map((r) => r.number)} me={hasMe ? me : ""} />}
 
