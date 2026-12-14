@@ -123,6 +123,10 @@ EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "1") == "1"
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "DemoLens <no-reply@localhost>")
 
+# Hourly caps on server-side FACEIT demo downloads (per user, whole server); promised in the FACEIT Downloads access request.
+FACEIT_IMPORTS_PER_HOUR_USER = int(os.environ.get("FACEIT_IMPORTS_PER_HOUR_USER", "20"))
+FACEIT_IMPORTS_PER_HOUR_TOTAL = int(os.environ.get("FACEIT_IMPORTS_PER_HOUR_TOTAL", "300"))
+
 # Raw-demo retention in days; 0 = off (spec §7.4 leaves the period to cost/legal review). See matches/retention.py.
 DEMO_RETENTION_DAYS = int(os.environ.get("DEMO_RETENTION_DAYS", "0"))
 

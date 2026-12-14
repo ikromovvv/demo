@@ -233,6 +233,18 @@ class AgentDemoView(AgentView):
         return Response({"demo_id": demo.id, "status": demo.status, "users": len(users)}, status=status.HTTP_201_CREATED)
 
 
+def _take_import_slot(user_id: int) -> bool:
+    """Hourly caps on server-side FACEIT downloads: per user and for the whole server (FACEIT_IMPORTS_PER_HOUR_USER / _TOTAL)."""
+    for key, limit in ((f"faceit-imports:u{user_id}", settings.FACEIT_IMPORTS_PER_HOUR_USER), ("faceit-imports:all", settings.FACEIT_IMPORTS_PER_HOUR_TOTAL)):
+        cache.add(key, 0, 3600)
+        try:
+            if cache.incr(key) > limit:
+                return False
+        except ValueError:  # key expired between add and incr
+            cache.set(key, 1, 3600)
+    return True
+
+
 class FaceitImportView(APIView):
     """POST → download the match's demo from FACEIT in the background and analyze it."""
 
@@ -245,6 +257,11 @@ class FaceitImportView(APIView):
         key = _state_key(u.id, faceit_match_id)
         if cache.get(key) == "importing":
             return Response({"state": "importing"}, status=status.HTTP_202_ACCEPTED)
+        if DemoUpload.objects.filter(user=u, demo__original_name=f"{faceit_match_id}.dem").exists():
+            return Response({"state": "done"})  # never download the same match twice
+        if not _take_import_slot(u.id):
+            return Response({"detail": "Too many imports right now. Try again later.", "code": "import_rate_limit"},
+                            status=status.HTTP_429_TOO_MANY_REQUESTS)
         try:
             url = _demo_url(u, faceit_match_id)
         except ValidationError:
