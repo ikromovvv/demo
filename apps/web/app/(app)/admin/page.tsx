@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   adminAudit, adminFlags, adminOverview, adminProcessing, adminReprocess, adminSetFlag, adminUser, adminUserAction, adminUsers, getMe,
-  type AdminAudit, type AdminOverview, type AdminProcessing, type AdminUser, type AdminUserDetail,
+  staffTicket, staffTicketAct, staffTickets,
+  type AdminAudit, type AdminOverview, type AdminProcessing, type AdminUser, type AdminUserDetail, type Ticket, type TicketDetail,
 } from "@/lib/api";
 import { useT, type Key } from "@/lib/i18n";
 
-const ALL_SCOPES = ["overview", "users", "processing", "audit", "flags"] as const;
-const TAB_LABEL: Record<string, Key> = { overview: "ad.overview", users: "ad.users", processing: "ad.processing", audit: "ad.audit", flags: "ad.flags" };
+const ALL_SCOPES = ["overview", "users", "processing", "audit", "flags", "support"] as const;
+const TAB_LABEL: Record<string, Key> = { overview: "ad.overview", users: "ad.users", processing: "ad.processing", audit: "ad.audit", flags: "ad.flags", support: "ad.support" };
 const field = "rounded-lg border border-line bg-surface px-3 py-1.5 text-sm";
 const btn = "rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50";
 const mb = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${(n / 1e6).toFixed(1)} MB`);
@@ -219,6 +220,68 @@ function Flags() {
   );
 }
 
+function SupportDesk() {
+  const t = useT();
+  const [status, setStatus] = useState("active");
+  const [q, setQ] = useState("");
+  const [mine, setMine] = useState(false);
+  const [rows, setRows] = useState<Ticket[]>([]);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [open, setOpen] = useState<TicketDetail | null>(null);
+  const [body, setBody] = useState("");
+  const [internal, setInternal] = useState(false);
+  const [err, setErr] = useState("");
+  const load = useCallback(() => { staffTickets(status, q, mine).then((r) => { setRows(r.results); setCounts(r.counts); }).catch(() => {}); }, [status, q, mine]);
+  useEffect(() => { const h = setTimeout(load, 250); return () => clearTimeout(h); }, [load]);
+  const act = (b: Record<string, unknown>) => { if (!open) return; setErr(""); staffTicketAct(open.id, b).then((d) => { setOpen(d); setBody(""); load(); }).catch((e: Error) => setErr(e.message)); };
+  if (open) {
+    return (
+      <div className="space-y-3">
+        <button onClick={() => { setOpen(null); load(); }} className="text-sm text-primary hover:underline">← {t("ad.back")}</button>
+        <div className="card p-4">
+          <h2 className="text-lg font-bold">#{open.id} {open.subject}</h2>
+          <p className="text-sm text-muted">{open.user} · {open.category} · {open.status}{open.assignee ? ` · → ${open.assignee}` : ""}{open.match ? ` · match #${open.match}` : ""}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button className={btn} onClick={() => act({ assign: "me" })}>{t("ad.assignMe")}</button>
+            {open.status === "closed" ? <button className={btn} onClick={() => act({ status: "open" })}>{t("ad.reopenT")}</button> : <button className={btn} onClick={() => act({ status: "closed" })}>{t("ad.closeT")}</button>}
+          </div>
+        </div>
+        <ul className="space-y-2">{open.messages.map((m) => (
+          <li key={m.id} className={`card p-3 text-sm ${m.internal ? "border-warning/50" : m.from_staff ? "border-primary/40" : ""}`}>
+            <p className="text-xs text-muted">{m.author ?? "—"}{m.from_staff ? " (staff)" : ""}{m.internal ? " · internal" : ""} · {when(m.at)}</p>
+            <p className="whitespace-pre-wrap break-words">{m.body}</p>
+          </li>))}</ul>
+        <div className="card space-y-2 p-4">
+          <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={4000} aria-label={t("sp.reply")} className={`${field} w-full`} />
+          <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} />{t("ad.internal")}</label>
+          {err && <p role="alert" className="text-sm text-error">{err}</p>}
+          <button disabled={!body.trim()} className={btn} onClick={() => act({ body, internal })}>{t("ad.sendReply")}</button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {["active", "open", "answered", "closed"].map((s) => (
+          <button key={s} aria-pressed={status === s} onClick={() => setStatus(s)} className={`rounded-lg px-3 py-1.5 text-sm ${status === s ? "bg-primary font-semibold text-white" : "border border-line text-muted"}`}>
+            {s === "active" ? t("ad.active") : t(`sp.${s}` as Key)}{s !== "active" && counts[s] ? ` (${counts[s]})` : ""}
+          </button>))}
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("ad.search")} aria-label={t("ad.search")} className={`${field} min-w-0 flex-1`} />
+        <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />{t("ad.mine")}</label>
+      </div>
+      <div className="card divide-y divide-line">
+        {rows.length === 0 && <p className="p-4 text-sm text-muted">{t("ad.none")}</p>}
+        {rows.map((r) => (
+          <button key={r.id} onClick={() => staffTicket(r.id).then(setOpen).catch(() => {})} className="block w-full p-3 text-left hover:bg-elevated">
+            <span className="font-semibold">#{r.id} {r.subject}</span>
+            <span className="block text-xs text-muted">{r.user} · {r.category} · <span className={r.status === "open" ? "text-error" : ""}>{r.status}</span>{r.assignee ? ` · → ${r.assignee}` : ""} · {when(r.updated_at)}</span>
+          </button>))}
+      </div>
+    </div>
+  );
+}
+
 export default function AdminPage() {
   const t = useT();
   const [scopes, setScopes] = useState<string[] | null>(null);
@@ -242,6 +305,7 @@ export default function AdminPage() {
       {tab === "processing" && <Processing />}
       {tab === "audit" && <Audit />}
       {tab === "flags" && <Flags />}
+      {tab === "support" && <SupportDesk />}
     </div>
   );
 }

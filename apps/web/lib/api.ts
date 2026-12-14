@@ -237,7 +237,7 @@ export const requestClip = (
   });
 
 /* ---------- notifications (spec §5.10) ---------- */
-export type NotifKind = "analysis_done" | "highlight" | "video_ready" | "video_failed" | "team_invite" | "friend_request" | "demo_expiring" | "tournament_start" | "tournament_end" | "appeal_accepted" | "appeal_rejected" | "pro_ended";
+export type NotifKind = "analysis_done" | "highlight" | "video_ready" | "video_failed" | "team_invite" | "friend_request" | "demo_expiring" | "tournament_start" | "tournament_end" | "appeal_accepted" | "appeal_rejected" | "pro_ended" | "ticket_reply";
 export interface Notif { id: number; kind: NotifKind; data: Record<string, string | number>; url: string; read: boolean; created_at: string }
 export const getNotifications = () => call<{ results: Notif[]; unread: number }>("/auth/notifications");
 export const markNotificationsRead = (body: { all: true } | { read: number[] }) =>
@@ -468,3 +468,16 @@ export const adminAudit = (action: string, actor: string) => call<{ results: Adm
 export const adminFlags = () => call<{ flags: { key: string; description: string; enabled: boolean }[] }>("/admin/flags");
 export const adminSetFlag = (key: string, enabled: boolean, reason: string) =>
   call<{ key: string }>("/admin/flags", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, enabled, reason }) });
+
+// ---- support tickets
+export interface TicketMsg { id: number; from_staff: boolean; body: string; at: string; internal?: boolean; author?: string | null }
+export interface Ticket { id: number; subject: string; category: string; status: "open" | "answered" | "closed"; match: number | null; created_at: string; updated_at: string; user?: string; user_id?: number; assignee?: string | null }
+export interface TicketDetail extends Ticket { messages: TicketMsg[] }
+export const myTickets = () => call<{ results: Ticket[]; categories: { value: string; label: string }[] }>("/support/tickets");
+export const createTicket = (subject: string, category: string, body: string, match?: number) => jpost<TicketDetail>("/support/tickets", { subject, category, body, ...(match ? { match } : {}) });
+export const myTicket = (id: number) => call<TicketDetail>(`/support/tickets/${id}`);
+export const replyTicket = (id: number, body: string) => jpost<TicketDetail>(`/support/tickets/${id}`, { body });
+export const closeTicket = (id: number) => jpost<TicketDetail>(`/support/tickets/${id}`, { close: true });
+export const staffTickets = (status: string, q: string, mine: boolean) => call<{ results: Ticket[]; counts: Record<string, number> }>(`/admin/support?status=${status}&q=${encodeURIComponent(q)}${mine ? "&mine=1" : ""}`);
+export const staffTicket = (id: number) => call<TicketDetail>(`/admin/support/${id}`);
+export const staffTicketAct = (id: number, body: Record<string, unknown>) => jpost<TicketDetail>(`/admin/support/${id}`, body);

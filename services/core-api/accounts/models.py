@@ -77,7 +77,7 @@ class TeamMembership(models.Model):
         constraints = [models.UniqueConstraint(fields=["team", "user"], name="uniq_team_member")]
 
 
-NOTIFICATION_KINDS = ("analysis_done", "highlight", "video_ready", "video_failed", "team_invite", "friend_request", "demo_expiring", "tournament_start", "tournament_end", "appeal_accepted", "appeal_rejected", "pro_ended")
+NOTIFICATION_KINDS = ("analysis_done", "highlight", "video_ready", "video_failed", "team_invite", "friend_request", "demo_expiring", "tournament_start", "tournament_end", "appeal_accepted", "appeal_rejected", "pro_ended", "ticket_reply")
 KEEP_PER_USER = 200
 
 

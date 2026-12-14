@@ -10,6 +10,7 @@ SCOPES = {
     "processing": "Demo processing and render queue; reprocess failed demos",
     "audit": "Read the audit log",
     "flags": "Switch feature flags",
+    "support": "Answer and manage support tickets",
 }
 
 

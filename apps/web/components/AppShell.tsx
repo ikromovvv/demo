@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  BarChart3, Clapperboard, Crown, LayoutDashboard, Menu, Search, Settings, ShieldCheck, Swords, Trophy, X,
+  BarChart3, Clapperboard, Crown, LayoutDashboard, LifeBuoy, Menu, Search, Settings, ShieldCheck, Swords, Trophy, X,
 } from "lucide-react";
 import { getMe, getToken, type Me } from "@/lib/api";
 import { LangSwitch, useT, type Key } from "@/lib/i18n";
@@ -46,7 +46,7 @@ function NavList({ onNavigate, staff, admin }: { onNavigate?: () => void; staff?
     <div className="flex h-full flex-col">
       <ul className="space-y-1">{SECTIONS.map((s) => item(s.href, s.label, s.icon))}{staff && item("/review", "nav.review", ShieldCheck)}{admin && item("/admin", "nav.admin", Settings)}</ul>
       <div className="mt-auto space-y-3 pt-6">
-        <ul>{item("/settings", "nav.settings", Settings)}</ul>
+        <ul className="space-y-1">{item("/support", "nav.support", LifeBuoy)}{item("/settings", "nav.settings", Settings)}</ul>
         <Link
           href="/pro"
           onClick={onNavigate}

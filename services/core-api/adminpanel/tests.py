@@ -33,7 +33,7 @@ class AdminPanelTests(TestCase):
         return self.c
 
     def test_scopes(self):
-        self.assertEqual(len(scopes_of(self.root)), 5)
+        self.assertEqual(len(scopes_of(self.root)), 6)
         self.assertEqual(scopes_of(self.ops), ["overview", "processing"])
         self.assertEqual(scopes_of(self.user), [])
         self.assertEqual(scopes_of(mk("plainstaff", is_staff=True)), [])
