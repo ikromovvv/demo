@@ -1,21 +1,73 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adr, apiBase, board, byDay, insecureRemote, mapLabel, projector, radar, sampleAt, takeaways, score, show, trend } from "./logic.ts";
+import { Api, ApiError, type Demo } from "./api.ts";
+import { demoState, waitForDemo } from "./demoStatus.ts";
+import { adr, board, byDay, mapLabel, projector, radar, sampleAt, serverAddress, takeaways, score, show, trend } from "./logic.ts";
 
 const teams = [{ name: "A", players: ["1", "2"], score: 13 }, { name: "B", players: ["3"], score: 8 }];
 
 test("server address is normalised", () => {
-  assert.equal(apiBase("192.168.1.5:8000"), "http://192.168.1.5:8000/api/v1");
-  assert.equal(apiBase(" https://demo.example/api/v1/ "), "https://demo.example/api/v1");
-  assert.equal(apiBase("HTTPS://demo.example/"), "https://demo.example/api/v1");
-  for (const bad of ["", "ftp://x", "http://a b", "http://user@evil.com", "http://x?y=1"]) assert.equal(apiBase(bad), null, bad);
+  assert.equal(serverAddress("192.168.1.5:8000", true).base, "http://192.168.1.5:8000/api/v1");
+  assert.equal(serverAddress("192.168.1.5:8000", false).base, "https://192.168.1.5:8000/api/v1");
+  assert.equal(serverAddress(" https://demo.example/api/v1/ ").base, "https://demo.example/api/v1");
+  assert.equal(serverAddress("HTTPS://demo.example/").base, "https://demo.example/api/v1");
+  for (const bad of ["", "ftp://x", "http://a b", "http://user@evil.com", "http://x?y=1", "http://x#fragment",
+    "http://localhost\\@evil.com", "http://10.0.0.256", "http://127.1", "http://0x7f000001", "http://127.0.0.01",
+    "https://example.com:65536", "https://-example.com", "https://example..com", "https://[::1"])
+    assert.equal(serverAddress(bad, true).error, "badServer", bad);
 });
 
-test("plain http is only quiet on the local network", () => {
-  for (const ok of ["http://localhost:8000", "http://192.168.0.9", "http://10.1.2.3", "http://172.20.0.1", "https://demo.example"])
-    assert.equal(insecureRemote(ok), false, ok);
-  for (const bad of ["http://demo.example", "http://172.32.0.1", "http://192.168.evil.com", "http://8.8.8.8"])
-    assert.equal(insecureRemote(bad), true, bad);
+test("plain HTTP requires a development build and an explicitly local server", () => {
+  for (const local of ["http://localhost:8000", "http://127.0.0.1", "http://[::1]", "http://192.168.0.9", "http://10.1.2.3", "http://172.20.0.1"]) {
+    assert.ok(serverAddress(local, true).base, local);
+    assert.equal(serverAddress(local, false).error, "httpsRequired", local);
+  }
+  for (const remote of ["http://demo.example", "http://demo.local", "http://172.32.0.1", "http://192.168.evil.com", "http://8.8.8.8"])
+    assert.equal(serverAddress(remote, true).error, "httpsRequired", remote);
+});
+
+test("API rejects release HTTP before sending a password or token and allows HTTPS sign-in", async (t) => {
+  const fetchCall = t.mock.method(globalThis, "fetch", async () => Response.json({ token: "issued" }));
+  const http = "http://192.168.1.5:8000/api/v1";
+  assert.throws(() => new Api(http).login("demo", "secret"), { code: "httpsRequired" });
+  assert.throws(() => new Api(http, "stored-token").me(), { code: "httpsRequired" });
+  assert.equal(fetchCall.mock.callCount(), 0);
+  assert.deepEqual(await new Api("https://demo.example").login("demo", "secret"), { token: "issued" });
+  const [url, request] = fetchCall.mock.calls[0].arguments;
+  assert.equal(url, "https://demo.example/api/v1/auth/login");
+  assert.equal(request.redirect, "error");
+});
+
+const demo = (status: string): Demo => ({ id: 1, original_name: "test.dem", status, error: "", match_id: null });
+
+test("upload status distinguishes terminal and in-progress outcomes", async () => {
+  const final = ["analyzed", "ready", "failed", "unavailable", "needs_attention"];
+  for (const status of final) {
+    const initial = demo(status);
+    assert.equal(await waitForDemo(initial, async () => assert.fail("terminal state polled"), () => {}), initial);
+  }
+  assert.equal(new Set(final.map((status) => demoState(demo(status)).key)).size, final.length);
+  const live = ["waiting", "downloaded", "parsing", "rendering", "ready"].map(demo);
+  const seen: string[] = [];
+  const latest = await waitForDemo(live.shift()!, async () => live.shift()!, (d) => seen.push(d.status), 1_000, 0);
+  assert.deepEqual(seen, ["waiting", "downloaded", "parsing", "rendering"]);
+  assert.equal(latest?.status, "ready");
+  assert.throws(() => demoState(demo("unknown")), /Invalid demo status/);
+});
+
+test("upload polling stops at its deadline even if the server never responds", async () => {
+  let signal: AbortSignal | undefined;
+  const result = await waitForDemo(demo("waiting"), (_id, requestSignal) => {
+    signal = requestSignal;
+    return new Promise(() => {});
+  }, () => {}, 30, 0);
+  assert.equal(result, null);
+  assert.equal(signal?.aborted, true);
+});
+
+test("upload polling reports an HTTP error independently from a failed demo", async () => {
+  const error = new ApiError("Unavailable", 503);
+  await assert.rejects(waitForDemo(demo("parsing"), async () => { throw error; }, () => {}, 1_000, 0), error);
 });
 
 test("score is read from my side", () => {

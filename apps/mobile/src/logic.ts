@@ -3,22 +3,33 @@
 export interface Team { name: string; players: string[]; score: number }
 export interface Row { steamid: string; name: string; kills: number; deaths: number; assists: number; damage: number; rounds: number; rating?: number | null }
 
-/** "http://192.168.1.5:8000" or ".../api/v1/" -> ".../api/v1". Returns null when it is not a usable address. */
-export function apiBase(input: string): string | null {
-  let s = input.trim().replace(/\/+$/, "");
-  if (!s) return null;
-  if (!/^[a-z]+:\/\//i.test(s)) s = `http://${s}`;
-  const m = /^(https?):\/\/([^/\s?#@]+)(\/[^\s?#]*)?$/i.exec(s);
-  if (!m) return null;
-  return `${m[1].toLowerCase()}://${m[2]}${m[3] && m[3] !== "/" ? m[3] : "/api/v1"}`;
+function localHost(host: string): boolean {
+  if (host === "localhost" || host === "[::1]") return true;
+  if (!/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)) return false;
+  const [a, b] = host.split(".").map(Number);
+  return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
 }
 
-/** True for plain http to something that is not on the local network: the password would cross the internet unencrypted. */
-export function insecureRemote(base: string): boolean {
-  const m = /^http:\/\/(\[[^\]]*\]|[^:/]+)/i.exec(base);
-  if (!m) return false;
-  const h = m[1].toLowerCase();
-  return !(h === "localhost" || h === "[::1]" || h.endsWith(".local") || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d/.test(h));
+type ServerAddress = { base: string; error?: never } | { base?: never; error: "badServer" | "httpsRequired" };
+
+export function serverAddress(input: string, development = typeof __DEV__ !== "undefined" && __DEV__): ServerAddress {
+  const value = input.trim();
+  const match = /^(?:(https?):\/\/)?(\[[\da-f:.]+\]|[a-z\d.-]+)(:\d+)?(\/[^\s?#\\]*)?$/i.exec(value);
+  if (!match) return { error: "badServer" };
+  const [, scheme, host, port = "", path = ""] = match;
+  if (!host.startsWith("[") && (host.length > 253 || host.split(".").some((label) => !/^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label)))) {
+    return { error: "badServer" };
+  }
+  try {
+    const local = localHost(host.toLowerCase());
+    const protocol = scheme?.toLowerCase() ?? (development && local ? "http" : "https");
+    const url = new URL(`${protocol}://${host}${port}${path}`);
+    if (url.port === "0" || (!host.startsWith("[") && url.hostname !== host.toLowerCase())) return { error: "badServer" };
+    if (url.protocol === "http:" && (!development || !local || !localHost(url.hostname))) return { error: "httpsRequired" };
+    return { base: `${url.origin}${url.pathname.replace(/\/+$/, "") || "/api/v1"}` };
+  } catch {
+    return { error: "badServer" };
+  }
 }
 
 /** Score from the player's side first; `won` is null for a draw or when we do not know which team is theirs. */

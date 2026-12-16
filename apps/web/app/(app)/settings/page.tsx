@@ -140,6 +140,7 @@ function ApiKeys() {
   const load = () => listApiKeys().then(setD).catch(() => {});
   useEffect(() => { load(); }, []);
   if (!d) return null;
+  const apiBase = new URL(API_URL, window.location.origin).href;
   const create = (e: React.FormEvent) => {
     e.preventDefault(); setErr("");
     createApiKey(name.trim(), picked).then((k) => { setSecret(k.secret); setName(""); load(); }).catch((x) => setErr(x.message));
@@ -185,7 +186,7 @@ function ApiKeys() {
           ))}
         </ul>
       )}
-      <p className="mt-3 text-xs text-muted">{t("ak.usage")} <code>curl -H "Authorization: Bearer dl_…" {API_URL}/dev/stats</code> <a className="text-primary hover:underline" href={`${API_URL}/dev/openapi.json`} target="_blank" rel="noreferrer">OpenAPI</a> · {t("ak.sdk")} · <a className="text-primary hover:underline" href="/developers">{t("ak.docs")}</a></p>
+      <p className="mt-3 text-xs text-muted">{t("ak.usage")} <code>curl -H "Authorization: Bearer dl_…" {apiBase}/dev/stats</code> <a className="text-primary hover:underline" href={`${API_URL}/dev/openapi.json`} target="_blank" rel="noreferrer">OpenAPI</a> · {t("ak.sdk")} · <a className="text-primary hover:underline" href="/developers">{t("ak.docs")}</a></p>
     </section>
   );
 }

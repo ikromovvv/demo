@@ -1,18 +1,28 @@
 import type { NextConfig } from "next";
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants.js";
 
-const nextConfig: NextConfig = {
-  reactStrictMode: true,
-  poweredByHeader: false,
-  // Lets https://localhost:3000/api/v1/... reach the Django API. FACEIT only allows https
-  // redirect URIs, so its OAuth callback arrives here in local dev (npm run dev:https).
-  async rewrites() {
-    const api = process.env.API_PROXY_TARGET ?? "http://localhost:8000";
-    return [
-      { source: "/api/v1/:path*", destination: `${api}/api/v1/:path*` },
-      // Rendered clips: same origin as the page, so <video> works over https.
-      { source: "/media/:path*", destination: `${api}/media/:path*` },
-    ];
-  },
-};
+export default function config(phase: string): NextConfig {
+  const development = phase === PHASE_DEVELOPMENT_SERVER;
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
+  if (!development && apiUrl !== "/api/v1") {
+    throw new Error("Production NEXT_PUBLIC_API_URL must be /api/v1. Route /api/v1 and /media on the web origin.");
+  }
 
-export default nextConfig;
+  return {
+    reactStrictMode: true,
+    output: "standalone",
+    poweredByHeader: false,
+    env: { NEXT_PUBLIC_API_URL: apiUrl },
+    // Production routes these paths at the HTTPS ingress. Local rewrites also allow
+    // the HTTPS development server to receive the FACEIT OAuth callback.
+    ...(development && {
+      async rewrites() {
+        const api = process.env.API_PROXY_TARGET ?? "http://localhost:8000";
+        return [
+          { source: "/api/v1/:path*", destination: `${api}/api/v1/:path*` },
+          { source: "/media/:path*", destination: `${api}/media/:path*` },
+        ];
+      },
+    }),
+  };
+}

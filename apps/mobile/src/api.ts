@@ -1,4 +1,4 @@
-import type { Row, Team } from "./logic";
+import { serverAddress, type Row, type Team } from "./logic.ts";
 
 export class ApiError extends Error {
   status: number;
@@ -26,16 +26,27 @@ export interface Notif { id: number; kind: string; url: string; data: Record<str
 export const orEmpty = <T>(empty: T) => (e: unknown): T => { if (e instanceof ApiError && e.status === 404) return empty; throw e; };
 
 export class Api {
-  base: string;
+  readonly base: string;
   token: string | null;
   onExpired: () => void = () => {};
-  constructor(base: string, token: string | null = null) { this.base = base; this.token = token; }
+  constructor(base: string, token: string | null = null) {
+    const address = serverAddress(base);
+    if (address.error) throw new ApiError(address.error, 0, address.error);
+    this.base = address.base;
+    this.token = token;
+  }
 
-  async call<T>(path: string, body?: unknown, method?: string): Promise<T> {
+  async call<T>(path: string, body?: unknown, method?: string, signal?: AbortSignal): Promise<T> {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (this.token) headers.Authorization = `Token ${this.token}`;
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    const res = await fetch(`${this.base}${path}`, { method: method ?? (body === undefined ? "GET" : "POST"), headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(`${this.base}${path}`, {
+      method: method ?? (body === undefined ? "GET" : "POST"),
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: "error",
+      signal,
+    });
     const data = res.status === 204 ? null : await res.json().catch(() => null);
     if (!res.ok) {
       if (res.status === 401 && this.token) this.onExpired();

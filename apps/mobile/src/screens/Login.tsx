@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
 import { Api, ApiError } from "../api";
 import type { Key, Lang } from "../i18n";
-import { apiBase, insecureRemote } from "../logic";
+import { serverAddress } from "../logic";
 import { Button, c, Glow, LogoMark, s } from "../ui";
 
 interface Props { t: (k: Key) => string; lang: Lang; setLang: (l: Lang) => void; server: string; onSignedIn: (base: string, token: string) => void }
@@ -15,9 +15,9 @@ export function Login({ t, lang, setLang, server, onSignedIn }: Props) {
   const [needOtp, setNeedOtp] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const base = apiBase(address);
+  const { base, error: addressError } = serverAddress(address);
   const submit = async () => {
-    if (!base) return setError(t("badServer"));
+    if (addressError) return setError(t(addressError));
     setBusy(true);
     setError("");
     try {
@@ -38,13 +38,13 @@ export function Login({ t, lang, setLang, server, onSignedIn }: Props) {
         <Button quiet title={lang === "uz" ? "EN" : "UZ"} onPress={() => setLang(lang === "uz" ? "en" : "uz")} />
       </View>
       <Text style={s.muted}>{t("loginLead")}</Text>
-      <TextInput {...field} accessibilityLabel={t("server")} placeholder={t("server")} value={address} onChangeText={setAddress} keyboardType="url" />
-      {base && insecureRemote(base) && <Text style={s.error}>{t("insecure")}</Text>}
+      <TextInput {...field} accessibilityLabel={t("server")} placeholder={t("server")} value={address} onChangeText={(value) => { setAddress(value); setError(""); }} keyboardType="url" />
+      {addressError === "httpsRequired" && <Text accessibilityRole="alert" style={s.error}>{t("httpsRequired")}</Text>}
       <TextInput {...field} accessibilityLabel={t("login")} placeholder={t("login")} value={user} onChangeText={setUser} textContentType="username" autoComplete="username" />
       <TextInput {...field} accessibilityLabel={t("password")} placeholder={t("password")} value={password} onChangeText={setPassword} secureTextEntry textContentType="password" autoComplete="current-password" />
       {needOtp && <TextInput {...field} accessibilityLabel={t("code")} placeholder={t("code")} value={otp} onChangeText={setOtp} autoComplete="one-time-code" />}
       {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
-      <Button title={t("signIn")} onPress={submit} disabled={busy || !user || !password} />
+      <Button title={t("signIn")} onPress={submit} disabled={busy || !user || !password || addressError === "httpsRequired"} />
       </Glow>
     </ScrollView>
   );
