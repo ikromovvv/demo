@@ -6,12 +6,14 @@ removes people. A team's owner and coaches see each member's stats; a member can
 from __future__ import annotations
 
 from django.db import IntegrityError, transaction
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .friends import blocked_ids, is_blocked, lock_user_pair
 from .models import Team, TeamInvite, TeamMembership, User
 from .notifications import notify
 
@@ -68,7 +70,7 @@ class TeamDetailView(APIView):
                "my_share_stats": me.share_stats, "roster": roster}
         if me.role == R.OWNER:
             out["invites"] = [{"id": i.id, "username": i.user.username, "role": i.role}
-                              for i in me.team.invites.select_related("user")]
+                              for i in me.team.invites.exclude(user_id__in=blocked_ids(me.user)).select_related("user")]
         return Response(out)
 
     def delete(self, request, team_id):
@@ -87,15 +89,20 @@ class TeamInviteView(APIView):
         target = User.objects.filter(username__iexact=str(request.data.get("username") or "").strip()).first()
         if not target:
             raise ValidationError({"username": "No such user."})
-        if me.team.memberships.filter(user=target).exists():
-            raise ValidationError({"username": "Already in this team."})
-        if me.team.memberships.count() + me.team.invites.count() >= MAX_MEMBERS:
-            raise ValidationError({"detail": f"A team holds at most {MAX_MEMBERS} people."})
-        try:
-            inv = TeamInvite.objects.create(team=me.team, user=target, role=role, invited_by=request.user)
-        except IntegrityError:
-            raise ValidationError({"username": "Already invited."})
-        notify(target, "team_invite", url="/teams", dedupe_key=f"team_invite:{inv.id}", team=me.team.name, role=role)
+        with transaction.atomic():
+            lock_user_pair(request.user.pk, target.pk)
+            if is_blocked(request.user, target):
+                raise ValidationError({"username": "No such user."})
+            if me.team.memberships.filter(user=target).exists():
+                raise ValidationError({"username": "Already in this team."})
+            if me.team.memberships.count() + me.team.invites.count() >= MAX_MEMBERS:
+                raise ValidationError({"detail": f"A team holds at most {MAX_MEMBERS} people."})
+            try:
+                inv = TeamInvite.objects.create(team=me.team, user=target, role=role, invited_by=request.user)
+            except IntegrityError:
+                raise ValidationError({"username": "Already invited."})
+            notify(target, "team_invite", url="/teams", dedupe_key=f"team_invite:{inv.id}",
+                   defer_delivery=True, team=me.team.name, role=role)
         return Response({"id": inv.id}, status=status.HTTP_201_CREATED)
 
 
@@ -103,19 +110,24 @@ class MyInvitesView(APIView):
     """GET → invitations waiting for me. POST {id, accept: bool} → answer one."""
 
     def get(self, request):
-        invs = request.user.team_invites.select_related("team", "invited_by")
+        invs = request.user.team_invites.exclude(invited_by_id__in=blocked_ids(request.user)).select_related("team", "invited_by")
         return Response({"results": [{"id": i.id, "team": i.team.name, "role": i.role,
                                       "from": i.invited_by.faceit_nickname or i.invited_by.username} for i in invs]})
 
+    @transaction.atomic
     def post(self, request):
-        inv = get_object_or_404(TeamInvite, pk=request.data.get("id"), user=request.user)
+        pending = TeamInvite.objects.filter(pk=request.data.get("id"), user=request.user)
+        inv = get_object_or_404(pending.only("invited_by_id"))
         accept = request.data.get("accept") is True
-        with transaction.atomic():
-            if accept:
-                if request.user.team_memberships.count() >= MAX_TEAMS_PER_USER:
-                    raise ValidationError({"detail": f"You can be in at most {MAX_TEAMS_PER_USER} teams."})
-                TeamMembership.objects.get_or_create(team=inv.team, user=request.user, defaults={"role": inv.role})
-            inv.delete()
+        lock_user_pair(inv.invited_by_id, request.user.pk)
+        inv = get_object_or_404(pending.select_related("invited_by").select_for_update(of=("self",)))
+        if is_blocked(inv.invited_by, request.user):
+            raise Http404
+        if accept:
+            if request.user.team_memberships.count() >= MAX_TEAMS_PER_USER:
+                raise ValidationError({"detail": f"You can be in at most {MAX_TEAMS_PER_USER} teams."})
+            TeamMembership.objects.get_or_create(team_id=inv.team_id, user=request.user, defaults={"role": inv.role})
+        inv.delete()
         return Response({"accepted": accept})
 
 
@@ -169,10 +181,12 @@ class TeamAnalyticsView(APIView):
         me = _membership(request, team_id)
         if me.role not in (R.OWNER, R.COACH):
             raise PermissionDenied("Only the owner and coaches see team analytics.")
+        blocked = blocked_ids(request.user)
         rows_out, all_rows = [], []
         for m in me.team.memberships.select_related("user").order_by("joined_at"):
-            entry = {"user_id": m.user_id, "name": m.user.faceit_nickname or m.user.username, "role": m.role, "shared": m.share_stats}
-            if m.share_stats:
+            shared = m.share_stats and m.user_id not in blocked
+            entry = {"user_id": m.user_id, "name": m.user.faceit_nickname or m.user.username, "role": m.role, "shared": shared}
+            if shared:
                 rows = list(_mine(m.user))
                 entry.update(career=_agg(rows) if rows else None, last5=_agg(rows[-5:]) if rows else None,
                              previous5=_agg(rows[-10:-5]) if len(rows) > 5 else None)

@@ -110,7 +110,7 @@ export interface Economy { rounds: { round: number; winner: string; T: { equip: 
   record: Record<"T" | "CT", Record<BuyType, { rounds: number; won: number }>> }
 export type BuyType = "pistol" | "eco" | "force" | "full";
 
-export interface Friends { friends: { user_id: number; username: string; name: string }[]; incoming: { id: number; username: string; name: string }[]; outgoing: { id: number; user_id: number; username: string }[] }
+export interface Friends { friends: { user_id: number; username: string; name: string }[]; incoming: { id: number; user_id: number; username: string; name: string }[]; outgoing: { id: number; user_id: number; username: string }[] }
 export type TeamRole = "owner" | "member" | "coach";
 export interface TeamRow { id: number; name: string; tag: string; role: TeamRole; members: number }
 export interface TeamDetail { id: number; name: string; tag: string; my_role: TeamRole; my_user_id: number; my_share_stats: boolean;

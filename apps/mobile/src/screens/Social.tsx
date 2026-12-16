@@ -1,46 +1,13 @@
 /* Friends and teams. */
 import { useState } from "react";
 import { Text, View } from "react-native";
-import type { Friends as FriendsData, Invite, TeamAnalytics, TeamDetail, TeamRow } from "../api";
+import type { Invite, TeamAnalytics, TeamDetail, TeamRow } from "../api";
 import { show } from "../logic";
 import { confirm, Field, Head, Item, Link, Toggle, useAction } from "../kit";
 import { useNav } from "../nav";
 import { Button, c, Page, s, Tag, useApp } from "../ui";
 
-export function Friends() {
-  const { api, t } = useApp();
-  const [name, setName] = useState("");
-  const [done, setDone] = useState("");
-  const act = useAction();
-  return (
-    <Page get={() => api.call<FriendsData>("/auth/friends")} deps={[api]}>
-      {(d, reload) => (
-        <>
-          <Head title={t("friends")} />
-          <Field label={t("username")} value={name} onChangeText={setName} autoCapitalize="none" />
-          <Button title={t("add")} disabled={act.busy || !name.trim()} onPress={() => act.run(() => api.call("/auth/friends/request", { username: name.trim() }), () => { setName(""); setDone(t("sent")); reload(); })} />
-          {!!done && <Text style={s.muted}>{done}</Text>}
-          {act.note}
-          {d.incoming.length > 0 && <Text style={s.h2}>{t("incoming")}</Text>}
-          {d.incoming.map((r) => (
-            <Item key={r.id} title={r.name} sub={r.username} right={
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                <Link title={t("accept")} onPress={() => act.run(() => api.call(`/auth/friends/requests/${r.id}`, { accept: true }), reload)} />
-                <Link danger title={t("decline")} onPress={() => act.run(() => api.call(`/auth/friends/requests/${r.id}`, { accept: false }), reload)} />
-              </View>
-            } />
-          ))}
-          {d.friends.length === 0 && <Text style={s.muted}>{t("noFriends")}</Text>}
-          {d.friends.map((f) => (
-            <Item key={f.user_id} title={f.name} sub={f.username} right={<Link danger title={t("remove")} onPress={() => confirm(t("sure"), t("remove"), t("cancel"), () => act.run(() => api.call(`/auth/friends/${f.user_id}`, undefined, "DELETE"), reload))} />} />
-          ))}
-          {d.outgoing.length > 0 && <Text style={s.h2}>{t("outgoing")}</Text>}
-          {d.outgoing.map((r) => <Item key={r.id} title={r.username} right={<Link danger title={t("cancel")} onPress={() => act.run(() => api.call(`/auth/friends/${r.user_id}`, undefined, "DELETE"), reload)} />} />)}
-        </>
-      )}
-    </Page>
-  );
-}
+export { Friends } from "./Friends";
 
 export function Teams() {
   const { api, t } = useApp();

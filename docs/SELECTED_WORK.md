@@ -12,7 +12,7 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | 4 | Mobil akkaunt | Mobil 2FA, API kalitlari, webhooklar va akkauntni o‘chirish qo‘shildi. Telefonda sinash kerak. |
 | 5 | Mobil integratsiyalar | FACEIT import va Telegram ulanishi implementatsiya qilindi. Jonli xizmat va qurilma tekshiruvi ochiq. |
 | 10 | Taqqoslash | Jamoalar va o‘yinchilar uchun teng davr va o‘lchovlar |
-| 11 | Faollik va bloklash | Ko‘rish ruxsatlari, aloqa va feed |
+| 11 | Faollik va bloklash | Web va mobil bloklash hamda o‘yinlar lentasi qo‘shildi. Haqiqiy qurilma va staging tekshiruvlari ochiq. |
 | 12 | Yordam | Web, admin va mobil tiketlar uchun yopiq fayllar qo‘shildi. Staging va telefon sinovi ochiq. |
 | 13 | Turnirlar | Jamoaviy ishtirok, hisob kiritish va nizolar |
 | 14 | Jonli yangilanish | Demo holati bitta so‘rovda olinadi. Faol bo‘lmagan sahifa so‘rovlarni to‘xtatadi. WebSocket va qayta ulanish ochiq. |
@@ -29,7 +29,7 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | 29 | OAuth boshqaruvi | Tahrir, sirni yangilash va moderatsiya lokal tekshirildi. Staging ochiq. |
 | 31 | Mobil bog‘liqliklar | Toza npm ci, audit 0, Expo eksportlari o‘tdi. |
 | 32 | Xavfsizlik | OAuth, import xatolari, bir martalik kod va 2FA tekshirildi. To‘liq audit va reliz sinovi ochiq. |
-| 33 | Yuklama | Lokal tayyorlik sinovi o‘tdi. Kichik serverda CPU, RAM va latency o‘lchovlari kerak. |
+| 33 | Yuklama | Lokal tayyorlik sinovi va do‘stlar lentasi uchun PostgreSQL o‘lchovi o‘tdi. Kichik serverda CPU, RAM va latency o‘lchovlari kerak. |
 | 34 | Monitoring va tiklash | Go tekshiruvi va lokal tiklash o‘tdi. Staging, navbatchi va off-site tiklash sinovlari ochiq. |
 
 ## Kichik serverlar

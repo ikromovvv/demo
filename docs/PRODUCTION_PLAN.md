@@ -145,3 +145,17 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 - Webdagi kod kiritish oynasini API bilan birga yoki undan oldin chiqaring. Eski web mijozida ikki bosqichli kirish uchun qayta urinish kerak bo‘ladi. Rollback paytida yangi sessiya ochishdan avval 2FA va bir martalik kod tekshiruvini saqlang. Zarur bo‘lsa tashqi provayder orqali kirishni vaqtincha yoping.
 - Mobil brauzer oqimi, jonli provayderlar va staging sinovi ochiq. Ilova yaratgan tasdiqlash qiymatiga bog‘langan kod va oldindan belgilangan qaytish manzilini tekshirish keyingi ish.
 - PostgreSQL 18 va Redis bilan 48/48 test o‘tdi. Ikki yo‘l orqali bir vaqtda kelgan kod faqat bitta sessiya ochdi va bitta tiklash kodini ishlatdi. Web typecheck va 35/35 test o‘tdi. Muddati tugagan kod, noto‘g‘ri tasdiqlash, buzilgan javob va brauzerda saqlash xatosi tekshirildi.
+
+### 2026-12-16 · Do‘stlar lentasi va bloklash
+
+- Lenta do‘stning o‘zi yuklagan va Steam ID orqali qatnashgani aniqlangan o‘yinlardan vaqti ma’lum bo‘lganlarini yuklash tartibida ko‘rsatadi. Har sahifada do‘stlik, ikkala tomon bloklari va profil hamda o‘yinlar uchun ruxsatlar qayta tekshiriladi. 20 qator va keyingi sahifa belgisi bitta SQL so‘rovida olinadi. Match havolasi, Steam ID, o‘yinchi statistikasi va demo berilmaydi.
+- Bloklash do‘stlik, so‘rovlar va ikki tomon orasidagi bevosita jamoa takliflarini bekor qiladi. Blok olib tashlansa ham ular avtomatik tiklanmaydi. Mavjud jamoa a’zoligi saqlanadi. Ommaviy profil tizimga kirmaganlarga ham ko‘rinadi. Eksportga faqat foydalanuvchining o‘z bloklari kiradi.
+- Lokal PostgreSQL 18 bilan bir do‘stning 60 sintetik o‘yini, har birida 2500 hodisa, 21 qator natijasi tengligi tekshirildi. Alohida Python jarayonlarida bir qizdirishdan so‘ng 40 tadan ketma-ket ORM o‘qish natijalari quyida. CPU va maksimal RSS faqat Python jarayoniga tegishli. Bu HTTP yoki kichik serverdagi yuklama sinovi o‘rnini bosmaydi.
+
+| Tanlov | CPU ms/so‘rov | Maksimal RSS MiB | p95 ms | So‘rov/s |
+|---|---|---|---|---|
+| To‘liq bog‘liq modellar bilan solishtirish | 26.58 | 267.4 | 60.01 | 21.74 |
+| Lentaga kerakli 5 ustun | 2.70 | 72.9 | 10.25 | 119.96 |
+
+- Avval accounts.0024 migratsiyasi va barcha API jarayonlari, so‘ng mijozlar yangilanadi. Eski API jarayonlariga trafik qolmasin. Rollbackda lentani yoping, bloklar jadvali va ruxsat tekshiruvlarini saqlang. Stagingda ikki akkaunt bilan bloklash, sahifalash, ruxsatni qaytarish va telefonda ilovani qayta ochishni sinang.
+- [PR #6](https://github.com/ikromovvv/demo/pull/6) hamda main 4c4f9bb uchun CI muvaffaqiyatli yakunlandi. Ushbu yangi o‘zgarishlar uchun lokal PostgreSQL 18 va Redis bilan 83/83 test, Django check va migratsiya tekshiruvi, web 40/40, mobil 45/45, ikkala typecheck, Next.js build va Android, iOS, web Expo eksportlari o‘tdi. Bildirishnoma jo‘natish tranzaksiyadan keyin boshlanadi. Oldin yuborilgan xabar va muddati tugamagan imzolangan media havolasi bloklash bilan qaytarib olinmaydi.

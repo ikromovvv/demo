@@ -1,0 +1,177 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, AppState, RefreshControl, ScrollView, Text, View } from "react-native";
+import { ApiError } from "../api";
+import { blockPlayer, FriendsReader, unblockPlayer, type FriendsSnapshot } from "../friendsData";
+import { confirm, Field, Head, Item } from "../kit";
+import { Button, c, Pills, s, useApp } from "../ui";
+
+const strings = {
+  en: {
+    activity: "Recent friend activity", activityTab: "Activity", blockedTab: "Blocked", noActivity: "No shared activity yet.", older: "Older activity", recent: "Back to recent activity",
+    blocked: "Blocked players", noBlocks: "You haven’t blocked anyone.", block: "Block", unblock: "Unblock",
+    blockUsername: "Username to block", blockPrompt: (name: string) => `Block @${name}? This removes your friendship and requests.`,
+    activityLabel: (name: string, map: string) => `${name} played on ${map}`,
+    failed: "Couldn’t update your friend settings. Check the username and try again.",
+  },
+  uz: {
+    activity: "Doʻstlarning soʻnggi faolligi", activityTab: "Faollik", blockedTab: "Bloklanganlar", noActivity: "Hali ulashilgan faollik yoʻq.", older: "Avvalgi faollik", recent: "Soʻnggi faollikka qaytish",
+    blocked: "Bloklangan oʻyinchilar", noBlocks: "Hech kimni bloklamagansiz.", block: "Bloklash", unblock: "Blokdan chiqarish",
+    blockUsername: "Bloklanadigan foydalanuvchi nomi",
+    blockPrompt: (name: string) => `@${name} bloklansinmi? Doʻstlik va soʻrovlar bekor qilinadi.`,
+    activityLabel: (name: string, map: string) => `${name} ${map} xaritasida oʻynadi`,
+    failed: "Doʻstlar roʻyxatini yangilab boʻlmadi. Nomni tekshirib, qayta urinib koʻring.",
+  },
+};
+
+export function Friends() {
+  const { api, me } = useApp();
+  return <FriendsSession key={`${api.base}:${me.id}`} />;
+}
+
+function FriendsSession() {
+  const { api, t, lang } = useApp();
+  const copy = strings[lang];
+  const [reader] = useState(() => new FriendsReader());
+  const mutation = useRef<AbortController | null>(null);
+  const [snapshot, setSnapshot] = useState<FriendsSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [mutating, setMutating] = useState(false);
+  const [actionError, setActionError] = useState(false);
+  const [section, setSection] = useState<"friends" | "activity" | "blocked">("friends");
+  const [name, setName] = useState("");
+  const [blockName, setBlockName] = useState("");
+
+  const refresh = useCallback((before?: number) => {
+    if (mutation.current) return;
+    setLoading(true);
+    setFailed(false);
+    setSnapshot(null);
+    void reader.read(api, before, (data) => {
+      setSnapshot(data);
+      setLoading(false);
+    }, () => {
+      setFailed(true);
+      setLoading(false);
+    }, section);
+  }, [api, reader, section]);
+
+  useEffect(() => {
+    refresh();
+    const foreground = AppState.addEventListener("change", (state) => {
+      if (state === "active") refresh();
+    });
+    return () => {
+      foreground.remove();
+      reader.invalidate();
+    };
+  }, [reader, refresh]);
+
+  useEffect(() => {
+    return () => {
+      mutation.current?.abort();
+      mutation.current = null;
+    };
+  }, []);
+
+  async function change(action: (signal: AbortSignal) => Promise<unknown>, onSuccess?: () => void) {
+    if (mutation.current) return;
+    const request = new AbortController();
+    mutation.current = request;
+    reader.invalidate();
+    setMutating(true);
+    setActionError(false);
+    setSnapshot(null);
+    try {
+      await action(request.signal);
+      if (!request.signal.aborted) onSuccess?.();
+    } catch (error) {
+      if (!request.signal.aborted && !(error instanceof ApiError && error.status === 401)) setActionError(true);
+    } finally {
+      if (mutation.current === request) {
+        mutation.current = null;
+        setMutating(false);
+        refresh();
+      }
+    }
+  }
+
+  const post = (url: string, body: unknown, done?: () => void) => void change((signal) => api.call(url, body, "POST", signal), done);
+  const remove = (id: number) => void change((signal) => api.call(`/auth/friends/${id}`, undefined, "DELETE", signal));
+  const block = (target: string | { username: string; user_id: number }, done?: () => void) =>
+    confirm(copy.blockPrompt(typeof target === "string" ? target : target.username), copy.block, t("cancel"),
+      () => void change((signal) => blockPlayer(api, target, signal), done));
+  const busy = loading || mutating;
+  const relationships = snapshot?.relationships;
+  const feed = snapshot?.feed;
+  return (
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.pad}
+      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => refresh()} tintColor={c.primary} />}>
+      <Head title={t("friends")} />
+      {actionError && <Text accessibilityRole="alert" style={s.error}>{copy.failed}</Text>}
+      <Pills value={section} onChange={(next) => { if (!mutating && section !== next) { setSnapshot(null); setSection(next); } }} items={[
+        { id: "friends", label: t("friends") },
+        { id: "activity", label: copy.activityTab },
+        { id: "blocked", label: copy.blockedTab },
+      ]} />
+      {busy && <ActivityIndicator color={c.primary} />}
+      {failed && <View style={s.card}><Text accessibilityRole="alert" style={s.error}>{t("offline")}</Text><Button title={t("retry")} quiet onPress={() => refresh()} /></View>}
+      {section === "friends" && <>
+        <View style={s.card}>
+          <Field label={t("username")} value={name} onChangeText={setName} autoCapitalize="none" editable={!busy} />
+          <Button title={t("add")} disabled={busy || !name.trim()} onPress={() => post("/auth/friends/request", { username: name.trim() }, () => setName(""))} />
+        </View>
+        {!!relationships?.incoming.length && <Text accessibilityRole="header" style={s.h2}>{t("incoming")}</Text>}
+        {relationships?.incoming.map((r) => (
+          <View key={r.id} style={s.card}>
+            <Text style={s.bold}>{r.name} · @{r.username}</Text>
+            <Button quiet title={t("accept")} onPress={() => post(`/auth/friends/requests/${r.id}`, { accept: true })} />
+            <Button quiet title={t("decline")} onPress={() => post(`/auth/friends/requests/${r.id}`, { accept: false })} />
+            <Button quiet title={copy.block} onPress={() => block(r)} />
+          </View>
+        ))}
+        {relationships?.friends.length === 0 && <Text style={s.muted}>{t("noFriends")}</Text>}
+        {relationships?.friends.map((f) => (
+          <View key={f.user_id} style={s.card}>
+            <Text style={s.bold}>{f.name} · @{f.username}</Text>
+            <Button quiet title={t("remove")} onPress={() => confirm(t("sure"), t("remove"), t("cancel"), () => remove(f.user_id))} />
+            <Button quiet title={copy.block} onPress={() => block(f)} />
+          </View>
+        ))}
+        {!!relationships?.outgoing.length && <Text accessibilityRole="header" style={s.h2}>{t("outgoing")}</Text>}
+        {relationships?.outgoing.map((r) => (
+          <View key={r.id} style={s.card}>
+            <Text style={s.bold}>@{r.username}</Text>
+            <Button quiet title={t("cancel")} onPress={() => remove(r.user_id)} />
+            <Button quiet title={copy.block} onPress={() => block(r)} />
+          </View>
+        ))}
+      </>}
+      {section === "activity" && <>
+        <Text accessibilityRole="header" style={s.h2}>{copy.activity}</Text>
+        {feed?.results.length === 0 && <Text style={s.muted}>{copy.noActivity}</Text>}
+        {feed?.results.map((event) => (
+          <Item key={`${event.id}:${event.username}`} title={copy.activityLabel(event.name || event.username, event.map_name)}
+            sub={new Date(event.played_at).toLocaleString(lang)} />
+        ))}
+        {feed?.next_before != null && <Button quiet title={copy.older} onPress={() => refresh(feed.next_before ?? undefined)} />}
+        {snapshot?.before !== undefined && <Button quiet title={copy.recent} onPress={() => refresh()} />}
+
+      </>}
+      {section === "blocked" && <>
+        <Text accessibilityRole="header" style={s.h2}>{copy.blocked}</Text>
+        <View style={s.card}>
+          <Field label={copy.blockUsername} value={blockName} maxLength={150} onChangeText={setBlockName} autoCapitalize="none" editable={!busy} />
+          <Button quiet title={copy.block} disabled={busy || !blockName.trim()} onPress={() => block(blockName.trim(), () => setBlockName(""))} />
+        </View>
+        {snapshot?.blocked?.length === 0 && <Text style={s.muted}>{copy.noBlocks}</Text>}
+        {snapshot?.blocked?.map((player) => (
+          <View key={player.id} style={s.card}>
+            <Text style={s.bold}>{player.name} · @{player.username}</Text>
+            <Button quiet title={copy.unblock} onPress={() => void change((signal) => unblockPlayer(api, player.id, signal))} />
+          </View>
+        ))}
+      </>}
+    </ScrollView>
+  );
+}

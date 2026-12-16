@@ -3,11 +3,15 @@
 import type { HighlightInfo, KillEvent, MatchView, PlayerStat, RoundInfo, Side, TeamInfo } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
-const TOKEN_KEY = "demolens.token";
+export const TOKEN_KEY = "demolens.token";
+export const SESSION_CHANGED = "demolens:session-changed";
 
 export const getToken = () => (typeof window === "undefined" ? null : window.localStorage.getItem(TOKEN_KEY));
-export const setToken = (t: string | null) =>
-  t ? window.localStorage.setItem(TOKEN_KEY, t) : window.localStorage.removeItem(TOKEN_KEY);
+export const setToken = (t: string | null) => {
+  if (t) window.localStorage.setItem(TOKEN_KEY, t);
+  else window.localStorage.removeItem(TOKEN_KEY);
+  window.dispatchEvent(new Event(SESSION_CHANGED));
+};
 
 export async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getToken();
@@ -326,13 +330,22 @@ const json = (method: string, body?: unknown): RequestInit => ({ method, headers
 /* ---------- friends ---------- */
 export interface FriendsData {
   friends: { user_id: number; username: string; name: string; since: string }[];
-  incoming: { id: number; username: string; name: string }[];
+  incoming: { id: number; user_id: number; username: string; name: string }[];
   outgoing: { id: number; user_id: number; username: string; name: string }[];
 }
-export const getFriends = () => call<FriendsData>("/auth/friends");
+export const getFriends = (signal?: AbortSignal) => call<FriendsData>("/auth/friends", { signal, cache: "no-store" });
 export const requestFriend = (username: string) => call<{ status: "sent" | "friends" }>("/auth/friends/request", json("POST", { username }));
 export const answerFriend = (id: number, accept: boolean) => call<{ accepted: boolean }>(`/auth/friends/requests/${id}`, json("POST", { accept }));
 export const removeFriend = (userId: number) => call<null>(`/auth/friends/${userId}`, { method: "DELETE" });
+export interface BlockedUser { id: number; username: string; name: string }
+export interface FriendActivity { id: number; username: string; name: string; map_name: string; played_at: string }
+export interface FriendFeed { results: FriendActivity[]; next_before: number | null }
+export const getBlockedUsers = (signal?: AbortSignal) => call<{ results: BlockedUser[] }>("/auth/friends/blocks", { signal, cache: "no-store" });
+export type BlockTarget = { user_id: number } | { username: string };
+export const blockUser = (target: BlockTarget) => call<BlockedUser>("/auth/friends/blocks", json("POST", target));
+export const unblockUser = (userId: number) => call<null>(`/auth/friends/blocks/${userId}`, { method: "DELETE" });
+export const getFriendFeed = (before: number | null, signal?: AbortSignal) =>
+  call<FriendFeed>(`/auth/friends/feed${before === null ? "" : `?before=${encodeURIComponent(before)}`}`, { signal, cache: "no-store" });
 
 /* ---------- developer API keys ---------- */
 export interface ApiKeyRow { id: number; name: string; prefix: string; scopes: string[]; created_at: string; last_used_at: string | null; use_count: number; revoked: boolean }

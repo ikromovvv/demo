@@ -157,6 +157,19 @@ class Friendship(models.Model):
         ]
 
 
+class UserBlock(models.Model):
+    """A block owned by one user. Its visibility restrictions apply to both directions."""
+    blocker = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="blocks_sent")
+    blocked = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="blocks_received")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["blocker", "blocked"], name="uniq_user_block"),
+            models.CheckConstraint(condition=~models.Q(blocker=models.F("blocked")), name="user_block_not_self"),
+        ]
+
+
 API_SCOPES = ("profile:read", "matches:read", "stats:read")
 
 

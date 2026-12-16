@@ -34,7 +34,7 @@ def build_export(user) -> dict:
     from matches.analytics import _mine
     from matches.models import Clip, Demo, Highlight
 
-    from .models import User
+    from .models import User, UserBlock
     from .serializers import MeSerializer
 
     stats = list(_mine(user))
@@ -52,6 +52,7 @@ def build_export(user) -> dict:
         "clips": [{"match_id": c.match_id, "kind": c.kind, "round": c.round_number, "status": c.status, "created_at": c.created_at.isoformat()}
                   for c in Clip.objects.filter(requested_by=user)],
         "teams": [{"team": m.team.name, "role": m.role, "share_stats": m.share_stats} for m in user.team_memberships.select_related("team")],
+        "blocked_users": list(UserBlock.objects.filter(blocker=user).order_by("blocked__username").values_list("blocked__username", flat=True)),
         "friends": sorted(User.objects.filter(pk__in=friend_ids(user)).values_list("username", flat=True)),
         "notifications": [{"kind": n.kind, "data": n.data, "created_at": n.created_at.isoformat()} for n in user.notifications.all()],
         "registered_apps": [{"name": a.name, "redirect_uris": a.redirect_uris, "created_at": a.created_at.isoformat()} for a in user.oauth_apps.all()],
