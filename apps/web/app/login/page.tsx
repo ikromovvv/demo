@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { LegalLinks } from "@/components/Legal";
 import { Logo } from "@/components/Logo";
@@ -18,6 +18,11 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [needOtp, setNeedOtp] = useState(false);
+  const [next, setNext] = useState("/matches");
+  useEffect(() => { // only the consent screen may ask to be returned to: never an address of someone else's choosing
+    const n = new URLSearchParams(window.location.search).get("next");
+    if (n?.startsWith("/oauth/authorize?")) setNext(n);
+  }, []);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -31,7 +36,7 @@ export default function LoginPage() {
       const otp = String(f.get("otp") ?? "").trim();
       const r = mode === "login" ? await login(u, p, otp || undefined) : await register(u, String(f.get("email")), p);
       setToken(r.token);
-      router.push("/matches");
+      router.push(next);
     } catch (err) {
       const code = (err as Error & { code?: string }).code;
       if (code === "otp_required") { setNeedOtp(true); setError(null); return; }
@@ -51,9 +56,9 @@ export default function LoginPage() {
         <h1 className="mt-6 text-xl font-bold">{mode === "login" ? t("login.title") : t("login.titleRegister")}</h1>
         <div className="mt-5">
           <div className="space-y-2">
-            <SteamButton onError={setError} />
-            <FaceitButton onError={setError} />
-            <OAuthSignIn onError={setError} />
+            <SteamButton next={next} onError={setError} />
+            <FaceitButton next={next} onError={setError} />
+            <OAuthSignIn next={next} onError={setError} />
           </div>
           <p className="mt-2 text-center text-xs text-muted">{t("login.steamHint")}</p>
         </div>

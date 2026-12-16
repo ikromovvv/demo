@@ -20,7 +20,7 @@ from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
 from .entitlements import limit
-from .models import API_SCOPES, ApiKey, ApiKeyUsage
+from .models import API_SCOPES, ApiKey, ApiKeyUsage, OAuthGrant
 
 PREFIX = "dl_"
 
@@ -35,6 +35,8 @@ class ApiKeyAuthentication(BaseAuthentication):
         auth = request.headers.get("Authorization", "")
         if not raw and auth.lower().startswith("bearer "):
             raw = auth[7:].strip()
+        if raw.startswith("dla_"):
+            return _app_token(raw)
         if not raw.startswith(PREFIX):
             return None  # no key presented → the view's permission check answers 401
         key = ApiKey.objects.select_related("user").filter(key_hash=_hash(raw), revoked_at__isnull=True).first()
@@ -47,10 +49,19 @@ class ApiKeyAuthentication(BaseAuthentication):
         return 'Bearer realm="DemoLens API"'
 
 
+def _app_token(raw: str):
+    """An access token a third-party app got through OAuth. It reads exactly what the person allowed, like a key."""
+    grant = OAuthGrant.objects.select_related("user", "app__owner").filter(access_hash=_hash(raw), access_expires_at__gt=timezone.now()).first()
+    if not grant or not grant.user.is_active or not grant.app.owner.is_active:
+        raise AuthenticationFailed("Invalid or expired access token.")
+    OAuthGrant.objects.filter(pk=grant.pk).update(last_used_at=timezone.now())
+    return grant.user, grant
+
+
 class HasScope(BasePermission):
     def has_permission(self, request, view):
         key = request.auth
-        if not isinstance(key, ApiKey):
+        if not isinstance(key, (ApiKey, OAuthGrant)):
             return False  # a login token is not a key: this API is for keys only
         return getattr(view, "required_scope", None) in key.scopes
 
@@ -60,7 +71,11 @@ class KeyRateThrottle(SimpleRateThrottle):
     scope = "apikey"
 
     def get_cache_key(self, request, view):
-        return self.cache_format % {"scope": self.scope, "ident": request.auth.pk} if isinstance(request.auth, ApiKey) else None
+        if isinstance(request.auth, ApiKey):
+            return self.cache_format % {"scope": self.scope, "ident": request.auth.pk}
+        if isinstance(request.auth, OAuthGrant):  # per app and person, so refreshing the token does not reset the count
+            return self.cache_format % {"scope": self.scope, "ident": f"app-{request.auth.app_id}-{request.auth.user_id}"}
+        return None
 
 
 # Versioning policy (spec §5.12): the major version lives in the URL (/api/v1). Inside v1 fields may be added, never removed or
@@ -210,9 +225,12 @@ class DevMatchesView(DevBase):
 from django.urls import path  # noqa: E402
 
 from .openapi import openapi  # noqa: E402
+from .provider import RevokeView, TokenView  # noqa: E402
 
 dev_urlpatterns = [
     path("dev/openapi.json", openapi),
+    path("oauth/token", TokenView.as_view()),
+    path("oauth/revoke", RevokeView.as_view()),
     path("dev/me", DevMeView.as_view()),
     path("dev/stats", DevStatsView.as_view()),
     path("dev/matches", DevMatchesView.as_view()),

@@ -18,7 +18,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import KnownDevice, LoginSession
+from .models import KnownDevice, LoginSession, OAuthCode, OAuthGrant
 
 from .session_auth import IDLE_DAYS, SessionAuthentication, _hash  # noqa: F401  (re-exported)
 
@@ -66,6 +66,8 @@ def _check_new_device(user, ua: str, request) -> None:
 def end_all(user) -> None:
     LoginSession.objects.filter(user=user).delete()
     Token.objects.filter(user=user).delete()
+    OAuthGrant.objects.filter(user=user).delete()  # apps must ask again after a password change, reset or suspension
+    OAuthCode.objects.filter(user=user).delete()
 
 
 def _row(s: LoginSession, current: bool) -> dict:

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CheckCircle2, LogOut, ShieldCheck } from "lucide-react";
 import { InstallApp } from "@/components/InstallApp";
+import { ConnectedApps, DeveloperApps } from "@/components/AppsSection";
 import { KeyUsage } from "@/components/KeyUsage";
 import { OAuthButton, useProviders } from "@/components/OAuthButtons";
 import { SecuritySection } from "@/components/SecuritySection";
@@ -525,6 +526,8 @@ export default function SettingsPage() {
       <Devices />
 
       <ApiKeys />
+      <DeveloperApps />
+      <ConnectedApps />
 
       <Webhooks />
 

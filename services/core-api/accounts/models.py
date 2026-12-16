@@ -187,6 +187,43 @@ class ApiKeyUsage(models.Model):
         indexes = [models.Index(fields=["key", "day"])]
 
 
+class OAuthApp(models.Model):
+    """A third-party application registered by a developer (spec §5.12). `secret_hash` is empty for public clients."""
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="oauth_apps")
+    name = models.CharField(max_length=60)
+    client_id = models.CharField(max_length=40, unique=True)
+    secret_hash = models.CharField(max_length=64, blank=True)
+    redirect_uris = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class OAuthGrant(models.Model):
+    """One authorisation a person gave an app: the current access and refresh token (hashes only)."""
+    app = models.ForeignKey(OAuthApp, on_delete=models.CASCADE, related_name="grants")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="oauth_grants")
+    scopes = models.JSONField(default=list)
+    access_hash = models.CharField(max_length=64, db_index=True)
+    access_expires_at = models.DateTimeField()
+    refresh_hash = models.CharField(max_length=64, db_index=True)
+    previous_refresh_hash = models.CharField(max_length=64, blank=True, db_index=True)
+    refresh_expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+
+
+class OAuthCode(models.Model):
+    """A one-time authorisation code. Kept after use so that a second use can be noticed."""
+    app = models.ForeignKey(OAuthApp, on_delete=models.CASCADE)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    code_hash = models.CharField(max_length=64, unique=True)
+    redirect_uri = models.CharField(max_length=300)
+    scopes = models.JSONField(default=list)
+    challenge = models.CharField(max_length=128)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    grant = models.ForeignKey(OAuthGrant, null=True, blank=True, on_delete=models.SET_NULL)
+
+
 WEBHOOK_EVENTS = ("match.analyzed", "highlight.found", "clip.ready", "ping")
 WEBHOOK_MAX_FAILURES = 10  # consecutive failures before a hook is switched off
 

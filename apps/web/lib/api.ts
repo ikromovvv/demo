@@ -508,3 +508,15 @@ export interface KeyUsage { days: number; total: number; errors: number; rate_li
 export const getKeyUsage = (id: number) => call<KeyUsage>(`/auth/api-keys/${id}/usage`);
 
 export const undoResult = (id: number, fixtureId: number) => call<TournamentDetail>(`/tournaments/${id}/fixtures/${fixtureId}/result`, { method: "DELETE" });
+
+// ---- DemoLens as an OAuth provider
+export interface ConsentInfo { app: string; developer: string; scopes: string[]; redirect_host: string }
+export interface OAuthAppRow { id: number; name: string; client_id: string; redirect_uris: string[]; confidential: boolean; created_at: string; client_secret?: string | null }
+export interface ConnectedApp { app_id: number; name: string; developer: string; scopes: string[]; since: string; last_used_at: string | null }
+export const getConsent = (query: string) => call<ConsentInfo>(`/auth/authorize?${query}`);
+export const answerConsent = (params: Record<string, string>, approve: boolean) => jpost<{ redirect: string }>("/auth/authorize", { ...params, approve });
+export const listApps = () => call<{ results: OAuthAppRow[] }>("/auth/apps");
+export const createApp = (name: string, redirect_uris: string[], confidential: boolean) => jpost<OAuthAppRow>("/auth/apps", { name, redirect_uris, confidential });
+export const deleteApp = (id: number) => call<null>(`/auth/apps/${id}`, { method: "DELETE" });
+export const listConnectedApps = () => call<{ results: ConnectedApp[] }>("/auth/connected-apps");
+export const disconnectApp = (appId: number) => call<null>(`/auth/connected-apps/${appId}`, { method: "DELETE" });

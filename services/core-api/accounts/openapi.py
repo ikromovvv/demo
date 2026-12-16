@@ -6,7 +6,7 @@ _ERR = {"description": "Error", "content": {"application/json": {"schema": {"typ
 
 
 def _op(summary: str, scope: str, ok_schema: dict, params: list | None = None) -> dict:
-    return {"get": {"summary": summary, "description": f"Requires the `{scope}` scope.", "security": [{"bearer": []}, {"apiKey": []}],
+    return {"get": {"summary": summary, "description": f"Requires the `{scope}` scope.", "security": [{"bearer": []}, {"apiKey": []}, {"oauth2": [scope]}],
                     "x-scope": scope, "parameters": params or [],
                     "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": ok_schema}}},
                                   "401": {**_ERR, "description": "Missing, invalid or revoked key"},
@@ -39,7 +39,12 @@ SPEC = {
     },
     "components": {"securitySchemes": {
         "bearer": {"type": "http", "scheme": "bearer", "description": "Authorization: Bearer dl_…"},
-        "apiKey": {"type": "apiKey", "in": "header", "name": "X-API-Key"}}},
+        "apiKey": {"type": "apiKey", "in": "header", "name": "X-API-Key"},
+        "oauth2": {"type": "oauth2", "description": "Authorisation code with PKCE (S256). Redirect URIs match exactly.",
+                   "flows": {"authorizationCode": {"authorizationUrl": "/oauth/authorize", "tokenUrl": "/api/v1/oauth/token",
+                                                   "refreshUrl": "/api/v1/oauth/token",
+                                                   "scopes": {"profile:read": "Your profile", "matches:read": "Your matches",
+                                                              "stats:read": "Your statistics"}}}}}},
     "x-webhooks": {
         "events": ["match.analyzed", "highlight.found", "clip.ready", "ping"],
         "delivery": "POST application/json {id, event, created, data}; header X-DemoLens-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, '<t>.<body>')>; "

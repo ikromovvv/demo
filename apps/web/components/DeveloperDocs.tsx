@@ -23,7 +23,7 @@ function Section({ id, title, children }: { id: string; title: string; children:
   );
 }
 
-const TOC = [["quickstart", "Quickstart"], ["endpoints", "Endpoints"], ["webhooks", "Webhooks"], ["limits", "Errors and limits"], ["versioning", "Versioning"], ["sdks", "SDKs"]];
+const TOC = [["quickstart", "Quickstart"], ["endpoints", "Endpoints"], ["oauth", "OAuth 2.0"], ["webhooks", "Webhooks"], ["limits", "Errors and limits"], ["versioning", "Versioning"], ["sdks", "SDKs"]];
 
 export function DeveloperDocs() {
   const [spec, setSpec] = useState<Spec | null>(null);
@@ -64,6 +64,18 @@ export function DeveloperDocs() {
           </ul>
         ) : <p role="status" className="text-sm text-muted">{failed ? "The API description could not be loaded right now." : "Loading…"}</p>}
         <p className="text-sm"><a className="text-primary hover:underline" href={`${API_URL}/dev/openapi.json`} target="_blank" rel="noreferrer">Full OpenAPI 3.1 document</a></p>
+      </Section>
+
+      <Section id="oauth" title="OAuth 2.0: read other players’ data with their consent">
+        <p className="text-sm">Register an app in <Link href="/settings#apps" className="text-primary hover:underline">Settings → Your applications</Link>. Only the authorisation code flow is offered, PKCE (S256) is required, and redirect URIs must match exactly (https, or http on localhost).</p>
+        <p className="text-sm">1. Send the person to the consent screen:</p>
+        <Code>{`/oauth/authorize?response_type=code&client_id=dlc_…&redirect_uri=https://your.app/cb
+  &scope=profile:read%20stats:read&state=RANDOM&code_challenge=BASE64URL(SHA256(verifier))&code_challenge_method=S256`}</Code>
+        <p className="text-sm">2. Check <code>state</code>, then swap the code (valid 5 minutes, one use):</p>
+        <Code>{`curl -X POST ${base}/oauth/token \\
+  -d grant_type=authorization_code -d code=CODE -d code_verifier=VERIFIER \\
+  -d redirect_uri=https://your.app/cb -d client_id=dlc_… -d client_secret=dls_…`}</Code>
+        <p className="text-sm">The access token lasts one hour; use it as a bearer token on the endpoints above. Refresh with <code>grant_type=refresh_token</code>: each refresh token works once, and presenting an old one ends the authorisation. Give tokens back with <code>POST /oauth/revoke</code>. A person can disconnect your app at any time, and changing their password does so too.</p>
       </Section>
 
       <Section id="webhooks" title="Webhooks">

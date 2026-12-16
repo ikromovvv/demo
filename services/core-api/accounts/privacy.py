@@ -54,6 +54,8 @@ def build_export(user) -> dict:
         "teams": [{"team": m.team.name, "role": m.role, "share_stats": m.share_stats} for m in user.team_memberships.select_related("team")],
         "friends": sorted(User.objects.filter(pk__in=friend_ids(user)).values_list("username", flat=True)),
         "notifications": [{"kind": n.kind, "data": n.data, "created_at": n.created_at.isoformat()} for n in user.notifications.all()],
+        "registered_apps": [{"name": a.name, "redirect_uris": a.redirect_uris, "created_at": a.created_at.isoformat()} for a in user.oauth_apps.all()],
+        "connected_apps": [{"app": g.app.name, "scopes": g.scopes, "since": g.created_at.isoformat()} for g in user.oauth_grants.select_related("app")],
         "api_keys": [{"name": k.name, "prefix": k.prefix, "scopes": k.scopes, "created_at": k.created_at.isoformat(), "revoked": k.revoked_at is not None}
                      for k in user.api_keys.all()],
         "webhooks": [{"url": w.url, "events": w.events, "active": w.active} for w in user.webhooks.all()],
