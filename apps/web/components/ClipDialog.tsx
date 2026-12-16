@@ -3,12 +3,15 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Clapperboard, Gauge, Monitor, Settings2, Smartphone, Sparkles, Square, X, Zap } from "lucide-react";
-import { quoteMontage, type ClipOptions, type MontageQuote, type MontageSource } from "@/lib/api";
+import { API_URL, quoteMontage, type ClipOptions, type MontageQuote, type MontageSource } from "@/lib/api";
 import {
   clipCost, DEFAULT_OPTIONS, FPS_COST, PRIORITY_COST, QUALITY_COST, SLOWMO_COST, VICTIM_POV_COST, type ClipTarget, normalizeClipOptions, withHud, withTemplate,
 } from "@/lib/clipOptions";
+import { presetStorageKey } from "@/lib/montagePresets";
 import { sourceRoundCount } from "@/lib/montageSources";
 import { useI18n, type Key } from "@/lib/i18n";
+import { useAccount } from "./AppShell";
+import { MontagePresets } from "./MontagePresets";
 import { MontagePicker } from "./MontagePicker";
 
 const Coin = () => <span aria-hidden="true" className="inline-block h-3 w-3 rounded-full bg-warning ring-1 ring-warning/40" />;
@@ -80,13 +83,21 @@ const STYLES: { id: ClipOptions["template"]; name: Key; description: Key; art: s
   { id: "square", name: "studio.square", description: "studio.squareHint", art: "bg-gradient-to-br from-emerald-900 via-teal-950 to-slate-950 text-emerald-200" },
 ];
 
-export function ClipDialog({ target, credits, onSubmit, onClose, preview = false }: {
+type ClipDialogProps = {
   preview?: boolean;
   target: ClipTarget;
   credits: number | null;
   onSubmit: (options: ClipOptions, montage?: { sources: MontageSource[]; quote: string }) => Promise<string | null>;
   onClose: () => void;
-}) {
+};
+
+export function ClipDialog(props: ClipDialogProps) {
+  const { id: accountId, sessionEpoch } = useAccount();
+  const storageKey = !props.preview && props.target.kind === "montage" ? presetStorageKey(accountId, API_URL) : null;
+  return <ClipStudio key={sessionEpoch} {...props} storageKey={storageKey} />;
+}
+
+function ClipStudio({ target, credits, onSubmit, onClose, preview = false, storageKey }: ClipDialogProps & { storageKey: string | null }) {
   const { t, lang } = useI18n();
   const [o, setO] = useState<ClipOptions>(() => {
     const options = normalizeClipOptions({ ...DEFAULT_OPTIONS, ...target.initialOptions });
@@ -162,6 +173,11 @@ export function ClipDialog({ target, credits, onSubmit, onClose, preview = false
               {target.rounds.map((round) => <li key={round} className="rounded bg-elevated px-2 py-1 font-mono text-xs text-muted">R{round}</li>)}
             </ul>
           )}
+          {storageKey && <MontagePresets key={storageKey} storageKey={storageKey} options={o} onApply={(options) => {
+            setO(options);
+            setQuoted(null);
+            setErr(null);
+          }} />}
           <Section icon={Clapperboard} title={t("studio.style")}>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" role="group" aria-label={t("studio.style")}>
               {STYLES.map(({ id, name, description, art }) => (

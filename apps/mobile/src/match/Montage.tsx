@@ -7,6 +7,8 @@ import { CLIP_FORMATS, CLIP_TEMPLATES, day, EXTRA_COST, lockedClipFormat, mapLab
 import { Link, Toggle } from "../kit";
 import { Button, c, F, Glow, Page, Pills, s, Tag, useApp } from "../ui";
 import { Watch } from "../video";
+import { MontagePresets } from "./SavedMontageStyles";
+import { montagePresetKey } from "./montagePresets";
 import { autoMontageRounds, crossMatchMontageRequest, existingMontage, MAX_MONTAGE_ROUNDS, MONTAGE_CREDITS, montageRequest, montageRounds, toggleMontageRound, type MontageRound } from "./montageOptions";
 
 const HIGHLIGHT_LABEL: Record<string, Key> = {
@@ -49,7 +51,8 @@ function matchLabel(match: Pick<MatchDetail, "map_name" | "played_at" | "created
 export function Montage({ match, clips, onQueued, initiallyOpen }: {
   match: MatchDetail; clips: Clip[]; onQueued: (clip: Clip) => void; initiallyOpen: boolean;
 }) {
-  const { api, t } = useApp();
+  const { api, me, t } = useApp();
+  const presetStorageKey = useMemo(() => montagePresetKey(api.base, me.id), [api.base, me.id]);
   const candidates = useMemo(() => montageRounds(match), [match]);
   const suggested = useMemo(() => autoMontageRounds(candidates), [candidates]);
   const [open, setOpen] = useState(initiallyOpen);
@@ -269,6 +272,18 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
             <Text style={s.muted}>{t("m.broadcastHelp")}</Text>
             <Toggle label={`${t("dlgVictim")} +${EXTRA_COST.victim_pov}`} value={victimPov} onChange={(value) => { resetQuote(); setVictimPov(value); }} />
           </View>
+          <MontagePresets key={presetStorageKey} storageKey={presetStorageKey}
+            disabled={busy} options={{ template, format: exportFormat, broadcast_hud: broadcast, beat, shake, freeze }}
+            onApply={(settings) => {
+              if (submitting.current) return;
+              resetQuote();
+              setTemplate(settings.template);
+              if (!lockedClipFormat(settings.template)) setFormat(settings.format);
+              setBroadcast(settings.broadcast_hud);
+              setBeatOverrides((overrides) => ({ ...overrides, [settings.template]: settings.beat }));
+              setShake(settings.shake);
+              setFreeze(settings.freeze);
+            }} />
           <View style={styles.section}>
             <View style={styles.wrap}>
               <Text style={styles.format}>{exportFormat === "4:3-stretched" ? t("format.stretched") : exportFormat} · 1080p · 60 fps</Text>

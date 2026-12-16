@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   BarChart3, Brain, Clapperboard, Crown, Flag, LayoutDashboard, LifeBuoy, Menu, Search, Settings, ShieldCheck, Swords, Trophy, UserRoundPlus, UsersRound, X,
 } from "lucide-react";
-import { getMe, getToken, type Me } from "@/lib/api";
+import { accountSession } from "@/lib/accountSession";
+import { getMe, getToken, SESSION_CHANGED, TOKEN_KEY, type Me } from "@/lib/api";
 import { LangSwitch, useT, type Key } from "@/lib/i18n";
 import { playerProfilePath } from "@/lib/player-navigation";
 import { Logo } from "./Logo";
@@ -95,6 +96,9 @@ function BottomBar() {
   );
 }
 
+const AccountContext = createContext<{ id: number | null; sessionEpoch: number }>({ id: null, sessionEpoch: 0 });
+export const useAccount = () => useContext(AccountContext);
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
@@ -102,10 +106,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const [invalidName, setInvalidName] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
+  const [sessionEpoch, setSessionEpoch] = useState(0);
+  const account = useMemo(() => ({ id: me?.id ?? null, sessionEpoch }), [me?.id, sessionEpoch]);
   const t = useT();
   const closeDrawer = () => drawer.current?.close();
   useEffect(() => {
-    if (getToken()) getMe().then(setMe).catch(() => setMe(null));
+    const session = accountSession(() => {
+      try { return getToken(); } catch { return null; }
+    }, getMe, setMe, () => setSessionEpoch((epoch) => epoch + 1));
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === TOKEN_KEY || event.key === null) session.refresh();
+    };
+    session.refresh();
+    window.addEventListener(SESSION_CHANGED, session.refresh);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      session.stop();
+      window.removeEventListener(SESSION_CHANGED, session.refresh);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
   useEffect(() => { drawer.current?.close(); }, [path]);
   useEffect(() => {
@@ -191,7 +210,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <main id="main" className="mx-auto max-w-7xl px-4 py-6 pb-24 md:px-8 lg:pb-6">
-          {children}
+          <AccountContext.Provider value={account}>{children}</AccountContext.Provider>
         </main>
       </div>
       <BottomBar />
