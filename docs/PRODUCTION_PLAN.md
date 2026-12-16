@@ -116,3 +116,17 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 - [Go opscheck](../tools/opscheck/README.md) bilan lokal Django runserver, PostgreSQL 18 va Redis readiness so‘rovlari tekshirildi. Har bir profilda 120 so‘rov, jami 360 so‘rovda 0 xato. 1, 4 va 8 parallel so‘rovda p95 mos ravishda 2.46, 14.59 va 24.04 ms. Har profildan so‘ng API jarayoni RSS 90 256, 90 608 va 91 712 KiB. Bu raqamlar lokal tekshiruvga tegishli. Operator kuzatilmaganda tekshiruv xato kodi bilan chiqdi. Go race testi o‘tdi.
 - Alohida PostgreSQL 18.1 klasterida sintetik baza va yopiq fayllar tiklandi, Range va ruxsat tekshiruvi bilan jami 7.20 s. CI ga PostgreSQL 16 tiklash sinovi qo‘shildi. CI natijasi PR’da. Haqiqiy zaxira, staging, jonli ogohlantirish va yuklama mezonlari ochiq.
 - Rollback uchun oldingi mijoz, parser va API versiyalarini mos holda tiklang. Yangi heatmap keshining muddati 120 soniya. Tekshiruv jadvalini o‘chirib, oldingi lockfile bilan buildni tiklash mumkin.
+
+### 2026-12-16 · Go heatmap, OAuth va mobil integratsiyalar
+
+- [PR #3](https://github.com/ikromovvv/demo/pull/3) barcha CI tekshiruvlaridan o‘tdi, main f1d0e34. Shu jumladan PostgreSQL 16 va yopiq media tiklash mashqi.
+- Lokal PostgreSQL 18 va Redis bilan bir xil sintetik pozitsiyalar uchun 12 tadan so‘rov medianasi quyida. [Go yordamchisi](../services/heatmap-go/README.md) 2 MiB dan boshlab ixtiyoriy. Standart holatda Python va kesh ishlaydi. Kichik serverdagi real RAM va CPU chegaralari alohida o‘lchanadi.
+
+| Pozitsiya soni | Avvalgi API | Python | Go | Kesh |
+|---|---|---|---|---|
+| 57 600 | 280.02 ms | 129.40 ms | 145.24 ms | 15.41 ms |
+| 144 000 | 708.52 ms | 365.29 ms | 303.37 ms | 13.00 ms |
+
+- Lokal Go va Python natijalari 12 ta filtr holatida teng. Buzilgan javob va ishga tushmagan yordamchida Python qayta hisoblaydi. Orqaga qaytish uchun HEATMAP_GO_BINARY qiymatini olib tashlab API’ni qayta ishga tushiring.
+- Mobil FACEIT import va Telegram ulanishi uchun mahalliy API testlari 15/15. Mobil ilova faqat sozlangan botning bir martalik havolasini ochadi. Uchinchi tomon xizmatlari, telefon va bildirishnoma yetkazilishi alohida tekshiriladi.
+- OAuth va API kalitlari uchun 39 lokal test, web typecheck, 22 test va production build o‘tdi. PostgreSQL’da bir vaqtda sirni yangilash va token olish bo‘yicha 10 sinovda eski tokenlar bekor qilindi. 0023 migratsiyasidan keyin barcha eski API jarayonlarini almashtirib, keyin moderatsiya va rotatsiyani ishlating. Bekor qilingan ruxsatlar avtomatik tiklanmaydi. Rollbackda bloklangan ilovalarga kirishni yopiq saqlang.

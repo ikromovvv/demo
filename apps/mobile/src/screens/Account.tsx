@@ -1,3 +1,4 @@
+import { TelegramPanel } from "../IntegrationsPanel";
 /* The "more" menu, settings, support tickets and the plan. */
 import { BrainCircuit, Crown, LifeBuoy, LogOut, Settings as Gear, Trophy, Users, UsersRound } from "lucide-react-native";
 import { useState } from "react";
@@ -50,6 +51,7 @@ export function Settings() {
         return (
           <>
             <Head title={t("settings")} />
+            <TelegramPanel />
             {act.note}
             <View style={s.card}>
               <Text style={s.bold}>{t("privacy")}</Text>

@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import secrets
 import urllib.parse
+from collections.abc import Mapping
 from datetime import timedelta
 
 from django.db import transaction
@@ -37,16 +38,41 @@ def digest(value: str) -> str:
 
 def check_redirect_uri(uri: str) -> str:
     """https, or http only for the developer's own machine. No fragment, no credentials, no wildcard."""
-    u = urllib.parse.urlparse(uri)
+    try:
+        u = urllib.parse.urlparse(uri)
+        # Accessing port also rejects malformed and out-of-range values.
+        u.port
+    except ValueError:
+        raise ValidationError({"redirect_uris": "Invalid redirect URI."})
     ok = (u.scheme == "https" or (u.scheme == "http" and u.hostname in LOCAL_HOSTS))
-    if not ok or not u.hostname or u.fragment or u.username or u.password or "*" in uri or len(uri) > 300 or any(c.isspace() for c in uri):
+    if (not ok or not u.hostname or "#" in uri or u.username is not None or "*" in uri or "\\" in uri
+            or len(uri) > 300 or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in uri)):
         raise ValidationError({"redirect_uris": "Each redirect URI must be https (http only for localhost), without #, user names or *."})
     return uri
 
 
+def _app_name(raw) -> str:
+    name = raw.strip() if isinstance(raw, str) else ""
+    if not 3 <= len(name) <= 60:
+        raise ValidationError({"name": "Name must be 3-60 characters."})
+    return name
+
+
+def _redirect_uris(raw) -> list[str]:
+    if not isinstance(raw, list) or not 1 <= len(raw) <= 5 or not all(isinstance(uri, str) for uri in raw):
+        raise ValidationError({"redirect_uris": "Give between 1 and 5 redirect URIs."})
+    return [check_redirect_uri(uri.strip()) for uri in raw]
+
+
 def _app_public(a: OAuthApp) -> dict:
     return {"id": a.id, "name": a.name, "client_id": a.client_id, "redirect_uris": a.redirect_uris, "confidential": bool(a.secret_hash),
-            "created_at": a.created_at}
+            "created_at": a.created_at, "disabled": a.disabled}
+
+
+def _with_secret(app: OAuthApp, secret: str, http: int = 200) -> Response:
+    response = Response({**_app_public(app), "client_secret": secret or None}, status=http)
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 class AppsView(APIView):
@@ -56,34 +82,70 @@ class AppsView(APIView):
         return Response({"results": [_app_public(a) for a in request.user.oauth_apps.order_by("-created_at")]})
 
     def post(self, request):
-        name = str(request.data.get("name") or "").strip()[:60]
-        uris = request.data.get("redirect_uris")
-        if len(name) < 3:
-            raise ValidationError({"name": "Name must be 3-60 characters."})
-        if not isinstance(uris, list) or not 1 <= len(uris) <= 5 or not all(isinstance(u, str) for u in uris):
-            raise ValidationError({"redirect_uris": "Give between 1 and 5 redirect URIs."})
-        uris = [check_redirect_uri(u.strip()) for u in uris]
+        if not isinstance(request.data, Mapping):
+            raise ValidationError({"detail": "Provide the application details as an object."})
+        name = _app_name(str(request.data.get("name") or "").strip()[:60])
+        uris = _redirect_uris(request.data.get("redirect_uris"))
         if request.user.oauth_apps.count() >= MAX_APPS:
             raise ValidationError({"detail": f"You can register at most {MAX_APPS} apps. Delete one first."})
         secret = "dls_" + secrets.token_urlsafe(32) if request.data.get("confidential", True) else ""
         app = OAuthApp.objects.create(owner=request.user, name=name, redirect_uris=uris, client_id="dlc_" + secrets.token_urlsafe(16),
                                       secret_hash=digest(secret) if secret else "")
-        return Response({**_app_public(app), "client_secret": secret or None}, status=status.HTTP_201_CREATED)
+        return _with_secret(app, secret, status.HTTP_201_CREATED)
 
 
 class AppDetailView(APIView):
-    """DELETE → the app and every token it was given are gone."""
+    """The owner manages app metadata and may delete the app."""
 
+    @transaction.atomic
+    def patch(self, request, pk):
+        app = request.user.oauth_apps.select_for_update().filter(pk=pk).first()
+        if not app:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        if not isinstance(request.data, Mapping) or not request.data or set(request.data) - {"name", "redirect_uris"}:
+            raise ValidationError({"detail": "Provide the application name or redirect URIs to edit."})
+        if "name" in request.data:
+            app.name = _app_name(request.data["name"])
+        if "redirect_uris" in request.data:
+            app.redirect_uris = _redirect_uris(request.data["redirect_uris"])
+            OAuthCode.objects.filter(app=app, used_at__isnull=True).exclude(redirect_uri__in=app.redirect_uris).delete()
+        app.save(update_fields=["name", "redirect_uris"])
+        return Response(_app_public(app))
+
+    @transaction.atomic
     def delete(self, request, pk):
-        deleted, _ = request.user.oauth_apps.filter(pk=pk).delete()
-        return Response(status=status.HTTP_204_NO_CONTENT if deleted else status.HTTP_404_NOT_FOUND)
+        app = request.user.oauth_apps.select_for_update().filter(pk=pk).first()
+        if not app:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        app.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-def _authorize_request(data) -> tuple[OAuthApp, str, list[str], str, str]:
+class RotateAppSecretView(APIView):
+    @transaction.atomic
+    def post(self, request, pk):
+        app = request.user.oauth_apps.select_for_update().filter(pk=pk).first()
+        if not app:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        if not app.secret_hash:
+            raise ValidationError({"detail": "Public clients do not have a secret."})
+        if app.disabled:
+            raise ValidationError({"detail": "This application is disabled."})
+        secret = "dls_" + secrets.token_urlsafe(32)
+        app.secret_hash = digest(secret)
+        app.save(update_fields=["secret_hash"])
+        app.invalidate_authorizations()
+        return _with_secret(app, secret)
+
+
+def _authorize_request(data, *, lock_app=False) -> tuple[OAuthApp, str, list[str], str, str]:
     """Validate an authorisation request. Errors are shown to the signed-in person, never sent to the redirect URI: until the
     client and the URI are known to belong together, redirecting anywhere would be an open redirect."""
-    app = OAuthApp.objects.select_related("owner").filter(client_id=str(data.get("client_id") or "")).first()
-    if not app or not app.owner.is_active:
+    apps = OAuthApp.objects.select_related("owner")
+    if lock_app:
+        apps = apps.select_for_update(of=("self",))
+    app = apps.filter(client_id=str(data.get("client_id") or "")).first()
+    if not app or app.disabled or not app.owner.is_active:
         raise ValidationError({"detail": "Unknown application."})
     uri = str(data.get("redirect_uri") or "")
     if uri not in app.redirect_uris:
@@ -113,12 +175,13 @@ class AuthorizeView(APIView):
         return Response({"app": app.name, "developer": app.owner.faceit_nickname or app.owner.username, "scopes": scopes,
                          "redirect_host": urllib.parse.urlparse(uri).netloc})
 
+    @transaction.atomic
     def post(self, request):
-        app, uri, scopes, state, challenge = _authorize_request(request.data)
+        app, uri, scopes, state, challenge = _authorize_request(request.data, lock_app=True)
         if request.data.get("approve") is not True:
             return Response({"redirect": _with_query(uri, {"error": "access_denied", "state": state})})
         code = secrets.token_urlsafe(32)
-        OAuthCode.objects.filter(expires_at__lt=timezone.now() - timedelta(days=1)).delete()
+        OAuthCode.objects.filter(app=app, expires_at__lt=timezone.now() - timedelta(days=1)).delete()
         OAuthCode.objects.create(app=app, user=request.user, code_hash=digest(code), redirect_uri=uri, scopes=scopes,
                                  challenge=challenge, expires_at=timezone.now() + CODE_TTL)
         return Response({"redirect": _with_query(uri, {"code": code, "state": state})})
@@ -147,8 +210,9 @@ class _ClientView(APIView):
                 cid, secret = urllib.parse.unquote(user), urllib.parse.unquote(pw)
             except (ValueError, UnicodeDecodeError):
                 return None
-        app = OAuthApp.objects.select_related("owner").filter(client_id=cid).first()
-        if not app or not app.owner.is_active:
+        # Serialize credential checks and token changes with owner actions and moderation.
+        app = OAuthApp.objects.select_related("owner").select_for_update(of=("self",)).filter(client_id=cid).first()
+        if not app or app.disabled or not app.owner.is_active:
             return None
         if app.secret_hash and not hmac.compare_digest(app.secret_hash, digest(secret)):
             return None
@@ -169,6 +233,7 @@ def _issue(grant: OAuthGrant) -> Response:
 
 
 class TokenView(_ClientView):
+    @transaction.atomic
     def post(self, request):
         app = self.client(request)
         if not app:
@@ -180,7 +245,6 @@ class TokenView(_ClientView):
             return self.refresh(request, app)
         return _error("unsupported_grant_type", "Use authorization_code or refresh_token.")
 
-    @transaction.atomic
     def exchange(self, request, app):
         code = OAuthCode.objects.select_for_update().filter(code_hash=digest(str(request.data.get("code") or "")), app=app).first()
         if not code:
@@ -191,6 +255,7 @@ class TokenView(_ClientView):
         verifier = str(request.data.get("code_verifier") or "")
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
         if (code.expires_at < timezone.now() or request.data.get("redirect_uri") != code.redirect_uri
+                or code.redirect_uri not in app.redirect_uris
                 or not 43 <= len(verifier) <= 128 or not hmac.compare_digest(challenge, code.challenge) or not code.user.is_active):
             code.used_at = timezone.now()  # one try only
             code.save(update_fields=["used_at"])
@@ -201,7 +266,6 @@ class TokenView(_ClientView):
         code.save(update_fields=["used_at", "grant"])
         return response
 
-    @transaction.atomic
     def refresh(self, request, app):
         h = digest(str(request.data.get("refresh_token") or ""))
         grant = OAuthGrant.objects.select_for_update().filter(app=app, refresh_hash=h).first()
@@ -219,6 +283,7 @@ class TokenView(_ClientView):
 class RevokeView(_ClientView):
     """RFC 7009: the app gives a token back. Always 200 for a known client, whether or not the token existed."""
 
+    @transaction.atomic
     def post(self, request):
         app = self.client(request)
         if not app:
@@ -234,7 +299,9 @@ class ConnectedAppsView(APIView):
 
     def get(self, request):
         rows: dict[int, dict] = {}
-        for g in request.user.oauth_grants.filter(refresh_expires_at__gt=timezone.now()).select_related("app__owner").order_by("created_at"):
+        grants = request.user.oauth_grants.filter(refresh_expires_at__gt=timezone.now(), app__disabled=False)
+        grants = grants.select_related("app__owner").order_by("created_at")
+        for g in grants:
             row = rows.setdefault(g.app_id, {"app_id": g.app_id, "name": g.app.name, "developer": g.app.owner.faceit_nickname or g.app.owner.username,
                                              "scopes": set(), "since": g.created_at, "last_used_at": None})
             row["scopes"] |= set(g.scopes)
@@ -244,7 +311,11 @@ class ConnectedAppsView(APIView):
 
 
 class ConnectedAppView(APIView):
+    @transaction.atomic
     def delete(self, request, app_id):
-        OAuthCode.objects.filter(user=request.user, app_id=app_id).delete()
-        deleted, _ = request.user.oauth_grants.filter(app_id=app_id).delete()
-        return Response(status=status.HTTP_204_NO_CONTENT if deleted else status.HTTP_404_NOT_FOUND)
+        app = OAuthApp.objects.select_for_update().filter(pk=app_id).first()
+        if not app:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        codes, _ = OAuthCode.objects.filter(user=request.user, app=app).delete()
+        grants, _ = request.user.oauth_grants.filter(app=app).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT if codes or grants else status.HTTP_404_NOT_FOUND)
