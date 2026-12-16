@@ -9,19 +9,19 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | 1 | Mobil radar va heatmap | Lokal Expo eksporti o‘tdi. Litsenziyali radar va haqiqiy qurilma kerak. |
 | 2 | Mobil push | Ruxsat, tokenni bog‘lash va chiqishda bekor qilish |
 | 3 | Mobil ijtimoiy kirish | Steam, FACEIT, Google va Discord, bir martalik kod, 2FA |
-| 4 | Mobil akkaunt | 2FA, API kalitlari, webhooklar va akkauntni o‘chirish |
+| 4 | Mobil akkaunt | Mobil 2FA, API kalitlari, webhooklar va akkauntni o‘chirish qo‘shildi. Telefonda sinash kerak. |
 | 5 | Mobil integratsiyalar | FACEIT import va Telegram ulanishi implementatsiya qilindi. Jonli xizmat va qurilma tekshiruvi ochiq. |
 | 10 | Taqqoslash | Jamoalar va o‘yinchilar uchun teng davr va o‘lchovlar |
 | 11 | Faollik va bloklash | Ko‘rish ruxsatlari, aloqa va feed |
-| 12 | Yordam | Tiketga xususiy fayl biriktirish |
+| 12 | Yordam | Web, admin va mobil tiketlar uchun yopiq fayllar qo‘shildi. Staging va telefon sinovi ochiq. |
 | 13 | Turnirlar | Jamoaviy ishtirok, hisob kiritish va nizolar |
-| 14 | Jonli yangilanish | Avtorizatsiya, qayta ulanish va uzilishdan tiklanish |
+| 14 | Jonli yangilanish | Demo holati bitta so‘rovda olinadi. Faol bo‘lmagan sahifa so‘rovlarni to‘xtatadi. WebSocket va qayta ulanish ochiq. |
 | 15 | Lokalizatsiya | EN, UZ, RU, TR, ES, PT, DE, FR va saqlangan tanlov |
-| 16 | AI provayderlari | Tanlash, maxfiylik va xarajat chegaralari |
+| 16 | AI provayderlari | Anthropic va ixtiyoriy OpenAI-compatible adapter. Provayder, model va tarifni operator belgilaydi. Jonli tekshiruv ochiq. |
 | 17 | Oqimli AI chat | Uzilish va sarf hisobini tekshirish |
 | 18 | Raund tahlili | Faqat mavjud dalilga tayangan izoh |
 | 19 | Mashq rejasi | Shaxsiy topshiriqlar va kuzatiladigan progress |
-| 20 | AI baholash | Aniqlik, til, maxfiylik va budjet regressiyalari |
+| 20 | AI baholash | Oflayn baholash va xarajat testlari qo‘shildi. Mustaqil etalon va tillar bo‘yicha to‘liq tekshiruv ochiq. |
 | 21 | Montaj | Yangi shablonlar, eksport va agent mosligi |
 | 22 | Highlight | Lokal klassifikatsiya va baholash sinovlari o‘tdi. Real etalon bilan tekshirish kerak. |
 | 23 | Parser statistikasi | Solishtirish vositasi tayyor. Ruxsatli demo va tekshirilgan natijalar yo‘q. |

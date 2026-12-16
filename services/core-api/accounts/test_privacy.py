@@ -53,7 +53,9 @@ class PrivacyTests(TestCase):
         d = lambda **kw: self.c.post("/api/v1/auth/me/delete", kw, format="json")  # noqa: E731
         self.assertEqual(d().status_code, 400)
         self.assertEqual(d(username="wrong", password=PW).status_code, 400)
-        self.assertEqual(d(username="gone", password="nope").status_code, 400)
+        wrong = d(username="gone", password="nope")
+        self.assertEqual(wrong.status_code, 400)
+        self.assertEqual(wrong.json()["code"], "invalid_password")
         self.assertEqual(d(username="gone").status_code, 400)  # password account must give its password
         self.assertTrue(User.objects.filter(pk=self.u.pk).exists())
 
@@ -98,6 +100,7 @@ class PrivacyTests(TestCase):
         r = self.c.post("/api/v1/auth/me/delete", {"username": "gone", "password": PW}, format="json")
         self.assertEqual(r.status_code, 400)
         self.assertIn("Squad", r.content.decode())
+        self.assertEqual(r.json()["code"], "team_owner")
         self.assertTrue(User.objects.filter(pk=self.u.pk).exists())  # nothing was touched
         TeamMembership.objects.filter(user=self.other).delete()
         self.assertEqual(self.c.post("/api/v1/auth/me/delete", {"username": "gone", "password": PW}, format="json").status_code, 200)

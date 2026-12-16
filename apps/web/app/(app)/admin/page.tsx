@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   adminAudit, adminFlags, adminOverview, adminProcessing, adminReprocess, adminSetFlag, adminUser, adminUserAction, adminUsers, getMe,
   staffTicket, staffTicketAct, staffTickets,
-  type AdminAudit, type AdminOverview, type AdminProcessing, type AdminUser, type AdminUserDetail, type Ticket, type TicketDetail,
+  type AdminAudit, type AdminOverview, type AdminProcessing, type AdminUser, type AdminUserDetail, type Ticket,
 } from "@/lib/api";
+import { SupportFilePicker, SupportFiles } from "@/components/SupportAttachments";
 import { useT, type Key } from "@/lib/i18n";
+import { submitTicket, ticketFiles, type AttachmentTicket } from "@/lib/support-files";
 
 const ALL_SCOPES = ["overview", "users", "processing", "audit", "flags", "support"] as const;
 const TAB_LABEL: Record<string, Key> = { overview: "ad.overview", users: "ad.users", processing: "ad.processing", audit: "ad.audit", flags: "ad.flags", support: "ad.support" };
@@ -227,36 +229,75 @@ function SupportDesk() {
   const [mine, setMine] = useState(false);
   const [rows, setRows] = useState<Ticket[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const [open, setOpen] = useState<TicketDetail | null>(null);
+  const [open, setOpen] = useState<AttachmentTicket | null>(null);
   const [body, setBody] = useState("");
   const [internal, setInternal] = useState(false);
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const detailRequest = useRef(0);
   const load = useCallback(() => { staffTickets(status, q, mine).then((r) => { setRows(r.results); setCounts(r.counts); }).catch(() => {}); }, [status, q, mine]);
   useEffect(() => { const h = setTimeout(load, 250); return () => clearTimeout(h); }, [load]);
-  const act = (b: Record<string, unknown>) => { if (!open) return; setErr(""); staffTicketAct(open.id, b).then((d) => { setOpen(d); setBody(""); load(); }).catch((e: Error) => setErr(e.message)); };
+  const openTicket = async (id: number) => {
+    const request = ++detailRequest.current;
+    setErr("");
+    try {
+      const detail = await staffTicket(id);
+      if (request !== detailRequest.current) return;
+      setBody("");
+      setInternal(false);
+      setOpen(detail);
+    } catch (e) {
+      if (request === detailRequest.current) setErr((e as Error).message);
+    }
+  };
+  const act = async (request: () => Promise<AttachmentTicket>, form?: HTMLFormElement) => {
+    setErr("");
+    setBusy(true);
+    try {
+      setOpen(await request());
+      if (form) {
+        setBody("");
+        form.reset();
+      }
+      load();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   if (open) {
     return (
       <div className="space-y-3">
-        <button onClick={() => { setOpen(null); load(); }} className="text-sm text-primary hover:underline">← {t("ad.back")}</button>
+        <button disabled={busy} onClick={() => { setOpen(null); load(); }} className="text-sm text-primary hover:underline">← {t("ad.back")}</button>
         <div className="card p-4">
           <h2 className="text-lg font-bold">#{open.id} {open.subject}</h2>
           <p className="text-sm text-muted">{open.user} · {open.category} · {open.status}{open.assignee ? ` · → ${open.assignee}` : ""}{open.match ? ` · match #${open.match}` : ""}</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button className={btn} onClick={() => act({ assign: "me" })}>{t("ad.assignMe")}</button>
-            {open.status === "closed" ? <button className={btn} onClick={() => act({ status: "open" })}>{t("ad.reopenT")}</button> : <button className={btn} onClick={() => act({ status: "closed" })}>{t("ad.closeT")}</button>}
+            <button disabled={busy} className={btn} onClick={() => void act(() => staffTicketAct(open.id, { assign: "me" }))}>{t("ad.assignMe")}</button>
+            {open.status === "closed" ? <button disabled={busy} className={btn} onClick={() => void act(() => staffTicketAct(open.id, { status: "open" }))}>{t("ad.reopenT")}</button> : <button disabled={busy} className={btn} onClick={() => void act(() => staffTicketAct(open.id, { status: "closed" }))}>{t("ad.closeT")}</button>}
           </div>
         </div>
         <ul className="space-y-2">{open.messages.map((m) => (
           <li key={m.id} className={`card p-3 text-sm ${m.internal ? "border-warning/50" : m.from_staff ? "border-primary/40" : ""}`}>
             <p className="text-xs text-muted">{m.author ?? "—"}{m.from_staff ? " (staff)" : ""}{m.internal ? " · internal" : ""} · {when(m.at)}</p>
             <p className="whitespace-pre-wrap break-words">{m.body}</p>
+            <SupportFiles files={m.attachments} ticketId={open.id} staff />
           </li>))}</ul>
-        <div className="card space-y-2 p-4">
-          <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={4000} aria-label={t("sp.reply")} className={`${field} w-full`} />
-          <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} />{t("ad.internal")}</label>
+        <form key={open.id} className="card space-y-2 p-4" onSubmit={(e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          if (!busy && body.trim()) {
+            const files = ticketFiles(form);
+            void act(() => submitTicket({ body, internal }, files, open.id, true), form);
+          }
+        }}>
+          <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={4000} aria-label={t("sp.reply")} className={`${field} w-full`} disabled={busy} />
+          <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={internal} disabled={busy} onChange={(e) => setInternal(e.target.checked)} />{t("ad.internal")}</label>
+          <SupportFilePicker disabled={busy} />
           {err && <p role="alert" className="text-sm text-error">{err}</p>}
-          <button disabled={!body.trim()} className={btn} onClick={() => act({ body, internal })}>{t("ad.sendReply")}</button>
-        </div>
+          <button disabled={busy || !body.trim()} className={btn}>{t("ad.sendReply")}</button>
+        </form>
       </div>
     );
   }
@@ -270,10 +311,11 @@ function SupportDesk() {
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("ad.search")} aria-label={t("ad.search")} className={`${field} min-w-0 flex-1`} />
         <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />{t("ad.mine")}</label>
       </div>
+      {err && <p role="alert" className="text-sm text-error">{err}</p>}
       <div className="card divide-y divide-line">
         {rows.length === 0 && <p className="p-4 text-sm text-muted">{t("ad.none")}</p>}
         {rows.map((r) => (
-          <button key={r.id} onClick={() => staffTicket(r.id).then(setOpen).catch(() => {})} className="block w-full p-3 text-left hover:bg-elevated">
+          <button key={r.id} onClick={() => void openTicket(r.id)} className="block w-full p-3 text-left hover:bg-elevated">
             <span className="font-semibold">#{r.id} {r.subject}</span>
             <span className="block text-xs text-muted">{r.user} · {r.category} · <span className={r.status === "open" ? "text-error" : ""}>{r.status}</span>{r.assignee ? ` · → ${r.assignee}` : ""} · {when(r.updated_at)}</span>
           </button>))}

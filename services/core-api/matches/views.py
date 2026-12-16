@@ -14,7 +14,7 @@ from rest_framework.views import APIView
 
 from adminpanel import flags
 from .models import Demo, DemoUpload, Highlight, Match, PlayerMatchStat
-from .serializers import DemoSerializer, HighlightSerializer, MatchDetailSerializer, MatchListSerializer
+from .serializers import DemoSerializer, HighlightSerializer, MatchDetailSerializer, MatchListSerializer, public_demo_error
 from .tasks import dispatch_demo
 
 CS2_DEMO_MAGIC = b"PBDEMS2\x00"
@@ -83,6 +83,20 @@ class DemoViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         return Demo.objects.filter(uploads__user=self.request.user).select_related("match").order_by("-created_at")
+
+    @action(detail=False, methods=["get"])
+    def progress(self, request):
+        """Batch status reads without fetching parser output or replay JSON."""
+        ids = request.query_params.get("ids", "").split(",")
+        if len(ids) > 50 or any(not (v.isascii() and v.isdecimal() and 0 < len(v) <= 19
+                                    and 0 < int(v) < 2**63) for v in ids):
+            raise ValidationError({"ids": "Select one to fifty demo IDs."})
+        rows = self.get_queryset().filter(pk__in=set(map(int, ids))).values(
+            "id", "status", "match__id",
+        )
+        return Response({"results": [{"id": r["id"], "status": r["status"], "error": public_demo_error(r["status"]),
+                                      "match_id": r["match__id"]} for r in rows]},
+                        headers={"Cache-Control": "private, no-store"})
 
     @action(detail=True, methods=["post"])
     def reprocess(self, request, pk=None):

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronRight, Clapperboard, FileUp, Loader2, LogIn, XCircle } from "lucide-react";
-import { getDemo, getToken, importFaceitMatch, listDemos, listFaceitMatches, listMatches, type FaceitMatchDto, uploadDemo, type DemoDto, type MatchListDto } from "@/lib/api";
+import { demoProgress, getToken, importFaceitMatch, listDemos, listFaceitMatches, listMatches, type FaceitMatchDto, uploadDemo, type DemoDto, type MatchListDto } from "@/lib/api";
+import { DONE, mergeDemos, mergeHistory, nextPollDelay, refreshOnFocus } from "@/lib/progress";
 import { mapLabel } from "@/lib/data";
 import { useT, type T } from "@/lib/i18n";
 import { fmtDuration } from "@/lib/moments";
@@ -11,7 +12,7 @@ import type { TeamInfo } from "@/lib/types";
 import { MapBackdrop } from "./matchpage";
 
 const CS2_MAGIC = "PBDEMS2\0";
-const DONE = new Set(["analyzed", "ready", "failed", "unavailable", "needs_attention"]);
+
 const CHIP: Record<string, string> = { ace: "ACE", "4k": "4K", clutch: "Clutch", "3k": "3K" };
 
 function StatusPill({ status }: { status: string }) {
@@ -46,7 +47,7 @@ function Wrap({ c, className, children }: { c: CardData; className: string; chil
   return c.pending ? <div className={className}>{children}</div> : <Link href={c.href} className={className}>{children}</Link>;
 }
 
-function MatchRow({ c }: { c: CardData }) {
+function MatchRow({ c, onImport }: { c: CardData; onImport: (id: string) => void }) {
   const t = useT();
   const [a, b] = c.teams ?? [];
   const left = c.meTeam ?? a;
@@ -65,6 +66,7 @@ function MatchRow({ c }: { c: CardData }) {
     setHint("");
     setFetching(true);
     importFaceitMatch(id)
+      .then(() => onImport(id))
       .catch((e: Error & { code?: string }) => {
         if (e.code === "downloads_scope") {
           window.open(`https://www.faceit.com/en/cs2/room/${id}`, "_blank", "noopener,noreferrer");
@@ -143,40 +145,99 @@ export function MatchesClient() {
   const t: T = useT();
 
   const refresh = useCallback(() => {
-    listDemos().then((r) => setDemos(r.results)).catch(() => {});
+    if (!getToken() || document.hidden) return;
+    listDemos().then((r) => setDemos((prev) => mergeDemos(prev, r.results))).catch(() => {});
     listMatches().then((r) => setMatches(r.results)).catch(() => {});
-    listFaceitMatches().then((r) => setFaceit(r.results)).catch(() => {});
+    listFaceitMatches().then((r) => setFaceit((prev) => mergeHistory(prev, r))).catch(() => {});
   }, []);
 
   useEffect(() => {
     const ok = !!getToken();
     setAuthed(ok);
-    if (ok) refresh();
+    if (!ok) return;
+    refresh();
+    return refreshOnFocus(window, refresh);
   }, [refresh]);
 
-  // While FACEIT demos download, re-read the list: it flips to a normal row once analysis finishes.
-  const importing = faceit.some((f) => !f.match_id);
+  const onImport = (id: string) => {
+    setFaceit((items) => items.map((f) => f.faceit_match_id === id ? { ...f, import_state: "importing", import_error: "" } : f));
+  };
+  // Leave idle history alone. An accepted import moves from downloading to a local demo.
+  const importing = faceit.some((f) => !f.match_id && f.import_state === "importing");
   useEffect(() => {
     if (!importing) return;
-    const h = setInterval(() => {
-      listFaceitMatches().then((r) => setFaceit(r.results)).catch(() => {});
-      listMatches().then((r) => setMatches(r.results)).catch(() => {});
-      listDemos().then((r) => setDemos(r.results)).catch(() => {});
-    }, 10000);
-    return () => clearInterval(h);
-  }, [importing]);
+    let active = true;
+    let busy = false;
+    const tick = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const { results, error } = await listFaceitMatches();
+        if (!active || error) return;
+        const inFlight = new Set(results.filter((f) => f.import_state === "importing").map((f) => f.faceit_match_id));
+        const finished = faceit.some((f) => f.import_state === "importing" && !inFlight.has(f.faceit_match_id));
+        if (!finished) {
+          setFaceit(results);
+        } else {
+          const [nextDemos, nextMatches] = await Promise.all([listDemos(), listMatches()]);
+          if (active) {
+            setFaceit(results);
+            setMatches(nextMatches.results);
+            setDemos((prev) => mergeDemos(prev, nextDemos.results));
+          }
+        }
+      } catch { /* Retry on the next active tick. */ }
+      finally { busy = false; }
+    };
+    const timer = window.setInterval(tick, 10000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [importing, faceit]);
 
-  // Poll demos still processing (WebSocket progress comes later, spec §9.6)
+  const pendingIds = demos.filter((d) => !DONE.has(d.status)).map((d) => d.id).join(",");
   useEffect(() => {
-    const pending = demos.filter((d) => !DONE.has(d.status));
-    if (!pending.length) return;
-    const t = setTimeout(async () => {
-      const fresh = await Promise.all(pending.map((d) => getDemo(d.id).catch(() => d)));
-      setDemos((all) => all.map((d) => fresh.find((f) => f.id === d.id) ?? d));
-      if (fresh.some((d) => DONE.has(d.status))) listMatches().then((r) => setMatches(r.results)).catch(() => {});
-    }, 2000);
-    return () => clearTimeout(t);
-  }, [demos]);
+    if (!pendingIds) return;
+    const ids = pendingIds.split(",").map(Number);
+    const controller = new AbortController();
+    let busy = false;
+    let cursor = 0;
+    let delay = 2000;
+    let resumeAt = 0;
+    const previous = new Map<number, string>();
+    const tick = async () => {
+      if (busy || document.hidden || Date.now() < resumeAt) return;
+      busy = true;
+      try {
+        const batch = ids.slice(cursor, cursor + 50);
+        cursor = (cursor + batch.length) % ids.length;
+        const { results } = await demoProgress(batch, controller.signal);
+        if (controller.signal.aborted) return;
+        const changed = results.some((d) => previous.get(d.id) !== d.status);
+        results.forEach((d) => previous.set(d.id, d.status));
+        delay = nextPollDelay(delay, changed);
+        const byId = new Map(results.map((d) => [d.id, d]));
+        setDemos((all) => all.filter((d) => !batch.includes(d.id) || byId.has(d.id))
+          .map((d) => byId.has(d.id) ? { ...d, ...byId.get(d.id) } : d));
+        if (results.some((d) => DONE.has(d.status))) refresh();
+      } catch (e) {
+        delay = nextPollDelay(delay, false, e as {status?: number; retryAfter?: number});
+      } finally {
+        resumeAt = Date.now() + delay;
+        busy = false;
+      }
+    };
+    const timer = window.setInterval(tick, 2000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [pendingIds, refresh]);
 
   async function handle(file: File | undefined) {
     if (!file) return;
@@ -253,6 +314,9 @@ export function MatchesClient() {
             <p className="font-semibold">{t("ml.drop")}</p>
             <p className="text-sm text-muted">{t("ml.dropX")}</p>
           </div>
+          {authed && <button type="button" onClick={refresh} className="rounded-lg px-3 py-2 text-sm font-semibold text-primary hover:bg-elevated">
+            {t("ml.refresh")}
+          </button>}
           <button onClick={() => input.current?.click()} disabled={busy}
             className="btn-primary rounded-xl px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
             {t("ml.choose")}
@@ -329,7 +393,7 @@ export function MatchesClient() {
                 <ChevronDown size={14} className={`transition-transform ${closed.has(g.day) ? "-rotate-90" : ""}`} aria-hidden="true" />
                 <b>{g.day}</b><span className="text-xs text-muted">· {t("ml.nGames", { n: g.items.length })}</span>
               </button>
-              {!closed.has(g.day) && g.items.map((c) => <MatchRow key={c.href} c={c}  />)}
+              {!closed.has(g.day) && g.items.map((c) => <MatchRow key={c.href} c={c} onImport={onImport} />)}
             </div>
           ))}
         </div>

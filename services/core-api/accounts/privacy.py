@@ -91,7 +91,7 @@ def delete_account(user) -> dict:
 
     problems = blockers(user)
     if problems:
-        raise ValidationError({"detail": " ".join(problems)})
+        raise ValidationError({"detail": " ".join(problems), "code": "team_owner"})
     uid = user.pk
     files: list[str] = []
     with transaction.atomic():
@@ -131,5 +131,5 @@ class DeleteAccountView(APIView):
         if str(request.data.get("username") or "").strip().lower() != u.username.lower():
             raise ValidationError({"username": "Type your username exactly to confirm."})
         if u.has_usable_password() and not u.check_password(str(request.data.get("password") or "")):
-            raise ValidationError({"password": "Wrong password."})
+            raise ValidationError({"password": "Wrong password.", "code": "invalid_password"})
         return Response(delete_account(u), status=status.HTTP_200_OK)

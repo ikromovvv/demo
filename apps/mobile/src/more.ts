@@ -39,7 +39,7 @@ export const more_uz = {
   "k.friend_request": "Doʻstlik soʻrovi", "k.demo_expiring": "Demo muddati", "k.tournament_start": "Turnir boshlandi", "k.tournament_end": "Turnir tugadi",
   "k.appeal_accepted": "Apellyatsiya qabul qilindi", "k.appeal_rejected": "Apellyatsiya rad etildi", "k.pro_ended": "Pro tugadi", "k.ticket_reply": "Yordam javobi", "k.new_login": "Yangi qurilma",
   changePw: "Parolni almashtirish", current: "Joriy parol", newPw: "Yangi parol", changed: "Parol almashtirildi.", sessions: "Faol seanslar", thisDevice: "shu qurilma", end: "Tugatish",
-  apps: "Ulangan ilovalar", noApps: "Ulangan ilova yoʻq.", disconnect: "Uzish", siteOnly: "2FA, API kalitlari, webhooklar va akkauntni oʻchirish saytda.",
+  apps: "Ulangan ilovalar", noApps: "Ulangan ilova yoʻq.", disconnect: "Uzish",
   newTicket: "Yangi murojaat", subject: "Mavzu", message: "Xabar", noTickets: "Murojaatlar yoʻq.", "tk.open": "Ochiq", "tk.answered": "Javob berildi", "tk.closed": "Yopilgan", closeTicket: "Yopish", reply: "Javob yozish", team_: "Yordam xizmati",
   yourPlan: "Joriy reja", until: "{d} gacha", promo: "Promo kod", redeem: "Faollashtirish", cancelRenew: "Uzaytirishni bekor qilish", resumeRenew: "Uzaytirishni yoqish", noPay: "Toʻlov hali ulanmagan.",
 };
@@ -83,7 +83,7 @@ export const more_en: typeof more_uz = {
   "k.friend_request": "Friend request", "k.demo_expiring": "Demo expiring", "k.tournament_start": "Tournament started", "k.tournament_end": "Tournament finished",
   "k.appeal_accepted": "Appeal accepted", "k.appeal_rejected": "Appeal rejected", "k.pro_ended": "Pro ended", "k.ticket_reply": "Support reply", "k.new_login": "New device",
   changePw: "Change password", current: "Current password", newPw: "New password", changed: "Password changed.", sessions: "Active sessions", thisDevice: "this device", end: "End",
-  apps: "Connected applications", noApps: "No connected applications.", disconnect: "Disconnect", siteOnly: "2FA, API keys, webhooks and account deletion are on the website.",
+  apps: "Connected applications", noApps: "No connected applications.", disconnect: "Disconnect",
   newTicket: "New ticket", subject: "Subject", message: "Message", noTickets: "No tickets.", "tk.open": "Open", "tk.answered": "Answered", "tk.closed": "Closed", closeTicket: "Close", reply: "Reply", team_: "Support",
   yourPlan: "Current plan", until: "until {d}", promo: "Promo code", redeem: "Redeem", cancelRenew: "Cancel renewal", resumeRenew: "Keep renewing", noPay: "Payments are not connected yet.",
 };

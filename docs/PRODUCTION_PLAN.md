@@ -130,3 +130,11 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 - Lokal Go va Python natijalari 12 ta filtr holatida teng. Buzilgan javob va ishga tushmagan yordamchida Python qayta hisoblaydi. Orqaga qaytish uchun HEATMAP_GO_BINARY qiymatini olib tashlab API’ni qayta ishga tushiring.
 - Mobil FACEIT import va Telegram ulanishi uchun mahalliy API testlari 15/15. Mobil ilova faqat sozlangan botning bir martalik havolasini ochadi. Uchinchi tomon xizmatlari, telefon va bildirishnoma yetkazilishi alohida tekshiriladi.
 - OAuth va API kalitlari uchun 39 lokal test, web typecheck, 22 test va production build o‘tdi. PostgreSQL’da bir vaqtda sirni yangilash va token olish bo‘yicha 10 sinovda eski tokenlar bekor qilindi. 0023 migratsiyasidan keyin barcha eski API jarayonlarini almashtirib, keyin moderatsiya va rotatsiyani ishlating. Bekor qilingan ruxsatlar avtomatik tiklanmaydi. Rollbackda bloklangan ilovalarga kirishni yopiq saqlang.
+
+### 2026-12-16 · Akkaunt, yordam, demo holati va AI
+
+- [PR #4](https://github.com/ikromovvv/demo/pull/4) va main e8248e7 uchun beshta CI tekshiruvi o‘tdi. Quyidagi yangi ishlar uchun CI alohida hisoblanadi.
+- API va support.0002 migratsiyasini web va mobil ilovalardan oldin chiqaring. Har xabarga 3 tagacha 2 MiB fayl, ochiq yozishmalar va ichki qaydlar uchun alohida 12 MiB, yuklovchiga 24 MiB chegara bor. PostgreSQL zaxiralariga ham shu fayllar kiradi. Rollbackda avval mijozlarni qaytaring, fayllar saqlanadigan jadvalni qoldiring.
+- Demo uchun 50 tagacha ID bitta so‘rovda tekshiriladi. Yashirin sahifada so‘rovlar to‘xtaydi. WebSocket hali ochiq. Akkauntdan o‘chirilgan ma’lumot va bekor qilingan kalitlar rollbackda tiklanmaydi.
+- [AI sozlamalari](../services/core-api/aigw/README.md) operator tanloviga bog‘liq. Jonli provayder, staging, qurilma va Windows GPU sinovlari o‘tkazilmadi.
+- Lokal typecheck va testlar web 29/29, mobil 41/41, akkaunt va demo holati 61/61, yordam 10/10, AI 34/34. Expo 58 multipart sinovida fayl nomi, turi va baytlari saqlandi. Kechikkan tiket javobi boshqa tiketdagi biriktirmani o‘zgartirmasligi tekshirildi. Fayl turi va hajmi tekshiriladi, antivirus skaneri yo‘q. Jonli sinovdan oldin saqlash muddati va fayllarni xavfsiz ochish tartibini belgilang.
