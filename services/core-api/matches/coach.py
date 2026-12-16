@@ -13,9 +13,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .analytics import _mine, _visible
-from .models import Match, PlayerMatchStat
+from .models import Match, MatchPositions, PlayerMatchStat
+from .round_coach import EARLY_DEATH_S, early_death_rounds, round_evidence
 
-EARLY_DEATH_S = 25  # dying this soon after freeze time ends is the opening-duel/over-peek pattern
 RECURRING_MIN_MATCHES = 3
 RECURRING_SHARE = 0.4
 CAREER_MATCHES = 20
@@ -25,7 +25,8 @@ def _conf(sample: int, high: int, mid: int) -> str:
     return "high" if sample >= high else "medium" if sample >= mid else "low"
 
 
-def findings_for(match: Match, stat: PlayerMatchStat, rounds_list: list, util_all: dict | None, all_stats: list) -> list[dict]:
+def findings_for(match: Match, stat: PlayerMatchStat, rounds_list: list, util_all: dict | None, all_stats: list,
+                 *, early_rounds: set[int] | None = None) -> list[dict]:
     """The findings for one player in one match. `rounds_list` is the match's Round rows, `util_all` every player's utility
     summary keyed by steamid (None when the match has none), `all_stats` every player's stat row (for match averages)."""
     out: list[dict] = []
@@ -60,14 +61,9 @@ def findings_for(match: Match, stat: PlayerMatchStat, rounds_list: list, util_al
             add("opening_losses", "issue", 2 if pct < 30 else 1, _conf(attempts, 8, 5), won=stat.opening_kills, lost=stat.opening_deaths, pct=pct)
         elif pct >= 60:
             add("entry_good", "strength", 1, _conf(attempts, 8, 5), won=stat.opening_kills, lost=stat.opening_deaths, pct=pct)
-    early = []
-    start = {r.number: r.start_tick for r in rounds_list}
-    for k in match.kills or []:
-        if k.get("victim") == stat.steamid and k.get("round") in start and (k["tick"] - start[k["round"]]) / (match.tickrate or 64) <= EARLY_DEATH_S:
-            early.append(k["round"])
+    early = early_death_rounds(match, stat.steamid, rounds_list) if early_rounds is None else early_rounds
     if len(early) >= 4:
         add("early_deaths", "issue", 2 if len(early) >= 6 else 1, _conf(stat.rounds, 24, 15), rounds=early, count=len(early), seconds=EARLY_DEATH_S)
-        out[-1]["rounds"] = sorted(early)[:12]
     if stat.kast_pct is not None:
         if stat.kast_pct < 60:
             add("low_kast", "issue", 2 if stat.kast_pct < 50 else 1, _conf(stat.rounds, 24, 15), kast=round(stat.kast_pct))
@@ -93,12 +89,19 @@ class MatchCoachView(APIView):
     """GET matches/<id>/coach → findings for the signed-in player in that match."""
 
     def get(self, request, match_id):
-        match = _visible(request, match_id)
-        stat = _mine(request.user).filter(match=match).first()
+        match = _visible(request, match_id, fields=("kills", "tickrate"))
+        stat = _mine(request.user).select_related(None).filter(match=match).first()
         if stat is None:
             raise NotFound("You are not in this match (link your Steam account to get coaching).")
-        return Response({"player": stat.name, "rounds": stat.rounds, "has_utility": bool(getattr(match, "positions", None) and "utility" in match.positions.data),
-                         "findings": _match_findings(match, stat)})
+        utility = MatchPositions.objects.filter(match=match).values_list("data__utility", flat=True).first()
+        util_all = utility if isinstance(utility, dict) else None
+        rounds = list(match.rounds.all())
+        analysis, early = round_evidence(match, stat.steamid, rounds)
+        findings = findings_for(match, stat, rounds, util_all, list(match.players.all()), early_rounds=early)
+        response = Response({"player": stat.name, "rounds": stat.rounds, "has_utility": util_all is not None,
+                             "findings": findings, "round_analysis": analysis})
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 class CareerCoachView(APIView):

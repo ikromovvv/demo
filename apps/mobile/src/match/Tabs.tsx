@@ -11,19 +11,29 @@ import { useSeen } from "../seen";
 import { ClipCard } from "../video";
 import { Montage } from "./Montage";
 import { repeatCrossMatchMontage } from "./montageOptions";
+import { RoundCoach } from "./RoundCoach";
 
 export function CoachTab({ id }: { id: number }) {
+  const { api, me } = useApp();
+  return <MatchCoachContent key={JSON.stringify([api.base, me.id, id])} id={id} />;
+}
+
+function MatchCoachContent({ id }: { id: number }) {
   const { api, t, lang } = useApp();
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
   const act = useAction();
   return (
     <Page get={async () => ({ coach: await api.call<MatchCoach>(`/matches/${id}/coach`), ai: await api.call<{ enabled: boolean }>("/ai/usage").catch(() => ({ enabled: false })) })} deps={[api, id]} inline>
       {({ coach, ai }) => (
         <>
-          <Findings items={coach.findings} />
-          {ai.enabled && !text && <Button quiet disabled={busy} title={t(busy ? "thinking" : "explain")}
-            onPress={() => { setBusy(true); act.run(async () => { setText((await api.call<{ text: string }>(`/ai/matches/${id}/explain`, { lang })).text); }, () => setBusy(false)); }} />}
+          <RoundCoach rounds={coach.round_analysis} />
+          {coach.findings.length
+            ? <Findings items={coach.findings} />
+            : <Text style={s.muted}>{t("coach.noMatchFindings")}</Text>}
+          {ai.enabled && coach.findings.length > 0 && !text && <Button quiet disabled={act.busy} title={t(act.busy ? "thinking" : "explain")}
+            onPress={() => act.run(async () => {
+              setText((await api.call<{ text: string }>(`/ai/matches/${id}/explain`, { lang })).text);
+            })} />}
           {act.note}
           {!!text && <View style={s.card}><Text style={s.text}>{text}</Text><Text style={s.muted}>{t("aiNote")}</Text></View>}
         </>

@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { chatCoach, explainMatch, getMatchCoach, type ChatTurn, type Finding, type MatchCoach } from "@/lib/api";
+import { useEffect, useId, useMemo, useState } from "react";
+import { chatCoach, explainMatch, getMatchCoach, type ChatTurn, type Finding, type MatchCoach, type RoundCoachAnalysis } from "@/lib/api";
 import { useI18n, useT } from "@/lib/i18n";
+import { chooseCoachRound, coachEventTime, coachTimeFormat } from "@/lib/roundCoach";
+import { useAccount } from "./AppShell";
 
 /** Localized text for an AI failure: the server sends a machine code; fall back to its own message. */
 export function aiError(e: unknown, t: ReturnType<typeof useT>): string {
@@ -95,12 +97,58 @@ export function FindingCard({ f }: { f: Finding }) {
   );
 }
 
+function RoundCoach({ rounds }: { rounds: RoundCoachAnalysis[] }) {
+  const t = useT();
+  const { lang } = useI18n();
+  const heading = useId();
+  const selector = useId();
+  const [selected, setSelected] = useState<number | null>(null);
+  const number = useMemo(() => coachTimeFormat(lang), [lang]);
+  const current = chooseCoachRound(rounds, selected);
+  if (!current) return null;
+
+  return (
+    <section aria-labelledby={heading} className="mt-4 border-t border-line pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id={heading} className="text-sm font-semibold">{t("coach.round.title")}</h3>
+        <label htmlFor={selector} className="sr-only">{t("coach.round.choose")}</label>
+        <select id={selector} value={current.round} onChange={(event) => setSelected(Number(event.target.value))}
+          className="min-h-10 rounded-lg border border-line bg-surface px-3 text-sm">
+          {rounds.map(({ round }) => <option key={round} value={round}>{t("coach.round.label", { n: round })}</option>)}
+        </select>
+      </div>
+      <p aria-live="polite" className="mt-2 text-sm">{t(`coach.round.review.${current.review}`)}</p>
+      {current.events.length > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-2" aria-label={t("coach.round.events")}>
+          {current.events.map((event, index) => {
+            const time = coachEventTime(event, number);
+            return <li key={`${current.round}-${index}`} className="flex flex-wrap items-baseline gap-x-2 rounded-lg bg-elevated px-3 py-2 text-sm">
+              <span>{t(`coach.round.event.${event.kind}`)}</span>
+              <span className="font-mono text-xs text-muted">{t(time.key, { n: time.n })}</span>
+            </li>;
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export function MatchCoachPanel({ matchId }: { matchId: string }) {
+  const { sessionEpoch } = useAccount();
+  return <MatchCoachContent key={`${sessionEpoch}:${matchId}`} matchId={matchId} />;
+}
+
+function MatchCoachContent({ matchId }: { matchId: string }) {
   const t = useT();
   const [d, setD] = useState<MatchCoach | null>(null);
-  const [none, setNone] = useState(false);
-  useEffect(() => { getMatchCoach(matchId).then(setD).catch(() => setNone(true)); }, [matchId]);
-  if (none || !d) return null; // not your match (no linked Steam account) or still loading: show nothing rather than a hole
+  useEffect(() => {
+    const controller = new AbortController();
+    getMatchCoach(matchId, controller.signal).then((data) => {
+      if (!controller.signal.aborted) setD(data);
+    }).catch(() => {}); // The match can lack a linked player or available coach data.
+    return () => controller.abort();
+  }, [matchId]);
+  if (!d) return null;
   return (
     <section aria-labelledby="mc" className="card p-5">
       <h2 id="mc" className="font-semibold">{t("coach.matchTitle")}</h2>
@@ -110,6 +158,7 @@ export function MatchCoachPanel({ matchId }: { matchId: string }) {
       ) : <p className="text-sm text-muted">{t("coach.nothing")}</p>}
       {!d.has_utility && <p className="mt-2 text-xs text-muted">{t("coach.noUtil")}</p>}
       <AiNote matchId={matchId} canExplain={d.findings.length > 0} />
+      {d.round_analysis && <RoundCoach rounds={d.round_analysis} />}
     </section>
   );
 }

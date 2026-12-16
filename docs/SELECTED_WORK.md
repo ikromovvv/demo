@@ -19,7 +19,7 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | 15 | Lokalizatsiya | EN, UZ, RU, TR, ES, PT, DE, FR va saqlangan tanlov |
 | 16 | AI provayderlari | Anthropic va ixtiyoriy OpenAI-compatible adapter. Provayder, model va tarifni operator belgilaydi. Jonli tekshiruv ochiq. |
 | 17 | Oqimli AI chat | Uzilish va sarf hisobini tekshirish |
-| 18 | Raund tahlili | Faqat mavjud dalilga tayangan izoh |
+| 18 | Raund tahlili | Web va mobil ilovada qayd etilgan voqealar, vaqt va tahlil savollari. Real demo va qurilma sinovi ochiq. |
 | 19 | Mashq rejasi | Shaxsiy topshiriqlar va kuzatiladigan progress |
 | 20 | AI baholash | Oflayn baholash va xarajat testlari qo‘shildi. Mustaqil etalon va tillar bo‘yicha to‘liq tekshiruv ochiq. |
 | 21 | Montaj | 1:1 MP4, Kvadrat shabloni va agentning mosligini tekshirish qo‘shildi. Web va mobil ilovada 5 tagacha shaxsiy uslub qurilmada saqlanadi. 4K, maxsus grafikalar va Windows GPU sinovi ochiq. |
