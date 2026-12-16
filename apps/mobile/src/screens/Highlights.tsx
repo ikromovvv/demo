@@ -1,7 +1,9 @@
 import { ThumbsDown, ThumbsUp } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { Highlight } from "../api";
+import type { Clip, Highlight } from "../api";
+import { Link } from "../kit";
+import { RecordDialog } from "../recordDialog";
 import { day, isNewClip, mapLabel } from "../logic";
 import { c, Page, Pills, s, Tag, useApp } from "../ui";
 import { useSeen } from "../seen";
@@ -14,6 +16,7 @@ const ORDER = ["ace", "4k", "clutch", "3k", "multi_kill", "wallbang", "noscope",
 export function Highlights() {
   const { api, t, openMatch } = useApp();
   const [type, setType] = useState("");
+  const [editing, setEditing] = useState<Highlight | null>(null);
   const seen = useSeen();
   const [marks, setMarks] = useState<Record<number, string>>({});
   const mark = (h: Highlight, fb: "correct" | "wrong") => {
@@ -24,7 +27,7 @@ export function Highlights() {
   };
   return (
     <Page get={api.highlights} deps={[api]} every={() => 10000}>
-      {({ results, counts }) => {
+      {({ results, counts }, reload) => {
         const notable = results.filter((h) => !ROUTINE.includes(h.type));
         // one card per video (several highlights of a round share it): new ones first, then the most recently recorded
         const byClip = new Map<number, Highlight[]>();
@@ -36,6 +39,10 @@ export function Highlights() {
         return (
           <>
             <Text style={s.h1}>{t("highlights")}</Text>
+            {editing && (
+              <RecordDialog initial={editing.clip_options} title={`${editing.map} · ${t("round", { n: editing.round })}`} close={() => setEditing(null)} done={() => { setEditing(null); reload(); }}
+                submit={(options) => api.call<Clip>(`/matches/${editing.match_id}/clips`, { kind: "moment", steamid: editing.steamid, round_number: editing.round, options })} />
+            )}
             <Pills value={chosen} onChange={setType} items={[...(videos.length ? [{ id: "video", label: t("withVideo", { n: videos.length }) }] : []), { id: "all", label: t("notable", { n: notable.length }) },
               ...ORDER.filter((k) => counts[k]).map((k) => ({ id: k, label: `${k.replace("_", " ").toUpperCase()} ${counts[k]}` }))]} />
             {chosen !== "video" && list.length === 0 && <Text style={s.muted}>{t("noHl")}</Text>}
@@ -44,6 +51,7 @@ export function Highlights() {
               return (
                 <ClipCard key={h.clip_id} id={h.clip_id!} url={h.clip_url!} poster={h.poster_url} seconds={h.clip_seconds} readyAt={h.clip_ready_at}
                   title={`${h.map} · ${t("round", { n: h.round })}`} tag={group.map((x) => x.label).join(", ")} score={h.score} map={mapLabel(h.map)} date={day(h.at)}>
+                  <Link title={t("again")} onPress={() => setEditing(h)} />
                   <Pressable accessibilityRole="button" onPress={() => openMatch(h.match_id)} style={{ alignSelf: "flex-start", borderWidth: 1, borderColor: c.line, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
                     <Text style={[s.text, { fontSize: 12 }]}>{t("open")}</Text>
                   </Pressable>

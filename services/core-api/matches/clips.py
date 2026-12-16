@@ -57,6 +57,21 @@ def _kill_segments(match: Match, steamid: str) -> tuple[list[int], list[list[int
     return sorted(rounds), _merge(spans)
 
 
+VICTIM_BEFORE_S, VICTIM_AFTER_S, MAX_VICTIM_VIEWS = 3.0, 0.75, 10
+
+
+def _victim_views(match: Match, steamid: str, segments: list) -> list[dict]:
+    """For "victim's view": one short span per enemy kill inside the clip, seen by the player who died, in kill order."""
+    rate = match.tickrate or 64
+    names = {p.steamid: p.name for p in match.players.all()}
+    views = [{"player": names[k["victim"]], "tick": k["tick"], "start": max(0, k["tick"] - int(VICTIM_BEFORE_S * rate)),
+              "end": k["tick"] + int(VICTIM_AFTER_S * rate)}
+             for k in sorted(match.kills, key=lambda k: k["tick"])
+             if k.get("attacker") == steamid and k.get("attacker_team") != k.get("victim_team") and k.get("victim") in names
+             and any(s <= k["tick"] <= e for s, e in segments)]
+    return views[:MAX_VICTIM_VIEWS]
+
+
 def _notify_clip(clip: Clip, kind: str) -> None:
     from accounts.notifications import notify
     from accounts.webhooks import emit
@@ -260,6 +275,7 @@ class ClaimView(AgentView):
             "player_name": clip.player_name, "steamid": clip.steamid,
             "start_tick": clip.start_tick, "end_tick": clip.end_tick, "tickrate": clip.match.tickrate or 64,
             "segments": segments, "options": {**pricing.DEFAULTS, **clip.options}, "kill_ticks": kill_ticks,
+            "victim_views": _victim_views(clip.match, clip.steamid, segments) if clip.options.get("victim_pov") else [],
         }})
 
 

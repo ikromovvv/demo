@@ -44,10 +44,10 @@ SCRIPT = r"""
     mirv.exec(`demo_timescale ${on ? CFG.slowScale : 1}`);
   }
   const log = (m) => mirv.message(`[demolens] ${m}\n`);
-  function findSlot() {
+  function findSlot(name) {
     for (let k = 0; k < 64; k++) {
       const e = mirv.getEntityFromIndex(k + 1);
-      if (e !== null && e.isPlayerController() && e.getSanitizedPlayerName() === CFG.player) return k + 1;
+      if (e !== null && e.isPlayerController() && e.getSanitizedPlayerName() === name) return k + 1;
     }
     return null;
   }
@@ -68,13 +68,13 @@ SCRIPT = r"""
     }
     const s = CFG.segments[i];
     if (phase === 'seek') {
-      if (t < s.setup - 2) return;
+      if (t < s.setup - 2 || t > s.start) return; // a jump backwards has not happened yet while t is past the start
       if (!configured) {
         for (const c of CFG.setupCmds) mirv.exec(c);
         configured = true;
       }
-      slot = findSlot();
-      log(`player ${CFG.player} -> slot ${slot}`);
+      slot = findSlot(s.player);
+      log(`player ${s.player} -> slot ${slot}`);
       phase = 'armed';
     }
     if (slot !== null && (phase === 'armed' || phase === 'rec')) mirv.exec(`spec_player ${slot}`);
@@ -214,8 +214,20 @@ def slow_take(video: Path, wav: Path | None, windows: list[tuple[float, float]],
     return ov, (oa if wav else None)
 
 
+def plan_takes(player: str, segments: list[list[int]], victim_views: list[dict] | None, rate: int) -> list[dict]:
+    """What to record, in order: each of the player's spans, followed by the victims' view of the kills made in it."""
+    def take(who: str, start: int, end: int) -> dict:
+        return {"player": who, "setup": max(rate, start - 2 * rate), "start": max(rate, start), "end": end}
+
+    out = []
+    for s, e in sorted(segments):
+        out.append(take(player, s, e))
+        out += [take(v["player"], v["start"], v["end"]) for v in victim_views or [] if s <= v["tick"] <= e]
+    return out
+
+
 def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *, tickrate: float = TICKRATE,
-                options: dict | None = None, kill_ticks: list[int] | None = None,
+                options: dict | None = None, kill_ticks: list[int] | None = None, victim_views: list[dict] | None = None,
                 timeout: int | None = None, log=print) -> float:
     """Record each [start, end] tick span from `player`'s eyes, in one game session, into one MP4.
     options (see core-api matches/pricing.py): quality, fps, format, hud, xray, slowmo. Returns seconds of video."""
@@ -236,12 +248,11 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
         demo = job / "clip.dem"
 
     rate = int(round(tickrate))
-    segs = [{"setup": max(rate, s - 2 * rate), "start": max(rate, s), "end": e} for s, e in sorted(segments)]
+    segs = plan_takes(player, segments, victim_views, rate)
     seconds = sum(x["end"] - x["start"] for x in segs) / rate
     kills = sorted(kill_ticks or []) if o["slowmo"] else []
-    timeout = timeout or int(240 + seconds * 4 * (fps / 60))
+    timeout = timeout or int(240 + seconds * 4 * (fps / 60) + 30 * len(segs))  # jumping back in a demo is slow
     cfg = {
-        "player": player,
         "rate": rate,
         "segments": segs,
         "slow": [],

@@ -86,7 +86,7 @@ export function UtilityTab({ id }: { id: number }) {
 export function VideoTab({ m }: { m: MatchDetail }) {
   const { api, t } = useApp();
   const me = m.mine?.steamid;
-  const [asking, setAsking] = useState<number | null>(null); // the round whose recording options are being chosen
+  const [asking, setAsking] = useState<{ kind: Clip["kind"]; round: number; clip?: Clip } | null>(null); // whose recording options are being chosen
   return (
     <Page get={() => api.call<Clip[]>(`/matches/${m.id}/clips`)} deps={[api, m.id]} inline
       every={(clips) => (clips.some((x) => x.status === "queued" || x.status === "rendering") ? 4000 : 15000)}>
@@ -94,14 +94,16 @@ export function VideoTab({ m }: { m: MatchDetail }) {
         // My bright moments, one row per round: watch the video if there is one, otherwise queue it.
         const rounds = new Map<number, string[]>();
         for (const h of m.highlights) if (h.steamid === me) rounds.set(h.round_number, [...(rounds.get(h.round_number) ?? []), h.label]);
-        const moment = (round: number) => clips.filter((x) => x.kind === "moment" && x.steamid === me && x.round_number === round)
-          .sort((a, b) => Number(b.status === "ready") - Number(a.status === "ready") || b.id - a.id)[0];
+        const moment = (round: number) => clips.filter((x) => x.kind === "moment" && x.steamid === me && x.round_number === round && x.status === "ready")
+          .sort((a, b) => b.id - a.id)[0];
         const others = clips.filter((x) => !(x.kind === "moment" && x.steamid === me && rounds.has(x.round_number)));
         // rounds that already have a video come first
         // new and recorded ones first, newest on top
         const list = [...rounds].sort((a, b) => Number(!!moment(b[0])?.url) - Number(!!moment(a[0])?.url)
           || (moment(b[0])?.finished_at ?? "").localeCompare(moment(a[0])?.finished_at ?? "") || a[0] - b[0]);
         const result = score(m.teams, me);
+        const version = (clip: Clip) => [clip.options.format, clip.options.quality, clip.options.victim_pov ? t("povTag") : ""].filter(Boolean).join(" · ");
+        const edit = (clip: Clip) => <Link title={t("again")} onPress={() => setAsking({ kind: clip.kind, round: clip.round_number, clip })} />;
         const card = (clip: Clip, title: string, tag: string, children?: ReactNode) => (
           <ClipCard key={`clip-${clip.id}`} id={clip.id} url={clip.url!} poster={clip.poster} seconds={clip.duration_s} readyAt={clip.finished_at} title={title} tag={tag}
             score={result ? [result.mine, result.theirs] : null} map={mapLabel(m.map_name)} date={day(m.played_at ?? m.created_at)}>{children}</ClipCard>
@@ -110,29 +112,35 @@ export function VideoTab({ m }: { m: MatchDetail }) {
         <>
           {list.length > 0 && <Text style={s.h2}>{t("moments")}</Text>}
           {list.map(([round, labels]) => {
-            const clip = moment(round);
-            const waiting = clips.find((x) => x.kind === "moment" && x.steamid === me && x.round_number === round && (x.status === "queued" || x.status === "rendering"));
-            if (clip?.status === "ready" && clip.url) return card(clip, `${m.map_name} · ${t("round", { n: round })}`, labels.join(", "), waiting
-              ? <View style={{ flexDirection: "row" }}><Tag label={`${t(`cl.${waiting.status}`)} · ${waiting.options?.format ?? ""}`} color={c.cyan} /></View>
-              : <Link title={t("again")} onPress={() => setAsking(round)} />);
+            const mineHere = clips.filter((x) => x.kind === "moment" && x.steamid === me && x.round_number === round);
+            const ready = mineHere.filter((x) => x.status === "ready" && x.url).sort((a, b) => b.id - a.id); // every version of it
+            const waiting = mineHere.find((x) => x.status === "queued" || x.status === "rendering");
+            const badge = waiting && <View style={{ flexDirection: "row" }}><Tag label={`${t(`cl.${waiting.status}`)} · ${waiting.options.format ?? ""}`} color={c.cyan} /></View>;
+            if (ready.length) return ready.map((clip, i) => card(clip, `${m.map_name} · ${t("round", { n: round })}`, `${labels.join(", ")} · ${version(clip)}`, (
+              <>{i === 0 && badge}{edit(clip)}</>
+            )));
             return (
               <View key={`round-${round}`} style={s.card}>
                 <View style={s.row}>
                   <Text style={[s.bold, { flex: 1 }]}>{t("round", { n: round })} · {labels.join(", ")}</Text>
-                  {clip && clip.status !== "ready" && <Tag label={t(`cl.${clip.status}`)} color={clip.status === "failed" ? c.error : c.cyan} />}
+                  {!waiting && mineHere.some((x) => x.status === "failed") && <Tag label={t("cl.failed")} color={c.error} />}
                 </View>
-                {(!clip || clip.status === "failed") && <Link title={t("record")} onPress={() => setAsking(round)} />}
+                {badge || <Link title={t("record")} onPress={() => setAsking({ kind: "moment", round })} />}
               </View>
             );
           })}
-          {asking !== null && (
-            <RecordDialog title={`${m.map_name} · ${t("round", { n: asking })}`} close={() => setAsking(null)} done={() => { setAsking(null); reload(); }}
-              submit={(options) => api.call(`/matches/${m.id}/clips`, { kind: "moment", steamid: me, round_number: asking, options })} />
+          {asking && (
+            <RecordDialog kind={asking.kind} initial={asking.clip?.options} close={() => setAsking(null)} done={() => { setAsking(null); reload(); }}
+              title={`${m.map_name} · ${asking.kind === "montage" ? "montage" : t("round", { n: asking.round })}`}
+              submit={(options) => api.call<Clip>(`/matches/${m.id}/clips`, {
+                kind: asking.kind, steamid: asking.clip?.steamid ?? me, options,
+                ...(asking.kind !== "montage" ? { round_number: asking.round } : asking.clip?.all_kills ? { all_kills: true } : { rounds: asking.clip?.rounds }),
+              })} />
           )}
           {clips.length === 0 && <Text style={s.muted}>{t("noClips")}</Text>}
           <Text style={s.muted}>{t("recordNote")}</Text>
           {others.map((clip) => clip.status === "ready" && clip.url
-            ? card(clip, `${m.map_name} · ${clip.kind === "montage" ? "montage" : t("round", { n: clip.round_number })}`, clip.kind === "montage" ? "Montage" : t("roundTag"), <Text style={s.muted}>{clip.player_name}</Text>)
+            ? card(clip, `${m.map_name} · ${clip.kind === "montage" ? "montage" : t("round", { n: clip.round_number })}`, clip.kind === "montage" ? "Montage" : t("roundTag"), <><Text style={s.muted}>{clip.player_name} · {version(clip)}</Text>{edit(clip)}</>)
             : (
             <View key={clip.id} style={s.card}>
               <View style={s.row}>

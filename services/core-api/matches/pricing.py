@@ -10,10 +10,11 @@ QUALITY = {"720p": (1280, 720, 0), "1080p": (1920, 1080, 1), "1440p": (2560, 144
 FPS = {60: 0, 120: 4}  # fps -> extra credits
 FORMATS = ("16:9", "4:3", "9:16")  # 4:3 = played in 4:3, stretched to 16:9; 9:16 = vertical for Reels/TikTok, gameplay over a blurred copy of itself
 SLOWMO_COST = 1
+VICTIM_POV_COST = 2  # every kill is recorded a second time, from the victim's eyes
 PRIORITY = {"fast": (2, 3), "standard": (1, 0), "economy": (0, 0)}  # name -> (queue rank, extra credits)
 BASE_COST = {"moment": 2, "round": 3, "montage": 4}
 DEFAULTS = {"quality": "1080p", "fps": 60, "format": "16:9", "hud": True, "xray": False, "slowmo": False,
-            "priority": "standard"}
+            "priority": "standard", "victim_pov": False}
 
 
 def normalize(raw) -> dict:
@@ -33,7 +34,7 @@ def normalize(raw) -> dict:
         raise ValidationError({"options": f"format must be one of {', '.join(FORMATS)}."})
     if o["priority"] not in PRIORITY:
         raise ValidationError({"options": f"priority must be one of {', '.join(PRIORITY)}."})
-    for flag in ("hud", "xray", "slowmo"):
+    for flag in ("hud", "xray", "slowmo", "victim_pov"):
         if not isinstance(o[flag], bool):
             raise ValidationError({"options": f"{flag} must be true or false."})
     return o
@@ -41,6 +42,7 @@ def normalize(raw) -> dict:
 
 def cost(kind: str, o: dict) -> int:
     return (BASE_COST[kind] + QUALITY[o["quality"]][2] + FPS[o["fps"]] + (SLOWMO_COST if o["slowmo"] else 0)
+            + (VICTIM_POV_COST if o["victim_pov"] else 0)
             + PRIORITY[o["priority"]][1])
 
 
@@ -49,4 +51,5 @@ def rank(o: dict) -> int:
 
 
 def key(o: dict) -> str:
+    o = {k: v for k, v in o.items() if not (k == "victim_pov" and not v)}  # clips made before the option existed keep their key
     return hashlib.sha1(json.dumps(o, sort_keys=True).encode()).hexdigest()[:16]

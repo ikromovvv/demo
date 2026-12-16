@@ -203,6 +203,7 @@ export interface ClipOptions {
   hud: boolean;
   xray: boolean;
   slowmo: boolean;
+  victim_pov: boolean;
   priority: "fast" | "standard" | "economy";
 }
 

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Check, Clapperboard, Gauge, Monitor, Settings2, Smartphone, Sparkles, X, Zap } from "lucide-react";
 import type { ClipOptions } from "@/lib/api";
 import {
-  clipCost, DEFAULT_OPTIONS, FPS_COST, PRIORITY_COST, QUALITY_COST, SLOWMO_COST, type ClipTarget,
+  clipCost, DEFAULT_OPTIONS, FPS_COST, PRIORITY_COST, QUALITY_COST, SLOWMO_COST, VICTIM_POV_COST, type ClipTarget,
 } from "@/lib/clipOptions";
 import { useT, type Key } from "@/lib/i18n";
 
@@ -156,7 +156,7 @@ export function ClipDialog({ target, credits, onSubmit, onClose }: {
           <Section icon={Sparkles} title={t("dlg.extras")}>
             <div className="divide-y divide-line rounded-xl border border-line bg-elevated/50 px-3">
               <Toggle on={o.slowmo} onChange={(v) => set("slowmo", v)} label={t("dlg.slowmo")} hint={t("dlg.slowmoX")} price={SLOWMO_COST} />
-              <Toggle on={false} disabled soon={t("dlg.soon")} label={t("dlg.opp")} />
+              <Toggle on={o.victim_pov} onChange={(v) => set("victim_pov", v)} label={t("dlg.opp")} hint={t("dlg.oppX")} price={VICTIM_POV_COST} />
               <Toggle on={false} disabled soon={t("dlg.soon")} label={t("dlg.tg")} />
             </div>
           </Section>

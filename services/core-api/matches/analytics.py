@@ -158,7 +158,8 @@ class HighlightLibraryView(APIView):
                         "feedback": h.feedback, "clip_url": f"/media/{c.file.name}" if c else None,
                         "clip_seconds": c.duration_s if c else None, "clip_id": c.id if c else None,
                         "clip_ready_at": c.finished_at if c else None, "poster_url": poster_url(c) if c else None,
-                        "score": _score(h.match.teams, u.steam_id)})
+                        "score": _score(h.match.teams, u.steam_id), "steamid": h.steamid,
+                        "clip_options": c.options if c else None})
         counts: dict[str, int] = {}
         for h in rows:
             counts[h.type] = counts.get(h.type, 0) + 1

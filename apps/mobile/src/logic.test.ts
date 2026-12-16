@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adr, apiBase, board, byDay, insecureRemote, CLIP_DEFAULTS, duration, isNewClip, momentCost, mapLabel, projector, radar, sampleAt, takeaways, score, show, trend } from "./logic.ts";
+import { adr, apiBase, board, byDay, insecureRemote, CLIP_DEFAULTS, duration, isNewClip, clipCost, mapLabel, projector, radar, sampleAt, takeaways, score, show, trend } from "./logic.ts";
 
 const teams = [{ name: "A", players: ["1", "2"], score: 13 }, { name: "B", players: ["3"], score: 8 }];
 
@@ -63,6 +63,6 @@ test("new video badge and duration", () => {
 });
 
 test("clip price matches the server table", () => {
-  assert.equal(momentCost(CLIP_DEFAULTS), 3);
-  assert.equal(momentCost({ ...CLIP_DEFAULTS, quality: "1440p", fps: 120, slowmo: true, priority: "fast" }), 13);
+  assert.equal(clipCost("moment", CLIP_DEFAULTS), 3);
+  assert.equal(clipCost("montage", { ...CLIP_DEFAULTS, victim_pov: true, quality: "1440p", fps: 120, slowmo: true, priority: "fast" }), 17);
 });
