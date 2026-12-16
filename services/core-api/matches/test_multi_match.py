@@ -93,6 +93,37 @@ class MultiMatchTests(TestCase):
         self.assertEqual(done.status_code, 200, done.content)
         self.assertEqual(Clip.objects.get().status, "ready")
 
+    def test_square_multi_match_quote_and_claim_capabilities(self):
+        baseline = self.request(preview=True).json()
+        self.body["options"] = {"template": "square", "format": "4:3", "broadcast_hud": True}
+        preview = self.request(preview=True)
+        self.assertEqual(preview.status_code, 200)
+        quote = preview.json()
+        self.assertEqual(quote["duration_s"], baseline["duration_s"])
+        self.assertEqual(quote["credit_cost"], baseline["credit_cost"])
+        self.assertEqual(self.balance(), self.initial)
+        self.assertFalse(Clip.objects.exists())
+        self.assertEqual(self.request(quote=baseline["quote"]).status_code, 400)
+
+        # The preview and confirmation sign the normalized options, so equivalent inputs agree.
+        self.body["options"]["format"] = "1:1"
+        booked = self.request(quote=quote["quote"])
+        self.assertEqual(booked.status_code, 201, booked.content)
+        self.assertEqual(booked.json()["options"]["format"], "1:1")
+        self.body["options"]["format"] = "9:16"
+        self.assertEqual(self.request(quote=quote["quote"]).json()["id"], booked.json()["id"])
+        self.assertEqual(self.request(preview=True).json()["credit_cost"], 0)
+        self.assertEqual(self.balance(), self.initial - quote["credit_cost"])
+        self.assertIsNone(self.claim())
+        self.assertIsNone(self.claim(square_v1="true"))
+        self.assertIsNone(self.claim(square_v1=True, multi_match_v1=False))
+        self.assertIsNone(self.claim(square_v1=True, studio_v1=False))
+        job = self.claim(square_v1=True, format_4_3=False)
+        self.assertEqual(job["id"], booked.json()["id"])
+        self.assertEqual(job["options"]["format"], "1:1")
+        self.assertEqual(job["options"]["template"], "square")
+        self.assertEqual(len(job["sources"]), 2)
+
     def test_stretched_replays_quote_and_agent_capabilities(self):
         plain = self.request(preview=True).json()
         self.body["options"].update(format="4:3-stretched", victim_pov=True)

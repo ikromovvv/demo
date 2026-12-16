@@ -11,9 +11,10 @@ import wave
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from agent import Api
+from agent import Api, VERSION
 from record_clip import (
-    RenderError, WINDOWS_COMMAND_LIMIT, compose_takes, composition_size, frame_size, join_takes, render_clip, run_ffmpeg,
+    RenderError, WINDOWS_COMMAND_LIMIT, compose_takes, composition_size, frame_size, join_clips, join_takes, render_clip,
+    run_ffmpeg,
 )
 from studio import hud_frames, merge_windows, slow_time, trim_fast_segments
 from studio_audio import SAMPLE_RATE, write_beat
@@ -59,13 +60,25 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(list(hud_frames([], 144, 1, 64)), [(0, None, None)])
 
     def test_claim_advertises_studio_only_with_pillow(self):
+        self.assertEqual(VERSION, "0.4.0")
         api = Mock(agent="local", **{"post_json.return_value": {"job": None}})
         for pillow in (None, object()):
             with patch("agent.find_spec", return_value=pillow):
                 self.assertIsNone(Api.claim(api))
             api.post_json.assert_called_with("/render/claim", {"agent": "local", "studio_v1": pillow is not None,
                                                               "multi_match_v1": True, "format_4_3": True,
-                                                              "stretched_v1": True, "victim_pov_v1": True})
+                                                              "stretched_v1": True, "victim_pov_v1": True, "square_v1": True})
+
+    def test_square_uses_wide_capture_and_quality_height_for_output(self):
+        for quality, native, side in (("720p", 1280, 720), ("1080p", 1920, 1080), ("1440p", 2560, 1440)):
+            self.assertEqual(frame_size(quality, "1:1"), (native, side))
+            self.assertEqual(composition_size(quality, "1:1"), (side, side))
+        for template, format in (("square", "16:9"), ("hype", "1:1")):
+            with self.subTest(template=template), patch("record_clip.cs2_running") as running:
+                with self.assertRaisesRegex(RenderError, "requires"):
+                    render_clip(Path("demo.dem"), "player", [[64, 160]], Path("clip.mp4"),
+                                options={"template": template, "format": format})
+                running.assert_not_called()
 
     def test_capture_plans_victim_pov_with_studio_and_stretched_options(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -184,6 +197,53 @@ class StudioFFmpegTests(unittest.TestCase):
                     video = metadata["streams"][0]
                     self.assertEqual((video["width"], video["height"]), (width, 720))
                     self.assertEqual((video["sample_aspect_ratio"], video["display_aspect_ratio"]), ("1:1", dar))
+
+    def test_square_retains_wide_frame_hud_and_audio_across_matches(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            audio, capture = root / "take.wav", root / "take.mp4"
+            self.ffmpeg("-f", "lavfi", "-i", "color=c=0x49617f:s=320x180:r=20:d=1",
+                        "-vf", "drawbox=x=0:y=0:w=18:h=ih:color=red:t=fill,"
+                        "drawbox=x=302:y=0:w=18:h=ih:color=lime:t=fill", "-c:v", "libx264", capture)
+            self.ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1", audio)
+            first, second, merged = [root / f"{name}.mp4" for name in ("first", "second", "merged")]
+            compose_takes([(capture, audio)], first, [64], 64, [], "Example player", [snapshot(64)],
+                          size=(720, 720), vertical=False, fps=20, slowmo=False, template="square",
+                          broadcast_hud=True, encoder="libx264")
+            compose_takes([(capture, audio)], second, [64], 64, [96], "Example player",
+                          [snapshot(64), snapshot(96, kills=1)], size=(720, 720), vertical=False, fps=20,
+                          slowmo=False, template="classic", broadcast_hud=True, encoder="libx264")
+            duration = join_clips([first, second], merged, options={"quality": "720p", "format": "1:1", "fps": 20},
+                                  encoder="libx264")
+            self.assertAlmostEqual(duration, 2, delta=.06)
+            metadata = json.loads(subprocess.check_output(
+                ["ffprobe", "-v", "error", "-show_streams", "-of", "json", merged]))["streams"]
+            video = next(stream for stream in metadata if stream["codec_type"] == "video")
+            self.assertEqual((video["width"], video["height"], video["sample_aspect_ratio"], video["display_aspect_ratio"]),
+                             (720, 720, "1:1", "1:1"))
+            self.assertEqual(video["nb_frames"], "40")
+            self.assertIn("aac", {stream["codec_name"] for stream in metadata})
+            framed, classic = self.frame(merged, .45), self.frame(merged, 1.45)
+            for image, left, right in ((framed, 60, 660), (classic, 12, 708)):
+                red, green, _ = image.getpixel((left, 360))
+                self.assertGreater(red - green, 160)
+                red, green, _ = image.getpixel((right, 360))
+                self.assertGreater(green - red, 160)
+                self.assertLess(max(image.getpixel((360, 150))), 70)  # Entire gameplay is below the HUD strip.
+            self.assertGreater(framed.getpixel((42, 166))[2], 150)  # Painted square corner accent.
+            self.assertNotEqual(framed.getpixel((130, 56)), framed.getpixel((80, 56)))  # HUD panel edge.
+            early, later = self.frame(merged, .2), self.frame(merged, .7)
+            self.assertGreater(early.getpixel((180, 626))[1], later.getpixel((180, 626))[1] + 80)
+            self.assertGreater(later.getpixel((430, 626))[1], early.getpixel((430, 626))[1] + 80)
+            # A Classic 1:1 impact appears in the lower margin and does not cover the gameplay band.
+            impact = self.frame(merged, 1.55)
+            self.assertGreater(impact.getpixel((116, 595))[0], classic.getpixel((116, 595))[0] + 100)
+            self.assertEqual(impact.getpixel((360, 515)), classic.getpixel((360, 515)))
+            for start in (.2, 1.2):
+                samples = array("h", self.ffmpeg("-ss", start, "-i", merged, "-t", .5, "-vn", "-ac", 1, "-ar", 24000, "-f", "s16le", "-"))
+                sine = sum(amplitude * math.sin(2 * math.pi * 440 * i / 24000) for i, amplitude in enumerate(samples))
+                cosine = sum(amplitude * math.cos(2 * math.pi * 440 * i / 24000) for i, amplitude in enumerate(samples))
+                self.assertGreater(math.hypot(sine, cosine) / len(samples), 1_000)
 
     def test_portrait_hud_slow_motion_pulse_landscape_cinema_and_hype(self):
         from PIL import ImageChops

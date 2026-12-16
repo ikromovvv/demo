@@ -3,18 +3,20 @@ import { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import type { Clip, MontageQuote } from "./api";
 import { Toggle, useAction } from "./kit";
-import { CLIP_DEFAULTS, CLIP_FORMATS, clipCost, EXTRA_COST, type ClipKind, type ClipOptions } from "./logic";
+import { CLIP_DEFAULTS, CLIP_FORMATS, CLIP_HUD_MODES, CLIP_TEMPLATES, clipCost, clipHudMode, EXTRA_COST, lockedClipFormat, normalizeClipOptions, withClipHud, type ClipHudMode, type ClipKind, type ClipOptions, type ClipTemplate } from "./logic";
 import { Button, c, Pills, s, useApp } from "./ui";
 
 const plus = (n: number) => (n ? ` +${n}` : "");
 
-export function RecordDialog({ title, kind = "moment", initial, verticalOnly, preview, submit, done, close }: {
-  title: string; kind?: ClipKind; initial?: Partial<ClipOptions> | null; verticalOnly?: boolean;
+export function RecordDialog({ title, kind = "moment", initial, preview, submit, done, close }: {
+  title: string; kind?: ClipKind; initial?: Partial<ClipOptions> | null;
   preview?: (options: ClipOptions) => Promise<MontageQuote>;
   submit: (options: ClipOptions, quote?: string) => Promise<Clip>; done: () => void; close: () => void;
 }) {
   const { api, t } = useApp();
-  const [o, setO] = useState<ClipOptions>({ ...CLIP_DEFAULTS, ...initial, ...(verticalOnly ? { format: "9:16" } : {}) });
+  const [draft, setO] = useState<ClipOptions>({ ...CLIP_DEFAULTS, ...initial });
+  const o = normalizeClipOptions(draft);
+  const template = o.template ?? "classic";
   const [exists, setExists] = useState(false);
   const [quote, setQuote] = useState<MontageQuote | null>(null);
   const [balance, setBalance] = useState<number>();
@@ -29,6 +31,18 @@ export function RecordDialog({ title, kind = "moment", initial, verticalOnly, pr
     setExists(false);
     setQuote(null);
     setO((x) => ({ ...x, [key]: value }));
+  };
+  const chooseTemplate = (value: ClipTemplate) => {
+    if (act.busy || template === value) return;
+    setExists(false);
+    setQuote(null);
+    setO((current) => ({ ...current, template: value, beat: value === "hype" }));
+  };
+  const chooseHud = (mode: ClipHudMode) => {
+    if (act.busy || clipHudMode(o) === mode) return;
+    setExists(false);
+    setQuote(null);
+    setO((current) => withClipHud(current, mode));
   };
   const cost = quote?.credit_cost ?? clipCost(kind, o);
   // The server answers an identical request with the video that is already there.
@@ -51,14 +65,18 @@ export function RecordDialog({ title, kind = "moment", initial, verticalOnly, pr
             <Pressable accessibilityRole="button" onPress={close} hitSlop={10}><Text style={[s.bold, { color: c.muted }]}>{t("close")}</Text></Pressable>
           </View>
           <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
+            <Text style={s.muted}>{t("m.template")}</Text>
+            <Pills value={template} onChange={chooseTemplate} items={CLIP_TEMPLATES.map((id) => ({ id, label: t(`m.template.${id}`) }))} />
+            <Text style={s.muted}>{t(`m.desc.${template}`)}</Text>
             <Text style={s.muted}>{t("dlgFormat")}</Text>
-            {!verticalOnly && <Pills value={o.format} onChange={(v) => set("format", v)} items={CLIP_FORMATS.map((v) => ({ id: v, label: v === "4:3-stretched" ? t("format.stretched") : v }))} />}
+            {!lockedClipFormat(template) && <Pills value={o.format} onChange={(v) => set("format", v)} items={CLIP_FORMATS.map((v) => ({ id: v, label: v === "4:3-stretched" ? t("format.stretched") : v }))} />}
             <Text style={s.muted}>{t(`fmt.${o.format}`)}</Text>
             <Text style={s.muted}>{t("dlgQuality")}</Text>
             <Pills value={o.quality} onChange={(v) => set("quality", v)} items={(["720p", "1080p", "1440p"] as const).map((v) => ({ id: v, label: (v === "1440p" ? "2K" : v) + plus(EXTRA_COST.quality[v]) }))} />
             <Text style={s.muted}>{t("dlgFps")}</Text>
             <Pills value={String(o.fps)} onChange={(v) => set("fps", Number(v) as 60 | 120)} items={[{ id: "60", label: "60 FPS" }, { id: "120", label: "120 FPS" + plus(EXTRA_COST.fps[120]) }]} />
-            <Toggle label={t("dlgHud")} value={o.hud} onChange={(v) => set("hud", v)} />
+            <Text style={s.muted}>{t("dlgOverlay")}</Text>
+            <Pills value={clipHudMode(o)} onChange={chooseHud} items={CLIP_HUD_MODES.map((id) => ({ id, label: t(`dlgHud.${id}`) }))} />
             <Toggle label={t("dlgXray")} value={o.xray} onChange={(v) => set("xray", v)} />
             <Toggle label={t("dlgVictim") + plus(EXTRA_COST.victim_pov)} value={o.victim_pov} onChange={(v) => set("victim_pov", v)} />
             <Toggle label={t("dlgSlowmo") + plus(EXTRA_COST.slowmo)} value={o.slowmo} onChange={(v) => set("slowmo", v)} />

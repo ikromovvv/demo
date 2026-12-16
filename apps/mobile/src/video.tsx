@@ -29,7 +29,7 @@ const portrait = () => ScreenOrientation.lockAsync(PORTRAIT_UP);
 turn(portrait);
 
 function aspect(format: unknown): number {
-  return format === "9:16" ? 9 / 16 : format === "4:3" ? 4 / 3 : 16 / 9;
+  return format === "9:16" ? 9 / 16 : format === "4:3" ? 4 / 3 : format === "1:1" ? 1 : 16 / 9;
 }
 
 type PlayerProps = {
@@ -168,7 +168,7 @@ export function ClipCard({ id, url, poster, seconds, readyAt, title, tag, score,
   return (
     <View style={[s.card, { padding: 0, overflow: "hidden", gap: 0 }, fresh && { borderColor: c.primary }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${t("watch")}: ${title}`} onPress={() => { markSeen(id); setOpen(true); }}
-        style={{ aspectRatio: 16 / 9, backgroundColor: c.elevated, alignItems: "center", justifyContent: "center" }}>
+        style={{ aspectRatio: format === "1:1" ? 1 : 16 / 9, backgroundColor: c.elevated, alignItems: "center", justifyContent: "center" }}>
         {poster && <Image source={{ uri: full(poster) }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
         <View style={v.play}><Play size={24} color="#fff" fill="#fff" /></View>
         {fresh && <Text style={[v.chip, v.fresh]}>{t("newClip")}</Text>}

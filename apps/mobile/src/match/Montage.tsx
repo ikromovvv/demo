@@ -3,13 +3,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ApiError, type Clip, type MatchDetail, type MontageOptions, type MontageQuote, type MontageTemplate } from "../api";
 import type { Key } from "../i18n";
-import { CLIP_FORMATS, day, EXTRA_COST, mapLabel } from "../logic";
+import { CLIP_FORMATS, CLIP_TEMPLATES, day, EXTRA_COST, lockedClipFormat, mapLabel } from "../logic";
 import { Link, Toggle } from "../kit";
 import { Button, c, F, Glow, Page, Pills, s, Tag, useApp } from "../ui";
 import { Watch } from "../video";
 import { autoMontageRounds, crossMatchMontageRequest, existingMontage, MAX_MONTAGE_ROUNDS, MONTAGE_CREDITS, montageRequest, montageRounds, toggleMontageRound, type MontageRound } from "./montageOptions";
 
-const TEMPLATES: MontageTemplate[] = ["classic", "pulse", "cinema", "hype"];
 const HIGHLIGHT_LABEL: Record<string, Key> = {
   ace: "m.type.ace", "4k": "m.type.4k", "3k": "m.type.3k", clutch: "m.type.clutch", multi_kill: "m.type.multi_kill",
   noscope: "m.type.noscope", wallbang: "m.type.wallbang", entry_frag: "m.type.entry_frag", round_winner: "m.type.round_winner",
@@ -93,6 +92,8 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   const setSelected = multi ? setMultiRounds : setSingleRounds;
   const choices = selected.filter((number) => candidates.some(({ round }) => round === number));
   const beat = beatOverrides[template] ?? template === "hype";
+  const lockedFormat = lockedClipFormat(template);
+  const exportFormat = lockedFormat ?? format;
   const request = montageRequest(match.mine.steamid, candidates, choices, { template, format, broadcast, beat, shake, freeze, victim_pov: victimPov });
   const sources = additional.map(({ match, rounds }) => ({ match_id: match.id, rounds }));
   const linkedPlayer = linkedSteamId === match.mine.steamid;
@@ -246,7 +247,7 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
             accessibilityElementsHidden={busy} importantForAccessibility={busy ? "no-hide-descendants" : "auto"}>
             <Text style={s.bold}>{t("m.template")}</Text>
             <View accessibilityRole="radiogroup" style={styles.wrap}>
-              {TEMPLATES.map((name) => (
+              {CLIP_TEMPLATES.map((name) => (
                 <Pressable key={name} accessibilityRole="radio" accessibilityState={{ checked: name === template }}
                   onPress={() => { resetQuote(); setTemplate(name); }} style={[styles.preset, name === template && styles.selected]}>
                   <Text style={s.bold}>{t(`m.template.${name}`)}</Text>
@@ -254,7 +255,7 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
               ))}
             </View>
             <Text style={s.muted}>{t(`m.desc.${template}`)}</Text>
-            {template !== "hype" && (
+            {!lockedFormat && (
               <>
                 <Text style={s.bold}>{t("dlgFormat")}</Text>
                 <Pills items={CLIP_FORMATS.map((id) => ({ id, label: id === "4:3-stretched" ? t("format.stretched") : id }))}
@@ -270,7 +271,7 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
           </View>
           <View style={styles.section}>
             <View style={styles.wrap}>
-              <Text style={styles.format}>{template === "hype" ? "9:16" : format === "4:3-stretched" ? t("format.stretched") : format} · 1080p · 60 fps</Text>
+              <Text style={styles.format}>{exportFormat === "4:3-stretched" ? t("format.stretched") : exportFormat} · 1080p · 60 fps</Text>
               {balance !== null && <Text style={s.muted}>{t("m.balance", { n: balance })}</Text>}
             </View>
             {((!multi && expired) || (error && !(multi && picker)) || (short && !existing)) && (

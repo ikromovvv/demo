@@ -150,14 +150,53 @@ MAXRATE_MBIT = {720: 6, 1080: 10, 1440: 18}
 WINDOWS_COMMAND_LIMIT = 32_767  # Includes the terminating NUL passed to CreateProcessW.
 
 
+def square_layout(side: int, *, framed: bool, motion: bool = False) -> str:
+    # An even inner width keeps YUV 4:2:0 boundaries stable at every quality.
+    band = (side * 86 // 100) & ~1 if framed or motion else side
+    background = "0x0D1729" if framed else "0x101420"
+    return (f"scale={band}:{band}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+            f"pad={side}:{side}:(ow-iw)/2:(oh-ih)/2:color={background},setsar=1")
+
+
+def square_accents(side: int) -> list[str]:
+    """Original edge accents outside both the gameplay and the broadcast score card."""
+    # Corner brackets surround the square gameplay band without covering any of the 16:9 action.
+    inset, arm, thick = side * 5 // 100, side * 9 // 100, max(2, side // 180)
+    top, bottom = side * 23 // 100, side * 76 // 100
+    bottom_rule = side * 87 // 100
+    purple, cyan, line = "0xA18BFF", "0x56D2E8", "0x283959"
+    return [
+        f"drawbox=x={inset}:y={top}:w={arm}:h={thick}:color={purple}:t=fill",
+        f"drawbox=x={inset}:y={top}:w={thick}:h={arm}:color={purple}:t=fill",
+        f"drawbox=x={side - inset - arm}:y={bottom}:w={arm}:h={thick}:color={cyan}:t=fill",
+        f"drawbox=x={side - inset - thick}:y={bottom - arm}:w={thick}:h={arm}:color={cyan}:t=fill",
+        f"drawbox=x={inset}:y={bottom_rule}:w={side - 2 * inset}:h={thick}:color={line}:t=fill",
+    ]
+
+
+def square_rule(side: int, fps: int, duration: float, take: int) -> str:
+    """Slide a short highlight along the lower rule during this take."""
+    inset, top = side * 5 // 100, side * 87 // 100
+    width = (side * 18 // 100) & ~1
+    height = max(2, (side // 180) & ~1)
+    travel = side - 2 * inset - width
+    full_duration = duration + 1 / fps  # The graphic cannot shorten the last gameplay frame.
+    return (
+        f"color=c=0x56D2E8:s={width}x{height}:r={fps}:d={full_duration:.6f}[rule{take}];"
+        f"[framed{take}][rule{take}]overlay=x='{inset}+{travel}*min(1,t/{duration:.6f})':"
+        f"y={top}:shortest=1[s{take}]"
+    )
+
+
 def join_takes(takes: list[tuple[Path, Path | None]], out: Path, fade: float = 0.25, *,
                size: tuple[int, int] = (1920, 1080), vertical: bool = False, fps: int = 60,
                template: str = "classic", accents: list[list[float]] | None = None,
                overlays: list[Path] | None = None, encoder: str = "h264_nvenc", beat: bool = False,
                shake: bool = False, freeze: bool = False) -> float:
     """Mux each take with its audio, fade the cuts, and concatenate into one web-ready MP4.
-    vertical=True makes a 9:16 video: the 16:9 gameplay centered over a blurred, enlarged copy of itself."""
+    Portrait and square layouts preserve the wide gameplay unless an explicit cropped template is selected."""
     out_w, out_h = (size[1], size[0]) if vertical else size
+    square = not vertical and out_w == out_h
     cmd = [find_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y"]
     for video, wav in takes:
         cmd += ["-i", str(video)]
@@ -176,6 +215,13 @@ def join_takes(takes: list[tuple[Path, Path | None]], out: Path, fade: float = 0
             filters.append(f"[{2 * n}:v]split=2[bg{n}][fg{n}];"
                            f"[bg{n}]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},boxblur=30:6[b{n}];"
                            f"[fg{n}]scale={out_w}:-2[f{n}];[b{n}][f{n}]overlay=(W-w)/2:(H-h)/2[s{n}]")
+        elif square:
+            layout = square_layout(out_w, framed=template == "square", motion=bool(shake and beats))
+            if template == "square":
+                filters.extend([f"[{2 * n}:v]{layout},{','.join(square_accents(out_w))}[framed{n}]",
+                                square_rule(out_w, fps, d, n)])
+            else:
+                filters.append(f"[{2 * n}:v]{layout}[s{n}]")
         else:
             filters.append(f"[{2 * n}:v]scale={out_w}:{out_h},setsar=1[s{n}]")
         video_fx = []
@@ -241,13 +287,16 @@ SLOW_BEFORE_S, SLOW_AFTER_S = 0.6, 0.9
 
 
 def frame_size(quality: str, format: str) -> tuple[int, int]:
-    """Return the game recording size. Portrait output is cropped from widescreen gameplay."""
+    """Return the game recording size. Portrait and square use widescreen gameplay."""
     width, height = QUALITY[quality]
     return (height * 4 // 3, height) if format in ("4:3", "4:3-stretched") else (width, height)
 
 
 def composition_size(quality: str, format: str) -> tuple[int, int]:
     """Return the output dimensions before the optional portrait transform."""
+    if format == "1:1":
+        side = QUALITY[quality][1]
+        return side, side
     return QUALITY[quality] if format == "4:3-stretched" else frame_size(quality, format)
 
 
@@ -311,7 +360,8 @@ def join_clips(clips: list[Path], out: Path, *, options: dict | None = None, enc
             raise RenderError(f"montage source {index + 1} has no video frames")
         samples = round(frames * 48000 / fps)
         cmd += ["-threads", "2", "-i", str(clip)]
-        filters += [f"[{index}:v]setpts=PTS-STARTPTS,fps={fps},scale={width}:{height},setsar=1[v{index}]",
+        scale = square_layout(width, framed=False) if fmt == "1:1" else f"scale={width}:{height},setsar=1"
+        filters += [f"[{index}:v]setpts=PTS-STARTPTS,fps={fps},{scale}[v{index}]",
                     f"[{index}:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,"
                     f"apad,atrim=end_sample={samples}[a{index}]"]
         labels.append(f"[v{index}][a{index}]")
@@ -383,7 +433,7 @@ def compose_takes(takes: list[tuple[Path, Path | None]], out: Path, starts: list
             if victim:
                 frames = [(at, {"score": state["score"], "round": state["round"]} if state else None, elapsed)
                           for at, state, elapsed in frames]
-            cues = accents[index] if template == "hype" else []
+            cues = accents[index] if template == "hype" or size[0] == size[1] else []
             overlay_frames.append((shot_player, frames, ffprobe_duration(take[0]), cues))
     with ExitStack() as stack:
         overlays = []
@@ -421,6 +471,10 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
          **(options or {})}
     if o["template"] not in TEMPLATES:
         raise RenderError("unknown montage template")
+    if o["template"] == "square" and o["format"] != "1:1":
+        raise RenderError("the Square template requires 1:1 output")
+    if o["template"] == "hype" and o["format"] != "9:16":
+        raise RenderError("the Hype template requires 9:16 output")
     width, height = frame_size(o["quality"], o["format"])
     fps = int(o["fps"])
     if " " in str(capture_root):
@@ -531,7 +585,7 @@ def main() -> None:
     ap.add_argument("--post", type=float, default=2.0, help="seconds after end tick")
     ap.add_argument("--fps", type=int, default=60)
     ap.add_argument("--quality", default="1080p", choices=list(QUALITY))
-    ap.add_argument("--format", default="16:9", choices=["16:9", "4:3", "4:3-stretched", "9:16"])
+    ap.add_argument("--format", default="16:9", choices=["16:9", "4:3", "4:3-stretched", "9:16", "1:1"])
     ap.add_argument("--no-hud", action="store_true")
     ap.add_argument("--xray", action="store_true")
     ap.add_argument("--slowmo", action="store_true")

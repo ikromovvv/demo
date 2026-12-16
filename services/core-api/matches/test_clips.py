@@ -218,6 +218,54 @@ class ClipTests(TestCase):
             self.assertNotEqual(key(legacy), key(normalize({feature: True})))
             self.assertEqual(self.queue(options={feature: 1}).status_code, 400)
 
+    def test_square_template_normalizes_single_montage_without_new_fees(self):
+        from . import pricing
+
+        def montage(options):
+            return self.queue(kind="montage", rounds=[self.h.round_number], options=options)
+
+        before = User.objects.get(username="owner").credits
+        result = montage({"template": "square", "format": "4:3"})
+        self.assertEqual(result.status_code, 201, result.content)
+        square = result.json()
+        self.assertEqual(square["options"], {**pricing.DEFAULTS, "template": "square", "format": "1:1"})
+        self.assertEqual(square["credit_cost"], pricing.cost("montage", pricing.DEFAULTS))
+        retry = montage({"template": "square", "format": "9:16"})
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(retry.json()["id"], square["id"])
+        self.assertEqual(User.objects.get(username="owner").credits, before - square["credit_cost"])
+        classic = montage({"format": "1:1"})
+        wide = montage({"format": "4:3"})
+        self.assertEqual(classic.status_code, 201, classic.content)
+        self.assertEqual(wide.status_code, 201, wide.content)
+        ids = {square["id"], classic.json()["id"], wide.json()["id"]}
+        self.assertEqual(len(ids), 3)
+        self.assertEqual(ids, set(Clip.objects.values_list("id", flat=True)))
+        self.assertEqual(wide.json()["options"]["format"], "4:3")
+        for template in ("pulse", "cinema"):
+            self.assertEqual(pricing.normalize({"template": template, "format": "1:1"})["format"], "1:1")
+        self.assertEqual(pricing.normalize({"template": "hype", "format": "1:1"})["format"], "9:16")
+
+    def test_square_claim_requires_literal_capability_for_either_marker(self):
+        result = self.queue(options={"format": "1:1"})
+        self.assertEqual(result.status_code, 201, result.content)
+        square = result.json()
+        result = self.queue(options={"template": "square"})
+        self.assertEqual(result.status_code, 201, result.content)
+        marked = result.json()
+        # Even a stale or hand-built row with only the preset marker needs both capabilities.
+        Clip.objects.filter(pk=marked["id"]).update(options={"template": "square"})
+
+        def claim(**flags):
+            return self.agent().post("/api/v1/render/claim", {"agent": "pc1", **flags}, format="json", **AGENT).json()["job"]
+
+        for cap in ({}, {"square_v1": 1}, {"square_v1": "true"}, {"square_v1": False}):
+            self.assertIsNone(claim(studio_v1=True, **cap))
+        self.assertEqual(claim(square_v1=True)["id"], square["id"])
+        self.assertIsNone(claim(square_v1=True))
+        self.assertIsNone(claim(studio_v1=True))
+        self.assertEqual(claim(square_v1=True, studio_v1=True)["id"], marked["id"])
+
     def test_full_render_cycle(self):
         clip_id = self.queue().json()["id"]
         a = self.agent()
@@ -360,7 +408,7 @@ class ClipTests(TestCase):
         self.assertNotEqual(other.json()["id"], r.json()["id"])
 
     def test_bad_options_and_no_credits(self):
-        for bad in [{"quality": "8k"}, {"fps": 30}, {"format": "1:1"}, {"hud": "yes"}, {"bogus": 1}, "text"]:
+        for bad in [{"quality": "8k"}, {"fps": 30}, {"format": "3:2"}, {"hud": "yes"}, {"bogus": 1}, "text"]:
             self.assertEqual(self.queue(options=bad).status_code, 400, bad)
         User.objects.filter(username="owner").update(credits=1)
         r = self.queue()

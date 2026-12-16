@@ -50,7 +50,7 @@ Docker Desktop profili uchun `API_URL` portini `18080` ga o‘zgartiring va agen
 
 1. Saytdagi sozlamalardan agent kodini tasdiqlang. O‘z Steam hisobingizga tegishli ruxsatli .dem faylni yuklang. Tahlil tugashini kuting.
 2. Haqiqiy **Super montaj** uchun match demo ichida akkauntga bog‘langan o‘yinchi va shu o‘yinchining highlight’lari bo‘lishi kerak. Faqat email bilan ochilgan akkauntda namunani ko‘ring yoki yuklangan matchdan bitta momentni sinang. Super montaj avtomatik tanlovda shu matchning eng yaxshi 6 raundigacha oladi. Qo‘lda 12 tagacha tanlang. Mobil ilovada bu funksiya Video bo‘limida.
-3. **Klassik** tabiiy ko‘rinishni, **Puls** tez kesish va yorug‘lik urg‘usini, **Kino** rang va yumshoq o‘tishlarni, **Hype** esa TikTok/Reels uchun markazdan kesilgan 9:16 kadr va yaqinlashtirishni beradi. Vertikal crop chetdagi tafsilotlarni yo‘qotishi mumkin.
+3. **Klassik** tabiiy ko‘rinishni, **Puls** tez kesish va yorug‘lik urg‘usini, **Kino** rang va yumshoq o‘tishlarni, **Hype** esa TikTok/Reels uchun markazdan kesilgan 9:16 kadr va yaqinlashtirishni beradi. Vertikal crop chetdagi tafsilotlarni yo‘qotishi mumkin. **Kvadrat** 1:1 formatda butun 16:9 kadrni ramka ichida saqlaydi.
 4. Turnir HUD’i hisobni boshlang‘ich jamoalar bo‘yicha, vaqtni raund boshlanganidan beri va K/D/A’ni joriy voqeagacha ko‘rsatadi. Hype’da original ritmni o‘chirish mumkin. Kamera silkinishi va stop-kadr ixtiyoriy.
 5. Avval qisqa testni eksport qiling. Ovoz, hisob, kadr va ijroni tekshiring. Avvalgi versiyalar eksport tarixida saqlanadi. Buyurtma 24 soat davomida olinmasa, Beat va worker ishlaganda kredit avtomatik qaytariladi.
 
@@ -58,10 +58,17 @@ Docker Desktop profili uchun `API_URL` portini `18080` ga o‘zgartiring va agen
 
 1. Bir akkauntga bog‘langan o‘yinchi qatnashgan kamida ikkita tahlil qilingan demo kerak. Har birida shu o‘yinchi uchun highlight bo‘lsin. Saqlash muddati tugagan asl faylni qayta yuklang.
 2. Web’da **Super montaj → Bir nechta matchdan montaj** tugmasini bosing. Telefonda matchning Video bo‘limidan boshlang. 2–12 ta matchdan jami 12 tagacha raund tanlang. Matchlar tanlangan tartibda, har bir matchning raundlari o‘yin tartibida chiqadi. Mobil ilovada ochilgan match birinchi bo‘ladi.
-3. Klassik, Puls yoki Kino uchun 16:9, asl 4:3, cho‘zilgan 4:3 yoki 9:16 tanlang. Cho‘zilgan variantda 4:3 tasvir 16:9 faylga aylanadi. Hype doim 9:16. 4:3 formatda 720p uchun 960×720, 1080p uchun 1440×1080, 1440p uchun 1920×1440 kadr kutiladi.
+3. Klassik, Puls yoki Kino uchun 16:9, asl 4:3, cho‘zilgan 4:3, 9:16 yoki 1:1 tanlang. Cho‘zilgan variantda 4:3 tasvir 16:9 faylga aylanadi. Hype doim 9:16. 4:3 formatda 720p uchun 960×720, 1080p uchun 1440×1080, 1440p uchun 1920×1440 kadr kutiladi.
    “Raqib nigohidan” bilan har bir matchdan 10 tagacha mos takrorni tekshiring. Narx butun video uchun 2 kreditga oshadi. Birorta ham mos takror bo‘lmasa, so‘rov rad etiladi va balans o‘zgarmaydi.
 4. Narxni tekshiring. Vaqt effektlardan oldingi lavhalar uchun hisoblanadi. Tasdiq 15 daqiqa amal qiladi. Tanlov yoki sozlama o‘zgarsa, narxni qayta tekshiring. Bitta montaj tarifi qo‘llanadi. Tayyor yoki navbatdagi aynan bir xil montaj qayta buyurtma qilinsa, kredit yana yechilmaydi.
 5. Yangilangan agent ishlayotganini tekshiring. Video birinchi matchning eksport tarixiga tushadi. Match almashganda ovoz, HUD, o‘yinchi ismi va hisobni tekshiring. Bir raundni turli formatlarda yozib, ikkala nusxani ham ochib ko‘ring.
+
+### Kvadrat video sinovi
+
+1. 0.4.0 yoki mosroq yangi agent va yangilangan API ishlayotganini tekshiring. **Kvadrat** shabloni uchun Pillow ham o‘rnatilgan bo‘lishi kerak. Eski agent kvadrat ishni olmaydi.
+2. Bitta lavhani **Kvadrat** bilan eksport qiling. 720p, 1080p va 1440p tanlovlariga mos ravishda 720×720, 1080×1080 va 1440×1440 MP4 kutiladi. O‘yin tasvirining ikkala cheti ko‘rinishi va shakllar cho‘zilmasligi kerak. Kadrni tekshirishda avval kamera silkinishini o‘chiring.
+3. Ikki matchni birlashtirib, HUD va ritmni yoqing. Ism, vaqt va hisob yangi matchga o‘tganda almashishini, ovoz siljimasligini tekshiring. Klassik 1:1 bilan ham solishtiring. Hype tanlansa format 9:16 ga qaytishi kerak.
+4. Eksport tarixidan kvadrat videoni qayta oching. Xuddi shu sozlamalar bilan qayta buyurtma qo‘shimcha kredit yechmasligi, boshqa format esa alohida variant bo‘lib saqlanishi kerak.
 
 ## Serverga o‘tishda
 

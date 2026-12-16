@@ -8,7 +8,7 @@ from rest_framework.exceptions import ValidationError
 # quality -> (width, height, extra credits)
 QUALITY = {"720p": (1280, 720, 0), "1080p": (1920, 1080, 1), "1440p": (2560, 1440, 3)}
 FPS = {60: 0, 120: 4}  # fps -> extra credits
-FORMATS = ("16:9", "4:3", "4:3-stretched", "9:16")
+FORMATS = ("16:9", "4:3", "4:3-stretched", "9:16", "1:1")
 SLOWMO_COST = 1
 VICTIM_POV_COST = 2  # every kill is recorded a second time, from the victim's eyes
 PRIORITY = {"fast": (2, 3), "standard": (1, 0), "economy": (0, 0)}  # name -> (queue rank, extra credits)
@@ -27,7 +27,7 @@ def normalize(raw) -> dict:
     if unknown:
         raise ValidationError({"options": f"Unknown option(s): {', '.join(sorted(unknown))}."})
     o = {**DEFAULTS, **raw}
-    if o["template"] not in ("classic", "pulse", "cinema", "hype"):
+    if o["template"] not in ("classic", "pulse", "cinema", "hype", "square"):
         raise ValidationError({"options": "Unknown montage template."})
     if not isinstance(o["quality"], str) or o["quality"] not in QUALITY:
         raise ValidationError({"options": f"quality must be one of {', '.join(QUALITY)}."})
@@ -44,6 +44,8 @@ def normalize(raw) -> dict:
         o["format"] = "9:16"
         if "beat" not in raw:
             o["beat"] = True
+    elif o["template"] == "square":
+        o["format"] = "1:1"
     if o["broadcast_hud"]:
         o["hud"] = False
     return o

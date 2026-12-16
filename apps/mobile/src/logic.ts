@@ -149,8 +149,30 @@ export function duration(seconds: number | null | undefined): string {
   return `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, "0")}`;
 }
 
-export const CLIP_FORMATS = ["16:9", "4:3", "4:3-stretched", "9:16"] as const;
-export interface ClipOptions { quality: "720p" | "1080p" | "1440p"; fps: 60 | 120; format: typeof CLIP_FORMATS[number]; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy"; victim_pov: boolean; weapon?: string }
+export const CLIP_FORMATS = ["16:9", "4:3", "4:3-stretched", "9:16", "1:1"] as const;
+export const CLIP_TEMPLATES = ["classic", "pulse", "cinema", "hype", "square"] as const;
+export type ClipTemplate = typeof CLIP_TEMPLATES[number];
+export interface ClipOptions { quality: "720p" | "1080p" | "1440p"; fps: 60 | 120; format: typeof CLIP_FORMATS[number]; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy"; victim_pov: boolean; weapon?: string; template?: ClipTemplate; beat?: boolean; broadcast_hud?: boolean }
+export const CLIP_HUD_MODES = ["game", "broadcast", "none"] as const;
+export type ClipHudMode = typeof CLIP_HUD_MODES[number];
+
+export function clipHudMode(options: ClipOptions): ClipHudMode {
+  return options.broadcast_hud ? "broadcast" : options.hud ? "game" : "none";
+}
+
+export function withClipHud(options: ClipOptions, mode: ClipHudMode): ClipOptions {
+  return { ...options, hud: mode === "game", broadcast_hud: mode === "broadcast" };
+}
+
+export function lockedClipFormat(template: ClipTemplate | undefined): ClipOptions["format"] | null {
+  return template === "hype" ? "9:16" : template === "square" ? "1:1" : null;
+}
+
+export function normalizeClipOptions<T extends ClipOptions>(options: T): Omit<T, "format"> & Pick<ClipOptions, "format"> {
+  const format = lockedClipFormat(options.template);
+  return format && format !== options.format ? { ...options, format } : options;
+}
+
 export const CLIP_DEFAULTS: ClipOptions = { quality: "1080p", fps: 60, format: "16:9", hud: true, xray: false, slowmo: false, priority: "standard", victim_pov: false };
 export const EXTRA_COST = { quality: { "720p": 0, "1080p": 1, "1440p": 3 }, fps: { 60: 0, 120: 4 }, slowmo: 1, victim_pov: 2, priority: { fast: 3, standard: 0, economy: 0 } } as const;
 /** Credits for a clip; the server's table (core-api matches/pricing.py) is the one that charges. */

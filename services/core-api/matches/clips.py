@@ -347,6 +347,11 @@ class ClaimView(AgentView):
                 compatible = compatible.filter(Q(options__format__isnull=True) | ~Q(options__format="4:3"))
             if request.data.get("stretched_v1") is not True:
                 compatible = compatible.filter(Q(options__format__isnull=True) | ~Q(options__format="4:3-stretched"))
+            if request.data.get("square_v1") is not True:
+                compatible = compatible.filter(
+                    Q(options__format__isnull=True) | ~Q(options__format="1:1"),
+                    Q(options__template__isnull=True) | ~Q(options__template="square"),
+                )
             if request.data.get("victim_pov_v1") is not True:
                 compatible = compatible.filter(Q(options__victim_pov__isnull=True) | Q(options__victim_pov=False))
             if request.data.get("studio_v1") is not True:

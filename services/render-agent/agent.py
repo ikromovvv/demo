@@ -59,7 +59,7 @@ def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
 
 
@@ -166,7 +166,7 @@ class Api:
     def claim(self) -> dict | None:
         return self.post_json("/render/claim", {"agent": self.agent, "studio_v1": find_spec("PIL") is not None,
                                                "multi_match_v1": True, "format_4_3": True,
-                                               "stretched_v1": True, "victim_pov_v1": True})["job"]
+                                               "stretched_v1": True, "victim_pov_v1": True, "square_v1": True})["job"]
 
     def download_demo(self, job: dict, *, source_index: int | None = None) -> Path:
         sha, size = job["demo_sha256"], job["demo_size"]

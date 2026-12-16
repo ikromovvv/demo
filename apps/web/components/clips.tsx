@@ -227,7 +227,7 @@ function ClipControl({ clip, onMake, className = "", makeLabel = "clip.make" }: 
 }
 
 const templateLabels: Record<ClipOptions["template"], Key> = {
-  classic: "studio.classic", pulse: "studio.pulse", cinema: "studio.cinema", hype: "studio.hype",
+  classic: "studio.classic", pulse: "studio.pulse", cinema: "studio.cinema", hype: "studio.hype", square: "studio.square",
 };
 
 export function ClipVersions() {
@@ -298,7 +298,7 @@ export function ClipPlayer({ matchId, clipId, title, onClose }: {
   onClose: () => void;
 }) {
   const t = useT();
-  const [playback, setPlayback] = useState<{ status: "loading" | "error" } | { status: "ready"; url: string }>({ status: "loading" });
+  const [playback, setPlayback] = useState<{ status: "loading" | "error" } | { status: "ready"; url: string; format?: ClipOptions["format"] }>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const renew = () => {
@@ -308,8 +308,8 @@ export function ClipPlayer({ matchId, clipId, title, onClose }: {
   useEffect(() => {
     let active = true;
     listClips(matchId).then((fresh) => {
-      const url = fresh.find((clip) => clip.id === clipId && clip.status === "ready")?.url;
-      if (active) setPlayback(url ? { status: "ready", url } : { status: "error" });
+      const clip = fresh.find((item) => item.id === clipId && item.status === "ready");
+      if (active) setPlayback(clip?.url ? { status: "ready", url: clip.url, format: clip.options.format } : { status: "error" });
     }).catch(() => { if (active) setPlayback({ status: "error" }); });
     return () => { active = false; };
   }, [attempt, clipId, matchId]);
@@ -325,7 +325,7 @@ export function ClipPlayer({ matchId, clipId, title, onClose }: {
       <div>
         {playback.status === "ready" ? (
           <video src={playback.url} controls autoPlay playsInline onError={() => setPlayback({ status: "error" })}
-            className="max-h-[75dvh] w-full bg-black" />
+            className={`mx-auto max-h-[75dvh] w-full bg-black object-contain ${playback.format === "1:1" ? "aspect-square max-w-[75dvh]" : ""}`} />
         ) : (
           <div className="grid min-h-40 place-content-center gap-3 p-5 text-center">
             <p role="status" className="text-sm text-muted">{t(playback.status === "loading" ? "mp.loading" : "studio.playbackError")}</p>

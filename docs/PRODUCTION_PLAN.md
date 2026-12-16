@@ -174,3 +174,12 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 
 - Migratsiya talab qilinmaydi. Avval API, keyin web va mobil mijozlar yangilanadi. Rollbackda taqqoslash boshqaruvlarini va yangi marshrutni olib tashlang. Bloklar, ulashish roziligi va murabbiy roli tekshiruvlari saqlanishi kerak.
 - Lokal PostgreSQL 18 va Redis bilan 36/36, web 45/45, mobil 53/53 test o‘tdi. Django check, migratsiya holati, ikkala TypeScript tekshiruvi, Next.js build va Expo Android, iOS hamda web eksportlari o‘tdi. Playwright lokal sinov ma’lumotlari bilan 360 va 1280 piksel kenglikda o‘yinchilar jadvalini ko‘rsatdi. Davr o‘zgartirilganda oldingi jadval yopildi. Haqiqiy telefon, serverdagi yuklama va stagingda rollarni almashtirish alohida qoladi.
+
+### 2026-12-16 · 1:1 MP4 va Kvadrat shabloni
+
+- [PR #8](https://github.com/ikromovvv/demo/pull/8) beshta CI tekshiruvidan o‘tdi va main 29c8224 ga qo‘shildi.
+- Avval API va 0.4.0 agentni, so‘ng web va mobil mijozlarni yangilang. 1:1 uchun square_v1, Kvadrat shabloni uchun qo‘shimcha studio_v1 va bir nechta match uchun multi_match_v1 talab qilinadi. Mos agent yo‘q bo‘lsa ish navbatda qoladi. Orqaga qaytishda yangi kvadrat buyurtmalarni to‘xtating. Mos agentlar bilan navbatni tugating yoki bajarilmagan ishlar kreditlarini qaytaring. Eski API kvadrat ishni eski agentga berishi mumkin.
+- Kvadrat shabloni 16:9 tasvirni ramka ichida saqlaydi, pastki chiziq lavha davomida siljiydi. Asl 4:3, cho‘zilgan 4:3 va Hype 9:16 avvalgidek ishlaydi. Kvadrat format uchun alohida ustama yo‘q. Bitta va bir nechta match uchun narx va takroriy buyurtma sinovlari qo‘shildi.
+- Lokal PostgreSQL 18 va Redis bilan 49/49, agent 37/37, web 46/46 va mobil 56/56 test hamda ikkala TypeScript tekshiruvi o‘tdi. Lokal FFmpeg va libx264 bilan sintetik 60 FPS HUD, ritm va animatsiya sinovida 720², 1080², 1440² kadrlar, 1:1 SAR, ikkala chet va markazdagi kvadrat shakli saqlandi. Ikki xil lavha kerakli tartibda chiqdi. Video va audio har biri 2 soniya. Bu tekshiruv Windows yozuvi yoki GPU tezligini baholamaydi.
+- [Uy kompyuteridagi qabul sinovi](HOME_PC.md) uchun Windows, CS2, HLAE va NVENC kerak. Staging, haqiqiy demo, 4K va foydalanuvchi saqlaydigan shablonlar ochiq.
+- Next.js build, ikkala typecheck va Expo Android, iOS, web eksportlari o‘tdi. Web tarixidan ko‘p matchli versiyani ijro etish mumkin. Shu yerdan bevosita qayta tahrirlash hali ochiq.

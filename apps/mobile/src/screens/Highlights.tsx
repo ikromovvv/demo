@@ -42,7 +42,7 @@ export function Highlights() {
           <>
             <Text style={s.h1}>{t("highlights")}</Text>
             {editing && (
-              <RecordDialog initial={editing.clip_options} verticalOnly={editing.clip_options?.template === "hype"}
+              <RecordDialog initial={editing.clip_options}
                 title={`${editing.map} · ${t("round", { n: editing.round })}`} close={() => setEditing(null)} done={() => { setEditing(null); reload(); }}
                 submit={(options) => api.call<Clip>(`/matches/${editing.match_id}/clips`, { kind: "moment", steamid: editing.steamid, round_number: editing.round, options })} />
             )}

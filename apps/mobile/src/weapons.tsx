@@ -26,7 +26,7 @@ export function WeaponList({ weapon, data, reload }: { weapon: string; data: Wea
     <>
       {asking && (
         <RecordDialog kind={asking.round === null ? "montage" : "moment"} initial={asking.initial}
-          verticalOnly={asking.initial?.template === "hype"} close={() => setAsking(null)} done={() => { setAsking(null); reload(); }}
+          close={() => setAsking(null)} done={() => { setAsking(null); reload(); }}
           title={`${asking.match.map} · ${asking.round === null ? name : `${t("round", { n: asking.round })} · ${name}`}`}
           submit={(options) => api.call<Clip>(`/matches/${asking.match.match_id}/clips`, {
             kind: asking.round === null ? "montage" : "moment", steamid: data.steamid, weapon, options, ...(asking.round === null ? {} : { round_number: asking.round }),
