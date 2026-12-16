@@ -201,7 +201,7 @@ export async function getMatch(id: string): Promise<MatchView> {
 export interface ClipOptions {
   quality: "720p" | "1080p" | "1440p";
   fps: 60 | 120;
-  format: "16:9" | "4:3" | "9:16";
+  format: "16:9" | "4:3" | "4:3-stretched" | "9:16";
   hud: boolean;
   broadcast_hud: boolean;
   template: "classic" | "pulse" | "cinema" | "hype";
@@ -210,6 +210,8 @@ export interface ClipOptions {
   freeze: boolean;
   xray: boolean;
   slowmo: boolean;
+  victim_pov: boolean;
+  weapon?: string;
   priority: "fast" | "standard" | "economy";
 }
 
@@ -246,7 +248,7 @@ export interface Clip {
 
 export const listClips = (matchId: string) => call<Clip[]>(`/matches/${matchId}/clips`, { cache: "no-store" });
 
-type ClipRequest = { kind: Clip["kind"]; steamid: string; round_number?: number; rounds?: number[]; all_kills?: boolean; options?: ClipOptions };
+type ClipRequest = { kind: Clip["kind"]; steamid: string; round_number?: number; rounds?: number[]; all_kills?: boolean; weapon?: string; options?: ClipOptions };
 type CrossMatchRequest = {
   kind: "montage";
   steamid: string;
@@ -293,8 +295,8 @@ export const getLeaderboard = () => call<Leaderboard>("/leaderboard");
 
 /* ---------- highlight library ---------- */
 export interface LibraryHighlight { id: number; type: string; label: string; round: number; kills: number; match_id: number; map: string; at: string;
-  feedback: string; clip_url: string | null; clip_seconds: number | null }
-export const getHighlightLibrary = () => call<{ results: LibraryHighlight[]; counts: Record<string, number> }>("/highlight-library");
+  feedback: string; clip_url: string | null; clip_seconds: number | null; clip_id: number | null }
+export const getHighlightLibrary = () => call<{ results: LibraryHighlight[]; counts: Record<string, number> }>("/highlight-library", { cache: "no-store" });
 export const setHighlightFeedback = (id: number, feedback: "correct" | "wrong" | "") =>
   call<unknown>(`/highlights/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ feedback }) });
 
@@ -543,3 +545,9 @@ export const createApp = (name: string, redirect_uris: string[], confidential: b
 export const deleteApp = (id: number) => call<null>(`/auth/apps/${id}`, { method: "DELETE" });
 export const listConnectedApps = () => call<{ results: ConnectedApp[] }>("/auth/connected-apps");
 export const disconnectApp = (appId: number) => call<null>(`/auth/connected-apps/${appId}`, { method: "DELETE" });
+
+export interface WeaponVideo { id: number; status: "queued" | "rendering" | "ready"; url: string | null; options?: Partial<ClipOptions> }
+export interface WeaponMatch { match_id: number; map: string; at: string; kills: number; can_record: boolean; video: WeaponVideo | null;
+  rounds: { round: number; kills: number; headshots: number; video: WeaponVideo | null }[] }
+export const getWeaponKills = (weapon: string) =>
+  call<{ weapons: Record<string, number>; steamid: string; matches: WeaponMatch[] }>(`/weapon-kills?weapon=${encodeURIComponent(weapon)}`, { cache: "no-store" });

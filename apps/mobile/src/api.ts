@@ -18,7 +18,12 @@ export type Analytics = { available: false; reason: string } | { available: true
   maps: (Agg & { map: string; win_rate: number | null })[] };
 export interface MyStats { available: boolean; kd?: number; adr?: number | null; avg_rating?: number | null; kast_pct?: number | null }
 export interface Highlight { id: number; type: string; label: string; round: number; kills: number; match_id: number; map: string; at: string; feedback: string; clip_url: string | null; clip_id: number | null; clip_ready_at: string | null; clip_seconds: number | null;
-  poster_url: string | null; score: [number, number] | null }
+  poster_url: string | null; score: [number, number] | null; steamid: string; clip_options: SavedClipOptions | null }
+export interface Video { id: number; status: "queued" | "rendering" | "ready"; url: string | null; seconds: number | null; ready_at: string | null;
+  poster_url: string | null; options: SavedClipOptions }
+export interface WeaponMatch { match_id: number; map: string; at: string; score: [number, number] | null; kills: number; can_record: boolean; video: Video | null;
+  rounds: { round: number; kills: number; headshots: number; video: Video | null }[] }
+export interface WeaponKills { weapons: Record<string, number>; steamid: string; matches: WeaponMatch[] }
 export interface BoardRow { rank?: number; user: string; matches: number; kd: number | null; adr: number | null; rating: number | null; me: boolean }
 export interface Leaderboard { min_matches: number; results: BoardRow[]; me: (BoardRow & { needs: number }) | null }
 export interface Notif { id: number; kind: string; url: string; data: Record<string, string | number>; read: boolean; created_at: string }
@@ -72,6 +77,7 @@ export class Api {
   analytics = () => this.call<Analytics>("/analytics");
   myStats = () => this.call<MyStats>("/me/stats");
   highlights = () => this.call<{ results: Highlight[]; counts: Record<string, number> }>("/highlight-library");
+  weaponKills = (weapon: string) => this.call<WeaponKills>(`/weapon-kills?weapon=${encodeURIComponent(weapon)}`);
   rate = (id: number, feedback: "correct" | "wrong" | "") => this.call<unknown>(`/highlights/${id}`, { feedback }, "PATCH");
   leaderboard = () => this.call<Leaderboard>("/leaderboard");
   notifications = () => this.call<{ results: Notif[]; unread: number }>("/auth/notifications");
@@ -79,15 +85,17 @@ export class Api {
 }
 
 export type MontageTemplate = "classic" | "pulse" | "cinema" | "hype";
-export interface MontageOptions { quality: "1080p"; fps: 60; format: ClipOptions["format"]; priority: "standard"; xray: false; slowmo: false;
-  template: MontageTemplate; beat: boolean; shake: boolean; freeze: boolean; broadcast_hud: boolean; hud: boolean }
+interface MontageEffects { template: MontageTemplate; beat: boolean; shake: boolean; freeze: boolean; broadcast_hud: boolean }
+type SavedClipOptions = Partial<ClipOptions & MontageEffects>;
+export interface MontageOptions extends MontageEffects { quality: "1080p"; fps: 60; format: ClipOptions["format"]; priority: "standard"; xray: false; slowmo: false;
+  hud: boolean; victim_pov: boolean }
 export interface MontageRequest { kind: "montage"; rounds: number[]; steamid: string; options: MontageOptions }
 export interface MontageSource { match_id: number; rounds: number[] }
-export type CrossMatchMontageRequest = Omit<MontageRequest, "rounds"> & { sources: MontageSource[] };
+export type CrossMatchMontageRequest = Omit<MontageRequest, "rounds" | "options"> & { sources: MontageSource[]; options: ClipOptions & Partial<MontageEffects> };
 export interface MontageQuote { duration_s: number; credit_cost: number; quote: string }
 export interface Clip { id: number; kind: "moment" | "round" | "montage"; round_number: number; rounds: number[]; steamid: string;
   player_name: string; status: "queued" | "rendering" | "ready" | "failed"; error: string; duration_s: number | null; url: string | null;
-  options: Partial<Record<keyof MontageOptions, unknown>>; all_kills: boolean;
+  options: SavedClipOptions; all_kills: boolean;
   poster: string | null; finished_at: string | null; sources?: MontageSource[] }
 export interface Demo { id: number; original_name: string; status: string; error: string; match_id: number | null }
 export interface Positions { step: number; tickrate: number; bounds: [number, number, number, number] | null; t_players: string[]; ct_players: string[]; names: Record<string, string>; t: number[];

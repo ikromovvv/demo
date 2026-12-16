@@ -34,7 +34,7 @@ def selection(raw, anchor_id):
     return chosen
 
 
-def plan(user, anchor_id, steamid, raw, ticks, merge):
+def plan(user, anchor_id, steamid, raw, ticks, merge, *, victim_views=None):
     chosen = selection(raw, anchor_id)
     if not user.steam_id or user.steam_id != steamid:
         raise ValidationError({"steamid": "Select your linked player."})
@@ -59,11 +59,16 @@ def plan(user, anchor_id, steamid, raw, ticks, merge):
         sources.append({"match_id": pk, "rounds": rounds, "segments": merge(spans),
                         "tickrate": match.tickrate or 64, "player_name": players[pk],
                         "demo_sha256": match.demo.sha256})
+        if victim_views:
+            source = sources[-1]
+            source["victim_views"] = victim_views(match, steamid, source["segments"])
     return sources
 
 
 def quote(data, user_id, sources, options, cost):
     seconds = sum((end - start) / s["tickrate"] for s in sources for start, end in s["segments"])
+    seconds += sum((view["end"] - max(view["start"], round(s["tickrate"]))) / s["tickrate"]
+                   for s in sources for view in s.get("victim_views", []))
     payload = json.dumps([user_id, sources, options, cost], sort_keys=True).encode()
     digest = hashlib.sha256(payload).hexdigest()
     signer = signing.TimestampSigner(salt="demolens.multi-match.v1")

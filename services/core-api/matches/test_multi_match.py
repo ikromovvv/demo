@@ -93,6 +93,82 @@ class MultiMatchTests(TestCase):
         self.assertEqual(done.status_code, 200, done.content)
         self.assertEqual(Clip.objects.get().status, "ready")
 
+    def test_stretched_replays_quote_and_agent_capabilities(self):
+        plain = self.request(preview=True).json()
+        self.body["options"].update(format="4:3-stretched", victim_pov=True)
+        enhanced = self.request(preview=True).json()
+        self.assertGreater(enhanced["duration_s"], plain["duration_s"])
+        self.assertEqual(enhanced["credit_cost"], plain["credit_cost"] + 2)
+        self.assertEqual(self.request(quote=plain["quote"]).status_code, 400)
+        self.assertEqual(self.request(preview=True, weapon="awp").status_code, 400)
+        self.book()
+        self.assertEqual(self.balance(), self.initial - enhanced["credit_cost"])
+        self.assertIsNone(self.claim(stretched_v1=True))
+        self.assertIsNone(self.claim(victim_pov_v1=True))
+        job = self.claim(stretched_v1=True, victim_pov_v1=True)
+        self.assertEqual(job["options"]["format"], "4:3-stretched")
+        for source in job["sources"]:
+            self.assertTrue(source["hud_timeline"])
+            self.assertEqual([v["tick"] for v in source["victim_views"]], [200, 300])
+
+    def test_filtered_replays_are_private_and_skip_nearby_kills(self):
+        from .analytics import _video
+        other = self.client_for("other")
+        self.assertEqual(self.upload(other, self.files[0]).status_code, 200)
+        self.a.kills[0]["weapon"] = "awp"
+        self.a.kills[1]["weapon"] = "ak47"
+        self.a.save()
+        data = {"kind": "moment", "steamid": "a1", "round_number": 1,
+                "weapon": "awp", "options": {"victim_pov": True}}
+        for client in (self.client, other):
+            result = client.post(self.url, data, format="json")
+            self.assertEqual(result.status_code, 201, result.content)
+        self.assertEqual(Clip.objects.values("requested_by").distinct().count(), 2)
+        job = self.claim(victim_pov_v1=True)
+        self.assertEqual(job["kill_ticks"], [200])
+        self.assertEqual([v["tick"] for v in job["victim_views"]], [200])
+        clip = Clip.objects.get(pk=job["id"])
+        clip.file, clip.status = "private/test.mp4", "ready"
+        self.assertIn("?ticket=", _video(clip)["url"])
+
+    def test_empty_replays_never_quote_or_charge(self):
+        Match.objects.update(kills=[])
+        self.body["options"]["victim_pov"] = True
+        for result in (self.request(preview=True), self.request(),
+                       self.client.post(self.url, {"kind": "round", "steamid": "a1",
+                           "round_number": 1, "options": {"victim_pov": True}}, format="json")):
+            self.assertEqual(result.status_code, 400)
+            self.assertIn("options", result.json())
+        self.assertFalse(Clip.objects.exists())
+        self.assertEqual(self.balance(), self.initial)
+
+    def test_legacy_stretched_export_remains_reusable(self):
+        from importlib import import_module
+        from django.apps import apps
+        from django.db import connection
+        from . import pricing
+        migration = import_module("matches.migrations.0016_legacy_stretched")
+        data = {"kind": "moment", "steamid": "a1", "round_number": 1, "options": {"format": "4:3"}}
+        self.assertEqual(self.client.post(self.url, data, format="json").status_code, 201)
+        clip = Clip.objects.get()
+        original = clip.options_key
+        clip.options = {k: v for k, v in clip.options.items()
+                        if k not in ("template", "beat", "shake", "freeze", "broadcast_hud")}
+        clip.save()
+        self.book()
+        editor = connection.schema_editor()
+        migration.relabel(apps, editor)
+        clip.refresh_from_db()
+        self.assertEqual(clip.options_key, pricing.key(pricing.normalize({"format": "4:3-stretched"})))
+        self.assertEqual(Clip.objects.exclude(pk=clip.pk).get().options["format"], "4:3")
+        data["options"]["format"] = "4:3-stretched"
+        before = self.balance()
+        self.assertEqual(self.client.post(self.url, data, format="json").json()["id"], clip.id)
+        self.assertEqual(self.balance(), before)
+        migration.restore(apps, editor)
+        clip.refresh_from_db()
+        self.assertEqual(clip.options_key, original)
+
     def test_invalid_sources_never_debit(self):
         a, b = self.groups
         for groups in ([a], [b,a], [a,a], [a,{**b,"rounds":[True]}], [a,{**b,"rounds":[1,1]}],

@@ -6,6 +6,7 @@ import { Clapperboard, Download, Loader2, Play, RotateCcw, SlidersHorizontal, X 
 import { getMe, listClips, requestClip, type Clip, type ClipOptions, type MontageSource } from "@/lib/api";
 import { DEFAULT_OPTIONS, clipCost, type ClipTarget } from "@/lib/clipOptions";
 import { sourceRoundCount } from "@/lib/montageSources";
+import { weaponName } from "@/lib/weapons";
 import { useI18n, useT, type Key } from "@/lib/i18n";
 import { ClipDialog } from "./ClipDialog";
 
@@ -60,10 +61,6 @@ export function ClipsProvider({ matchId, enabled, children }: { matchId: string;
   }, [enabled]);
 
   const refresh = useCallback(() => listClips(matchId).then(setClips).catch(() => {}), [matchId]);
-  const refreshPlayback = useCallback(async (id: number) => {
-    const fresh = await listClips(matchId);
-    return fresh.find((clip) => clip.id === id && clip.status === "ready")?.url ?? null;
-  }, [matchId]);
   useEffect(() => {
     if (enabled) refresh();
   }, [enabled, refresh]);
@@ -78,16 +75,16 @@ export function ClipsProvider({ matchId, enabled, children }: { matchId: string;
   const find = useCallback(
     (kind: Kind, round: number, steamid: string) =>
       // Newest first: a re-request with other options replaces the older clip in the UI.
-      [...clips].reverse().find((c) => c.kind === kind && c.round_number === round && c.steamid === steamid),
+      [...clips].reverse().find((c) => !c.options.weapon && c.kind === kind && c.round_number === round && c.steamid === steamid),
     [clips],
   );
 
   const findMontage = useCallback(
     (rounds: number[], steamid: string, allKills = false) => {
-      if (allKills) return [...clips].reverse().find((c) => c.kind === "montage" && !c.sources?.length && c.steamid === steamid && c.all_kills);
+      if (allKills) return [...clips].reverse().find((c) => !c.options.weapon && c.kind === "montage" && !c.sources?.length && c.steamid === steamid && c.all_kills);
       const key = [...rounds].sort((a, b) => a - b).join(",");
       // Newest first, so a retried montage replaces the failed one.
-      return [...clips].reverse().find((c) => c.kind === "montage" && !c.sources?.length && c.steamid === steamid && !c.all_kills && c.rounds.join(",") === key);
+      return [...clips].reverse().find((c) => !c.options.weapon && c.kind === "montage" && !c.sources?.length && c.steamid === steamid && !c.all_kills && c.rounds.join(",") === key);
     },
     [clips],
   );
@@ -146,7 +143,7 @@ export function ClipsProvider({ matchId, enabled, children }: { matchId: string;
             return err;
           }} />
       )}
-      {playing && <ClipPlayer key={playing.id} clip={playing} refreshPlayback={refreshPlayback} onClose={() => setPlaying(null)} />}
+      {playing && <ClipPlayer key={playing.id} matchId={matchId} clipId={playing.id} title={clipTitle(playing, t)} onClose={() => setPlaying(null)} />}
     </Ctx.Provider>
   );
 }
@@ -262,9 +259,12 @@ export function ClipVersions() {
               <div className="min-w-0">
                 <p className="text-sm font-semibold">{clip.player_name} · {t(templateLabels[clip.options.template ?? "classic"])}</p>
                 <p className="text-xs text-muted">
-                  {source} · {clip.options.format ?? DEFAULT_OPTIONS.format} · {clip.options.quality ?? DEFAULT_OPTIONS.quality} · {clip.options.fps ?? DEFAULT_OPTIONS.fps} FPS
+                  {source}
+                  {clip.options.weapon && ` · ${weaponName(clip.options.weapon)}`}
+                  {" · "}{clip.options.format === "4:3-stretched" ? t("dlg.stretch43") : clip.options.format ?? DEFAULT_OPTIONS.format} · {clip.options.quality ?? DEFAULT_OPTIONS.quality} · {clip.options.fps ?? DEFAULT_OPTIONS.fps} FPS
                   {clip.options.broadcast_hud && ` · ${t("studio.broadcast")}`}
                   {clip.options.beat && ` · ${t("studio.beat")}`}
+                  {clip.options.victim_pov && ` · ${t("dlg.opp")}`}
                   { ` · ${date.format(new Date(clip.created_at))}`}
                 </p>
               </div>
@@ -282,9 +282,19 @@ export function ClipVersions() {
   );
 }
 
-function ClipPlayer({ clip, refreshPlayback, onClose }: {
-  clip: Clip;
-  refreshPlayback: (id: number) => Promise<string | null>;
+function clipTitle(clip: Clip, t: ReturnType<typeof useT>) {
+  const scope = clip.kind === "montage"
+    ? t(clip.all_kills ? "mont.all" : clip.sources?.length ? "mont.multi" : "mont.title")
+    : `${t("clip.round")} ${clip.round_number}`;
+  return clip.options.weapon
+    ? `${clip.player_name} · ${scope} · ${weaponName(clip.options.weapon)}`
+    : `${clip.player_name} · ${scope}`;
+}
+
+export function ClipPlayer({ matchId, clipId, title, onClose }: {
+  matchId: string;
+  clipId: number;
+  title: string;
   onClose: () => void;
 }) {
   const t = useT();
@@ -297,19 +307,17 @@ function ClipPlayer({ clip, refreshPlayback, onClose }: {
   };
   useEffect(() => {
     let active = true;
-    refreshPlayback(clip.id).then((url) => {
+    listClips(matchId).then((fresh) => {
+      const url = fresh.find((clip) => clip.id === clipId && clip.status === "ready")?.url;
       if (active) setPlayback(url ? { status: "ready", url } : { status: "error" });
     }).catch(() => { if (active) setPlayback({ status: "error" }); });
     return () => { active = false; };
-  }, [attempt, clip.id, refreshPlayback]);
+  }, [attempt, clipId, matchId]);
   useEffect(() => {
     const node = dialog.current;
     node?.showModal();
     return () => node?.close();
   }, []);
-  const title = clip.kind === "montage"
-    ? `${clip.player_name} · ${clip.all_kills ? t("mont.all") : t(clip.sources?.length ? "mont.multi" : "mont.title")}`
-    : `${clip.player_name} · ${t("clip.round")} ${clip.round_number}`;
   return (
     <dialog ref={dialog} aria-label={title} onCancel={(event) => { event.preventDefault(); onClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
@@ -326,7 +334,7 @@ function ClipPlayer({ clip, refreshPlayback, onClose }: {
         )}
         <div className="flex items-center gap-3 px-4 py-3">
           <p className="min-w-0 flex-1 truncate font-semibold">{title}</p>
-          {playback.status === "ready" && <a href={playback.url} download={`demolens-clip-${clip.id}.mp4`}
+          {playback.status === "ready" && <a href={playback.url} download={`demolens-clip-${clipId}.mp4`}
             className="inline-flex items-center gap-1.5 rounded-lg bg-elevated px-3 py-1.5 text-sm ring-1 ring-line hover:ring-primary">
             <Download size={15} aria-hidden="true" /> {t("clip.download")}
           </a>}

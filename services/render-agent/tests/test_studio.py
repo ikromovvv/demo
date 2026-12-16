@@ -12,7 +12,9 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from agent import Api
-from record_clip import RenderError, WINDOWS_COMMAND_LIMIT, compose_takes, join_takes, run_ffmpeg
+from record_clip import (
+    RenderError, WINDOWS_COMMAND_LIMIT, compose_takes, composition_size, frame_size, join_takes, render_clip, run_ffmpeg,
+)
 from studio import hud_frames, merge_windows, slow_time, trim_fast_segments
 from studio_audio import SAMPLE_RATE, write_beat
 
@@ -62,7 +64,63 @@ class StudioTests(unittest.TestCase):
             with patch("agent.find_spec", return_value=pillow):
                 self.assertIsNone(Api.claim(api))
             api.post_json.assert_called_with("/render/claim", {"agent": "local", "studio_v1": pillow is not None,
-                                                              "multi_match_v1": True, "format_4_3": True})
+                                                              "multi_match_v1": True, "format_4_3": True,
+                                                              "stretched_v1": True, "victim_pov_v1": True})
+
+    def test_capture_plans_victim_pov_with_studio_and_stretched_options(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+
+            def launch(cmd):
+                self.assertIn("-width 960 -height 720 ", cmd[-1])
+                job = next(root.glob("job-*"))
+                script = (job / "clip.js").read_text(encoding="utf-8")
+                config = json.loads(script.split("const CFG = ", 1)[1].split(";\n", 1)[0])
+                self.assertEqual(config["segments"], [
+                    {"player": "attacker", "setup": 64, "start": 94, "end": 234},
+                    {"player": "victim", "setup": 64, "start": 64, "end": 210, "victim_tick": 200},
+                    {"player": "attacker", "setup": 272, "start": 400, "end": 520},
+                ])
+                for index in range(len(config["segments"])):
+                    take = job / "rec" / str(index)
+                    take.mkdir()
+                    (take / "game.mp4").touch()
+
+            def compose(takes, out, starts, rate, kills, player, snapshots, **kwargs):
+                self.assertEqual(starts, [94, 64, 400])
+                self.assertEqual(kwargs["size"], (1280, 720))
+                self.assertEqual(kwargs["victim_takes"], {1: ("victim", 200)})
+                self.assertEqual(kwargs["template"], "pulse")
+                self.assertTrue(kwargs["broadcast_hud"])
+                self.assertTrue(kwargs["beat"])
+                out.touch()
+                return 4.0
+
+            views = [{"player": "victim", "tick": 200, "start": 30, "end": 210},
+                     {"player": "outside", "tick": 399, "start": 320, "end": 410}]
+            options = {"quality": "720p", "format": "4:3-stretched", "template": "pulse",
+                       "broadcast_hud": True, "beat": True}
+            with patch("record_clip.cs2_running", side_effect=[False, True, False]), \
+                 patch("record_clip.subprocess.Popen", side_effect=launch), \
+                 patch("record_clip.compose_takes", side_effect=compose):
+                self.assertEqual(render_clip(root / "game.dem", "attacker", [[80, 234], [400, 520]], root / "game.mp4",
+                                             options=options, kill_ticks=[200], victim_views=views, capture_root=root,
+                                             log=Mock()), 4.0)
+
+    def test_broadcast_hud_uses_victim_name_and_match_score_without_attacker_kda(self):
+        shots = [(Path("attacker.mp4"), None), (Path("victim.mp4"), None)]
+        timeline = [snapshot(64, score=(4, 1), kills=5)]
+        hud = Mock()
+        with tempfile.TemporaryDirectory() as folder, patch("record_clip.BroadcastHud", return_value=hud), \
+             patch("record_clip.ffprobe_duration", return_value=2.0), patch("record_clip.join_takes"):
+            compose_takes(shots, Path(folder) / "clip.mp4", [64, 64], 64, [96, 120], "attacker", timeline,
+                          size=(1280, 720), vertical=True, fps=30, slowmo=False, template="hype", broadcast_hud=True,
+                          victim_takes={1: ("victim", 96)})
+        attacker, victim = hud.timeline.call_args_list
+        self.assertEqual(attacker.args[1][0], (0, timeline[0], 0))
+        self.assertEqual(victim.args[1][0], (0, {"score": (4, 1), "round": 1}, 0))
+        self.assertEqual(victim.args[2], "victim")
+        self.assertEqual(victim.args[5], [0.5])
 
     def test_long_montage_passes_a_filter_script_in_a_windows_sized_command(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -111,6 +169,22 @@ class StudioFFmpegTests(unittest.TestCase):
         data = self.ffmpeg("-ss", at, "-i", video, "-frames:v", 1, "-f", "image2pipe", "-vcodec", "png", "-")
         return Image.open(BytesIO(data)).convert("RGB")
 
+    def test_native_and_stretched_export_from_the_same_4_3_capture(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            capture = root / "capture.mp4"
+            self.ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x240:r=20:d=0.5", "-c:v", "libx264", capture)
+            for fmt, width, dar in (("4:3", 960, "4:3"), ("4:3-stretched", 1280, "16:9")):
+                with self.subTest(format=fmt):
+                    self.assertEqual(frame_size("720p", fmt), (960, 720))
+                    out = root / f"{width}.mp4"
+                    join_takes([(capture, None)], out, size=composition_size("720p", fmt), fps=20, encoder="libx264")
+                    metadata = json.loads(subprocess.check_output(
+                        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams", "-of", "json", out]))
+                    video = metadata["streams"][0]
+                    self.assertEqual((video["width"], video["height"]), (width, 720))
+                    self.assertEqual((video["sample_aspect_ratio"], video["display_aspect_ratio"]), ("1:1", dar))
+
     def test_portrait_hud_slow_motion_pulse_landscape_cinema_and_hype(self):
         from PIL import ImageChops
 
@@ -148,8 +222,9 @@ class StudioFFmpegTests(unittest.TestCase):
             self.assertNotEqual(frame(classic, 1).getpixel((640, 360)), frame(cinema, 1).getpixel((640, 360)))
 
             hype = root / "hype.mp4"
-            compose_takes(shots, hype, [start], rate, [kill], "Example player", timeline,
-                          vertical=True, slowmo=False, template="hype", broadcast_hud=True, beat=True, **options)
+            compose_takes(shots * 2, hype, [start, start], rate, [kill], "Example player", timeline,
+                          vertical=True, slowmo=False, template="hype", broadcast_hud=True, beat=True,
+                          victim_takes={1: ("Victim player", kill)}, **options)
 
             def stripe_x(image, y):
                 return min(x for x in range(image.width) if (pixel := image.getpixel((x, y)))[1] > pixel[0] + 80)
@@ -158,6 +233,7 @@ class StudioFFmpegTests(unittest.TestCase):
             self.assertAlmostEqual(stripe_x(normal, 650), stripe_x(normal, 1100), delta=2)
             self.assertGreater(stripe_x(punch, 650), stripe_x(normal, 650) + 10)
             self.assertGreater(punch.getpixel((40, 272))[0], normal.getpixel((40, 272))[0] + 80)
+            self.assertLess(frame(hype, 2.75).getpixel((40, 272))[0], punch.getpixel((40, 272))[0] - 80)
             audio_mix = array("h", ffmpeg("-i", hype, "-vn", "-ac", 1, "-ar", 24000, "-f", "s16le", "-"))
             self.assertLess(max(map(abs, audio_mix)), 31_000)
             pure_tone = sum(amplitude * math.sin(2 * math.pi * 440 * i / 24000) for i, amplitude in enumerate(audio_mix))

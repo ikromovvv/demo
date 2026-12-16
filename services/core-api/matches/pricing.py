@@ -8,12 +8,14 @@ from rest_framework.exceptions import ValidationError
 # quality -> (width, height, extra credits)
 QUALITY = {"720p": (1280, 720, 0), "1080p": (1920, 1080, 1), "1440p": (2560, 1440, 3)}
 FPS = {60: 0, 120: 4}  # fps -> extra credits
-FORMATS = ("16:9", "4:3", "9:16")  # 4:3 = the game itself runs in 4:3; 9:16 = vertical for Reels/TikTok, gameplay over a blurred copy of itself
+FORMATS = ("16:9", "4:3", "4:3-stretched", "9:16")
 SLOWMO_COST = 1
+VICTIM_POV_COST = 2  # every kill is recorded a second time, from the victim's eyes
 PRIORITY = {"fast": (2, 3), "standard": (1, 0), "economy": (0, 0)}  # name -> (queue rank, extra credits)
 BASE_COST = {"moment": 2, "round": 3, "montage": 4}
 DEFAULTS = {"quality": "1080p", "fps": 60, "format": "16:9", "hud": True, "xray": False, "slowmo": False,
-            "priority": "standard", "template": "classic", "broadcast_hud": False, "beat": False, "shake": False, "freeze": False}
+            "priority": "standard", "template": "classic", "broadcast_hud": False, "beat": False, "shake": False, "freeze": False,
+            "victim_pov": False}
 
 
 def normalize(raw) -> dict:
@@ -35,7 +37,7 @@ def normalize(raw) -> dict:
         raise ValidationError({"options": f"format must be one of {', '.join(FORMATS)}."})
     if not isinstance(o["priority"], str) or o["priority"] not in PRIORITY:
         raise ValidationError({"options": f"priority must be one of {', '.join(PRIORITY)}."})
-    for flag in ("hud", "xray", "slowmo", "broadcast_hud", "beat", "shake", "freeze"):
+    for flag in ("hud", "xray", "slowmo", "victim_pov", "broadcast_hud", "beat", "shake", "freeze"):
         if not isinstance(o[flag], bool):
             raise ValidationError({"options": f"{flag} must be true or false."})
     if o["template"] == "hype":
@@ -49,6 +51,7 @@ def normalize(raw) -> dict:
 
 def cost(kind: str, o: dict) -> int:
     return (BASE_COST[kind] + QUALITY[o["quality"]][2] + FPS[o["fps"]] + (SLOWMO_COST if o["slowmo"] else 0)
+            + (VICTIM_POV_COST if o["victim_pov"] else 0)
             + PRIORITY[o["priority"]][1])
 
 
@@ -60,4 +63,5 @@ def key(o: dict) -> str:
     # Keep the keys of existing classic exports to avoid charging twice on upgrade.
     if o.get("template", "classic") == "classic" and not any(o.get(k) for k in ("broadcast_hud", "beat", "shake", "freeze")):
         o = {k: v for k, v in o.items() if k not in ("template", "broadcast_hud", "beat", "shake", "freeze")}
+    o = {k: v for k, v in o.items() if not (k == "victim_pov" and not v)}  # clips made before the option existed keep their key
     return hashlib.sha1(json.dumps(o, sort_keys=True).encode()).hexdigest()[:16]

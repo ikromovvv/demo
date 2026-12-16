@@ -132,7 +132,7 @@ export function isNewClip(id: number, readyAt: string | null, seen: ReadonlySet<
 export function primaryMomentClips(clips: Clip[], steamid: string | undefined, rounds: ReadonlySet<number>): Map<number, Clip> {
   const primary = new Map<number, Clip>();
   for (const clip of clips) {
-    if (clip.kind !== "moment" || clip.steamid !== steamid || !rounds.has(clip.round_number)) continue;
+    if (clip.kind !== "moment" || clip.options?.weapon || clip.steamid !== steamid || !rounds.has(clip.round_number)) continue;
     const previous = primary.get(clip.round_number);
     const ready = clip.status === "ready";
     const previousReady = previous?.status === "ready";
@@ -149,8 +149,21 @@ export function duration(seconds: number | null | undefined): string {
   return `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, "0")}`;
 }
 
-export interface ClipOptions { quality: "720p" | "1080p" | "1440p"; fps: 60 | 120; format: "16:9" | "4:3" | "9:16"; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy" }
-export const CLIP_DEFAULTS: ClipOptions = { quality: "1080p", fps: 60, format: "16:9", hud: true, xray: false, slowmo: false, priority: "standard" };
-export const EXTRA_COST = { quality: { "720p": 0, "1080p": 1, "1440p": 3 }, fps: { 60: 0, 120: 4 }, slowmo: 1, priority: { fast: 3, standard: 0, economy: 0 } } as const;
-/** Credits for a moment clip; the server's table (core-api matches/pricing.py) is the one that charges. */
-export const momentCost = (o: ClipOptions): number => 2 + EXTRA_COST.quality[o.quality] + EXTRA_COST.fps[o.fps] + (o.slowmo ? EXTRA_COST.slowmo : 0) + EXTRA_COST.priority[o.priority];
+export const CLIP_FORMATS = ["16:9", "4:3", "4:3-stretched", "9:16"] as const;
+export interface ClipOptions { quality: "720p" | "1080p" | "1440p"; fps: 60 | 120; format: typeof CLIP_FORMATS[number]; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy"; victim_pov: boolean; weapon?: string }
+export const CLIP_DEFAULTS: ClipOptions = { quality: "1080p", fps: 60, format: "16:9", hud: true, xray: false, slowmo: false, priority: "standard", victim_pov: false };
+export const EXTRA_COST = { quality: { "720p": 0, "1080p": 1, "1440p": 3 }, fps: { 60: 0, 120: 4 }, slowmo: 1, victim_pov: 2, priority: { fast: 3, standard: 0, economy: 0 } } as const;
+/** Credits for a clip; the server's table (core-api matches/pricing.py) is the one that charges. */
+export type ClipKind = "moment" | "round" | "montage";
+const BASE_COST: Record<ClipKind, number> = { moment: 2, round: 3, montage: 4 };
+export const clipCost = (kind: ClipKind, o: ClipOptions): number => BASE_COST[kind] + EXTRA_COST.quality[o.quality] + EXTRA_COST.fps[o.fps]
+  + (o.slowmo ? EXTRA_COST.slowmo : 0) + (o.victim_pov ? EXTRA_COST.victim_pov : 0) + EXTRA_COST.priority[o.priority];
+
+const WEAPONS: Record<string, string> = {
+  ak47: "AK-47", awp: "AWP", m4a1: "M4A4", m4a1_silencer: "M4A1-S", galilar: "Galil", famas: "FAMAS", aug: "AUG", sg556: "SG 553",
+  ssg08: "SSG 08", scar20: "SCAR-20", g3sg1: "G3SG1", deagle: "Deagle", usp_silencer: "USP-S", hkp2000: "P2000", glock: "Glock",
+  p250: "P250", fiveseven: "Five-SeveN", tec9: "Tec-9", elite: "Dual Berettas", cz75a: "CZ75", revolver: "R8", mac10: "MAC-10", mp9: "MP9",
+  mp7: "MP7", mp5sd: "MP5-SD", ump45: "UMP-45", p90: "P90", bizon: "Bizon", nova: "Nova", xm1014: "XM1014", mag7: "MAG-7",
+  sawedoff: "Sawed-Off", m249: "M249", negev: "Negev", hegrenade: "HE", inferno: "Molotov", knife: "Pichoq", taser: "Zeus",
+};
+export const weaponName = (w: string): string => WEAPONS[w] ?? w.toUpperCase();

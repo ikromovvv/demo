@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Api, ApiError, type Clip, type Demo } from "./api.ts";
 import { demoState, waitForDemo } from "./demoStatus.ts";
-import { adr, board, byDay, CLIP_DEFAULTS, duration, isNewClip, mapLabel, momentCost, primaryMomentClips, projector, radar, sampleAt, serverAddress, takeaways, score, show, trend } from "./logic.ts";
+import { adr, board, byDay, CLIP_DEFAULTS, clipCost, duration, isNewClip, mapLabel, primaryMomentClips, projector, radar, sampleAt, serverAddress, takeaways, score, show, trend } from "./logic.ts";
 
 const teams = [{ name: "A", players: ["1", "2"], score: 13 }, { name: "B", players: ["3"], score: 8 }];
 
@@ -117,8 +117,11 @@ test("new video badge and duration", () => {
 });
 
 test("clip price matches the server table", () => {
-  assert.equal(momentCost(CLIP_DEFAULTS), 3);
-  assert.equal(momentCost({ ...CLIP_DEFAULTS, quality: "1440p", fps: 120, slowmo: true, priority: "fast" }), 13);
+  assert.equal(clipCost("moment", CLIP_DEFAULTS), 3);
+  assert.equal(clipCost("round", CLIP_DEFAULTS), 4);
+  assert.equal(clipCost("moment", { ...CLIP_DEFAULTS, quality: "1440p", fps: 120, slowmo: true, priority: "fast" }), 13);
+  assert.equal(clipCost("montage", { ...CLIP_DEFAULTS, victim_pov: true }), 7);
+  assert.equal(clipCost("montage", { ...CLIP_DEFAULTS, victim_pov: true, quality: "1440p", fps: 120, slowmo: true, priority: "fast" }), 17);
 });
 
 
@@ -129,9 +132,14 @@ test("ready moment versions stay available when the latest format is featured", 
   };
   const alternate: Clip = { ...moment, id: 2, url: "/video/2", options: { format: "4:3" } };
   const queued: Clip = { ...moment, id: 3, status: "queued", url: null };
-  const versions = [queued, moment, alternate];
+  const weaponReady: Clip = { ...moment, id: 4, url: "/video/4", options: { weapon: "awp" } };
+  const weaponQueued: Clip = { ...queued, id: 5, options: { weapon: "awp" } };
+  const versions = [queued, moment, alternate, weaponReady, weaponQueued];
   const primary = primaryMomentClips(versions, "1", new Set([2]));
   assert.equal(primary.get(2), alternate);
-  assert.deepEqual(versions.filter(({ round_number, id }) => primary.get(round_number)?.id !== id), [queued, moment]);
+  assert.deepEqual(versions.filter(({ round_number, id }) => primary.get(round_number)?.id !== id), [queued, moment, weaponReady, weaponQueued]);
+  for (const weaponClip of [weaponReady, weaponQueued]) {
+    assert.equal(primaryMomentClips([weaponClip], "1", new Set([2])).size, 0);
+  }
   assert.equal(primaryMomentClips(versions, "2", new Set([2])).size, 0);
 });

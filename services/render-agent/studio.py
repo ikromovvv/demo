@@ -117,9 +117,9 @@ class BroadcastHud:
                 player = player[:-1]
             player += "…"
         text(left + 13 * u, 94, player, self.bold, anchor="lm")
-        kda = " / ".join(str(state[stat]) if state else "–" for stat in ("k", "d", "a"))
+        kda = " / ".join(str(state.get(stat, "–")) if state else "–" for stat in ("k", "d", "a"))
         text(left + width - 13 * u, 94, f"K/D/A   {kda}", self.small, anchor="rm")
-        if impact and state:
+        if impact and state and "k" in state:
             draw.rounded_rectangle((left, top + 122 * u, left + 136 * u, top + 153 * u), radius=7 * u, fill=team_1)
             text(left + 68 * u, 137, f'KILLS  {state["k"]}', self.small, "#161b29")
         image.save(path, compress_level=1)

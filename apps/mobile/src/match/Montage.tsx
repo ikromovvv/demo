@@ -3,13 +3,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ApiError, type Clip, type MatchDetail, type MontageOptions, type MontageQuote, type MontageTemplate } from "../api";
 import type { Key } from "../i18n";
-import { day, mapLabel } from "../logic";
+import { CLIP_FORMATS, day, EXTRA_COST, mapLabel } from "../logic";
 import { Link, Toggle } from "../kit";
 import { Button, c, F, Glow, Page, Pills, s, Tag, useApp } from "../ui";
 import { Watch } from "../video";
 import { autoMontageRounds, crossMatchMontageRequest, existingMontage, MAX_MONTAGE_ROUNDS, MONTAGE_CREDITS, montageRequest, montageRounds, toggleMontageRound, type MontageRound } from "./montageOptions";
 
-const FORMATS = (["16:9", "4:3", "9:16"] as const).map((format) => ({ id: format, label: format }));
 const TEMPLATES: MontageTemplate[] = ["classic", "pulse", "cinema", "hype"];
 const HIGHLIGHT_LABEL: Record<string, Key> = {
   ace: "m.type.ace", "4k": "m.type.4k", "3k": "m.type.3k", clutch: "m.type.clutch", multi_kill: "m.type.multi_kill",
@@ -63,6 +62,7 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   const [beatOverrides, setBeatOverrides] = useState<Partial<Record<MontageTemplate, boolean>>>({});
   const [shake, setShake] = useState(false);
   const [freeze, setFreeze] = useState(false);
+  const [victimPov, setVictimPov] = useState(false);
   const [linkedSteamId, setLinkedSteamId] = useState<string | null | undefined>(undefined);
   const [balance, setBalance] = useState<number | null>(null);
   const [balanceVersion, setBalanceVersion] = useState(0);
@@ -93,14 +93,14 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   const setSelected = multi ? setMultiRounds : setSingleRounds;
   const choices = selected.filter((number) => candidates.some(({ round }) => round === number));
   const beat = beatOverrides[template] ?? template === "hype";
-  const request = montageRequest(match.mine.steamid, candidates, choices, { template, format, broadcast, beat, shake, freeze });
+  const request = montageRequest(match.mine.steamid, candidates, choices, { template, format, broadcast, beat, shake, freeze, victim_pov: victimPov });
   const sources = additional.map(({ match, rounds }) => ({ match_id: match.id, rounds }));
   const linkedPlayer = linkedSteamId === match.mine.steamid;
   const cross = multi && linkedPlayer ? crossMatchMontageRequest(request, match.id, sources) : null;
   const requestKey = cross ? JSON.stringify(cross) : "";
   const estimate = requestKey && quote?.requestKey === requestKey ? quote : null;
   const existing = multi ? undefined : existingMontage(clips, request);
-  const cost = multi ? estimate?.credit_cost : MONTAGE_CREDITS;
+  const cost = multi ? estimate?.credit_cost : MONTAGE_CREDITS + (victimPov ? EXTRA_COST.victim_pov : 0);
   const short = cost !== undefined && cost > 0 && balance !== null && balance < cost;
   const total = choices.length + (multi ? sources.reduce((n, { rounds }) => n + rounds.length, 0) : 0);
   const remaining = MAX_MONTAGE_ROUNDS - total;
@@ -257,7 +257,8 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
             {template !== "hype" && (
               <>
                 <Text style={s.bold}>{t("dlgFormat")}</Text>
-                <Pills items={FORMATS} value={format} onChange={(value) => { resetQuote(); setFormat(value); }} />
+                <Pills items={CLIP_FORMATS.map((id) => ({ id, label: id === "4:3-stretched" ? t("format.stretched") : id }))}
+                  value={format} onChange={(value) => { resetQuote(); setFormat(value); }} />
               </>
             )}
             <Toggle label={t("m.beat")} value={beat} onChange={(value) => { resetQuote(); setBeatOverrides((overrides) => ({ ...overrides, [template]: value })); }} />
@@ -265,10 +266,11 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
             <Toggle label={t("m.freeze")} value={freeze} onChange={(value) => { resetQuote(); setFreeze(value); }} />
             <Toggle label={t("m.broadcast")} value={broadcast} onChange={(value) => { resetQuote(); setBroadcast(value); }} />
             <Text style={s.muted}>{t("m.broadcastHelp")}</Text>
+            <Toggle label={`${t("dlgVictim")} +${EXTRA_COST.victim_pov}`} value={victimPov} onChange={(value) => { resetQuote(); setVictimPov(value); }} />
           </View>
           <View style={styles.section}>
             <View style={styles.wrap}>
-              <Text style={styles.format}>{request?.options.format ?? (template === "hype" ? "9:16" : format)} · 1080p · 60 fps</Text>
+              <Text style={styles.format}>{template === "hype" ? "9:16" : format === "4:3-stretched" ? t("format.stretched") : format} · 1080p · 60 fps</Text>
               {balance !== null && <Text style={s.muted}>{t("m.balance", { n: balance })}</Text>}
             </View>
             {((!multi && expired) || (error && !(multi && picker)) || (short && !existing)) && (

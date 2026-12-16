@@ -35,8 +35,9 @@ class MultiMatchTests(unittest.TestCase):
             self.assertEqual(api._open.call_args_list, [call("/render/jobs/14/demo?source=1", timeout=600)] * 2)
 
     def test_renders_sources_in_claim_order_uploads_once_and_cleans_up_after_failure(self):
+        victim_views = [{"player": "victim", "tick": 210, "start": 80, "end": 240}]
         sources = [{"player_name": "first", "segments": [[200, 300]], "tickrate": 50, "kill_ticks": [210],
-                    "hud_timeline": [{"tick": 200}]},
+                    "hud_timeline": [{"tick": 200}], "victim_views": victim_views},
                    {"player_name": "second", "start_tick": 64, "end_tick": 128}]
         job = {"id": 14, "sources": sources, "options": {"format": "4:3", "beat": True}}
 
@@ -74,6 +75,8 @@ class MultiMatchTests(unittest.TestCase):
                 self.assertEqual(first.kwargs["tickrate"], 50)
                 self.assertEqual(first.kwargs["hud_timeline"], [{"tick": 200}])
                 self.assertEqual(first.kwargs["kill_ticks"], [210])
+                self.assertEqual(first.kwargs["victim_views"], victim_views)
+                self.assertIsNone(second.kwargs["victim_views"])
                 self.assertEqual(list(Path(folder).iterdir()), [])
                 if fail:
                     api.complete.assert_not_called()
@@ -116,6 +119,15 @@ class MultiMatchTests(unittest.TestCase):
             self.assertGreater(max(samples[4800:9600]), 1000)
             self.assertLess(max(samples[16000:21000]), 100)
             self.assertGreater(max(samples[25000:30000]), 1000)
+
+            stretched = root / "stretched montage.mp4"
+            duration = join_clips(clips, stretched, options={"quality": "720p", "format": "4:3-stretched", "fps": 24},
+                                  encoder="libx264")
+            self.assertAlmostEqual(duration, 1.25, delta=0.05)
+            stretched_video = json.loads(subprocess.check_output(
+                ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams", "-of", "json", stretched]))["streams"][0]
+            self.assertEqual((stretched_video["width"], stretched_video["height"], stretched_video["sample_aspect_ratio"]),
+                             (1280, 720, "1:1"))
 
 
 if __name__ == "__main__":

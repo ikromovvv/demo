@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Clapperboard, Gauge, Monitor, Settings2, Smartphone, Sparkles, X, Zap } from "lucide-react";
 import { quoteMontage, type ClipOptions, type MontageQuote, type MontageSource } from "@/lib/api";
 import {
-  clipCost, DEFAULT_OPTIONS, FPS_COST, PRIORITY_COST, QUALITY_COST, SLOWMO_COST, type ClipTarget, normalizeClipOptions, withHud, withTemplate,
+  clipCost, DEFAULT_OPTIONS, FPS_COST, PRIORITY_COST, QUALITY_COST, SLOWMO_COST, VICTIM_POV_COST, type ClipTarget, normalizeClipOptions, withHud, withTemplate,
 } from "@/lib/clipOptions";
 import { sourceRoundCount } from "@/lib/montageSources";
 import { useI18n, type Key } from "@/lib/i18n";
@@ -144,7 +144,7 @@ export function ClipDialog({ target, credits, onSubmit, onClose, preview = false
           <div className="min-w-0 flex-1">
             <h2 id="clip-studio-title" className="text-lg font-bold leading-tight">{t(target.crossMatch ? "mont.multi" : target.kind === "montage" ? "mont.studio" : "dlg.title")}</h2>
             <p className="text-xs text-muted">{target.kind === "montage" && !target.allKills
-              ? t("studio.roundCount", { n: target.crossMatch ? sourceRoundCount(sources) : target.rounds.length }) : subtitle} · {o.quality} · {o.fps} FPS · {o.format}</p>
+              ? t("studio.roundCount", { n: target.crossMatch ? sourceRoundCount(sources) : target.rounds.length }) : subtitle} · {o.quality} · {o.fps} FPS · {o.format === "4:3-stretched" ? t("dlg.stretch43") : o.format}</p>
           </div>
           <button type="button" onClick={onClose} disabled={busy} aria-label={t("clip.close")} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-elevated">
             <X size={18} aria-hidden="true" />
@@ -241,11 +241,13 @@ export function ClipDialog({ target, credits, onSubmit, onClose, preview = false
 
             <Section icon={Smartphone} title={t("dlg.format")}>
               {o.template === "hype" ? <p className="text-sm text-muted">{t("studio.hypeVertical")}</p> : (
-              <div role="group" aria-label={t("dlg.format")} className="grid gap-2 sm:grid-cols-3">
+              <div role="group" aria-label={t("dlg.format")} className="grid gap-2 sm:grid-cols-2">
                 <Choice selected={o.format === "16:9"} onClick={() => set("format", "16:9")} title="16:9" sub={t("dlg.h169")}
                   icon={<Monitor size={14} aria-hidden="true" />} />
                 <Choice selected={o.format === "4:3"} onClick={() => set("format", "4:3")} title="4:3" sub={t("dlg.h43")}
                   icon={<Monitor size={14} aria-hidden="true" />} />
+                <Choice selected={o.format === "4:3-stretched"} onClick={() => set("format", "4:3-stretched")}
+                  title={t("dlg.stretch43")} sub={t("dlg.h43stretched")} />
                 <Choice selected={vertical} onClick={() => set("format", "9:16")} title="9:16" sub={t("dlg.h916")}
                   icon={<Smartphone size={14} aria-hidden="true" />} />
               </div>
@@ -263,7 +265,7 @@ export function ClipDialog({ target, credits, onSubmit, onClose, preview = false
             <Section icon={Sparkles} title={t("dlg.extras")}>
               <div className="divide-y divide-line rounded-xl border border-line bg-elevated/50 px-3">
                 <Toggle on={o.slowmo} onChange={(v) => set("slowmo", v)} label={t("dlg.slowmo")} hint={t("dlg.slowmoX")} price={SLOWMO_COST} />
-                <Toggle on={false} disabled soon={t("dlg.soon")} label={t("dlg.opp")} />
+                <Toggle on={o.victim_pov} onChange={(v) => set("victim_pov", v)} label={t("dlg.opp")} hint={t("dlg.oppX")} price={VICTIM_POV_COST} />
                 <Toggle on={false} disabled soon={t("dlg.soon")} label={t("dlg.tg")} />
               </div>
             </Section>

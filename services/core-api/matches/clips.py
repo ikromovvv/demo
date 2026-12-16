@@ -44,18 +44,43 @@ def _round_end(match: Match, rnd, rate: float) -> int:
     return rnd.end_tick + int((1 if last else PAD_AFTER_S) * rate)
 
 
-def _kill_segments(match: Match, steamid: str) -> tuple[list[int], list[list[int]]]:
-    """Every enemy kill of the player, padded and clamped to its round: (rounds with kills, merged spans)."""
+def weapon_of(kill: dict) -> str:
+    """The weapon as a player would name it: silencer on or off is one gun, every knife skin is "knife"."""
+    w = str(kill.get("weapon") or "")
+    return "knife" if w.startswith(("knife", "bayonet")) else w.removesuffix("_off")
+
+
+def _kill_segments(match: Match, steamid: str, weapon: str = "", only_round: int | None = None) -> tuple[list[int], list[list[int]]]:
+    """Every enemy kill of the player, padded and clamped to its round: (rounds with kills, merged spans).
+    With a weapon only the kills made with it; with a round only that round's."""
     rate = match.tickrate or 64
     bounds = {r.number: (r.start_tick, _round_end(match, r, rate)) for r in match.rounds.all()}
     spans, rounds = [], set()
     for k in match.kills:
         if k.get("attacker") != steamid or k.get("attacker_team") == k.get("victim_team") or k["round"] not in bounds:
             continue
+        if (weapon and weapon_of(k) != weapon) or (only_round is not None and k["round"] != only_round):
+            continue
         lo, hi = bounds[k["round"]]
         spans.append((max(lo, k["tick"] - int(PAD_BEFORE_S * rate)), min(hi, k["tick"] + int(PAD_AFTER_S * rate))))
         rounds.add(k["round"])
     return sorted(rounds), _merge(spans)
+
+
+VICTIM_BEFORE_S, VICTIM_AFTER_S, MAX_VICTIM_VIEWS = 3.0, 0.75, 10
+
+
+def _victim_views(match: Match, steamid: str, segments: list, weapon: str = "") -> list[dict]:
+    """For "victim's view": one short span per enemy kill inside the clip, seen by the player who died, in kill order."""
+    rate = match.tickrate or 64
+    names = {p.steamid: p.name for p in match.players.all()}
+    views = [{"player": names[k["victim"]], "tick": k["tick"], "start": max(0, k["tick"] - int(VICTIM_BEFORE_S * rate)),
+              "end": k["tick"] + int(VICTIM_AFTER_S * rate)}
+             for k in sorted(match.kills, key=lambda k: k["tick"])
+             if k.get("attacker") == steamid and k.get("attacker_team") != k.get("victim_team") and k.get("victim") in names
+             and (not weapon or weapon_of(k) == weapon)
+             and any(s <= k["tick"] <= e for s, e in segments)]
+    return views[:MAX_VICTIM_VIEWS]
 
 
 def _notify_clip(clip: Clip, kind: str) -> None:
@@ -144,7 +169,17 @@ class MatchClipsView(APIView):
 
         if not match.demo.file:
             raise ValidationError({"detail": "The raw demo file was removed after its retention period, so new clips cannot be rendered. Upload the same demo again to restore it.", "code": "demo_expired"})
-        options = pricing.normalize(request.data.get("options"))
+        raw = request.data.get("options")
+        weapon = str(request.data.get("weapon") or "")
+        if isinstance(raw, dict) and "weapon" in raw:  # an existing clip's options, sent back to record it differently
+            raw = dict(raw)
+            weapon = weapon or str(raw.pop("weapon") or "")
+            raw.pop("weapon", None)
+        options = pricing.normalize(raw)
+        if weapon:
+            if kind == Clip.Kind.ROUND:
+                raise ValidationError({"weapon": "Choose a moment or a montage for one weapon's kills."})
+            options = {**options, "weapon": weapon}
         okey = pricing.key(options)
         all_kills = kind == Clip.Kind.MONTAGE and request.data.get("all_kills") is True
         kill_segments = None
@@ -153,9 +188,12 @@ class MatchClipsView(APIView):
         if "preview" in request.data and type(request.data["preview"]) is not bool:
             raise ValidationError({"preview": "Must be a boolean."})
         if "sources" in request.data:
-            if kind != Clip.Kind.MONTAGE or all_kills or "rounds" in request.data or "round_number" in request.data:
+            if kind != Clip.Kind.MONTAGE or weapon or all_kills or "rounds" in request.data or "round_number" in request.data:
                 raise ValidationError({"sources": "Use only sources for a multi-match montage."})
-            sources = montage.plan(owner, match.pk, steamid, request.data["sources"], _ticks, _merge)
+            sources = montage.plan(owner, match.pk, steamid, request.data["sources"], _ticks, _merge,
+                                   victim_views=_victim_views if options["victim_pov"] else None)
+            if options["victim_pov"] and not any(s["victim_views"] for s in sources):
+                raise ValidationError({"options": "No eligible opponent replays in the selected rounds."})
             rounds, round_number = [], 0
             kill_segments = sources[0]["segments"]
             existing = Clip.objects.filter(requested_by=owner, match=match, kind=kind, steamid=steamid,
@@ -167,6 +205,20 @@ class MatchClipsView(APIView):
                     return Response(estimate)
         elif "preview" in request.data or "quote" in request.data:
             raise ValidationError({"sources": "Select multiple matches first."})
+        elif weapon:
+            if kind == Clip.Kind.MONTAGE:
+                only, round_number = None, 0
+            else:
+                try:
+                    only = round_number = int(request.data.get("round_number"))
+                except (TypeError, ValueError):
+                    raise ValidationError({"round_number": "A round number is required."})
+            rounds, kill_segments = _kill_segments(match, steamid, weapon, only)
+            if not rounds:
+                raise ValidationError({"weapon": "This player has no kills with that weapon there."})
+            existing = (Clip.objects.filter(requested_by=owner, match=match, kind=kind, round_number=round_number,
+                                            steamid=steamid, options_key=okey)
+                        .order_by("-created_at").first())
         elif all_kills:
             rounds, kill_segments = _kill_segments(match, steamid)
             if not rounds:
@@ -201,6 +253,8 @@ class MatchClipsView(APIView):
 
         span_kind = Clip.Kind.MOMENT if kind == Clip.Kind.MONTAGE else kind
         segments = kill_segments or _merge([_ticks(match, span_kind, r, steamid) for r in rounds])
+        if options["victim_pov"] and not sources and not _victim_views(match, steamid, segments, weapon):
+            raise ValidationError({"options": "No eligible opponent replays in the selected rounds."})
         start, end = segments[0][0], segments[-1][1]
         with transaction.atomic():
             # Charge first, atomically: the UPDATE only matches while the balance covers the price.
@@ -274,6 +328,10 @@ class ClaimView(AgentView):
                 compatible = compatible.filter(sources=[])
             if request.data.get("format_4_3") is not True:
                 compatible = compatible.filter(Q(options__format__isnull=True) | ~Q(options__format="4:3"))
+            if request.data.get("stretched_v1") is not True:
+                compatible = compatible.filter(Q(options__format__isnull=True) | ~Q(options__format="4:3-stretched"))
+            if request.data.get("victim_pov_v1") is not True:
+                compatible = compatible.filter(Q(options__victim_pov__isnull=True) | Q(options__victim_pov=False))
             if request.data.get("studio_v1") is not True:
                 compatible = compatible.filter(
                     Q(options__template__isnull=True) | Q(options__template="classic"),
@@ -297,7 +355,8 @@ class ClaimView(AgentView):
                 except NotFound:
                     _fail(clip, "Source no longer available.", terminal=True)
                     return Response({"job": None})
-                parts = [_capture(clip, matches[s["match_id"]], s["segments"], s["player_name"], s["tickrate"])
+                parts = [_capture(clip, matches[s["match_id"]], s["segments"], s["player_name"], s["tickrate"],
+                                  s.get("victim_views", []))
                          for s in clip.sources]
                 job = {"sources": parts}
             else:
@@ -306,13 +365,17 @@ class ClaimView(AgentView):
         return Response({"job": {**job, "id": clip.id, "options": {**pricing.DEFAULTS, **clip.options}}})
 
 
-def _capture(clip, match, segments, name, rate):
+def _capture(clip, match, segments, name, rate, views=None):
+    weapon = clip.options.get("weapon")
+    if views is None:
+        views = _victim_views(match, clip.steamid, segments, weapon) if clip.options.get("victim_pov") else []
     kills = sorted(k["tick"] for k in match.kills if k.get("attacker") == clip.steamid
                    and k.get("attacker_team") != k.get("victim_team")
+                   and (not weapon or weapon_of(k) == weapon)
                    and any(s <= k["tick"] <= e for s, e in segments))
     return {"demo_sha256": match.demo.sha256, "demo_size": match.demo.size_bytes,
             "player_name": name, "steamid": clip.steamid, "start_tick": segments[0][0],
-            "end_tick": segments[-1][1], "tickrate": rate, "segments": segments, "kill_ticks": kills,
+            "end_tick": segments[-1][1], "tickrate": rate, "segments": segments, "kill_ticks": kills, "victim_views": views,
             "hud_timeline": broadcast.timeline(match, clip.steamid) if clip.options.get("broadcast_hud") else []}
 
 

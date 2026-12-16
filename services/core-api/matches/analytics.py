@@ -152,6 +152,8 @@ class HighlightLibraryView(APIView):
         rows = list(qs)
         ready = {}
         for c in Clip.objects.filter(match_id__in={h.match_id for h in rows}, kind="moment", status="ready", requested_by=u).exclude(file=""):
+            if c.options.get("weapon"):
+                continue
             ready[(c.match_id, c.round_number, c.steamid)] = c  # later clips overwrite earlier ones: newest wins
         out = []
         for h in rows:
@@ -161,11 +163,63 @@ class HighlightLibraryView(APIView):
                         "feedback": h.feedback, "clip_url": clip_url(c) if c else None,
                         "clip_seconds": c.duration_s if c else None, "clip_id": c.id if c else None,
                         "clip_ready_at": c.finished_at if c else None, "poster_url": poster_url(c) if c else None,
-                        "score": _score(h.match.teams, u.steam_id)})
+                        "score": _score(h.match.teams, u.steam_id), "steamid": h.steamid,
+                        "clip_options": c.options if c else None})
         counts: dict[str, int] = {}
         for h in rows:
             counts[h.type] = counts.get(h.type, 0) + 1
         return Response({"results": out, "counts": counts})
+
+
+def _video(c) -> dict | None:
+    if not c:
+        return None
+    return {"id": c.id, "status": c.status, "url": clip_url(c) if c.status == "ready" else None,
+            "seconds": c.duration_s, "ready_at": c.finished_at, "poster_url": poster_url(c) if c.status == "ready" and c.file else None,
+            "options": c.options}
+
+
+class WeaponKillsView(APIView):
+    """GET → {weapons: {name: my enemy kills with it}}. ?weapon=awp adds the matches and rounds those kills happened in,
+    each with its video if one was recorded or is in the queue."""
+
+    def get(self, request):
+        from .clips import weapon_of
+        from .models import Clip, Match
+
+        u = request.user
+        weapon = request.query_params.get("weapon", "")
+        totals: dict[str, int] = {}
+        found = []
+        matches = Match.objects.filter(demo__uploads__user=u).select_related("demo").distinct().order_by("-played_at", "-created_at") if u.steam_id else []
+        for m in matches:
+            rounds: dict[int, dict] = {}
+            for k in m.kills or []:
+                w = weapon_of(k)
+                if k.get("attacker") != u.steam_id or k.get("attacker_team") == k.get("victim_team") or not w or w in ("world", "planted_c4"):
+                    continue
+                totals[w] = totals.get(w, 0) + 1
+                if w == weapon:
+                    r = rounds.setdefault(k["round"], {"round": k["round"], "kills": 0, "headshots": 0})
+                    r["kills"] += 1
+                    r["headshots"] += bool(k.get("headshot"))
+            if rounds:
+                found.append((m, [rounds[n] for n in sorted(rounds)]))
+        out = []
+        if found:
+            videos: dict = {}  # newest of each wins; a ready one beats one still in the queue
+            clips = Clip.objects.filter(match__in=[m for m, _ in found], requested_by=u, steamid=u.steam_id).exclude(status="failed").order_by("id")
+            for c in clips:
+                if c.options.get("weapon") != weapon:
+                    continue
+                k = (c.match_id, 0 if c.kind == "montage" else c.round_number)
+                if c.status == "ready" or k not in videos or videos[k].status != "ready":
+                    videos[k] = c
+            for m, rows in found:
+                out.append({"match_id": m.id, "map": m.map_name, "at": m.played_at or m.created_at, "score": _score(m.teams, u.steam_id),
+                            "kills": sum(r["kills"] for r in rows), "can_record": bool(m.demo.file), "video": _video(videos.get((m.id, 0))),
+                            "rounds": [{**r, "video": _video(videos.get((m.id, r["round"])))} for r in rows]})
+        return Response({"weapons": dict(sorted(totals.items(), key=lambda x: -x[1])), "steamid": u.steam_id or "", "matches": out})
 
 
 class PublicProfileView(APIView):

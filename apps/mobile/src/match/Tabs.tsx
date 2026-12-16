@@ -5,11 +5,12 @@ import { orEmpty, type BuyType, type Clip, type Economy, type MatchCoach, type M
 import { Findings } from "../screens/Coach";
 import { Link, useAction } from "../kit";
 import { Button, c, F, Page, s, Tag, useApp } from "../ui";
-import { day, isNewClip, mapLabel, primaryMomentClips, score } from "../logic";
+import { day, isNewClip, mapLabel, primaryMomentClips, score, weaponName, type ClipOptions } from "../logic";
 import { RecordDialog } from "../recordDialog";
 import { useSeen } from "../seen";
 import { ClipCard } from "../video";
 import { Montage } from "./Montage";
+import { repeatCrossMatchMontage } from "./montageOptions";
 
 export function CoachTab({ id }: { id: number }) {
   const { api, t, lang } = useApp();
@@ -98,7 +99,7 @@ function MatchVideos({ m, loaded, openMontage }: { m: MatchDetail; loaded: Clip[
   const { api, t } = useApp();
   const seen = useSeen();
   const me = m.mine?.steamid;
-  const [asking, setAsking] = useState<number | null>(null);
+  const [asking, setAsking] = useState<{ round: number; clip?: Clip } | null>(null);
   const [clips, setClips] = useState(loaded);
   const revision = useRef(0);
   const tracking = clips.some((clip) => clip.status === "queued" || clip.status === "rendering");
@@ -138,23 +139,38 @@ function MatchVideos({ m, loaded, openMontage }: { m: MatchDetail; loaded: Clip[
     return Number(fresh(right)) - Number(fresh(left)) || Number(!!right?.url) - Number(!!left?.url)
       || (right?.finished_at ?? "").localeCompare(left?.finished_at ?? "") || a - b;
   });
+  const repeat = (clip: Clip) => setAsking({ round: clip.round_number, clip });
+  const editing = asking?.clip;
+  const preview = editing?.sources?.length
+    ? (options: ClipOptions) => api.previewCrossMatchMontage(repeatCrossMatchMontage(editing, options))
+    : undefined;
+  const submit = async (options: ClipOptions, quote?: string) => {
+    if (!asking) throw new Error("No recording selected");
+    const kind = editing?.kind ?? "moment";
+    const clip = editing && quote
+      ? await api.createCrossMatchMontage(repeatCrossMatchMontage(editing, options), quote)
+      : await api.call<Clip>(`/matches/${m.id}/clips`, {
+        kind, steamid: editing?.steamid ?? me, options,
+        ...(kind !== "montage" ? { round_number: asking.round } : editing?.all_kills ? { all_kills: true } : { rounds: editing?.rounds }),
+      });
+    acceptClip(clip);
+    return clip;
+  };
 
   return (
     <>
       <Montage match={m} clips={clips} onQueued={acceptClip} initiallyOpen={openMontage} />
       {montages.length > 0 && <Text accessibilityRole="header" style={s.h2}>{t("m.videos")}</Text>}
-      {montages.map((clip) => <VideoCard key={clip.id} match={m} clip={clip} />)}
+      {montages.map((clip) => <VideoCard key={clip.id} match={m} clip={clip} onRepeat={repeat} />)}
       {list.length > 0 && <Text style={s.h2}>{t("moments")}</Text>}
       {list.map(([round, labels]) => {
         const clip = primary.get(round);
-        const waiting = clips.find((x) => x.kind === "moment" && x.steamid === me && x.round_number === round
+        const waiting = clips.find((x) => x.kind === "moment" && !x.options?.weapon && x.steamid === me && x.round_number === round
           && (x.status === "queued" || x.status === "rendering"));
         if (clip?.status === "ready" && clip.url) {
           return (
-            <VideoCard key={round} match={m} clip={clip} tag={labels.join(", ")}>
-              {waiting
-                ? <View style={{ flexDirection: "row" }}><Tag label={`${t(`cl.${waiting.status}`)} · ${waiting.options?.format ?? ""}`} color={c.cyan} /></View>
-                : <Link title={t("again")} onPress={() => setAsking(round)} />}
+            <VideoCard key={round} match={m} clip={clip} tag={labels.join(", ")} onRepeat={repeat}>
+              {waiting && <View style={{ flexDirection: "row" }}><Tag label={`${t(`cl.${waiting.status}`)} · ${waiting.options?.format ?? ""}`} color={c.cyan} /></View>}
             </VideoCard>
           );
         }
@@ -164,43 +180,51 @@ function MatchVideos({ m, loaded, openMontage }: { m: MatchDetail; loaded: Clip[
               <Text style={[s.bold, { flex: 1 }]}>{t("round", { n: round })} · {labels.join(", ")}</Text>
               {clip && clip.status !== "ready" && <Tag label={t(`cl.${clip.status}`)} color={clip.status === "failed" ? c.error : c.cyan} />}
             </View>
-            {(!clip || clip.status === "failed") && !waiting && <Link title={t("record")} onPress={() => setAsking(round)} />}
+            {(!clip || clip.status === "failed") && !waiting && <Link title={t("record")} onPress={() => setAsking({ round })} />}
           </View>
         );
       })}
-      {asking !== null && (
-        <RecordDialog title={`${m.map_name} · ${t("round", { n: asking })}`} close={() => setAsking(null)} done={() => setAsking(null)}
-          submit={async (options) => acceptClip(await api.call<Clip>(`/matches/${m.id}/clips`, { kind: "moment", steamid: me, round_number: asking, options }))} />
+      {asking && (
+        <RecordDialog title={editing?.kind === "montage" ? t(editing.sources?.length ? "m.multiTitle" : "m.title") : `${m.map_name} · ${t("round", { n: asking.round })}`}
+          kind={editing?.kind} initial={editing?.options} verticalOnly={editing?.options.template === "hype"} preview={preview}
+          close={() => setAsking(null)} done={() => setAsking(null)} submit={submit} />
       )}
       {clips.length === 0 && <Text style={s.muted}>{t("noClips")}</Text>}
       <Text style={s.muted}>{t("recordNote")}</Text>
-      {others.map((clip) => <VideoCard key={clip.id} match={m} clip={clip} />)}
+      {others.map((clip) => <VideoCard key={clip.id} match={m} clip={clip} onRepeat={repeat} />)}
     </>
   );
 }
 
-function VideoCard({ clip, match, tag, children }: { clip: Clip; match: MatchDetail; tag?: string; children?: ReactNode }) {
+function VideoCard({ clip, match, tag, children, onRepeat }: {
+  clip: Clip; match: MatchDetail; tag?: string; children?: ReactNode; onRepeat: (clip: Clip) => void;
+}) {
   const { t } = useApp();
   const template = clip.options?.template;
   const montage = clip.kind === "montage";
   const sources = clip.sources ?? [];
   const format = clip.options?.format;
+  const formatLabel = format === "4:3-stretched" ? t("format.stretched") : format;
   const title = montage ? t(sources.length ? "m.multiTitle" : "m.title")
-    : [t("round", { n: clip.round_number }), format].filter(Boolean).join(" · ");
+    : [t("round", { n: clip.round_number }), formatLabel].filter(Boolean).join(" · ");
   const count = sources.length ? sources.reduce((total, source) => total + source.rounds.length, 0) : clip.rounds.length;
   const details = montage
-    ? `${t(`m.template.${template === "pulse" || template === "cinema" || template === "hype" ? template : "classic"}`)} · ${t("m.roundCount", { n: count })}${typeof format === "string" ? ` · ${format}` : ""}`
+    ? `${t(`m.template.${template === "pulse" || template === "cinema" || template === "hype" ? template : "classic"}`)} · ${t("m.roundCount", { n: count })}${formatLabel ? ` · ${formatLabel}` : ""}`
     : "";
   if (clip.status === "ready" && clip.url) {
-    const steamid = match.mine?.steamid;
+    const steamid = clip.steamid;
     const hasPlayer = !!steamid && match.teams.slice(0, 2).some((team) => team.players.includes(steamid));
     const result = !sources.length && hasPlayer ? score(match.teams, steamid) : null;
+    const version = [clip.player_name, clip.options?.weapon && weaponName(clip.options.weapon), clip.options?.quality,
+      clip.options?.victim_pov && t("povTag")].filter(Boolean).join(" · ");
     return (
       <ClipCard id={clip.id} url={clip.url} matchId={match.id} format={clip.options?.format} poster={clip.poster}
         seconds={clip.duration_s} readyAt={clip.finished_at} title={sources.length ? title : `${match.map_name} · ${title}`}
         tag={tag ?? (details || t("roundTag"))} score={result ? [result.mine, result.theirs] : null}
         map={sources.length ? undefined : mapLabel(match.map_name)} date={sources.length ? undefined : day(match.played_at ?? match.created_at)}>
         {children}
+        <Text style={s.muted}>{version}</Text>
+        <Link title={t("again")} onPress={() => onRepeat(clip)} />
       </ClipCard>
     );
   }

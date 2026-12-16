@@ -165,7 +165,8 @@ class Api:
 
     def claim(self) -> dict | None:
         return self.post_json("/render/claim", {"agent": self.agent, "studio_v1": find_spec("PIL") is not None,
-                                               "multi_match_v1": True, "format_4_3": True})["job"]
+                                               "multi_match_v1": True, "format_4_3": True,
+                                               "stretched_v1": True, "victim_pov_v1": True})["job"]
 
     def download_demo(self, job: dict, *, source_index: int | None = None) -> Path:
         sha, size = job["demo_sha256"], job["demo_size"]
@@ -328,7 +329,8 @@ def run_job(api: Api, job: dict) -> None:
                     demo = api.download_demo(job)
                 out = work / f"source-{index}.mp4"
                 seconds = render_clip(demo, source["player_name"], segments, out, tickrate=rate, options=options,
-                                      kill_ticks=source.get("kill_ticks"), hud_timeline=source.get("hud_timeline"), log=log,
+                                      kill_ticks=source.get("kill_ticks"), hud_timeline=source.get("hud_timeline"),
+                                      victim_views=source.get("victim_views"), log=log,
                                       **capture)
                 clips.append(out)
             if len(clips) > 1:
@@ -356,6 +358,21 @@ def run_job(api: Api, job: dict) -> None:
         raise
     finally:
         pinging.set()
+
+
+def single_instance(path: Path):
+    """The open lock file while this is the only agent running here, else None. Two agents would share one device token;
+    renewing it from both looks like a stolen token and the server removes the device."""
+    import msvcrt
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    f = open(path, "a")
+    try:
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        f.close()
+        return None
+    return f
 
 
 def main() -> None:
@@ -408,6 +425,10 @@ def main() -> None:
         for name, ok, detail in checks:
             print(f"[{'ok' if ok else 'FAIL'}] {name}: {detail}")
         sys.exit(0 if all(ok for _, ok, _ in checks) else 1)
+    lock = single_instance(WORK_ROOT / "agent.lock")  # held until the process ends
+    if not lock:
+        log("another DemoLens agent is already running on this computer; close it first")
+        sys.exit(1)
     api = Api(os.environ.get("API_URL", "http://localhost:8000/api/v1"), os.environ.get("RENDER_AGENT_TOKEN", ""),
               os.environ.get("AGENT_NAME") or os.environ.get("COMPUTERNAME", "agent"))
     log(f"render agent '{api.agent}' polling {api.base} ({'operator token' if api.token else 'linked device'})")

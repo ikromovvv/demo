@@ -20,6 +20,8 @@ class ClipTests(TestCase):
     upload = DemoFlowTests.upload
 
     def setUp(self):
+        self.enterContext(override_settings(CACHES={"default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": self.id()}}))
         patcher = mock.patch("matches.tasks.run_parser", side_effect=fake_result)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -70,6 +72,36 @@ class ClipTests(TestCase):
             self.assertTrue(any(s <= k["tick"] <= e for s, e in clip.segments), k)
         again = self.c.post(f"/api/v1/matches/{self.match.id}/clips", body, format="json")
         self.assertEqual(again.json()["id"], r.json()["id"])  # idempotent, and not mixed up with highlight montages
+
+    def test_weapon_kills_are_listed_and_recorded(self):
+        from .clips import weapon_of
+
+        first = self.match.kills[0]
+        self.match.kills = [{**k, "weapon": "awp"} for k in self.match.kills]  # the fake parser gives no weapons
+        self.match.save(update_fields=["kills"])
+        first = self.match.kills[0]
+        killer, weapon = first["attacker"], weapon_of(first)
+        User.objects.filter(username="owner").update(steam_id=killer)
+        mine = [k for k in self.match.kills if k["attacker"] == killer and k["attacker_team"] != k["victim_team"] and weapon_of(k) == weapon]
+        data = self.c.get(f"/api/v1/weapon-kills?weapon={weapon}").json()
+        self.assertEqual(data["weapons"][weapon], len(mine))
+        self.assertEqual(sorted(r["round"] for r in data["matches"][0]["rounds"]), sorted({k["round"] for k in mine}))
+        url = f"/api/v1/matches/{self.match.id}/clips"
+        one = self.c.post(url, {"kind": "moment", "steamid": killer, "round_number": first["round"], "weapon": weapon}, format="json")
+        self.assertEqual(one.status_code, 201, one.content)
+        self.assertEqual(one.json()["options"]["weapon"], weapon)
+        # Sending its own options back (editing) keeps the weapon and finds the same video.
+        again = self.c.post(url, {"kind": "moment", "steamid": killer, "round_number": first["round"], "options": one.json()["options"]}, format="json")
+        self.assertEqual(again.json()["id"], one.json()["id"])
+        every = self.c.post(url, {"kind": "montage", "steamid": killer, "weapon": weapon}, format="json")
+        self.assertEqual(every.status_code, 201, every.content)
+        segments = Clip.objects.get(pk=every.json()["id"]).segments
+        for k in mine:
+            self.assertTrue(any(a <= k["tick"] <= b for a, b in segments), k)
+        match = self.c.get(f"/api/v1/weapon-kills?weapon={weapon}").json()["matches"][0]
+        self.assertEqual(match["video"]["id"], every.json()["id"])
+        self.assertEqual(next(r for r in match["rounds"] if r["round"] == first["round"])["video"]["id"], one.json()["id"])
+        self.assertEqual(self.c.post(url, {"kind": "montage", "steamid": killer, "weapon": "zeus"}, format="json").status_code, 400)
 
     def test_round_winning_kill_is_not_cut_off_at_round_end(self):
         killer = self.match.kills[0]["attacker"]

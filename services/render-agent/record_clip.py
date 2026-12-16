@@ -51,10 +51,10 @@ SCRIPT = r"""
     mirv.exec(`demo_timescale ${on ? CFG.slowScale : 1}`);
   }
   const log = (m) => mirv.message(`[demolens] ${m}\n`);
-  function findSlot() {
+  function findSlot(name) {
     for (let k = 0; k < 64; k++) {
       const e = mirv.getEntityFromIndex(k + 1);
-      if (e !== null && e.isPlayerController() && e.getSanitizedPlayerName() === CFG.player) return k + 1;
+      if (e !== null && e.isPlayerController() && e.getSanitizedPlayerName() === name) return k + 1;
     }
     return null;
   }
@@ -75,14 +75,21 @@ SCRIPT = r"""
     }
     const s = CFG.segments[i];
     if (phase === 'seek') {
-      if (t < s.setup - 2) return;
+      if (t < s.setup - 2 || t > s.start) return; // a jump backwards has not happened yet while t is past the start
       if (!configured) {
         for (const c of CFG.setupCmds) mirv.exec(c);
         configured = true;
       }
-      slot = findSlot();
-      log(`player ${CFG.player} -> slot ${slot}`);
+      slot = findSlot(s.player);
+      log(`player ${s.player} -> slot ${slot}`);
       phase = 'armed';
+    }
+    if (phase === 'armed' && slot === null) slot = findSlot(s.player);
+    if (phase === 'armed' && t >= s.start && slot === null) {
+      phase = 'quit';
+      log(`no spectator slot for ${s.player} at tick ${t}`);
+      mirv.exec('quit');
+      return;
     }
     if (slot !== null && (phase === 'armed' || phase === 'rec')) mirv.exec(`spec_player ${slot}`);
     if (phase === 'rec' && CFG.slow.length) slow(CFG.slow.some((k) => t >= k - CFG.slowBefore && t < k + CFG.slowAfter));
@@ -170,7 +177,7 @@ def join_takes(takes: list[tuple[Path, Path | None]], out: Path, fade: float = 0
                            f"[bg{n}]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},boxblur=30:6[b{n}];"
                            f"[fg{n}]scale={out_w}:-2[f{n}];[b{n}][f{n}]overlay=(W-w)/2:(H-h)/2[s{n}]")
         else:
-            filters.append(f"[{2 * n}:v]scale={out_w}:{out_h}[s{n}]")
+            filters.append(f"[{2 * n}:v]scale={out_w}:{out_h},setsar=1[s{n}]")
         video_fx = []
         if freeze and beats:
             gaps = []
@@ -236,7 +243,12 @@ SLOW_BEFORE_S, SLOW_AFTER_S = 0.6, 0.9
 def frame_size(quality: str, format: str) -> tuple[int, int]:
     """Return the game recording size. Portrait output is cropped from widescreen gameplay."""
     width, height = QUALITY[quality]
-    return (height * 4 // 3, height) if format == "4:3" else (width, height)
+    return (height * 4 // 3, height) if format in ("4:3", "4:3-stretched") else (width, height)
+
+
+def composition_size(quality: str, format: str) -> tuple[int, int]:
+    """Return the output dimensions before the optional portrait transform."""
+    return QUALITY[quality] if format == "4:3-stretched" else frame_size(quality, format)
 
 
 def impact_camera(beats: list[float], fps: int, size: tuple[int, int], *, punch: bool, shake: bool) -> str:
@@ -287,7 +299,7 @@ def join_clips(clips: list[Path], out: Path, *, options: dict | None = None, enc
     options = options or {}
     fps = int(options.get("fps", 60))
     fmt = options.get("format", "16:9")
-    width, height = frame_size(options.get("quality", "1080p"), fmt)
+    width, height = composition_size(options.get("quality", "1080p"), fmt)
     maxrate = MAXRATE_MBIT[height] * (1.5 if fps > 60 else 1)
     if fmt == "9:16":
         width, height = height, width
@@ -343,8 +355,11 @@ def slow_take(video: Path, wav: Path | None, windows: list[tuple[float, float]],
 def compose_takes(takes: list[tuple[Path, Path | None]], out: Path, starts: list[int], rate: int,
                   kills: list[int], player: str, snapshots: list[dict], *, size: tuple[int, int],
                   vertical: bool, fps: int, slowmo: bool, template: str, broadcast_hud: bool,
-                  encoder: str = "h264_nvenc", beat: bool = False, shake: bool = False, freeze: bool = False) -> float:
-    if not broadcast_hud and not beat and (not kills or (not (slowmo or shake or freeze) and template not in FAST_TEMPLATES)):
+                  encoder: str = "h264_nvenc", beat: bool = False, shake: bool = False, freeze: bool = False,
+                  victim_takes: dict[int, tuple[str, int]] | None = None) -> float:
+    victim_takes = victim_takes or {}
+    has_events = bool(kills or victim_takes)
+    if not broadcast_hud and not beat and (not has_events or (not (slowmo or shake or freeze) and template not in FAST_TEMPLATES)):
         return join_takes(takes, out, size=size, vertical=vertical, fps=fps, template=template, encoder=encoder)
     processed, accents, overlay_frames = [], [], []
     try:
@@ -353,7 +368,9 @@ def compose_takes(takes: list[tuple[Path, Path | None]], out: Path, starts: list
         raise RenderError("the broadcast HUD requires Pillow") from error
     for index, ((video, wav), start) in enumerate(zip(takes, starts, strict=True)):
         duration = ffprobe_duration(video)
-        events = [(kill - start) / rate for kill in kills]
+        victim = victim_takes.get(index)
+        shot_player, shot_kills = (victim[0], [victim[1]]) if victim else (player, kills)
+        events = [(kill - start) / rate for kill in shot_kills]
         windows = merge_windows([(max(0, event - SLOW_BEFORE_S), min(duration, event + SLOW_AFTER_S))
                                  for event in events if slowmo and -1 <= event <= duration + 1])
         windows = [(a, b) for a, b in windows if b - a > 0.05]
@@ -363,20 +380,39 @@ def compose_takes(takes: list[tuple[Path, Path | None]], out: Path, starts: list
         if hud:
             frames = [(slow_time(at, windows), state, elapsed)
                       for at, state, elapsed in hud_frames(snapshots, start, duration, rate)]
-            overlay_frames.append((frames, ffprobe_duration(take[0]), accents[index] if template == "hype" else []))
+            if victim:
+                frames = [(at, {"score": state["score"], "round": state["round"]} if state else None, elapsed)
+                          for at, state, elapsed in frames]
+            cues = accents[index] if template == "hype" else []
+            overlay_frames.append((shot_player, frames, ffprobe_duration(take[0]), cues))
     with ExitStack() as stack:
         overlays = []
         if hud:
             directory = Path(stack.enter_context(TemporaryDirectory(prefix="studio-hud-", dir=out.parent)))
-            overlays = [hud.timeline(directory / str(index), frames, player, duration, fps, cues)
-                        for index, (frames, duration, cues) in enumerate(overlay_frames)]
+            overlays = [hud.timeline(directory / str(index), frames, shot_player, duration, fps, cues)
+                        for index, (shot_player, frames, duration, cues) in enumerate(overlay_frames)]
         return join_takes(processed, out, size=size, vertical=vertical, fps=fps, template=template,
                           accents=accents, overlays=overlays, encoder=encoder, beat=beat, shake=shake, freeze=freeze)
 
 
+def plan_takes(player: str, segments: list[list[int]], victim_views: list[dict] | None, rate: int) -> list[dict]:
+    """Record each main span, then the victim views for the kills within it."""
+    def take(who: str, start: int, end: int) -> dict:
+        return {"player": who, "setup": max(rate, start - 2 * rate), "start": max(rate, start), "end": end}
+
+    out = []
+    for start, end in sorted(segments):
+        out.append(take(player, start, end))
+        for view in victim_views or []:
+            if start <= view["tick"] <= end:
+                out.append({**take(view["player"], view["start"], view["end"]), "victim_tick": view["tick"]})
+    return out
+
+
 def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *, tickrate: float = TICKRATE,
                 options: dict | None = None, kill_ticks: list[int] | None = None,
-                hud_timeline: list[dict] | None = None, timeout: int | None = None, log=print,
+                hud_timeline: list[dict] | None = None, victim_views: list[dict] | None = None,
+                timeout: int | None = None, log=print,
                 capture_root: Path = WORK_ROOT) -> float:
     """Record each [start, end] tick span from `player`'s eyes, in one game session, into one MP4.
     Returns seconds of video. The job can include studio template options and HUD snapshots."""
@@ -404,11 +440,10 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
     kills = sorted(set(kill_ticks or []))
     if o["template"] in FAST_TEMPLATES:
         segments = trim_fast_segments(segments, kills, rate, o["template"])
-    segs = [{"setup": max(rate, s - 2 * rate), "start": max(rate, s), "end": e} for s, e in sorted(segments)]
+    segs = plan_takes(player, segments, victim_views, rate)
     seconds = sum(x["end"] - x["start"] for x in segs) / rate
-    timeout = timeout or int(240 + seconds * 4 * (fps / 60))
+    timeout = timeout or int(240 + seconds * 4 * (fps / 60) + 30 * len(segs))
     cfg = {
-        "player": player,
         "rate": rate,
         "segments": segs,
         "slow": [],
@@ -475,10 +510,12 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
         raise RenderError(f"expected {len(segs)} recordings, got {len(takes)} in {rec_dir}")
 
     out.parent.mkdir(parents=True, exist_ok=True)
+    victim_takes = {index: (sg["player"], sg["victim_tick"]) for index, sg in enumerate(segs) if "victim_tick" in sg}
     total = compose_takes(takes, out, [sg["start"] for sg in segs], rate, kills, player, hud_timeline or [],
-                          size=(width, height), vertical=o["format"] == "9:16", fps=fps, slowmo=o["slowmo"],
+                          size=composition_size(o["quality"], o["format"]), vertical=o["format"] == "9:16",
+                          fps=fps, slowmo=o["slowmo"],
                           template=o["template"], broadcast_hud=o["broadcast_hud"], beat=o["beat"],
-                          shake=o["shake"], freeze=o["freeze"])
+                          shake=o["shake"], freeze=o["freeze"], victim_takes=victim_takes)
     shutil.rmtree(job, ignore_errors=True)
     log(f"done: {out} ({out.stat().st_size / 1e6:.1f} MB, {total:.1f}s) in {time.time() - t0:.0f}s")
     return total
@@ -494,7 +531,7 @@ def main() -> None:
     ap.add_argument("--post", type=float, default=2.0, help="seconds after end tick")
     ap.add_argument("--fps", type=int, default=60)
     ap.add_argument("--quality", default="1080p", choices=list(QUALITY))
-    ap.add_argument("--format", default="16:9", choices=["16:9", "4:3", "9:16"])
+    ap.add_argument("--format", default="16:9", choices=["16:9", "4:3", "4:3-stretched", "9:16"])
     ap.add_argument("--no-hud", action="store_true")
     ap.add_argument("--xray", action="store_true")
     ap.add_argument("--slowmo", action="store_true")
