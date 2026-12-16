@@ -22,9 +22,11 @@ export async function call<T>(path: string, init: RequestInit = {}): Promise<T> 
     const msg = rec
       ? Object.entries(rec).filter(([k]) => k !== "code").flatMap(([, v]) => v).join(" ")
       : res.status === 429 ? "Too many attempts. Please wait a minute." : res.statusText;
-    const err = new Error(msg || `HTTP ${res.status}`) as Error & { code?: string };
-    if (rec && typeof rec.code === "string") err.code = rec.code; // machine-readable reason (e.g. the AI budget), for localized UI text
-    throw err;
+    throw Object.assign(new Error(msg || `HTTP ${res.status}`), {
+      status: res.status,
+      // Machine-readable reason (e.g. the AI budget), for localized UI text.
+      ...(rec && typeof rec.code === "string" ? { code: rec.code } : {}),
+    });
   }
   return body as T;
 }
@@ -288,7 +290,7 @@ export interface PublicProfile {
   matches?: { map: string; at: string; result: "win" | "loss" | "draw" | null; score: number[] | null; kills: number; deaths: number; assists: number; rating: number | null; verification: string }[];
   highlights?: { map: string; round: number; seconds: number | null; clip_url: string }[];
 }
-export const getPublicProfile = (username: string) => call<PublicProfile>(`/players/${encodeURIComponent(username)}`);
+export const getPublicProfile = (username: string, signal?: AbortSignal) => call<PublicProfile>(`/players/${encodeURIComponent(username)}`, { signal });
 
 /* ---------- teams & coach dashboard (spec §5.9) ---------- */
 export type TeamRole = "owner" | "member" | "coach";

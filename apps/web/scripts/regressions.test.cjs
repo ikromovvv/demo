@@ -31,7 +31,9 @@ test("development proxies API and media paths", async (t) => {
     else process.env.API_PROXY_TARGET = previous;
   });
 
-  const rewrites = await config("phase-development-server").rewrites();
+  const dev = config("phase-development-server");
+  assert.equal(dev.devIndicators, false); // Keep the mobile navigation unobstructed.
+  const rewrites = await dev.rewrites();
   assert.deepEqual(rewrites.map((rule) => rule.destination), [
     "http://localhost:8000/api/v1/:path*",
     "http://localhost:8000/media/:path*",

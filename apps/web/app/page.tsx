@@ -1,25 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { BarChart3, Brain, Clapperboard, ShieldCheck, Upload, Users } from "lucide-react";
+import { ArrowUpRight, BarChart3, Clapperboard, ShieldCheck, Upload } from "lucide-react";
 import { LegalLinks } from "@/components/Legal";
 import { MatchPreview } from "@/components/MatchPreview";
 import { Logo } from "@/components/Logo";
 import { LangSwitch, useT, type Key } from "@/lib/i18n";
 
-const NAV: { href: string; label: Key; active?: boolean }[] = [
-  { href: "/", label: "land.home", active: true },
+const NAV: { href: string; label: Key }[] = [
+  { href: "#steps", label: "land.how" },
   { href: "/dashboard", label: "land.analyze" },
   { href: "/coach", label: "land.coach" },
   { href: "/teams", label: "land.teams" },
   { href: "/highlights", label: "land.f3b" },
 ];
 
-const FEATURES = [
-  { icon: BarChart3, n: 1 },
-  { icon: Brain, n: 2 },
-  { icon: Clapperboard, n: 3 },
-  { icon: Users, n: 4 },
+const STEPS = [
+  { icon: Upload, n: 1, href: "/matches" },
+  { icon: BarChart3, n: 2, href: "/matches/sample" },
+  { icon: Clapperboard, n: 3, href: "/matches/sample#studio" },
 ];
 
 export default function Landing() {
@@ -29,7 +28,7 @@ export default function Landing() {
       <div className="grid-bg pointer-events-none absolute inset-0" />
       <div className="pointer-events-none absolute -right-40 top-0 h-[640px] w-[900px] bg-[radial-gradient(closest-side,rgba(133,92,255,0.22),transparent)]" />
 
-      <header className="relative z-10 mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-5 sm:gap-6 sm:px-6">
+      <header className="relative z-10 mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-5 max-[360px]:[&>a]:gap-1 max-[360px]:[&>a]:text-base sm:gap-6 sm:px-6">
         <Logo />
         <nav aria-label="Primary" className="hidden rounded-full border border-line bg-surface/70 p-1 backdrop-blur lg:block">
           <ul className="flex items-center gap-1 text-sm">
@@ -37,8 +36,7 @@ export default function Landing() {
               <li key={n.label}>
                 <Link
                   href={n.href}
-                  aria-current={n.active ? "page" : undefined}
-                  className={`block rounded-full px-4 py-1.5 transition-colors ${n.active ? "bg-primary font-semibold text-white" : "text-muted hover:text-ink"}`}
+                  className="block rounded-full px-4 py-1.5 text-muted hover:bg-elevated hover:text-ink"
                 >
                   {t(n.label)}
                 </Link>
@@ -48,16 +46,16 @@ export default function Landing() {
         </nav>
         <div className="flex items-center gap-2">
           <LangSwitch className="mr-1" />
-          <Link href="/login" className="ml-1 rounded-full border border-line px-4 py-1.5 text-sm font-medium hover:border-primary">
+          <Link href="/login" className="rounded-full border border-line px-3 py-1.5 text-sm font-medium hover:border-primary">
             {t("shell.signIn")}
           </Link>
         </div>
       </header>
 
-      <main id="main" className="relative z-10 mx-auto max-w-7xl px-6">
-        <section className="grid items-center gap-10 pb-12 pt-10 lg:grid-cols-[1fr_1.1fr] md:pt-16">
+      <main id="main" className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6">
+        <section className="grid items-center gap-10 pb-12 pt-10 lg:grid-cols-[1fr_1.1fr] md:pt-10">
           <div>
-            <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-line bg-surface/70 px-3 py-1 text-xs text-muted">
+            <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-line bg-surface/70 px-3 py-1 text-xs text-muted">
               <span className="h-1.5 w-1.5 rounded-full bg-cyan" /> {t("land.tagline")}
             </p>
             <h1 className="text-[clamp(2.15rem,5vw,4.25rem)] font-extrabold leading-[1.05] tracking-tight">
@@ -65,10 +63,10 @@ export default function Landing() {
               <br />
               {t("land.h1b")} <span className="text-gradient">{t("land.h1c")}</span>
             </h1>
-            <p className="mt-5 max-w-md text-lg leading-relaxed text-muted">
+            <p className="mt-5 max-w-md text-base sm:text-lg leading-relaxed text-muted">
               {t("land.lead")}
             </p>
-            <div className="mt-8 flex flex-wrap gap-3 max-sm:[&>a]:flex-1 max-sm:[&>a]:justify-center max-sm:[&>a]:whitespace-nowrap max-sm:[&>a]:px-3 max-sm:[&>a]:text-sm">
+            <div className="mt-8 flex flex-wrap gap-3 max-[360px]:flex-col max-sm:[&>a]:flex-1 max-sm:[&>a]:justify-center max-sm:[&>a]:whitespace-nowrap max-sm:[&>a]:px-3 max-sm:[&>a]:text-sm">
               <Link href="/matches" className="btn-primary inline-flex items-center gap-2 rounded-xl px-6 py-3 font-semibold text-white">
                 <Upload size={18} /> {t("land.upload")}
               </Link>
@@ -84,22 +82,23 @@ export default function Landing() {
           <MatchPreview />
         </section>
 
-        <section aria-labelledby="features" className="pb-20">
-          <h2 id="features" className="sr-only">{t("land.features")}</h2>
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {FEATURES.map(({ icon: Icon, n }) => (
-              <li key={n} className="card group p-5 transition-colors hover:border-primary/60">
-                <span className="mb-4 inline-flex rounded-xl bg-primary/15 p-2.5 text-primary ring-1 ring-primary/30">
-                  <Icon size={20} />
-                </span>
-                <h3 className="text-sm text-muted">
-                  {t(`land.f${n}a` as Key)}
-                  <span className="block text-base font-semibold text-ink">{t(`land.f${n}b` as Key)}</span>
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted">{t(`land.f${n}c` as Key)}</p>
+        <section id="steps" aria-labelledby="how" className="border-t border-line pb-10 pt-8">
+          <h2 id="how" className="mb-5 text-2xl font-bold tracking-tight">{t("land.how")}</h2>
+          <ol className="grid gap-4 md:grid-cols-3">
+            {STEPS.map(({ icon: Icon, n, href }) => (
+              <li key={n}>
+                <Link href={href} className="card group block h-full p-5 transition-colors hover:border-cyan/60">
+                  <div className="mb-4 flex items-center gap-3">
+                    <span className="rounded-xl bg-primary/15 p-2.5 text-[#bdaaff]"><Icon size={20} /></span>
+                    <span className="font-mono text-xs text-muted">0{n}</span>
+                    <ArrowUpRight size={18} className="ml-auto text-muted group-hover:text-cyan" />
+                  </div>
+                  <h3 className="text-lg font-semibold">{t(`land.step${n}` as Key)}</h3>
+                  <p className="mt-1 text-sm leading-relaxed text-muted">{t(`land.hint${n}` as Key)}</p>
+                </Link>
               </li>
             ))}
-          </ul>
+          </ol>
         </section>
       </main>
       <LegalLinks className="py-8" />

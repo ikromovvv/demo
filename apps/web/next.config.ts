@@ -16,6 +16,7 @@ export default function config(phase: string): NextConfig {
     // Production routes these paths at the HTTPS ingress. Local rewrites also allow
     // the HTTPS development server to receive the FACEIT OAuth callback.
     ...(development && {
+      devIndicators: false,
       async rewrites() {
         const api = process.env.API_PROXY_TARGET ?? "http://localhost:8000";
         return [

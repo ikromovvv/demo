@@ -1,29 +1,42 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { ArrowUpRight, Clapperboard, Crosshair } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowUpRight, Clapperboard, Crosshair, Play, Pause } from "lucide-react";
 import { sampleMatch, SAMPLE_ME } from "@/lib/data";
+import { previewFrame, previewRounds } from "@/lib/round-preview";
 import { useT } from "@/lib/i18n";
 
 const sample = sampleMatch();
-const rounds = sample.rounds.map((round) => {
-  const events = sample.kills.filter((e) => e.round === round.number);
-  const own = round.t_players.includes(SAMPLE_ME) ? round.t_players : round.ct_players;
-  const kills = events.filter((e) => e.attacker === SAMPLE_ME && !own.includes(e.victim));
-  return {
-    number: round.number, kills: kills.length, headshots: kills.filter((e) => e.headshot).length,
-    duration: Math.round((round.end_tick - round.start_tick) / sample.tickrate),
-    won: (round.winner === "T" ? round.t_players : round.ct_players).includes(SAMPLE_ME),
-  };
-});
-const best = rounds.reduce((a, b) => a.kills >= b.kills ? a : b);
+const rounds = previewRounds(sample, SAMPLE_ME);
+const best = rounds.reduce((a, b) => a.events.length >= b.events.length ? a : b);
+const speed = 4;
+function clock(ticks: number) {
+  const seconds = Math.floor(ticks / sample.tickrate);
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
 
 export function MatchPreview() {
   const t = useT();
   const [selected, select] = useState(best);
-  const played = rounds.slice(0, selected.number);
-  const won = played.filter((r) => r.won).length;
+  const [elapsed, seek] = useState(best.duration);
+  const [playing, play] = useState(false);
+  const frame = previewFrame(selected, elapsed);
+  useEffect(() => {
+    if (!playing) return;
+    let last = performance.now();
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      const ticks = (now - last) * speed * sample.tickrate / 1000;
+      last = now;
+      seek((prev) => Math.min(selected.duration, prev + ticks));
+    }, 50);
+    return () => window.clearInterval(timer);
+  }, [playing, selected]);
+  useEffect(() => {
+    if (elapsed >= selected.duration) play(false);
+  }, [elapsed, selected]);
+
   return (
     <section className="card-glow relative mx-auto w-full max-w-xl overflow-hidden p-3 shadow-[0_30px_90px_-30px_#5c32ba88] sm:p-4" aria-label={t("land.sample")}>
       <div className="mb-3 flex items-center justify-between px-1 text-xs font-semibold">
@@ -49,16 +62,42 @@ export function MatchPreview() {
           <rect y="140" width="600" height="172" fill="url(#shade)"/>
         </svg>
         <div className="absolute inset-x-0 top-3 flex justify-center text-sm font-bold sm:top-5 sm:text-lg">
-          <span className="rounded-l-md bg-cyan px-3 py-1 text-bg">{won}</span>
+          <span className="rounded-l-md bg-cyan px-3 py-1 text-bg">{frame.score.wins}</span>
           <span className="bg-[#090e1e]/95 px-4 py-1 font-mono">R{selected.number}</span>
-          <span className="rounded-r-md bg-[#b6a1ff] px-3 py-1 text-bg">{played.length-won}</span>
+          <span className="rounded-r-md bg-[#b6a1ff] px-3 py-1 text-bg">{frame.score.losses}</span>
         </div>
-        <div aria-live="polite" className="absolute inset-x-4 bottom-3 flex items-end justify-between sm:bottom-5">
+        <div aria-live={playing ? "off" : "polite"} className="absolute inset-x-4 bottom-3 flex items-end justify-between sm:bottom-5">
           <div><div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-cyan"><Crosshair size={14}/> Player1</div>
-            <span className="text-3xl font-black tracking-tight sm:text-5xl">{selected.kills}K</span>
-            <span className="ml-2 font-mono text-xs text-white/80">{selected.headshots} HS</span>
+            <span className="text-3xl font-black tracking-tight sm:text-5xl">{frame.kills}K</span>
+            <span className="ml-2 font-mono text-xs text-white/80">{frame.headshots} HS</span>
           </div>
-          <span className="font-mono text-sm">{Math.floor(selected.duration / 60)}:{String(selected.duration % 60).padStart(2, "0")}</span>
+          <span className="rounded-md bg-black/50 px-2 py-1 font-mono text-xs">{clock(elapsed)} / {clock(selected.duration)}</span>
+        </div>
+      </div>
+      <div className="mt-3 flex items-center gap-3">
+        <button type="button" aria-label={playing ? t("rp.pause") : t("rp.play")}
+          onClick={() => {
+            if (elapsed >= selected.duration) seek(0);
+            play(!playing);
+          }}
+          className="grid size-10 shrink-0 place-items-center rounded-full bg-cyan text-bg hover:brightness-110">
+          {playing ? <Pause size={17} fill="currentColor"/> : <Play size={17} fill="currentColor"/>}
+        </button>
+        <div className="min-w-0 flex-1">
+          <div className="flex justify-between text-xs font-medium">
+            <span>{t("land.timeline")}</span>
+            <span className="font-mono text-muted">{speed}×</span>
+          </div>
+          <div className="relative flex h-6 items-center">
+            <input type="range" min={0} max={selected.duration} value={Math.floor(elapsed)}
+              aria-label={t("rp.seek")} aria-valuetext={clock(elapsed)}
+              onChange={(e) => { play(false); seek(e.target.valueAsNumber); }}
+              className="h-6 w-full cursor-pointer accent-cyan" />
+            <div className="pointer-events-none absolute inset-x-2 bottom-0">
+              {selected.events.map((event, index) => <i key={index} className="absolute bottom-0 h-1.5 w-0.5 bg-cyan"
+                style={{ left: ((event.tick - selected.start) / selected.duration) * 100 + "%" }} />)}
+            </div>
+          </div>
         </div>
       </div>
       <div className="mt-4 flex items-center justify-between px-1 text-xs">
@@ -66,9 +105,9 @@ export function MatchPreview() {
         <Link href="/matches/sample" className="flex items-center gap-1 text-cyan hover:underline">{t("land.sample")} <ArrowUpRight size={14}/></Link>
       </div>
       <div className="mt-2 grid grid-cols-8 gap-1 sm:grid-cols-[repeat(16,minmax(0,1fr))]" role="group" aria-label={t("mp.roundsH")}>
-        {rounds.map((r) => <button key={r.number} aria-label={`${t("clip.round")} ${r.number} · ${r.kills}K`} aria-pressed={r === selected}
-          onClick={() => select(r)} className={`flex h-14 flex-col justify-end gap-1 rounded-md px-1 py-1 font-mono text-[11px] transition-colors ${selected === r ? "bg-primary text-white" : "text-muted hover:bg-elevated"}`}>
-          <span className={`w-full rounded-sm ${selected === r ? "bg-white" : r.won ? "bg-cyan/70" : "bg-[#b6a1ff]/80"}`} style={{ height: 4 + r.kills * 6 }}/>
+        {rounds.map((r) => <button key={r.number} aria-label={`${t("clip.round")} ${r.number} · ${r.events.length}K`} aria-pressed={r === selected}
+          onClick={() => { play(false); select(r); seek(r.duration); }} className={`flex h-14 flex-col justify-end gap-1 rounded-md px-1 py-1 font-mono text-[11px] transition-colors ${selected === r ? "bg-deep text-white" : "text-muted hover:bg-elevated"}`}>
+          <span className={`w-full rounded-sm ${selected === r ? "bg-white" : r.won ? "bg-cyan/70" : "bg-[#b6a1ff]/80"}`} style={{ height: 4 + r.events.length * 6 }}/>
           <span className="w-full">{r.number}</span>
         </button>)}
       </div>

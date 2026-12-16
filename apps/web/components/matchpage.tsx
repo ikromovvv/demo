@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, Clapperboard, Clock, Crosshair, Film, Flame, Scissors, Share2, Sparkles, Target, Zap } from "lucide-react";
 import { mapLabel, prettyTeam, sides } from "@/lib/data";
 import { useI18n, useT, type Key } from "@/lib/i18n";
@@ -171,6 +171,12 @@ export function ActionCards({ m, me }: { m: MatchView; me: string }) {
 /** Pick which of my moments go into one video; the render agent records them back to back. */
 function MontageCard({ moments, me, matchId }: { moments: Moment[]; me: string; matchId?: string }) {
   const [previewRound, setPreviewRound] = useState<number | null>(null);
+  // A direct link can resolve before the hydrated match header reaches its final height.
+  useEffect(() => {
+    if (window.location.hash !== "#studio") return;
+    const frame = requestAnimationFrame(() => document.getElementById("studio")?.scrollIntoView());
+    return () => cancelAnimationFrame(frame);
+  }, [matchId]);
   const t = useT();
   const { openDialog } = useClips();
   const ranked = useMemo(() => strongestRounds(moments), [moments]);
@@ -186,7 +192,7 @@ function MontageCard({ moments, me, matchId }: { moments: Moment[]; me: string; 
   const seconds = selected.reduce((sum, moment) => sum + moment.seconds + 5, 0);
   const rounds = selected.map((moment) => moment.round);
   return (
-    <article id="studio" className="scroll-mt-24 overflow-hidden rounded-2xl border border-cyan/30 bg-gradient-to-br from-[#102631] via-surface to-surface md:col-span-2">
+    <article id="studio" className="scroll-mt-32 sm:scroll-mt-24 overflow-hidden rounded-2xl border border-cyan/30 bg-gradient-to-br from-[#102631] via-surface to-surface md:col-span-2">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-cyan/15 p-4 sm:p-5">
         <div className="flex min-w-0 items-center gap-3">
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-cyan/15 text-cyan ring-1 ring-cyan/35">
@@ -205,12 +211,12 @@ function MontageCard({ moments, me, matchId }: { moments: Moment[]; me: string; 
             className="rounded-lg px-3 py-2 text-sm text-muted hover:bg-elevated disabled:opacity-50">{t("mont.clear")}</button>
         </div>
       </div>
-      <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto p-4 sm:grid-cols-3 sm:p-5 lg:grid-cols-4" role="group" aria-label={t("mont.pick")}>
+      <div className="grid max-h-72 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2 overflow-y-auto p-4 sm:p-5" role="group" aria-label={t("mont.pick")}>
         {byRound.map((moment) => {
           const on = picked.includes(moment.round);
           return (
             <button key={moment.round} type="button" aria-pressed={on} disabled={!on && atLimit} onClick={() => toggle(moment.round)}
-              className={`flex min-w-0 items-center gap-2 rounded-lg border p-2 text-left text-xs font-semibold transition-colors disabled:opacity-45 ${on ? "border-cyan/50 bg-cyan/10 text-ink" : "border-line bg-elevated text-muted hover:border-cyan/50"}`}>
+              className={`flex min-h-11 min-w-0 items-center gap-2 rounded-lg border p-2 text-left text-xs font-semibold transition-colors disabled:opacity-45 ${on ? "border-cyan/50 bg-cyan/10 text-ink" : "border-line bg-elevated text-muted hover:border-cyan/50"}`}>
               <span aria-hidden="true" className={`grid size-5 shrink-0 place-items-center rounded border ${on ? "border-cyan bg-cyan text-black" : "border-muted/60"}`}>
                 {on && <Check size={13} />}
               </span>
@@ -223,7 +229,7 @@ function MontageCard({ moments, me, matchId }: { moments: Moment[]; me: string; 
       {matchId && (
         <div className="space-y-3 px-4 pb-4 sm:px-5">
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex flex-wrap items-center gap-2 text-sm">
               {t("studio.inspect")}
               <select value={previewRound ?? ""} className="rounded-lg border border-line bg-surface px-3 py-2"
                 onChange={(event) => setPreviewRound(Number(event.target.value) || null)}>
