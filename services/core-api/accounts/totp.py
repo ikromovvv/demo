@@ -32,7 +32,7 @@ def _code(secret: str, counter: int) -> str:
 def verify(secret: str, code: str, *, now: float | None = None, after_step: int = 0) -> int | None:
     """The matching time step (so the caller can refuse to accept the same step twice), or None."""
     code = "".join(ch for ch in str(code) if ch.isdigit())
-    if len(code) != DIGITS:
+    if len(code) != DIGITS or not code.isascii():
         return None
     step = int((now if now is not None else time.time()) // STEP)
     for s in range(step - WINDOW, step + WINDOW + 1):

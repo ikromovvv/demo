@@ -138,3 +138,10 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 - Demo uchun 50 tagacha ID bitta so‘rovda tekshiriladi. Yashirin sahifada so‘rovlar to‘xtaydi. WebSocket hali ochiq. Akkauntdan o‘chirilgan ma’lumot va bekor qilingan kalitlar rollbackda tiklanmaydi.
 - [AI sozlamalari](../services/core-api/aigw/README.md) operator tanloviga bog‘liq. Jonli provayder, staging, qurilma va Windows GPU sinovlari o‘tkazilmadi.
 - Lokal typecheck va testlar web 29/29, mobil 41/41, akkaunt va demo holati 61/61, yordam 10/10, AI 34/34. Expo 58 multipart sinovida fayl nomi, turi va baytlari saqlandi. Kechikkan tiket javobi boshqa tiketdagi biriktirmani o‘zgartirmasligi tekshirildi. Fayl turi va hajmi tekshiriladi, antivirus skaneri yo‘q. Jonli sinovdan oldin saqlash muddati va fayllarni xavfsiz ochish tartibini belgilang.
+
+### 2026-12-16 · Ijtimoiy kirishda ikki bosqichli tekshiruv
+
+- [PR #5](https://github.com/ikromovvv/demo/pull/5) uchun beshta CI tekshiruvi o‘tdi, main bfac71b. Lokal PostgreSQL 18 va Redis bilan 389 testdan 388 tasi o‘tdi, 1 tasi o‘tkazib yuborildi. Bu sinov davomida AI tekshiruvlari kengaytirildi, yangilangan AI to‘plami alohida 34/34 o‘tdi. Next.js build hamda Expo Android, iOS va web eksportlari o‘tdi.
+- Webdagi kod kiritish oynasini API bilan birga yoki undan oldin chiqaring. Eski web mijozida ikki bosqichli kirish uchun qayta urinish kerak bo‘ladi. Rollback paytida yangi sessiya ochishdan avval 2FA va bir martalik kod tekshiruvini saqlang. Zarur bo‘lsa tashqi provayder orqali kirishni vaqtincha yoping.
+- Mobil brauzer oqimi, jonli provayderlar va staging sinovi ochiq. Ilova yaratgan tasdiqlash qiymatiga bog‘langan kod va oldindan belgilangan qaytish manzilini tekshirish keyingi ish.
+- PostgreSQL 18 va Redis bilan 48/48 test o‘tdi. Ikki yo‘l orqali bir vaqtda kelgan kod faqat bitta sessiya ochdi va bitta tiklash kodini ishlatdi. Web typecheck va 35/35 test o‘tdi. Muddati tugagan kod, noto‘g‘ri tasdiqlash, buzilgan javob va brauzerda saqlash xatosi tekshirildi.

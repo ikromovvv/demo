@@ -96,11 +96,11 @@ export async function providerSignIn(provider: "steam" | "faceit", next: string)
 }
 
 /** Swaps the one-time code from the provider callback for an API token. */
-export const loginExchange = (code: string) =>
+export const loginExchange = (code: string, otp?: string) =>
   call<{ token: string; user: Me }>("/auth/exchange", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code }),
+    body: JSON.stringify({ code, ...(otp ? { otp } : {}) }),
   });
 
 export const providerUnlink = (provider: "steam" | "faceit") => call<Me>(`/auth/${provider}/unlink`, { method: "POST" });
