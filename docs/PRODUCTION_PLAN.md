@@ -199,3 +199,12 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 - Mashina yuklamasi o‘zgarib turdi. Dastlab 1 000 qatorlik paket bilan RSS 74.4 dan 84.1 MiB gacha oshgan. Xotira tejalishi tasdiqlanmadi. Har sahifa uchun barcha ko‘rinadigan statistika o‘qiladi va reyting saralanadi. Kichik serverda parallel yuklama, staging va haqiqiy qurilmada ekran o‘quvchi sinovi ochiq.
 - Lokal API 41/41, web 52/52, mobil 63/63, Django va migratsiyalar tekshiruvi hamda ikkala typecheck o‘tdi. Web build dastlabki tahrirda o‘tdi. Yakuniy build CI orqali tekshiriladi.
 - Migratsiya kerak emas. Avval API, keyin mijozlarni yangilang. Sahifalash ixtiyoriy, limit 1–100 va offset 0–1000000. Orqaga qaytishda avval mijozlarni qaytaring. API qaytarilsa ham profil maxfiyligi va faol bo‘lmagan hisoblar filtrini saqlang.
+
+### 2026-12-16 · Shaxsiy montaj uslublari (21)
+
+- [Reyting yangilanishi](https://github.com/ikromovvv/demo/pull/10) main dagi 1177749 commitiga qo‘shildi. [Beshta CI tekshiruvi](https://github.com/ikromovvv/demo/actions/runs/49859892193) o‘tdi.
+- Web va mobil ilovada akkaunt va server bo‘yicha 5 tagacha uslub saqlash, qo‘llash va o‘chirish mumkin. Nom 1–24 belgidan iborat. Brauzerda localStorage, mobil qurilmada SecureStore ishlatiladi. Boshqa qurilmaga sinxronlash yo‘q. Umumiy qurilmada shablon nomiga shaxsiy ma’lumot kiritmang. Chiqishda uslublar saqlanib qoladi.
+- Uslub shablon, format, HUD va effektlarni saqlaydi. Web sifat va FPS ni ham tiklaydi, shuning uchun kredit narxi o‘zgarishi mumkin. Uslub qo‘llanganda eski narx tasdig‘i bekor qilinadi. Raundlar, matchlar, ustuvorlik va raqib kamerasi joriy tanlovda qoladi. Shablon ma’lumotida token, buyurtma yoki narx tasdig‘i yo‘q.
+- Saqlash va o‘chirish serverga so‘rov yubormaydi. Backend, parser va agent o‘zgarmadi. Versiyani qaytarish uchun mijozni oldingi versiyaga qaytaring. Saqlangan uslublar eski versiyada o‘qilmaydi. Migratsiya kerak emas.
+- Staging va jismoniy qurilmada bir nechta akkaunt bilan qayta kirish, xotiraga ruxsat bo‘lmaganda xabar, ko‘p matchli montaj narxini yangilash va ekran o‘quvchi sinovlari ochiq. Maxsus logo, rang, intro/outro, 4K va Windows GPU sinovlari ham qolgan.
+- Lokal web 57/57 va mobil 67/67 test, ikkala typecheck o‘tdi. Dastlabki Next.js build vaqtida pages-manifest.json topilmadi. Ketma-ket qayta ishga tushirilgan build va typecheck o‘tdi. Review vaqtida kechikkan profil javobi montaj oynasini qayta ochib, tanlovni tozalashi aniqlandi. Endi muharrir faqat sessiya o‘zgarganda yangilanadi. Regressiya testi va takroriy review o‘tdi.
