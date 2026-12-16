@@ -21,7 +21,10 @@ export default function HighlightsPage() {
   const [err, setErr] = useState(false);
   useEffect(() => {
     if (!getToken()) return setErr(true);
-    getHighlightLibrary().then((r) => { setRows(r.results); setCounts(r.counts); }).catch(() => setErr(true));
+    const load = () => getHighlightLibrary().then((r) => { setRows(r.results); setCounts(r.counts); });
+    load().catch(() => setErr(true));
+    const timer = window.setInterval(() => { load().catch(() => {}); }, 10_000); // a video recorded meanwhile appears by itself
+    return () => window.clearInterval(timer);
   }, []);
   const list = useMemo(() => (rows ?? []).filter((h) => (type === "all" ? !ROUTINE.includes(h.type) : h.type === type) && (!onlyClips || h.clip_url)), [rows, type, onlyClips]);
   if (err) return <p className="card p-6 text-muted">{t("an.signin")}</p>;

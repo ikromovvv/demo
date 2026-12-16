@@ -21,7 +21,7 @@ export function Highlights() {
     api.rate(h.id, next).catch(() => setMarks((m) => ({ ...m, [h.id]: before })));
   };
   return (
-    <Page get={api.highlights} deps={[api]}>
+    <Page get={api.highlights} deps={[api]} every={() => 10000}>
       {({ results, counts }) => {
         const notable = results.filter((h) => !ROUTINE.includes(h.type));
         const videos = results.filter((h) => h.clip_url);

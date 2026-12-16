@@ -100,7 +100,6 @@ function MatchVideos({ m, loaded, openMontage }: { m: MatchDetail; loaded: Clip[
   const tracking = clips.some((clip) => clip.status === "queued" || clip.status === "rendering");
 
   useEffect(() => {
-    if (!tracking) return;
     let request: AbortController | null = null;
     const interval = setInterval(() => {
       if (request) return;
@@ -114,7 +113,7 @@ function MatchVideos({ m, loaded, openMontage }: { m: MatchDetail; loaded: Clip[
         clearTimeout(timeout);
         request = null;
       });
-    }, 6_000);
+    }, tracking ? 4_000 : 15_000);
     return () => { clearInterval(interval); request?.abort(); };
   }, [api, m.id, tracking]);
 

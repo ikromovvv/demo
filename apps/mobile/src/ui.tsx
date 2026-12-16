@@ -1,6 +1,6 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { AppState, ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import Svg, { Defs, G, LinearGradient as SvgGradient, Path, Rect, Stop } from "react-native-svg";
 import type { Api, Me } from "./api";
 import type { Key } from "./i18n";
@@ -12,12 +12,21 @@ export const Ctx = createContext<{ api: Api; me: Me; t: (k: Key, v?: Record<stri
 export const useApp = () => useContext(Ctx)!;
 
 /** Load once (and again on pull or retry), showing a spinner, the error with a retry, or a scrolling page of the data. */
-export function Page<T>({ get, deps, children, inline }: { get: () => Promise<T>; deps: unknown[]; children: (data: T, reload: () => void) => ReactNode; inline?: boolean }) {
+export function Page<T>({ get, deps, children, inline, every }: { get: () => Promise<T>; deps: unknown[]; children: (data: T, reload: () => void) => ReactNode; inline?: boolean;
+  every?: (data: T) => number }) { // every: check again after this many ms while the screen is open
   const { t } = useApp();
   const [data, setData] = useState<T | null>(null);
   const [err, setErr] = useState("");
   const run = useCallback(() => { setErr(""); get().then(setData).catch((e: Error) => setErr("status" in e ? e.message : t("offline"))); }, deps);
   useEffect(() => { run(); }, [run]);
+  const wait = data !== null && every ? every(data) : 0;
+  useEffect(() => {
+    if (!wait) return;
+    const quiet = () => { get().then(setData).catch(() => {}); }; // a failed check keeps what is on screen
+    const timer = setInterval(quiet, wait);
+    const back = AppState.addEventListener("change", (state) => { if (state === "active") quiet(); }); // timers sleep in the background
+    return () => { clearInterval(timer); back.remove(); };
+  }, [run, wait]);
   if (err) return <View style={s.center}><Text style={s.error}>{err}</Text><Button title={t("retry")} onPress={run} quiet /></View>;
   if (data === null) return <View style={s.center}><ActivityIndicator color={c.primary} /></View>;
   if (inline) return <>{children(data, run)}</>;
