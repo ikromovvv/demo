@@ -16,6 +16,9 @@ from . import integrity
 from .models import PlayerMatchStat
 
 MIN_LEADERBOARD_MATCHES = 3  # a ranking from one lucky game says nothing
+_ANALYTICS_JSON_FIELDS = (
+    "match__kills", "match__provenance", "match__warnings", "match__side_round_wins", "match__risk_flags", "multi_kills",
+)
 
 
 def _mine(user: User):
@@ -95,13 +98,14 @@ class LeaderboardView(APIView):
     matches were left out and why."""
 
     def get(self, request):
-        from accounts.friends import friend_ids
+        from accounts.friends import blocked_ids, friend_ids
 
         users = User.objects.filter(Q(stats_visibility=User.Visibility.PUBLIC) | Q(pk=request.user.pk)
-                                    | Q(stats_visibility=User.Visibility.FRIENDS, pk__in=friend_ids(request.user))).distinct()
+                                    | Q(stats_visibility=User.Visibility.FRIENDS, pk__in=friend_ids(request.user)))
+        users = users.exclude(pk__in=blocked_ids(request.user)).distinct()
         board, mine = [], None
         for u in users:
-            rows = list(_mine(u))
+            rows = list(_mine(u).defer(*_ANALYTICS_JSON_FIELDS, "match__teams"))
             counted = [r for r in rows if integrity.leaderboard_eligible(r.match)]
             excluded = {"unverified": 0, "risk": 0, "flagged": 0}
             for r in rows:
@@ -225,8 +229,8 @@ class WeaponKillsView(APIView):
 class PublicProfileView(APIView):
     """GET players/<username> → what that user chose to make public (spec §10.2, private by default).
 
-    Each section has its own consent flag: profile (the page itself), stats, matches, highlights. A profile that is not
-    answers 404 unless the viewer may see it (public → anyone, friends → accepted friends and the owner, private → the owner
+    Each section has its own consent flag: profile (the page itself), stats, matches, highlights. A profile
+    answers 404 unless the viewer may see it (public → anyone without a block, friends → accepted friends and the owner, private → the owner
     only), exactly like a name that does not exist, so private accounts cannot be probed. The same rule applies to each
     section. The Steam ID appears only with show_steam_id."""
 
@@ -240,16 +244,24 @@ class PublicProfileView(APIView):
         u = User.objects.filter(username__iexact=username).first()
         if not u or not can_view(u.profile_visibility, u, request.user):
             return Response({"detail": "Not found."}, status=404)
-        see = lambda level: can_view(level, u, request.user)  # noqa: E731
-        rows = list(_mine(u))
+        sections = {
+            "stats": can_view(u.stats_visibility, u, request.user),
+            "matches": can_view(u.match_visibility, u, request.user),
+            "highlights": can_view(u.highlight_visibility, u, request.user),
+        }
+        rows = []
+        if sections["stats"] or sections["matches"]:
+            queries = _mine(u).defer(*_ANALYTICS_JSON_FIELDS)
+            if not sections["matches"]:
+                queries = queries.defer("match__teams")
+            rows = list(queries)
         out: dict = {"username": u.username, "faceit_nickname": u.faceit_nickname or None,
                      "steam_id": u.steam_id if u.show_steam_id else None, "joined": u.date_joined,
-                     "sections": {"stats": see(u.stats_visibility), "matches": see(u.match_visibility),
-                                  "highlights": see(u.highlight_visibility)}}
-        if see(u.stats_visibility):
+                     "sections": sections}
+        if sections["stats"]:
             out["stats"] = _agg(rows) if rows else None
             out["rating_formula"] = "hltv_1_0"
-        if see(u.match_visibility):
+        if sections["matches"]:
             recent = []
             for r in reversed(rows[-10:]):
                 m = r.match
@@ -260,9 +272,10 @@ class PublicProfileView(APIView):
                                "kills": r.kills, "deaths": r.deaths, "assists": r.assists, "rating": r.rating,
                                "verification": m.verification})  # no match id: the match page itself stays private
             out["matches"] = recent
-        if see(u.highlight_visibility) and u.steam_id:
+        if sections["highlights"] and u.steam_id:
             clips = (Clip.objects.filter(requested_by=u, kind="moment", status="ready", steamid=u.steam_id).exclude(file="")
-                     .select_related("match").order_by("-finished_at")[:12])
+                     .select_related("match").only("match__map_name", "round_number", "duration_s", "file")
+                     .order_by("-finished_at")[:12])
             out["highlights"] = [{"map": c.match.map_name, "round": c.round_number, "seconds": c.duration_s,
                                   "clip_url": clip_url(c)} for c in clips]
         return Response(out)

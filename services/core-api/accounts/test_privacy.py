@@ -49,6 +49,14 @@ class PrivacyTests(TestCase):
         self.assertNotIn("1-x.dem", o.get("/api/v1/auth/me/export").content.decode())  # nobody else's data
         self.assertEqual(APIClient().get("/api/v1/auth/me/export").status_code, 401)
 
+    def test_only_my_own_block_list_is_exported(self):
+        from .models import UserBlock
+
+        UserBlock.objects.create(blocker=self.u, blocked=self.other)
+        self.assertEqual(self.c.get("/api/v1/auth/me/export").json()["blocked_users"], ["stay"])
+        self.c.force_authenticate(self.other)
+        self.assertEqual(self.c.get("/api/v1/auth/me/export").json()["blocked_users"], [])
+
     def test_confirmation_is_required(self):
         d = lambda **kw: self.c.post("/api/v1/auth/me/delete", kw, format="json")  # noqa: E731
         self.assertEqual(d().status_code, 400)

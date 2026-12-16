@@ -13,7 +13,8 @@ from .oauth import CallbackView as OAuthCallbackView, ProvidersView, StartView a
 from .security import ChangePasswordView, ForgotPasswordView, ResetPasswordView, TwoFactorDisableView, TwoFactorEnableView, TwoFactorSetupView, TwoFactorStatusView
 from .push import PushConfigView, PushSubscribeView, PushUnsubscribeView
 from .emailverify import VerifyConfirmView, VerifyRequestView
-from .friends import FriendAnswerView, FriendDetailView, FriendRequestView, FriendsView
+from .friend_feed import FriendFeedView
+from .friends import FriendAnswerView, FriendBlocksView, FriendBlockView, FriendDetailView, FriendRequestView, FriendsView
 from .devices import (DeviceApproveView, DeviceCodeView, DeviceDetailView, DeviceRefreshView, DevicesView,
                       DeviceTokenView)
 from .faceit import FaceitCallbackView, FaceitStartView, FaceitUnlinkView
@@ -78,6 +79,9 @@ urlpatterns = [
     path("api-keys/<int:pk>", ApiKeyDetailView.as_view()),
     path("api-keys/<int:pk>/usage", ApiKeyUsageView.as_view()),
     path("friends", FriendsView.as_view()),
+    path("friends/feed", FriendFeedView.as_view()),
+    path("friends/blocks", FriendBlocksView.as_view()),
+    path("friends/blocks/<int:user_id>", FriendBlockView.as_view()),
     path("friends/request", FriendRequestView.as_view()),
     path("friends/requests/<int:pk>", FriendAnswerView.as_view()),
     path("friends/<int:user_id>", FriendDetailView.as_view()),
