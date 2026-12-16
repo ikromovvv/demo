@@ -1,4 +1,4 @@
-import { ArrowLeft, Play } from "lucide-react-native";
+import { ArrowLeft, Clapperboard, Play } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { adr, board, show } from "../logic";
@@ -10,6 +10,7 @@ import { Button, c, F, Page, Pills, s, useApp } from "../ui";
 export function Match({ id, back }: { id: number; back: () => void }) {
   const { api, t } = useApp();
   const [tab, setTab] = useState<"board" | "replay" | "coach" | "economy" | "utility" | "video">("board");
+  const [openMontage, setOpenMontage] = useState(false);
   return (
     <Page get={() => api.match(id)} deps={[api, id]}>
       {(m) => {
@@ -19,12 +20,12 @@ export function Match({ id, back }: { id: number; back: () => void }) {
           <>
             <Button quiet title={t("back")} onPress={back} icon={<ArrowLeft size={16} color={c.ink} />} />
             <Hero m={m} />
-            <Pills value={tab} onChange={setTab} items={(["board", "replay", "coach", "economy", "utility", "video"] as const).map((k) => ({ id: k, label: t(`t.${k}`) }))} />
+            <Pills value={tab} onChange={(next) => { setOpenMontage(false); setTab(next); }} items={(["board", "replay", "coach", "economy", "utility", "video"] as const).map((k) => ({ id: k, label: t(`t.${k}`) }))} />
             {tab === "replay" && <Replay matchId={id} rounds={m.rounds_played} me={mine} />}
             {tab === "coach" && <CoachTab id={id} />}
             {tab === "economy" && <EconomyTab id={id} />}
             {tab === "utility" && <UtilityTab id={id} />}
-            {tab === "video" && <VideoTab m={m} />}
+            {tab === "video" && <VideoTab m={m} openMontage={openMontage} />}
             {tab === "board" && (<>
             {board(m.teams, m.players).map(({ team, rows }) => (
               <View key={team.name} style={s.card}>
@@ -43,8 +44,9 @@ export function Match({ id, back }: { id: number; back: () => void }) {
             <View style={s.card}>
               <Text style={s.bold}>{t("yourHl")}</Text>
               {own.length === 0 && <Text style={s.muted}>{t("noHl")}</Text>}
+              {own.length > 0 && <Button quiet title={t("m.open")} onPress={() => { setOpenMontage(true); setTab("video"); }} icon={<Clapperboard size={16} color={c.cyan} />} />}
               {own.map((h, i) => (
-                <Pressable key={i} accessibilityRole="button" onPress={() => setTab("video")} style={[s.row, q.line, { justifyContent: "flex-start" }]}>
+                <Pressable key={i} accessibilityRole="button" onPress={() => { setOpenMontage(false); setTab("video"); }} style={[s.row, q.line, { justifyContent: "flex-start" }]}>
                   <Text style={q.badge}>R{h.round_number}</Text><Text style={[s.text, { flex: 1 }]}>{h.label}</Text>
                   <Play size={14} color={c.primary} />
                 </Pressable>

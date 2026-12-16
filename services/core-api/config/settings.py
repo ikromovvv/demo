@@ -19,7 +19,9 @@ def _load_dotenv(path: Path) -> None:
         os.environ.setdefault(key.strip(), value.split(" #", 1)[0].strip().strip('"').strip("'"))
 
 
-_load_dotenv(BASE_DIR / ".env")
+# Local profiles and restore drills must not inherit services from a checkout.
+if os.environ.get("DJANGO_LOAD_DOTENV", "1") != "0":
+    _load_dotenv(BASE_DIR / ".env")
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-insecure-key" if DEBUG else "")
@@ -228,3 +230,26 @@ AI_ENABLED = os.environ.get("AI_ENABLED", "1") == "1"
 AI_PROVIDER = os.environ.get("AI_PROVIDER", "anthropic")
 AI_MODEL = os.environ.get("AI_MODEL", "claude-opus-5-5")
 AI_MONTHLY_BUDGET_USD = float(os.environ.get("AI_MONTHLY_BUDGET_USD", "1.00"))  # per user, per calendar month
+
+# Optional private S3-compatible bucket. All processes must use the same backend.
+S3_BUCKET = os.environ.get("S3_BUCKET", "")
+CLIP_URL_TTL = int(os.environ.get("CLIP_URL_TTL", "900"))
+if not 1 <= CLIP_URL_TTL <= 3600:
+    raise RuntimeError("CLIP_URL_TTL must be between 1 and 3600 seconds")
+if S3_BUCKET:
+    endpoint = os.environ.get("S3_ENDPOINT_URL") or None
+    if endpoint and not DEBUG and not endpoint.startswith("https://"):
+        raise RuntimeError("Production S3_ENDPOINT_URL requires HTTPS")
+    STORAGES = {
+        "default": {
+            "BACKEND": "storages.backends.s3.S3Storage",
+            "OPTIONS": {
+                "bucket_name": S3_BUCKET, "endpoint_url": endpoint,
+                "region_name": os.environ.get("AWS_DEFAULT_REGION", "us-east-1"),
+                "signature_version": "s3v4", "file_overwrite": False,
+                "querystring_auth": True, "querystring_expire": CLIP_URL_TTL,
+                "max_memory_size": 8 * 1024 * 1024,
+            },
+        },
+        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    }

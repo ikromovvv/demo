@@ -28,3 +28,4 @@ apps/web/public/radars/*.png
 services/render-agent/packaging/.build-venv/
 services/render-agent/packaging/build/
 services/render-agent/packaging/dist/
+output/playwright/

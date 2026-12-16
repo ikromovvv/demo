@@ -1,17 +1,29 @@
-"""Parsing job. Idempotent: re-running on an analyzed demo is a no-op; a failed demo can be retried."""
+"""Leased demo processing and periodic maintenance tasks."""
 from __future__ import annotations
 
+import errno
 import logging
 import time
+from datetime import timedelta
 
 from celery import shared_task
+from celery.exceptions import SoftTimeLimitExceeded
+from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db import transaction
+from django.db import InterfaceError, OperationalError, transaction
+from django.db.models import Q
 from django.utils import timezone
+from kombu.exceptions import OperationalError as BrokerOperationalError
 
 from .models import Demo, Highlight, Match, MatchPositions, PlayerMatchStat, Round
 
 log = logging.getLogger(__name__)
+
+PARSE_RETRY_DELAYS = (30, 120)
+MAX_PARSE_ATTEMPTS = 1 + len(PARSE_RETRY_DELAYS)
+RECOVERY_BATCH_SIZE = 100
+INITIAL_DISPATCH_GRACE = timedelta(minutes=1)
+TRANSIENT_ERRNOS = {errno.EAGAIN, errno.EBUSY, errno.EINTR, errno.EIO, errno.ESTALE}
 
 STAT_FIELDS = [
     "rounds", "kills", "deaths", "assists", "team_kills", "headshot_kills", "damage", "utility_damage",
@@ -26,53 +38,159 @@ def run_parser(path: str) -> dict:
     return run(path)
 
 
-@shared_task(name="matches.tasks.process_demo", bind=True, max_retries=2)
-def process_demo(self, demo_id: int) -> str:
-    with transaction.atomic():
-        demo = Demo.objects.select_for_update().get(pk=demo_id)
-        if demo.status in (Demo.Status.ANALYZED, Demo.Status.READY, Demo.Status.PARSING):
-            return demo.status
-        demo.status = Demo.Status.PARSING
-        demo.attempts += 1
-        demo.error = ""
-        demo.save(update_fields=["status", "attempts", "error"])
+def _is_transient(exc: Exception) -> bool:
+    return isinstance(exc, (TimeoutError, ConnectionError, OperationalError, InterfaceError, SoftTimeLimitExceeded)) or (
+        isinstance(exc, OSError) and exc.errno in TRANSIENT_ERRNOS
+    )
+
+
+def _owns_parse(demo: Demo, attempt: int) -> bool:
+    return (demo.status == Demo.Status.PARSING and demo.attempts == attempt
+            and demo.parse_lease_until is not None and demo.parse_lease_until > timezone.now())
+
+
+@transaction.atomic
+def _claim_parse(demo_id: int, expected_attempt: int | None) -> tuple[Demo | None, str]:
+    demo = Demo.objects.select_for_update().filter(pk=demo_id).first()
+    if demo is None:
+        return None, "missing"
+    if expected_attempt is not None and demo.attempts != expected_attempt:
+        return None, demo.status
+
+    now = timezone.now()
+    if demo.status == Demo.Status.DOWNLOADED:
+        demo.parse_attempts = 0
+    elif demo.status == Demo.Status.PARSING:
+        if ((demo.parse_lease_until is not None and demo.parse_lease_until > now)
+                or (demo.parse_retry_at is not None and demo.parse_retry_at > now)):
+            return None, demo.status
+        if demo.parse_attempts >= MAX_PARSE_ATTEMPTS:
+            demo.status = Demo.Status.FAILED
+            demo.error = f"Parse lease expired after {demo.parse_attempts} attempts."
+            demo.parse_lease_until = demo.parse_retry_at = None
+            demo.save(update_fields=["status", "error", "parse_lease_until", "parse_retry_at"])
+            log.warning("demo %s exhausted its parse attempts after worker loss", demo_id)
+            return None, demo.status
+    else:
+        return None, demo.status
+
+    demo.status = Demo.Status.PARSING
+    demo.attempts += 1
+    demo.parse_attempts += 1
+    demo.error = ""
+    # The hard task limit ends execution before another worker may reclaim this lease.
+    demo.parse_lease_until = now + timedelta(seconds=settings.CELERY_TASK_TIME_LIMIT + 60)
+    demo.parse_retry_at = None
+    demo.save(update_fields=["status", "attempts", "parse_attempts", "error", "parse_lease_until", "parse_retry_at"])
+    return demo, demo.status
+
+
+@transaction.atomic
+def _fail_parse(demo_id: int, attempt: int, exc: Exception, duration_ms: int) -> str:
+    demo = Demo.objects.select_for_update().filter(pk=demo_id).first()
+    if demo is None or not _owns_parse(demo, attempt):
+        return demo.status if demo else "missing"
+
+    demo.parse_lease_until = None
+    demo.error = f"{type(exc).__name__}: {exc}"[:2000]
+    if _is_transient(exc) and demo.parse_attempts < MAX_PARSE_ATTEMPTS:
+        delay = PARSE_RETRY_DELAYS[demo.parse_attempts - 1]
+        demo.parse_retry_at = timezone.now() + timedelta(seconds=delay)
+        event = "demo_retry_scheduled"
+    else:
+        demo.status = Demo.Status.FAILED
+        event = "demo_failed"
+    demo.save(update_fields=["status", "error", "parse_lease_until", "parse_retry_at"])
+    log.exception("demo %s parse attempt failed", demo_id,
+                  extra={"event": event, "demo_id": demo_id, "attempt": attempt, "duration_ms": duration_ms})
+    return demo.status
+
+
+@shared_task(name="matches.tasks.process_demo")
+def process_demo(demo_id: int, expected_attempt: int | None = None) -> str:
+    demo, status = _claim_parse(demo_id, expected_attempt)
+    if demo is None:
+        return status
 
     started = time.perf_counter()
+    attempt = demo.attempts
     try:
         if not demo.file:
             raise FileNotFoundError("the raw demo was removed after its retention period; upload it again")
-        result = run_parser(demo.file.path)
+        from .storage import parser_path
+        with parser_path(demo) as path:
+            result = run_parser(path)
         if result["provenance"]["sha256"] != demo.sha256:
             raise ValueError("file hash changed after upload")
-        save_result(demo, result)
-        from .faceit_history import crosscheck_demo  # imported here: that module imports this one
-        crosscheck_demo(demo)  # best effort, never fails the parse
-        from . import integrity
+        with transaction.atomic():
+            demo = Demo.objects.select_for_update().filter(pk=demo_id).first()
+            if demo is None or not _owns_parse(demo, attempt):
+                return demo.status if demo else "missing"
+            match = save_result(demo, result)
+            demo.parse_lease_until = None
+            demo.parse_notification_pending = True
+            demo.save(update_fields=["parse_lease_until", "parse_notification_pending"])
+    except Exception as exc:
+        return _fail_parse(demo_id, attempt, exc, round((time.perf_counter() - started) * 1000))
 
-        try:
-            integrity.refresh(Match.objects.get(demo=demo))
-        except Exception:  # noqa: BLE001
-            log.exception("integrity check failed for demo %s", demo.pk)
-        _notify_analysis(demo)
-    except Exception as exc:  # recorded for the user + admin; never silently dropped
-        log.exception("demo %s failed to parse", demo_id,
-                      extra={"event": "demo_failed", "demo_id": demo_id, "attempt": demo.attempts,
-                             "duration_ms": round((time.perf_counter() - started) * 1000)})
-        Demo.objects.filter(pk=demo_id).update(status=Demo.Status.FAILED, error=f"{type(exc).__name__}: {exc}"[:2000])
-        return Demo.Status.FAILED
+    from . import integrity
+    from .faceit_history import crosscheck_demo  # imported here: that module imports this one
+
+    try:
+        crosscheck_demo(demo)
+        match.refresh_from_db()
+        integrity.refresh(match)
+    except Exception:
+        log.exception("post-parse verification failed for demo %s", demo_id)
+    notify_demo_analysis(demo_id, attempt)
     log.info("demo %s analyzed", demo_id,
-             extra={"event": "demo_analyzed", "demo_id": demo_id, "attempt": demo.attempts,
+             extra={"event": "demo_analyzed", "demo_id": demo_id, "attempt": attempt,
                     "duration_ms": round((time.perf_counter() - started) * 1000),
                     "rounds": result["match"]["rounds_played"], "map": result["match"]["map"],
                     "parser_version": result["provenance"].get("parser_version")})
     return Demo.Status.ANALYZED
 
 
-def _notify_analysis(demo: Demo) -> None:
-    """Tell every linked user their match is analysed, and flag an ACE / clutch of theirs. Never fails the parse."""
+@shared_task(name="matches.tasks.recover_parses")
+def recover_parses() -> int:
+    """Redis delivery and the recovery tick may both dispatch a job; the database grants one claim."""
+    now = timezone.now()
+    expired = (
+        Q(status=Demo.Status.PARSING)
+        & (Q(parse_lease_until__isnull=True) | Q(parse_lease_until__lte=now))
+        & (Q(parse_retry_at__isnull=True) | Q(parse_retry_at__lte=now))
+    )
+    unsent = Q(status=Demo.Status.DOWNLOADED, created_at__lte=now - INITIAL_DISPATCH_GRACE)
+    due = Demo.objects.filter(expired | unsent).order_by("id").values_list("id", "attempts")[:RECOVERY_BATCH_SIZE]
+    pending = Demo.objects.filter(parse_notification_pending=True, status=Demo.Status.ANALYZED).order_by(
+        "id"
+    ).values_list("id", "attempts")[:RECOVERY_BATCH_SIZE]
+    dispatched = 0
+    for demo_id, attempt in due:
+        process_demo.apply_async(args=(demo_id, attempt), expires=60)
+        dispatched += 1
+    for demo_id, attempt in pending:
+        notify_demo_analysis.apply_async(args=(demo_id, attempt), expires=60)
+        dispatched += 1
+    return dispatched
+
+
+def dispatch_demo(demo_id: int) -> None:
+    try:
+        process_demo.delay(demo_id)
+    except BrokerOperationalError:
+        log.exception("could not dispatch demo %s; recovery will enqueue it", demo_id)
+
+
+@shared_task(name="matches.tasks.notify_demo_analysis")
+def notify_demo_analysis(demo_id: int, attempt: int) -> None:
     from accounts.notifications import notify
     from accounts.webhooks import emit
 
+    pending = Demo.objects.filter(pk=demo_id, attempts=attempt, status=Demo.Status.ANALYZED, parse_notification_pending=True)
+    demo = pending.select_related("match").first()
+    if demo is None:
+        return
     try:
         match = demo.match
         for up in demo.uploads.select_related("user"):
@@ -86,8 +204,9 @@ def _notify_analysis(demo: Demo) -> None:
                            map=match.map_name, type=h.type, round=h.round_number, label=h.label)
                     emit(u, "highlight.found", f"highlight.found:{match.id}:{h.type}:{h.round_number}",
                          {"match_id": match.id, "map": match.map_name, "type": h.type, "round": h.round_number})
-    except Exception:  # noqa: BLE001
-        log.exception("notification failed for demo %s", demo.pk)
+        pending.update(parse_notification_pending=False)
+    except Exception:
+        log.exception("notification failed for demo %s", demo_id)
 
 
 @transaction.atomic
@@ -160,3 +279,33 @@ def enforce_retention() -> dict:
     from .retention import run
 
     return run(apply=True)
+
+
+@shared_task(name="matches.tasks.expire_clip_queue")
+def expire_clip_queue():
+    """Refund abandoned jobs, including ones no compatible desktop agent picked up."""
+    from django.db.models import F
+    from .clips import CLAIM_TIMEOUT, _notify_clip
+    from .models import Clip
+
+    now = timezone.now()
+    overdue = Clip.objects.filter(created_at__lt=now - timedelta(hours=24)).filter(
+        Q(status=Clip.Status.QUEUED) | Q(status=Clip.Status.RENDERING, claimed_at__lt=now - CLAIM_TIMEOUT)
+    )
+    count = 0
+    for pk, owner in list(overdue.values_list("pk", "requested_by_id")[:100]):
+        with transaction.atomic():
+            user = get_user_model().objects.select_for_update().filter(pk=owner).first()
+            job = overdue.select_for_update(skip_locked=True).filter(pk=pk, requested_by_id=owner).first()
+            if not job:
+                continue
+            if user and not job.refunded and job.credit_cost:
+                get_user_model().objects.filter(pk=owner).update(credits=F("credits") + job.credit_cost)
+                job.refunded = True
+            job.status = Clip.Status.FAILED
+            job.finished_at = now
+            job.error = "Render queue expired. Connect an updated desktop agent and retry."
+            job.save(update_fields=["status", "finished_at", "error", "refunded"])
+            transaction.on_commit(lambda clip=job: _notify_clip(clip, "video_failed"), robust=True)
+            count += 1
+    return count

@@ -1,0 +1,70 @@
+# DemoLens — uy kompyuterida sinash
+
+## Windows orqali Dockersiz
+
+64-bit Python 3.12 va Node.js 22 (npm bilan) kerak. PowerShell’da loyiha papkasidan ishga tushiring. Birinchi ishga tushirish Python va npm paketlarini yuklaydi. Web shriftlarini yuklash uchun ham internet kerak bo‘lishi mumkin.
+
+```powershell
+py -3.12 scripts/native.py up
+```
+
+- [Bosh sahifa](http://127.0.0.1:13000/), [Super montaj namunasi](http://127.0.0.1:13000/matches/sample#studio) va [API holati](http://127.0.0.1:18000/api/v1/ready). Namunada montaj sozlamalarini video buyurtmasisiz ko‘rish mumkin.
+- Loglar shu PowerShell oynasiga chiqadi. Ikkala servisni to‘xtatish uchun `Ctrl+C` bosing. Boshqa oynadan `py -3.12 scripts/native.py check` bilan web va API holatini tekshiring.
+- Bog‘liqliklar yangilanganda `py -3.12 scripts/native.py setup` bajaring. SQLite bazasi, media, virtual muhit va Django kaliti `out/native/` papkasida saqlanadi. Bu papka Git’ga kirmaydi. Django kalitini baza bilan birga saqlang.
+- Veb sahifa va API faqat shu PC’da ochiladi. Mahalliy sinov akkauntini email va parol bilan oching. Sinov email xabarlari konsolga chiqadi. Steam/FACEIT orqali kirish yoki import, pullik AI va tashqi bildirishnomalarni bu profilda sinamang.
+- Tahlil yuklash so‘rovi ichida bajariladi, shu sababli katta demo uzoq javob berishi mumkin. Navbatni qayta tiklash va kreditni muddat tugaganda avtomatik qaytarish uchun worker va Beat ishlaydigan profil kerak.
+
+## Docker Desktop orqali to‘liq lokal profil
+
+Windows uchun Docker Desktop (Linux containers), Git va Python 3.12 kerak. Buyruqlar PowerShell uchun. Birinchi build internet talab qiladi. Repo boshqa papkada bo‘lsa o‘sha papkadan boshlang.
+
+```powershell
+git clone -b chore/production-baseline https://github.com/ikromovvv/demo.git
+cd demo
+py -3.12 scripts/home.py up
+```
+
+Avval klonlangan bo‘lsa, o‘zgarishlarni saqlab, `git fetch origin`, `git switch chore/production-baseline`, `git pull --ff-only` va `py -3.12 scripts/home.py up` bajaring.
+
+- [Bosh sahifa](http://127.0.0.1:18080/) va [Super montaj namunasi](http://127.0.0.1:18080/matches/sample#studio). Namunada sozlamalarni bepul sinash mumkin. Undan video buyurtma qilinmaydi.
+- `py -3.12 scripts/home.py check` web, API, baza, Redis va Celery javobini tekshiradi. `logs` oxirgi loglarni chiqaradi. `down` servislarni to‘xtatadi va saqlangan ma’lumotlar qoladi.
+- Dastur birinchi ishga tushganda `infra/home/.env` yaratadi. Uni va Docker volume’larini saqlang. Postgres va Redis portlari tashqariga chiqarilmaydi. HTTP faqat shu PC uchun. Bu profilni internetga ochmang. Mobil release uchun alohida HTTPS domen kerak.
+- Baza, demo va video Docker volume’larda. Demo uchun ishlatiladigan akkauntni alohida oching. Haqiqiy email, OAuth, AI va to‘lov sozlanmagan. Steam profilini ulash uchun ishlaydigan Steam OpenID integratsiyasi zarur. Parolni faqat Steam’ning o‘z sahifasida kiriting.
+
+## Video yaratish
+
+Qo‘shimcha ravishda Windows, Steam, CS2, HLAE, FFmpeg/FFprobe va NVENC bilan ishlaydigan NVIDIA GPU kerak. [Render agent qo‘llanmasi](../services/render-agent/README.md) bo‘yicha HLAE va yozish papkasini sozlang. CS2’ni oldindan yoping.
+
+Dockersiz profil uchun agentni boshqa PowerShell oynasida ishga tushiring. `RENDER_WORK_DIR` uchun yozish huquqingiz bor, nomida bo‘sh joy bo‘lmagan alohida yo‘lni tanlang. Akkaunt orqali ulanish uchun muhit va agentning `.env` faylida `RENDER_AGENT_TOKEN` bo‘sh bo‘lsin.
+
+```powershell
+cd services/render-agent
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:API_URL = "http://127.0.0.1:18000/api/v1"
+$env:RENDER_WORK_DIR = "C:\DemoLens\NativeRender"
+.\.venv\Scripts\python.exe agent.py --worker
+```
+
+Docker Desktop profili uchun `API_URL` portini `18080` ga o‘zgartiring va agent uchun alohida yozish papkasini tanlang. `--worker` rejimida agent Downloads papkasini tekshirmaydi.
+
+1. Saytdagi sozlamalardan agent kodini tasdiqlang. O‘z Steam hisobingizga tegishli ruxsatli .dem faylni yuklang. Tahlil tugashini kuting.
+2. Haqiqiy **Super montaj** uchun match demo ichida akkauntga bog‘langan o‘yinchi va shu o‘yinchining highlight’lari bo‘lishi kerak. Faqat email bilan ochilgan akkauntda namunani ko‘ring yoki yuklangan matchdan bitta momentni sinang. Super montaj avtomatik tanlovda shu matchning eng yaxshi 6 raundigacha oladi. Qo‘lda 12 tagacha tanlang. Mobil ilovada bu funksiya Video bo‘limida.
+3. **Klassik** tabiiy ko‘rinishni, **Puls** tez kesish va yorug‘lik urg‘usini, **Kino** rang va yumshoq o‘tishlarni, **Hype** esa TikTok/Reels uchun markazdan kesilgan 9:16 kadr va yaqinlashtirishni beradi. Vertikal crop chetdagi tafsilotlarni yo‘qotishi mumkin.
+4. Turnir HUD’i hisobni boshlang‘ich jamoalar bo‘yicha, vaqtni raund boshlanganidan beri va K/D/A’ni joriy voqeagacha ko‘rsatadi. Hype’da original ritmni o‘chirish mumkin. Kamera silkinishi va stop-kadr ixtiyoriy.
+5. Avval qisqa testni eksport qiling. Ovoz, hisob, kadr va ijroni tekshiring. Avvalgi versiyalar eksport tarixida saqlanadi. Buyurtma 24 soat davomida olinmasa, Beat va worker ishlaganda kredit avtomatik qaytariladi.
+
+## Bir nechta matchdan Super montaj
+
+1. Bir akkauntga bog‘langan o‘yinchi qatnashgan kamida ikkita tahlil qilingan demo kerak. Har birida shu o‘yinchi uchun highlight bo‘lsin. Saqlash muddati tugagan asl faylni qayta yuklang.
+2. Web’da **Super montaj → Bir nechta matchdan montaj** tugmasini bosing. Telefonda matchning Video bo‘limidan boshlang. 2–12 ta matchdan jami 12 tagacha raund tanlang. Matchlar tanlangan tartibda, har bir matchning raundlari o‘yin tartibida chiqadi. Mobil ilovada ochilgan match birinchi bo‘ladi.
+3. Klassik, Puls yoki Kino uchun 16:9, asl 4:3, cho‘zilgan 4:3 yoki 9:16 tanlang. Cho‘zilgan variantda 4:3 tasvir 16:9 faylga aylanadi. Hype doim 9:16. 4:3 formatda 720p uchun 960×720, 1080p uchun 1440×1080, 1440p uchun 1920×1440 kadr kutiladi.
+   “Raqib nigohidan” bilan har bir matchdan 10 tagacha mos takrorni tekshiring. Narx butun video uchun 2 kreditga oshadi. Birorta ham mos takror bo‘lmasa, so‘rov rad etiladi va balans o‘zgarmaydi.
+4. Narxni tekshiring. Vaqt effektlardan oldingi lavhalar uchun hisoblanadi. Tasdiq 15 daqiqa amal qiladi. Tanlov yoki sozlama o‘zgarsa, narxni qayta tekshiring. Bitta montaj tarifi qo‘llanadi. Tayyor yoki navbatdagi aynan bir xil montaj qayta buyurtma qilinsa, kredit yana yechilmaydi.
+5. Yangilangan agent ishlayotganini tekshiring. Video birinchi matchning eksport tarixiga tushadi. Match almashganda ovoz, HUD, o‘yinchi ismi va hisobni tekshiring. Bir raundni turli formatlarda yozib, ikkala nusxani ham ochib ko‘ring.
+
+## Serverga o‘tishda
+
+API, worker va Beat bir xil sozlamalar bilan ishlashi kerak. Web build faqat shu domendagi `/api/v1` ni qabul qiladi. HTTPS proxy `/api/v1/` va `/media/` so‘rovlarini API’ga yuboradi. Xom fayl papkasini hech qachon ochiq ulashmang.
+
+S3 uchun private bucket, `S3_BUCKET`, `S3_ENDPOINT_URL`, `AWS_DEFAULT_REGION` va xizmat credential’lari kerak. Endpoint video ko‘radigan qurilmada ham ochilishi zarur. Standart havola muddati 900 soniya. Boshqa omborga o‘tishdan oldin fayllarni ayni kalitlar bilan ko‘chirib, hash va ruxsatlarni tekshiring. O‘chirish navbatini avval tugating. Rollback uchun eski ombor nusxasini saqlang. Testlar faqat alohida `demolens-test-` prefiksli bucket bilan `RUN_STORAGE_TESTS=1 python manage.py test matches.test_storage` orqali bajariladi.

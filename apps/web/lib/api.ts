@@ -2,7 +2,7 @@
 
 import type { HighlightInfo, KillEvent, MatchView, PlayerStat, RoundInfo, Side, TeamInfo } from "./types";
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
 const TOKEN_KEY = "demolens.token";
 
 export const getToken = () => (typeof window === "undefined" ? null : window.localStorage.getItem(TOKEN_KEY));
@@ -22,9 +22,11 @@ export async function call<T>(path: string, init: RequestInit = {}): Promise<T> 
     const msg = rec
       ? Object.entries(rec).filter(([k]) => k !== "code").flatMap(([, v]) => v).join(" ")
       : res.status === 429 ? "Too many attempts. Please wait a minute." : res.statusText;
-    const err = new Error(msg || `HTTP ${res.status}`) as Error & { code?: string };
-    if (rec && typeof rec.code === "string") err.code = rec.code; // machine-readable reason (e.g. the AI budget), for localized UI text
-    throw err;
+    throw Object.assign(new Error(msg || `HTTP ${res.status}`), {
+      status: res.status,
+      // Machine-readable reason (e.g. the AI budget), for localized UI text.
+      ...(rec && typeof rec.code === "string" ? { code: rec.code } : {}),
+    });
   }
   return body as T;
 }
@@ -172,7 +174,7 @@ export interface MyStats {
 }
 export const getMyStats = () => call<MyStats>("/me/stats");
 
-export const listMatches = () => call<{ results: MatchListDto[] }>("/matches");
+export const listMatches = (page = 1) => call<{ results: MatchListDto[]; next: string | null }>(page === 1 ? "/matches" : `/matches?page=${page}`);
 
 export async function getMatch(id: string): Promise<MatchView> {
   const m = await call<MatchDto>(`/matches/${id}`);
@@ -199,13 +201,29 @@ export async function getMatch(id: string): Promise<MatchView> {
 export interface ClipOptions {
   quality: "720p" | "1080p" | "1440p";
   fps: 60 | 120;
-  format: "16:9" | "4:3" | "9:16";
+  format: "16:9" | "4:3" | "4:3-stretched" | "9:16";
   hud: boolean;
+  broadcast_hud: boolean;
+  template: "classic" | "pulse" | "cinema" | "hype";
+  beat: boolean;
+  shake: boolean;
+  freeze: boolean;
   xray: boolean;
   slowmo: boolean;
   victim_pov: boolean;
   weapon?: string;
   priority: "fast" | "standard" | "economy";
+}
+
+export interface MontageSource {
+  match_id: number;
+  rounds: number[];
+}
+
+export interface MontageQuote {
+  duration_s: number;
+  credit_cost: number;
+  quote: string;
 }
 
 export interface Clip {
@@ -214,6 +232,7 @@ export interface Clip {
   round_number: number; // 0 for montages
   rounds: number[];
   all_kills?: boolean;
+  sources: MontageSource[];
   steamid: string;
   player_name: string;
   status: "queued" | "rendering" | "ready" | "failed";
@@ -227,17 +246,21 @@ export interface Clip {
   finished_at: string | null;
 }
 
-export const listClips = (matchId: string) => call<Clip[]>(`/matches/${matchId}/clips`);
+export const listClips = (matchId: string) => call<Clip[]>(`/matches/${matchId}/clips`, { cache: "no-store" });
 
-export const requestClip = (
-  matchId: string,
-  body: { kind: Clip["kind"]; steamid: string; round_number?: number; rounds?: number[]; all_kills?: boolean; weapon?: string; options?: ClipOptions },
-) =>
-  call<Clip>(`/matches/${matchId}/clips`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+type ClipRequest = { kind: Clip["kind"]; steamid: string; round_number?: number; rounds?: number[]; all_kills?: boolean; weapon?: string; options?: ClipOptions };
+type CrossMatchRequest = {
+  kind: "montage";
+  steamid: string;
+  options: ClipOptions;
+  sources: MontageSource[];
+};
+
+export const requestClip = (matchId: string, body: ClipRequest | (CrossMatchRequest & { quote: string })) =>
+  jpost<Clip>(`/matches/${matchId}/clips`, body);
+
+export const quoteMontage = (body: CrossMatchRequest) =>
+  jpost<MontageQuote>(`/matches/${body.sources[0].match_id}/clips`, { ...body, preview: true });
 
 /* ---------- notifications (spec §5.10) ---------- */
 export type NotifKind = "analysis_done" | "highlight" | "video_ready" | "video_failed" | "team_invite" | "friend_request" | "demo_expiring" | "tournament_start" | "tournament_end" | "appeal_accepted" | "appeal_rejected" | "pro_ended" | "ticket_reply" | "new_login";
@@ -272,8 +295,8 @@ export const getLeaderboard = () => call<Leaderboard>("/leaderboard");
 
 /* ---------- highlight library ---------- */
 export interface LibraryHighlight { id: number; type: string; label: string; round: number; kills: number; match_id: number; map: string; at: string;
-  feedback: string; clip_url: string | null; clip_seconds: number | null }
-export const getHighlightLibrary = () => call<{ results: LibraryHighlight[]; counts: Record<string, number> }>("/highlight-library");
+  feedback: string; clip_url: string | null; clip_seconds: number | null; clip_id: number | null }
+export const getHighlightLibrary = () => call<{ results: LibraryHighlight[]; counts: Record<string, number> }>("/highlight-library", { cache: "no-store" });
 export const setHighlightFeedback = (id: number, feedback: "correct" | "wrong" | "") =>
   call<unknown>(`/highlights/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ feedback }) });
 
@@ -285,7 +308,7 @@ export interface PublicProfile {
   matches?: { map: string; at: string; result: "win" | "loss" | "draw" | null; score: number[] | null; kills: number; deaths: number; assists: number; rating: number | null; verification: string }[];
   highlights?: { map: string; round: number; seconds: number | null; clip_url: string }[];
 }
-export const getPublicProfile = (username: string) => call<PublicProfile>(`/players/${encodeURIComponent(username)}`);
+export const getPublicProfile = (username: string, signal?: AbortSignal) => call<PublicProfile>(`/players/${encodeURIComponent(username)}`, { signal });
 
 /* ---------- teams & coach dashboard (spec §5.9) ---------- */
 export type TeamRole = "owner" | "member" | "coach";
@@ -523,8 +546,8 @@ export const deleteApp = (id: number) => call<null>(`/auth/apps/${id}`, { method
 export const listConnectedApps = () => call<{ results: ConnectedApp[] }>("/auth/connected-apps");
 export const disconnectApp = (appId: number) => call<null>(`/auth/connected-apps/${appId}`, { method: "DELETE" });
 
-export interface WeaponVideo { id: number; status: "queued" | "rendering" | "ready"; url: string | null }
+export interface WeaponVideo { id: number; status: "queued" | "rendering" | "ready"; url: string | null; options?: Partial<ClipOptions> }
 export interface WeaponMatch { match_id: number; map: string; at: string; kills: number; can_record: boolean; video: WeaponVideo | null;
   rounds: { round: number; kills: number; headshots: number; video: WeaponVideo | null }[] }
 export const getWeaponKills = (weapon: string) =>
-  call<{ weapons: Record<string, number>; steamid: string; matches: WeaponMatch[] }>(`/weapon-kills?weapon=${encodeURIComponent(weapon)}`);
+  call<{ weapons: Record<string, number>; steamid: string; matches: WeaponMatch[] }>(`/weapon-kills?weapon=${encodeURIComponent(weapon)}`, { cache: "no-store" });

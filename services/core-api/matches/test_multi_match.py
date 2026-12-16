@@ -1,0 +1,212 @@
+import tempfile
+from datetime import timedelta
+from unittest.mock import patch
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from accounts.models import User
+from . import retention, tests
+from .models import Clip, Demo, DemoUpload, Match
+from .test_clips import AGENT
+
+
+@override_settings(RENDER_AGENT_TOKEN="test-agent-token", DEMO_RETENTION_DAYS=1)
+class MultiMatchTests(TestCase):
+    client_for = tests.DemoFlowTests.client_for
+    upload = tests.DemoFlowTests.upload
+
+    def setUp(self):
+        self.enterContext(override_settings(CACHES={"default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": self.id()}}))
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.enterContext(override_settings(MEDIA_ROOT=folder.name))
+        self.client = self.client_for("editor", "a1")
+        self.agent = APIClient()
+        self.files = [tests.DEMO_BYTES + end for end in (b"-first", b"-last")]
+        with patch("matches.tasks.run_parser", side_effect=tests.fake_result):
+            for data in self.files:
+                self.assertEqual(self.upload(self.client, data).status_code, 201)
+        self.a, self.b = Match.objects.order_by("id")
+        self.b.tickrate = 128
+        self.b.save()
+        self.b.players.filter(steamid="a1").update(name="Different")
+        self.url = f"/api/v1/matches/{self.a.pk}/clips"
+        self.groups = [{"match_id": m.pk, "rounds": [1]} for m in (self.a, self.b)]
+        self.body = {"kind": "montage", "steamid": "a1", "sources": self.groups,
+                     "options": {"format": "4:3", "broadcast_hud": True}}
+        self.initial = self.balance()
+
+    def balance(self):
+        return User.objects.get(username="editor").credits
+
+    def request(self, **extra):
+        return self.client.post(self.url, {**self.body, **extra}, format="json")
+
+    def book(self):
+        quote = self.request(preview=True)
+        self.assertEqual(quote.status_code, 200, quote.content)
+        booked = self.request(quote=quote.json()["quote"])
+        self.assertEqual(booked.status_code, 201, booked.content)
+        return booked.json()
+
+    def claim(self, **extra):
+        params = {"agent": "pc", "multi_match_v1": True, "studio_v1": True, "format_4_3": True, **extra}
+        return self.agent.post("/api/v1/render/claim", params, format="json", **AGENT).json()["job"]
+
+    def test_quote_then_one_charge_and_one_export(self):
+        quote = self.request(preview=True).json()
+        self.assertFalse(Clip.objects.exists())
+        self.assertEqual(self.balance(), self.initial)
+        self.assertEqual(self.request().status_code, 400)
+        self.assertEqual(self.request(quote=quote["quote"], options={"fps": 120}).status_code, 400)
+        with patch("matches.montage.QUOTE_TTL", -1):
+            self.assertEqual(self.request(quote=quote["quote"]).status_code, 400)
+        booked = self.book()
+        self.assertEqual(booked["sources"], self.groups)
+        self.assertEqual(booked["rounds"], [])
+        self.assertEqual(booked["credit_cost"], quote["credit_cost"])
+        self.assertEqual(self.request(preview=True).json()["credit_cost"], 0)
+        self.assertEqual(self.request(quote=quote["quote"]).json()["id"], booked["id"])
+        self.assertEqual(self.balance(), self.initial - quote["credit_cost"])
+        self.assertIsNone(self.claim(multi_match_v1=False))
+        self.assertIsNone(self.claim(format_4_3=False))
+        self.assertIsNone(self.claim(studio_v1=False))
+        job = self.claim()
+        self.assertEqual(job["options"]["format"], "4:3")
+        parts = job["sources"]
+        self.assertEqual([s["tickrate"] for s in parts], [64, 128])
+        self.assertEqual(parts[1]["player_name"], "Different")
+        self.assertTrue(all(s["hud_timeline"] and s["kill_ticks"] for s in parts))
+        seconds = sum((b-a)/s["tickrate"] for s in parts for a,b in s["segments"])
+        self.assertEqual(quote["duration_s"], round(seconds, 2))
+        url = f"/api/v1/render/jobs/{job['id']}"
+        for i, data in enumerate(self.files):
+            resp = self.agent.get(f"{url}/demo?source={i}", **AGENT)
+            self.assertEqual(b"".join(resp.streaming_content), data)
+        for tail in ("", "?source=-1", "?source=2", "?source=xyz"):
+            self.assertEqual(self.agent.get(url + "/demo" + tail, **AGENT).status_code, 404)
+        done = self.agent.post(url + "/complete", {"agent": "pc", "file": SimpleUploadedFile("c.mp4", b"test")}, **AGENT)
+        self.assertEqual(done.status_code, 200, done.content)
+        self.assertEqual(Clip.objects.get().status, "ready")
+
+    def test_stretched_replays_quote_and_agent_capabilities(self):
+        plain = self.request(preview=True).json()
+        self.body["options"].update(format="4:3-stretched", victim_pov=True)
+        enhanced = self.request(preview=True).json()
+        self.assertGreater(enhanced["duration_s"], plain["duration_s"])
+        self.assertEqual(enhanced["credit_cost"], plain["credit_cost"] + 2)
+        self.assertEqual(self.request(quote=plain["quote"]).status_code, 400)
+        self.assertEqual(self.request(preview=True, weapon="awp").status_code, 400)
+        self.book()
+        self.assertEqual(self.balance(), self.initial - enhanced["credit_cost"])
+        self.assertIsNone(self.claim(stretched_v1=True))
+        self.assertIsNone(self.claim(victim_pov_v1=True))
+        job = self.claim(stretched_v1=True, victim_pov_v1=True)
+        self.assertEqual(job["options"]["format"], "4:3-stretched")
+        for source in job["sources"]:
+            self.assertTrue(source["hud_timeline"])
+            self.assertEqual([v["tick"] for v in source["victim_views"]], [200, 300])
+
+    def test_filtered_replays_are_private_and_skip_nearby_kills(self):
+        from .analytics import _video
+        other = self.client_for("other")
+        self.assertEqual(self.upload(other, self.files[0]).status_code, 200)
+        self.a.kills[0]["weapon"] = "awp"
+        self.a.kills[1]["weapon"] = "ak47"
+        self.a.save()
+        data = {"kind": "moment", "steamid": "a1", "round_number": 1,
+                "weapon": "awp", "options": {"victim_pov": True}}
+        for client in (self.client, other):
+            result = client.post(self.url, data, format="json")
+            self.assertEqual(result.status_code, 201, result.content)
+        self.assertEqual(Clip.objects.values("requested_by").distinct().count(), 2)
+        job = self.claim(victim_pov_v1=True)
+        self.assertEqual(job["kill_ticks"], [200])
+        self.assertEqual([v["tick"] for v in job["victim_views"]], [200])
+        clip = Clip.objects.get(pk=job["id"])
+        clip.file, clip.status = "private/test.mp4", "ready"
+        self.assertIn("?ticket=", _video(clip)["url"])
+
+    def test_empty_replays_never_quote_or_charge(self):
+        Match.objects.update(kills=[])
+        self.body["options"]["victim_pov"] = True
+        for result in (self.request(preview=True), self.request(),
+                       self.client.post(self.url, {"kind": "round", "steamid": "a1",
+                           "round_number": 1, "options": {"victim_pov": True}}, format="json")):
+            self.assertEqual(result.status_code, 400)
+            self.assertIn("options", result.json())
+        self.assertFalse(Clip.objects.exists())
+        self.assertEqual(self.balance(), self.initial)
+
+    def test_legacy_stretched_export_remains_reusable(self):
+        from importlib import import_module
+        from django.apps import apps
+        from django.db import connection
+        from . import pricing
+        migration = import_module("matches.migrations.0016_legacy_stretched")
+        data = {"kind": "moment", "steamid": "a1", "round_number": 1, "options": {"format": "4:3"}}
+        self.assertEqual(self.client.post(self.url, data, format="json").status_code, 201)
+        clip = Clip.objects.get()
+        original = clip.options_key
+        clip.options = {k: v for k, v in clip.options.items()
+                        if k not in ("template", "beat", "shake", "freeze", "broadcast_hud")}
+        clip.save()
+        self.book()
+        editor = connection.schema_editor()
+        ambiguous = Clip.objects.get(pk=clip.pk)
+        ambiguous.pk = None
+        ambiguous.options.pop("victim_pov")
+        ambiguous.save()
+        migration.relabel(apps, editor)
+        ambiguous.refresh_from_db()
+        self.assertEqual(ambiguous.options["format"], "4:3")
+        self.assertEqual(ambiguous.options_key, original)
+        clip.refresh_from_db()
+        self.assertEqual(clip.options_key, pricing.key(pricing.normalize({"format": "4:3-stretched"})))
+        self.assertEqual(Clip.objects.get(kind="montage").options["format"], "4:3")
+        data["options"]["format"] = "4:3-stretched"
+        before = self.balance()
+        self.assertEqual(self.client.post(self.url, data, format="json").json()["id"], clip.id)
+        self.assertEqual(self.balance(), before)
+        migration.restore(apps, editor)
+        clip.refresh_from_db()
+        self.assertEqual(clip.options_key, original)
+
+    def test_invalid_sources_never_debit(self):
+        a, b = self.groups
+        for groups in ([a], [b,a], [a,a], [a,{**b,"rounds":[True]}], [a,{**b,"rounds":[1,1]}],
+                       [a,{**b,"rounds":[80]}], [a,{**b,"rounds":list(range(1,13))}]):
+            self.assertEqual(self.request(sources=groups, preview=True).status_code, 400)
+        self.assertEqual(self.request(steamid="b1", preview=True).status_code, 400)
+        self.assertEqual(self.request(rounds=[1], preview=True).status_code, 400)
+        Demo.objects.filter(pk=self.b.demo_id).update(file=None)
+        self.assertEqual(self.request(preview=True).status_code, 400)
+        DemoUpload.objects.filter(demo=self.b.demo).delete()
+        self.assertEqual(self.request(preview=True).status_code, 404)
+        self.assertFalse(Clip.objects.exists())
+        self.assertEqual(self.balance(), self.initial)
+
+    def test_secondary_retention_and_revocation(self):
+        self.book()
+        old = timezone.now() - timedelta(days=10)
+        Demo.objects.update(raw_retention_until=old, retention_warned_at=old)
+        self.assertEqual(retention.run(apply=True)["expired"], 0)
+        DemoUpload.objects.filter(demo=self.b.demo).delete()
+        self.assertIsNone(self.claim())
+        self.assertEqual(Clip.objects.get().status, "failed")
+        self.assertIsNone(self.claim())
+        self.assertEqual(self.balance(), self.initial)
+
+    def test_revocation_after_claim_denies_both_read_and_completion(self):
+        self.book()
+        url = f"/api/v1/render/jobs/{self.claim()['id']}"
+        User.objects.filter(username="editor").update(steam_id=None)
+        self.assertEqual(self.agent.get(url + "/demo?source=1", **AGENT).status_code, 404)
+        result = self.agent.post(url + "/complete", {"agent": "pc", "file": SimpleUploadedFile("c.mp4", b"x")}, **AGENT)
+        self.assertEqual(result.status_code, 410)
+        self.assertEqual(self.balance(), self.initial)
+        self.assertFalse(Clip.objects.get().file)

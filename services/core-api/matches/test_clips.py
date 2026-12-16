@@ -3,7 +3,7 @@ from datetime import timedelta
 from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
 from rest_framework.test import APIClient
 
 from accounts.models import User
@@ -20,6 +20,8 @@ class ClipTests(TestCase):
     upload = DemoFlowTests.upload
 
     def setUp(self):
+        self.enterContext(override_settings(CACHES={"default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": self.id()}}))
         patcher = mock.patch("matches.tasks.run_parser", side_effect=fake_result)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -117,6 +119,40 @@ class ClipTests(TestCase):
         self.assertEqual(self.agent().post("/api/v1/render/claim", {}).status_code, 403)
         with override_settings(RENDER_AGENT_TOKEN=""):  # unset token disables the agent API
             self.assertEqual(self.agent().post("/api/v1/render/claim", {}, HTTP_AUTHORIZATION="Agent ").status_code, 403)
+
+    def test_same_demo_does_not_share_private_clips(self):
+        first = self.queue().json()
+        other = self.client_for("shared")
+        self.upload(other)
+        endpoint = f"/api/v1/matches/{self.match.pk}/clips"
+        self.assertEqual(other.get(endpoint).json(), [])
+        second = self.queue(c=other).json()
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual([c["id"] for c in self.c.get(endpoint).json()], [first["id"]])
+
+    def test_studio_capability_and_scoreboard(self):
+        for options in [{"template": "unknown"}, {"broadcast_hud": "yes"}, {"template": []}]:
+            self.assertEqual(self.queue(options=options).status_code, 400)
+        clip = self.queue(options={"template": "pulse", "broadcast_hud": True}).json()
+        self.assertFalse(clip["options"]["hud"])
+        self.assertIsNone(self.claim(self.agent(), "old"))
+        job = self.agent().post("/api/v1/render/claim", {"agent": "new", "studio_v1": True},
+                                format="json", **AGENT).json()["job"]
+        self.assertEqual(job["id"], clip["id"])
+        self.assertEqual(job["options"]["template"], "pulse")
+        frames = job["hud_timeline"]
+        self.assertEqual([f["tick"] for f in frames], [100, 200, 300, 900])
+        self.assertEqual([f["k"] for f in frames], [0, 1, 2, 2])
+        self.assertEqual([f["score"] for f in frames], [[0, 0]] * 3 + [[1, 0]])
+
+    def test_legacy_price_key(self):
+        from .pricing import DEFAULTS, key, normalize
+        legacy = {k: v for k, v in DEFAULTS.items() if k not in ("template", "broadcast_hud", "beat", "shake", "freeze")}
+        self.assertEqual(key(legacy), key(normalize({})))
+        self.assertNotEqual(key(legacy), key(normalize({"template": "cinema"})))
+        for feature in ("shake", "freeze", "beat", "broadcast_hud"):
+            self.assertNotEqual(key(legacy), key(normalize({feature: True})))
+            self.assertEqual(self.queue(options={feature: 1}).status_code, 400)
 
     def test_full_render_cycle(self):
         clip_id = self.queue().json()["id"]
@@ -264,3 +300,62 @@ class MergeTests(TestCase):
     def test_merge_sorts_and_joins(self):
         from .clips import _merge
         self.assertEqual(_merge([(500, 600), (100, 200), (180, 300)]), [[100, 300], [500, 600]])
+
+
+@override_settings(MEDIA_ROOT=TMP_MEDIA)
+class StudioQueueTests(TestCase):
+    setUp = ClipTests.setUp
+    client_for = ClipTests.client_for
+    upload = ClipTests.upload
+    queue = ClipTests.queue
+
+    def test_hype_defaults_and_refund_with_no_worker(self):
+        from .tasks import expire_clip_queue
+
+        before = User.objects.get(username="owner").credits
+        result = self.queue(options={"template": "hype"}).json()
+        self.assertEqual(result["options"]["format"], "9:16")
+        self.assertTrue(result["options"]["beat"])
+        self.assertEqual(self.queue(options={"template": "hype", "beat": True}).status_code, 200)
+        self.assertEqual(expire_clip_queue(), 0)
+        Clip.objects.update(created_at=timezone.now() - timedelta(hours=25))
+        self.assertEqual(expire_clip_queue(), 1)
+        self.assertEqual(expire_clip_queue(), 0)
+        self.assertEqual(User.objects.get(username="owner").credits, before)
+        self.assertTrue(Clip.objects.get().refunded)
+        self.assertEqual(self.queue(options={"template": "hype"}).status_code, 201)
+        self.assertEqual(expire_clip_queue(), 0)
+
+
+@override_settings(MEDIA_ROOT=TMP_MEDIA)
+class ConcurrentClipTests(TransactionTestCase):
+    @skipUnlessDBFeature("has_select_for_update")
+    def test_identical_submissions_debit_once(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from django.db import connections
+        from .test_analytics import make_match, STEAM
+        from .models import Round
+
+        owner = User.objects.create_user(username="queue-test", steam_id=STEAM)
+        match = make_match(owner, "1-queue.dem", (15, 10, 2))
+        match.demo.file = "demos/queue.dem"
+        match.demo.save()
+        Round.objects.create(match=match, number=1, start_tick=100, end_tick=800)
+        start = Barrier(2)
+
+        def enqueue(_):
+            try:
+                client = APIClient()
+                client.force_authenticate(owner)
+                start.wait(timeout=10)
+                response = client.post(f"/api/v1/matches/{match.pk}/clips", {
+                    "kind": "round", "round_number": 1, "steamid": STEAM, "options": {"template": "hype"}
+                }, format="json")
+                return response.status_code
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(enqueue, range(2))), [200, 201])
+        self.assertEqual(User.objects.get(pk=owner.pk).credits, owner.credits - Clip.objects.get().credit_cost)

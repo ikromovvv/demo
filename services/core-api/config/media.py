@@ -1,6 +1,8 @@
-"""Development serving of /media with HTTP byte ranges. Django's own `static()` answers every request with the whole file,
-so iPhone video players refuse to play a clip and browsers cannot seek in it. Production serves media from the web server
-or object storage, which do this themselves."""
+"""Short-lived playback links. The local handler supports seeking and never serves raw demos."""
+from urllib.parse import urlencode
+
+from django.core import signing
+from django.views.decorators.http import require_safe
 
 import mimetypes
 import os
@@ -11,7 +13,7 @@ from django.core.exceptions import SuspiciousFileOperation
 from django.http import FileResponse, Http404, HttpResponse, StreamingHttpResponse
 from django.utils._os import safe_join
 
-RANGE = re.compile(r"bytes=(\d*)-(\d*)$")
+RANGE = re.compile(r"bytes=(\d{0,20})-(\d{0,20})$")
 CHUNK = 64 * 1024
 
 
@@ -52,4 +54,37 @@ def serve(request, path):
         response["Content-Length"] = str(end - start + 1)
         response["Content-Range"] = f"bytes {start}-{end}/{size}"
     response["Accept-Ranges"] = "bytes"
+    return response
+
+SIGNER_SALT = "demolens.clip.v1"
+
+
+def clip_url(clip):
+    if not clip.file:
+        return None
+    if settings.S3_BUCKET:
+        return clip.file.url
+    return signed_media_url(clip.file.name)
+
+
+def signed_media_url(name):
+    token = signing.TimestampSigner(salt=SIGNER_SALT).sign(name)
+    return f"/media/{name}?" + urlencode({"ticket": token})
+
+
+@require_safe
+def playback(request, path):
+    if settings.S3_BUCKET or not path.startswith("clips/") or not path.endswith((".mp4", ".jpg")):
+        raise Http404
+    try:
+        name = signing.TimestampSigner(salt=SIGNER_SALT).unsign(
+            request.GET.get("ticket", ""), max_age=settings.CLIP_URL_TTL
+        )
+    except signing.BadSignature:
+        raise Http404 from None
+    if name != path:
+        raise Http404
+    response = serve(request, path)
+    response["Cache-Control"] = "private, no-store"
+    response["Referrer-Policy"] = "no-referrer"
     return response

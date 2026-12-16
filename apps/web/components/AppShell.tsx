@@ -1,22 +1,32 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import {
-  BarChart3, Clapperboard, Crown, LayoutDashboard, LifeBuoy, Menu, Search, Settings, ShieldCheck, Swords, Trophy, X,
+  BarChart3, Brain, Clapperboard, Crown, Flag, LayoutDashboard, LifeBuoy, Menu, Search, Settings, ShieldCheck, Swords, Trophy, UserRoundPlus, UsersRound, X,
 } from "lucide-react";
 import { getMe, getToken, type Me } from "@/lib/api";
 import { LangSwitch, useT, type Key } from "@/lib/i18n";
+import { playerProfilePath } from "@/lib/player-navigation";
 import { Logo } from "./Logo";
 import { NotificationBell } from "./NotificationBell";
 
-export const SECTIONS: { href: string; label: Key; icon: typeof Swords }[] = [
-  { href: "/dashboard", label: "nav.dashboard", icon: LayoutDashboard },
-  { href: "/matches", label: "nav.matches", icon: Swords },
-  { href: "/highlights", label: "nav.highlights", icon: Clapperboard },
-  { href: "/analytics", label: "nav.analytics", icon: BarChart3 },
-  { href: "/leaderboard", label: "nav.leaderboard", icon: Trophy },
+type Section = { href: string; label: Key; icon: typeof Swords };
+
+export const SECTIONS: (Section & { shortLabel: Key })[] = [
+  { href: "/dashboard", label: "nav.dashboard", shortLabel: "nav.shortDashboard", icon: LayoutDashboard },
+  { href: "/matches", label: "nav.matches", shortLabel: "nav.shortMatches", icon: Swords },
+  { href: "/highlights", label: "nav.highlights", shortLabel: "nav.shortHighlights", icon: Clapperboard },
+  { href: "/analytics", label: "nav.analytics", shortLabel: "nav.shortAnalytics", icon: BarChart3 },
+  { href: "/leaderboard", label: "nav.leaderboard", shortLabel: "nav.shortLeaderboard", icon: Trophy },
+];
+
+const SECONDARY_SECTIONS: Section[] = [
+  { href: "/coach", label: "nav.coach", icon: Brain },
+  { href: "/teams", label: "nav.teams", icon: UsersRound },
+  { href: "/friends", label: "nav.friends", icon: UserRoundPlus },
+  { href: "/tournaments", label: "nav.tournaments", icon: Flag },
 ];
 
 function NavList({ onNavigate, staff, admin }: { onNavigate?: () => void; staff?: boolean; admin?: boolean }) {
@@ -43,8 +53,12 @@ function NavList({ onNavigate, staff, admin }: { onNavigate?: () => void; staff?
     );
   };
   return (
-    <div className="flex h-full flex-col">
-      <ul className="space-y-1">{SECTIONS.map((s) => item(s.href, s.label, s.icon))}{staff && item("/review", "nav.review", ShieldCheck)}{admin && item("/admin", "nav.admin", Settings)}</ul>
+    <div className="flex min-h-full flex-col">
+      <ul className="space-y-1">
+        {[...SECTIONS, ...SECONDARY_SECTIONS].map((s) => item(s.href, s.label, s.icon))}
+        {staff && item("/review", "nav.review", ShieldCheck)}
+        {admin && item("/admin", "nav.admin", Settings)}
+      </ul>
       <div className="mt-auto space-y-3 pt-6">
         <ul className="space-y-1">{item("/support", "nav.support", LifeBuoy)}{item("/settings", "nav.settings", Settings)}</ul>
         <Link
@@ -65,13 +79,15 @@ function BottomBar() {
   const t = useT();
   return (
     <nav aria-label={t("shell.mobileNav")} className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-[#0d1220]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
-      {SECTIONS.map(({ href, label, icon: Icon }) => {
+      {SECTIONS.map(({ href, label, shortLabel, icon: Icon }) => {
         const active = path === href || path.startsWith(`${href}/`);
+        const title = t(label);
+        const caption = t(shortLabel);
         return (
-          <Link key={href} href={href} aria-current={active ? "page" : undefined}
-            className={`flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 text-[11px] ${active ? "font-semibold text-primary" : "text-muted"}`}>
+          <Link key={href} href={href} aria-current={active ? "page" : undefined} aria-label={caption === title ? title : `${caption} (${title})`}
+            className={`flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 text-center text-[11px] ${active ? "font-semibold text-primary" : "text-muted"}`}>
             <Icon size={20} aria-hidden="true" />
-            <span className="max-w-full truncate">{t(label)}</span>
+            <span className="max-w-full break-words">{caption}</span>
           </Link>
         );
       })}
@@ -80,11 +96,23 @@ function BottomBar() {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
+  const path = usePathname();
+  const router = useRouter();
+  const drawer = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const [invalidName, setInvalidName] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
   const t = useT();
+  const closeDrawer = () => drawer.current?.close();
   useEffect(() => {
     if (getToken()) getMe().then(setMe).catch(() => setMe(null));
+  }, []);
+  useEffect(() => { drawer.current?.close(); }, [path]);
+  useEffect(() => {
+    const wideScreen = window.matchMedia("(min-width: 64rem)");
+    const closeOnWideScreen = () => { if (wideScreen.matches) drawer.current?.close(); };
+    wideScreen.addEventListener("change", closeOnWideScreen);
+    return () => wideScreen.removeEventListener("change", closeOnWideScreen);
   }, []);
   const name = me?.faceit_nickname || me?.username;
   return (
@@ -93,41 +121,60 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="mb-8 px-2">
           <Logo href="/" />
         </div>
-        <nav aria-label="App" className="flex-1">
+        <nav aria-label={t("shell.mobileNav")} className="min-h-0 flex-1 overflow-y-auto p-1">
           <NavList staff={!!me?.is_staff} admin={!!me?.admin_scopes?.length} />
         </nav>
       </aside>
 
-      {open && (
-        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
-          <div className="absolute inset-0 bg-black/60" onClick={() => setOpen(false)} />
-          <nav aria-label="App" className="absolute inset-y-0 left-0 flex w-72 flex-col bg-surface px-4 py-5">
-            <div className="mb-6 flex items-center justify-between px-2">
-              <Logo />
-              <button aria-label={t("shell.closeMenu")} onClick={() => setOpen(false)} className="rounded-lg p-2 hover:bg-elevated"><X size={18} /></button>
-            </div>
-            <NavList staff={!!me?.is_staff} admin={!!me?.admin_scopes?.length} onNavigate={() => setOpen(false)} />
+      <dialog
+        id="app-drawer"
+        ref={drawer}
+        aria-label={t("shell.mobileNav")}
+        onClick={(event) => { if (event.target === event.currentTarget) closeDrawer(); }}
+        className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-72 max-w-full overflow-hidden bg-surface p-0 text-ink backdrop:bg-black/60 lg:hidden"
+      >
+        <div className="flex h-full flex-col px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))]">
+          <div className="mb-6 flex items-center justify-between px-2">
+            <Logo />
+            <button ref={closeButton} type="button" aria-label={t("shell.closeMenu")} onClick={closeDrawer} className="rounded-lg p-2 hover:bg-elevated"><X size={18} aria-hidden="true" /></button>
+          </div>
+          <nav aria-label={t("shell.mobileNav")} className="min-h-0 flex-1 overscroll-contain overflow-y-auto p-1">
+            <NavList staff={!!me?.is_staff} admin={!!me?.admin_scopes?.length} onNavigate={closeDrawer} />
           </nav>
         </div>
-      )}
+      </dialog>
 
       <div className="min-w-0">
-        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-line/60 bg-bg/80 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur md:px-8">
-          <button aria-label={t("shell.openMenu")} onClick={() => setOpen(true)} className="rounded-lg p-2 hover:bg-elevated lg:hidden"><Menu size={20} /></button>
-          <form role="search" className="relative max-w-md flex-1" onSubmit={(e) => e.preventDefault()}>
+        <header className="sticky top-0 z-30 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line/60 bg-bg/80 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur sm:flex-nowrap md:px-8">
+          <button type="button" aria-label={t("shell.openMenu")} aria-haspopup="dialog" aria-controls="app-drawer"
+            onClick={(event) => { event.currentTarget.focus(); drawer.current?.showModal(); closeButton.current?.focus(); }}
+            className="rounded-lg p-2 hover:bg-elevated lg:hidden"><Menu size={20} aria-hidden="true" /></button>
+          <form role="search" className="relative order-last min-w-0 basis-full sm:order-none sm:max-w-md sm:flex-1" onSubmit={(event) => {
+            event.preventDefault();
+            const query = String(new FormData(event.currentTarget).get("username") ?? "");
+            const href = playerProfilePath(query);
+            setInvalidName(!href);
+            if (href) router.push(href);
+          }}>
             <label htmlFor="q" className="sr-only">{t("shell.searchLabel")}</label>
-            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
-            <input
+            <input type="search" name="username" autoComplete="off"
               id="q"
+              aria-invalid={invalidName || undefined}
+              aria-describedby={invalidName ? "player-search-error" : undefined}
+              onChange={() => setInvalidName(false)}
               placeholder={t("shell.search")}
               className="w-full rounded-xl border border-line bg-surface py-2 pl-9 pr-3 text-sm placeholder:text-muted/70 focus:border-primary focus:outline-none"
             />
+            <button type="submit" aria-label={t("shell.searchLabel")} className="absolute inset-y-0 left-0 grid w-9 place-items-center rounded-l-xl text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-primary">
+              <Search size={16} aria-hidden="true" />
+            </button>
+            {invalidName && <p id="player-search-error" role="alert" className="absolute left-0 top-full mt-2 w-max max-w-[min(14rem,70vw)] rounded-lg bg-surface px-2 py-1 text-xs text-error ring-1 ring-line">{t("shell.invalidName")}</p>}
           </form>
           <div className="ml-auto flex items-center gap-2">
             <LangSwitch />
             <NotificationBell />
             {name ? (
-              <Link href="/settings" className="flex items-center gap-2 rounded-full py-1 pl-1 pr-3 hover:bg-elevated">
+              <Link href="/settings" aria-label={t("nav.settings") + " · " + name} className="flex items-center gap-2 rounded-full py-1 pl-1 pr-3 hover:bg-elevated">
                 <span className="grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br from-cyan to-primary text-xs font-bold uppercase text-bg" aria-hidden="true">
                   {name.slice(0, 2)}
                 </span>

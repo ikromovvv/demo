@@ -62,7 +62,8 @@ class RetentionTests(TestCase):
         # the date has not been reached yet: still there
         self.assertEqual(retention.run(apply=True, now=self.at(29))["expired"], 0)
         # date reached AND 7 days since the warning: removed
-        r = retention.run(apply=True, now=self.at(31))
+        with self.captureOnCommitCallbacks(execute=True):
+            r = retention.run(apply=True, now=self.at(31))
         self.assertEqual(r["expired"], 1)
         self.demo.refresh_from_db()
         self.assertFalse(self.demo.file)

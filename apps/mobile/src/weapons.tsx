@@ -14,7 +14,7 @@ export function WeaponList({ weapon, data, reload }: { weapon: string; data: Wea
   const name = weaponName(weapon);
   const shown = (m: WeaponMatch, round: number | null, video: Video | null, title: string) => {
     if (video?.status === "ready" && video.url) return (
-      <ClipCard id={video.id} url={video.url} poster={video.poster_url} seconds={video.seconds} readyAt={video.ready_at} title={`${m.map} · ${title}`} tag={name} score={m.score} map={mapLabel(m.map)} date={day(m.at)}>
+      <ClipCard id={video.id} matchId={m.match_id} format={video.options?.format} url={video.url} poster={video.poster_url} seconds={video.seconds} readyAt={video.ready_at} title={`${m.map} · ${title}`} tag={name} score={m.score} map={mapLabel(m.map)} date={day(m.at)}>
         {m.can_record && <Link title={t("again")} onPress={() => setAsking({ match: m, round, initial: video.options })} />}
       </ClipCard>
     );
@@ -25,7 +25,8 @@ export function WeaponList({ weapon, data, reload }: { weapon: string; data: Wea
   return (
     <>
       {asking && (
-        <RecordDialog kind={asking.round === null ? "montage" : "moment"} initial={asking.initial} close={() => setAsking(null)} done={() => { setAsking(null); reload(); }}
+        <RecordDialog kind={asking.round === null ? "montage" : "moment"} initial={asking.initial}
+          verticalOnly={asking.initial?.template === "hype"} close={() => setAsking(null)} done={() => { setAsking(null); reload(); }}
           title={`${asking.match.map} · ${asking.round === null ? name : `${t("round", { n: asking.round })} · ${name}`}`}
           submit={(options) => api.call<Clip>(`/matches/${asking.match.match_id}/clips`, {
             kind: asking.round === null ? "montage" : "moment", steamid: data.steamid, weapon, options, ...(asking.round === null ? {} : { round_number: asking.round }),

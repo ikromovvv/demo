@@ -5,25 +5,48 @@ import { useEffect, useState } from "react";
 import { getMe, getPublicProfile, getToken, requestFriend, type PublicProfile } from "@/lib/api";
 import { mapLabel } from "@/lib/data";
 import { useT } from "@/lib/i18n";
+import { playerNameFromSegment } from "@/lib/player-navigation";
 
 const f = (v: number | null | undefined, d = 2) => (v === null || v === undefined ? "—" : v.toFixed(d));
 
 export default function PlayerPage() {
   const { name } = useParams<{ name: string }>();
   const t = useT();
-  const [p, setP] = useState<PublicProfile | null | "missing">(null);
+  const username = playerNameFromSegment(name);
+  if (!username) return <p className="card p-6 text-muted" role="status">{t("pp.private")}</p>;
+  return <PlayerProfile key={username} username={username} />;
+}
+
+function PlayerProfile({ username }: { username: string }) {
+  const t = useT();
+  const [p, setP] = useState<PublicProfile | "loading" | "missing" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
   const [mine, setMine] = useState<string | null>(null);
   const [fmsg, setFmsg] = useState("");
-  useEffect(() => { getPublicProfile(decodeURIComponent(name)).then(setP).catch(() => setP("missing")); }, [name]);
+  useEffect(() => {
+    const controller = new AbortController();
+    getPublicProfile(username, controller.signal).then((profile) => {
+      if (!controller.signal.aborted) setP(profile?.sections ? profile : "error");
+    }).catch((error: { status?: number }) => {
+      if (!controller.signal.aborted) setP(error?.status === 404 ? "missing" : "error");
+    });
+    return () => controller.abort();
+  }, [username, attempt]);
   useEffect(() => { if (getToken()) getMe().then((m) => setMine(m.username)).catch(() => {}); }, []);
-  if (p === null) return <p className="card p-6 text-muted" aria-live="polite">{t("mp.loading")}</p>;
-  if (p === "missing") return <p className="card p-6 text-muted">{t("pp.private")}</p>;
+  if (p === "loading" || p === "missing") return <p className="card p-6 text-muted" role="status">{t(p === "loading" ? "mp.loading" : "pp.private")}</p>;
+  if (p === "error") return (
+    <div className="card space-y-3 p-6">
+      <p className="text-error" role="alert">{t("pp.error")}</p>
+      <button type="button" className="rounded-lg border border-primary px-3 py-1.5 text-sm font-semibold text-primary hover:bg-primary/10"
+        onClick={() => { setP("loading"); setAttempt((previous) => previous + 1); }}>{t("cb.retry")}</button>
+    </div>
+  );
   const s = p.stats;
   return (
     <div className="space-y-6">
-      <header className="card-glow flex items-center gap-4 p-5">
+      <header className="card-glow flex flex-wrap items-center gap-4 p-5">
         <span className="grid h-14 w-14 place-items-center rounded-full bg-gradient-to-br from-cyan to-primary text-lg font-bold uppercase text-bg" aria-hidden="true">{p.username.slice(0, 2)}</span>
-        <div>
+        <div className="min-w-0 flex-auto [overflow-wrap:anywhere]">
           <h1 className="text-2xl font-bold">{p.faceit_nickname || p.username}</h1>
           <p className="text-sm text-muted">
             {t("pp.joined", { d: new Date(p.joined).toLocaleDateString() })}

@@ -1,0 +1,103 @@
+# DemoLens — prodgacha ish rejasi
+
+2026-12-16 · Asos `c14b021` · [TZ](PROJECT_REQUIREMENTS.md) §§12–16 · [Funksiyalar ro‘yxati](STATUS_AND_NEXT.md)
+
+**Qaror — ishlab chiqishni davom ettirish, ommaviy relizni kutish.** Upload → parser → statistika → replay zanjiri bor. [ROADMAP](ROADMAP.md) tarixiy qaydlarida ayrim tayyor funksiyalar ham navbatda turibdi. Foizlar reliz mezoni sifatida ishlatilmaydi. Quyidagi jadval ustuvor ishlarni ko‘rsatadi. Har bir relizda TZ va funksiyalar ro‘yxati bo‘yicha qamrovni qayta tekshiramiz.
+
+## 2026-12-16 · main bilan integratsiya
+
+- 1dde592 gacha bo‘lgan mobil pleyer, galereya, highlight filtri va raqib rakursi Studio, HUD va ko‘p matchli montaj bilan birlashtirildi. Asl 4:3 va 16:9 gacha cho‘zilgan 4:3 alohida. Hype 9:16 qoladi.
+- Lokal PostgreSQL 18 + Redis va SQLite sinovlarida 358 tadan test, mos ravishda 1 va 2 tasi o‘tkazib yuborildi. Parser 22, render 35, SDK 4+4, mobil 22 va typecheck, ishga tushirish va tiklash 12, web 20 test va 28 sahifali build o‘tdi. Playwright 390 px da cho‘zilgan format va raqib rakursi tanlandi. CI PostgreSQL 16 va Redis’ni bevosita runnerda ishga tushiradi. CI natijasini PR tekshiruvlaridan tekshiring.
+- Reliz oldidan yozishni to‘xtating, zaxira oling va eski agentlarni o‘chiring. 0016 faqat Studio’dan oldingi victim_pov maydoni bor 4:3 yozuvlarni cho‘zilgan deb belgilaydi. template va victim_pov yo‘q eski 4:3 yozuvlarda fayl DAR qiymatini FFprobe bilan, navbatdagilarni agent tarixi bilan tekshiring. Audit tugamaguncha bunday bazada eksportni yoqmang.
+- Ortga qaytishda navbatni to‘xtating va yangi yozuvlarni saqlab oling. Oldingi API, agent va bazani bitta tekshirilgan zaxiradan tiklang. Windows CS2, HLAE, GPU, telefon aylanishi va galereya ruxsatlari, staging va jonli provayderlar alohida tekshiriladi.
+
+## Hozirgi dalillar
+
+- Lokal Compose portlari faqat 127.0.0.1 ga bog‘landi. Ishlayotgan serverlar o‘zgartirilmadi.
+- CI konfiguratsiyasiga mobil typecheck va testlar, ikkala SDK hamda render-agent testlari qo‘shildi. Render-agent disk testi 19 va 20 GB chegaralarini simulyatsiya qiladi.
+- Lokal tekshiruvlar — Django 326 (SQLite va PostgreSQL 15 + Redis 7 da alohida, Celery eager), mobil 6 va typecheck, parser 22, render-agent 20, Python va JS SDK 4 tadan. Web typecheck va Next production build o‘tdi. Django migration o‘zgarishi yo‘q.
+- Django deploy tekshiruvida W005 va W021 ochiq. Subdomenlar HTTPS va preload bo‘yicha qarorni domen egasi bilan tekshirish kerak.
+- GitHub Actions (PostgreSQL 16), real Celery worker, staging, Windows GPU, telefon va pullik provayder natijalarini alohida qayd qilish kerak.
+
+## 1. Birinchi sprint — ma’lumot va ishonchlilik
+
+Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishlarini P0-2 dan keyin oladi.
+
+| ID va TZ | Kod va vazifa | Qabul sinovi |
+|---|---|---|
+| P0-1 · §§5,10 | apps/mobile/src/logic.ts, screens/Login.tsx va API klientida release uchun HTTPS, dev uchun aniq lokal istisno. Web buildda API manzilini tekshirish. | Release HTTP orqali login yoki saqlangan tokenni yubormaydi. HTTPS login ishlaydi. Web localhost bilan prodga chiqmaydi. |
+| P0-2 · §5.2 | matches/tasks.py da PARSING holatini qayta olish muddatini belgilash. Vaqtinchalik xatolarga chegaralangan retry va backoff, eski worker natijasini rad etish. | PostgreSQL va Redis bilan worker uzilishi, ikki marta yetkazish va eskirgan urinishni sinash. Bitta natija va xabar, doimiy xatoda aniq FAILED. |
+| P0-3 · §§9–10 | matches/tasks.py lokal file.path ga bog‘langan. Obyekt omboridan vaqtincha yuklash, hash tekshirish, tozalash. accounts/privacy.py uchun saqlanadigan o‘chirish navbati. | MinIO bilan upload, parse, yopiq video Range, retention va delete. Ombor uzilib qaytsa o‘chirish takrorlanadi, umumiy demo saqlanadi. |
+| P0-4 · §§1,5 | Web dashboard/page.tsx va lib/data.ts da API xatosi, bo‘sh ro‘yxat, is_me yo‘qligi va durangni ajratish. Mobil upload.tsx da barcha yakuniy holatlar va timeout. | 500 xatosida qayta urinish chiqadi. Boshqa o‘yinchi statistikasi foydalanuvchiga yozilmaydi. Durang, unavailable va needs_attention alohida ko‘rinadi. |
+
+## 2. Staging va yopiq beta
+
+1. **Platforma · §§9–12.** Hosting va domenni tanlash. API, web, Celery worker va scheduler uchun versiyalangan build, xususiy PostgreSQL/Redis, S3, HTTPS, sirlarni boshqarish, DJANGO_DEBUG=0. CD orqali stagingga chiqarish. Readiness, migratsiya va oldingi versiyaga qaytishni tekshirish.
+2. **Operatsiyalar · §11.** Navbat yoshi, parse xatolari, 5xx, disk va backup uchun monitoring. Sinov alertini navbatchiga yetkazish. DB va fayllarni yangi muhitga tiklash, vaqt va yo‘qotishlarni o‘lchash, RTO/RPO ni kelishish. Incident va rollback yo‘riqnomasini sinash.
+3. **Sifat · §§5,8,13.** Ruxsatli real demolar bilan parser regressiyasi, K/D/A tafovutlari, team flash va highlight precision/recall. Web E2E, maxfiylik, accessibility, iOS/Android qurilmalarida login → upload → replay → video. Windowsda o‘rnatish, avto-start va yangilanishda navbat saqlanishi.
+4. **Beta.** Huquqiy tekshiruv va ma’lumot saqlash qoidalaridan keyin 20–50 o‘yinchi bilan yopiq sinov. Xatolar, xarajat va kechikishlarni yozish. KPI chegaralarini o‘lchovdan chiqarish.
+
+## 3. To‘liq mahsulot qamrovi
+
+| TZ §14 | Hozir bor | Qolgan ish va yakuniy dalil |
+|---|---|---|
+| 0–2 | Auth, manual import, agent, integrity, bildirishnomalar | Steam/Premier va FACEIT Downloads ruxsatlari, avtomatik aniqlash, OS mosligi, imzolangan installer va update. Real import, email, Telegram va Push sinovlari. |
+| 3–4 | Dashboard, jamoa, 2D replay, 3D prototip | Jamoa taqqoslash, feed va bloklash, §6.6 bo‘yicha 8 til (hozir uz va en), ingliz tilini standart qilish, real vaqt yangilanishlari, radar huquqlari, 3D geometriya, GPU navbati, eksport formatlari va shablonlar. Haqiqiy MP4 sifati va narxi o‘lchanadi. |
+| 5 | Qoidalar va Anthropic gateway | Real API, provayder tanlash, streaming, raund tahlili va mashq progressi. Dalilga moslik, maxfiylik va budjet regressiyalari o‘tadi. |
+| 6 | Expo, turnir, OAuth, SDK va webhooklar | Mobil push, social login, heatmap, qolgan sozlamalar, jamoaviy turnirlar, OAuth boshqaruvi va support fayllari. Store buildlari va SDK paketlari toza muhitda sinaladi. |
+| 7 | Free/Pro kvotalar, promo, eksport | Provayder, narx, Team, trial, kreditlar, reklama va mintaqalar. Sandboxda checkout, qayta kelgan webhook, refund, bekor qilish va hisob-faktura tekshiriladi. |
+
+## 4. Reliz qarori
+
+- Egasi bilan §16 dagi hosting va GPU budjeti, saqlash muddati, provayderlar, tariflar, litsenziya va tashqi akkauntlarni kelishish. Ruxsati olinmagan integratsiyalar yopiq qoladi.
+- Har PR uchun [agent tartibi](../AGENTS.md), test loglari, mustaqil review, monitoring, staging dalili va qaytarish rejasi. Ma’lumot o‘zgargan bo‘lsa forward-fix yoki tekshirilgan restore.
+- §13.2 bo‘yicha kritik testlar, xavfsizlik auditi va pentest, yuklama, restore, alert, incident rejasi va rollback tasdiqlanadi. Blocker/critical nuqsonlar nol bo‘lishi kerak.
+- Versiya va release notes bilan canary. KPI buzilsa tarqatishni to‘xtatish va tekshirilgan versiyaga qaytish. To‘liq qamrov bo‘yicha ochiq ishlar yopilgach full platform relizini alohida tasdiqlash.
+
+## 2026-12-16 — birinchi sprint natijalari
+
+- P0-1 va P0-4 kodga kirdi. Release HTTPS, web same-origin, login va saqlangan token, yuklash holatlari, haqiqiy o‘yinchi, durang va xatodan qaytish tekshirildi. Expo web sinovida test serveri ishlatildi.
+- P0-2 da DB orqali urinish boshqaruvi, 16 daqiqali lease, 30 va 120 soniyadan so‘ng qayta urinish, 30 soniyalik Beat tiklashi bor. Real PostgreSQL 15 + Redis 7 + Celery bilan worker uzilishi tekshirildi. Test parser natijasi sun’iy, lease muddati testda tezlashtirildi.
+- P0-3 da private S3, lokal vaqtinchalik parser fayli, SHA-256, imzolangan klip havolalari va DB’da o‘chirish navbati bor. Izolyatsiyalangan MinIO sinovida upload, test parser, 206 Range, imzosiz 403 va o‘chirish o‘tdi. R2/B2, real retention va avariyadan keyingi to‘liq restore ochiq.
+- [Uy PC profili](HOME_PC.md) bilan API, web, PostgreSQL 16, Redis 7, worker va Beat ishga tushdi. Lokal HTTP smoke testi o‘tdi. Bu ommaviy hosting sinovi o‘rnini bosmaydi.
+- Web va mobil Super montaj bir matchdan 6 ta eng yaxshi raundni taklif qiladi, qo‘lda 12 tagacha tanlanadi. Web’da 2D ko‘rib chiqish uchun positions kerak. Hype 9:16, Puls, Kino, Klassik, HUD, original ritm, kamera silkinishi va stop-kadr bor. FFmpeg sinovi sun’iy kadrlar va CPU bilan bajarildi. Bir xil parallel so‘rov, kredit qaytarish, eski agentlar va shaxsiy klip ruxsatlari tekshirildi.
+- Sinovlar ketma-ket turli commitlarda bajarildi. PostgreSQL 16 + Redis 7 bilan 344 testdan 343 tasi o‘tdi, 1 ta MinIO testi alohida o‘tdi. Render agent 29, web 8, mobil 14. Yakuniy holat uchun GitHub Actions natijasini ham tekshiring.
+
+### Navbat
+
+1. Windowsda real o‘yin yozuvi bilan HLAE/NVENC, 60/120 FPS, kadr markazi, HUD va audio vaqtini tekshirish. Haqiqiy telefonda video va upload. Disk, CPU va GPU xarajatlarini o‘lchash.
+2. Bir nechta matchdan montajni Windows GPU’da sinash. Litsenziyasi ruxsat etilgan audio va maxsus shablonlar. Avtomatik tanlov bitta match ichida, bir nechta match uchun qo‘lda tanlash ishlaydi.
+3. §11 bo‘yicha izolyatsiyalangan backup/restore mashqi, alertlar va rollback. §13 bo‘yicha E2E, accessibility va yuklama sinovlari. Keyin yuqoridagi staging, beta va to‘liq qamrov ro‘yxati. Har bir vazifa faqat o‘z dalillari bilan yopiladi.
+
+### 2026-12-16 · Web va Windows lokal profil · §§6, 12–13
+
+- [CSDEMO](https://csdemo.uz/) va [NOSCOPE](https://noscope.gg/) ochiq sahifalaridagi natijani oldindan ko‘rsatish va namunaga tez kirish g‘oyalari asosida o‘z grafikamiz va anonim demo ishlatildi. Bosh sahifadan tahlil yoki montaj namunasiga o‘tiladi. 16 raundning har birida vaqtni surish, 4× ijro, kill va HS voqealari, raund oxirida hisob yangilanishi bor. Bu voqealar vaqt chizig‘i, videoyozuv emas.
+- Dashboard’da kirish, bo‘sh tarix va o‘yinchi aniqlanmagan holatlar ajratildi. Qidiruv aniq foydalanuvchi nomi bilan ishlaydi. Mobil menyuda do‘stlar, jamoa, murabbiy va turnirlar bor. Chrome’da 320–1440 px oralig‘idagi ekranlarda UZ/EN, raund tanlash, ijro, Escape bilan fokus qaytishi, “+” belgili profil manzili, mobil studiya va TikTok/Reels → Hype 9:16 sinandi.
+- [Uy PC](HOME_PC.md) uchun Python 3.12, SQLite, lokal fayllar, sinxron Celery va Next dev. macOS’da avvaldan o‘rnatilgan venv bilan migratsiya, API va web ishga tushishi, ikkala ready manzili, to‘xtatish va qayta ishga tushirish tekshirildi. Review’da topilgan ikki muammo tuzatildi. Yuklash bevosita Django’ga boradi (CORS, 11 MiB sun’iy fayl, 31 s sun’iy parser kechikishi, 201 va mos SHA-256). Lokal kalit saqlanadi, ikki alohida Python jarayonida TOTP shifrlash va ochish o‘tdi. To‘liq 2FA login hali sinalmagan.
+- Lokal natija — npm ci, TypeScript, web 14/14, Next production build (28/28 statik sahifa), launcher 5/5. Mustaqil review tuzatishlardan keyin lokal sinov uchun ma’qulladi. Django check va migratsiya tekshiruvi o‘tdi. SQLite’da 342 test o‘tdi, 2 tasi o‘tkazib yuborildi. Test to‘plamida AI sozlamasi odatiy holatda, haqiqiy provayder kalitlari yo‘q. Uy profilida AI o‘chiq, AI yoqilishini kutadigan testlar bu rejimda o‘tmaydi.
+- CI uchun PostgreSQL va Redis konteynerlari kerak. Shu pushda CI o‘tkazib yuboriladi. Staging, tashqi provayderlar, Windows’da noldan o‘rnatish, real demo, HLAE/NVENC, yuklama va §13.2 release mezonlari tasdiqlanmagan. Email akkauntida namuna ishlaydi, haqiqiy avtomontaj uchun matchdagi o‘yinchi akkauntga bog‘langan bo‘lishi kerak.
+- Video kartalari va 4:3 bo‘yicha integratsiya natijalari yuqorida.
+
+### 2026-12-16 · 4:3 va bir nechta matchdan Super montaj · §§5.7, 10, 12–13
+
+- origin/main dagi 6ea3a8f, 48a6fe6 va 5747f0d birlashtirildi. Web, mobil, API va render agentda 4:3 qo‘shildi. Hype 9:16 qoladi. Mobil video kartalari, yangi belgi, format bo‘yicha nusxalar va yopiq posterlar saqlandi. Eski videolar va masofaviy omborda poster bo‘lmasligi mumkin.
+- [Sinov tartibi](HOME_PC.md). Web va mobil 2–12 ta egasiga tegishli match, jami 12 tagacha raund, bitta bog‘langan o‘yinchi bilan ishlaydi. Bitta montaj narxi avvalgi tarif bo‘yicha. Birinchi match eksport egasi. API davomiylik va narxni qayta hisoblaydi, imzolangan tasdiq 15 daqiqa amal qiladi. Agent manbalarni tekshiradi va har birini o‘z vaqt shkalasi va HUD’i bilan yozadi. Natija bitta MP4. Saqlash muddati hisoblanganda navbatdagi barcha manbalar himoyalanadi.
+- Lokal macOS — PostgreSQL 18 va Redis bilan 350/351, SQLite bilan 349/351 test o‘tdi. Qolgan testlar o‘tkazib yuborilgan. Redis unix manzilini Celery transporti tanimadi, alohida loopback portda to‘liq qayta sinov o‘tdi. Django check, migratsiya tekshiruvi, render-agent 32/32, web 17/17, mobile 19/19, ikkala TypeScript tekshiruvi va Next build o‘tdi. Mustaqil review’dan so‘ng mobil nusxalar, noma’lum natija, narx va vaqt, poster yaratish va o‘chirish poygasi tuzatildi. Qayta review ma’qulladi.
+- Brauzer → lokal API → render agent → Chrome sinovi. Ikki sun’iy demo, ikkala matchdan R1, 4:3, 1080p, 60 FPS. Tasdiqdan oldin 16,25 s. Agent haqiqiy HTTP orqali ikkala manbani oldi va birlashtirdi. O‘yin tasviri o‘rniga sun’iy kadr va audio, NVENC o‘rniga libx264 ishlatildi. FFprobe H.264 1440×1080 16,267 s va AAC 16,266 s ko‘rsatdi. Chrome yangilangan imzoli URL orqali videoni ochdi. Haqiqiy HLAE, Windows GPU va jismoniy telefon tekshirilmagan.
+- Rollout — avval 0015_clip_sources migratsiyasi va barcha API nusxalari, keyin agent va mijozlar. Eski agentlar yangi topshiriqlarni olmaydi. Rollback oldidan yangi buyurtmalarni to‘xtatish va navbatni tugatish yoki kreditni qaytarish kerak. Manbalar saqlangan ustunni o‘chirmang. 300 MiB limit, bir nechta o‘yin seansi narxi va har match boshidan boshlanadigan ritmni real muhitda baholang.
+- Docker ishlatilmadi. Shu push uchun konteynerli CI o‘tkazib yuborildi. Staging va live-provider sinovlari bajarilmadi. npm audit web’da 2 ta, mobil ilovada 7 ta ogohlantirish qaytardi. Keyingi ish — bog‘liqliklar, backup/restore, yuklama, monitoring va §13.2.
+
+### 2026-12-16 · Web bog‘liqliklari va mahalliy yuklama
+
+- Next uchun PostCSS 8.5.34 belgilandi. Tailwind ham shu versiyada. Toza npm ci, npm ls postcss, web typecheck, 17/17 test, production build va mustaqil review o‘tdi. npm audit web uchun 0 ta ogohlantirish qaytardi.
+- Production build lokal Chrome’da 1280 px va 360 px ekranlarda tekshirildi. Lokal Next serveriga 8 parallel oqim bilan /, /dashboard va /matches/sample bo‘yicha jami 240 ta HTML so‘rovi berildi. Isitilgan serverda 240/240 HTTP 200, median 17,2 ms, p95 34,3 ms, p99 83,9 ms. API, aktiv sessiya, tarmoq, parser va GPU yuklamasi bundan tashqarida. Reliz chegaralari hali belgilanmagan.
+- Mobil npm audit 7 ta moderate ogohlantirish ko‘rsatdi. Expo fingerprint uchun minimatch 10.x va react-native-svg → css-select uchun css-what 6.x diapazonida mos tuzatish topilmadi. Major versiyalarni majburan almashtirishdan oldin Metro, SVG va haqiqiy qurilma sinovlari kerak.
+- Staging, live va konteynerli CI ishga tushirilmadi. Rollback uchun avvalgi tekshirilgan web build va unga mos dependency lock saqlanadi.
+
+### 2026-12-16 · PostgreSQL va media fayllarini tiklash mashqi · §11.2
+
+- macOS/Linux’da PostgreSQL 18 server va klient dasturlari, API virtual muhiti kerak. Repo ildizida `services/core-api/.venv/bin/python scripts/restore_drill.py --pg-bin /Library/PostgreSQL/18/bin` buyrug‘ini ishlating. Linux’da katalogni o‘zgartiring. Skript yangi vaqtinchalik klaster va faqat mahalliy Unix socket ishlatadi. Mavjud bazaga ulanmaydi. Lokal profil va mashqda .env o‘qilmaydi.
+- Migratsiyalardan so‘ng sun’iy foydalanuvchi, demo, match va klip yaratildi. pg_dump arxivi va media fayllari SHA-256 orqali tekshirildi. Xuddi shu klasterda yangi bazaga pg_restore qilindi. Django orqali bog‘lanishlar, saqlangan baytlar, imzolangan 206 Range va ruxsatsiz 404 tasdiqlandi. Ikki lokal sinovda zaxira olish 0,06–0,07 s, tiklash 0,17–0,20 s bo‘ldi. Kichik sun’iy namuna production RPO yoki RTO uchun asos bo‘la olmaydi.
+- Xatoda faqat vaqtinchalik klaster to‘xtatiladi. To‘xtatish muvaffaqiyatsiz bo‘lsa, ko‘rsatilgan katalogni saqlang va jarayonni tekshiring. Ushbu skript live bazani zaxiralash uchun mo‘ljallanmagan. WAL/PITR, tashqi shifrlangan zaxira, S3 versiyalari, boshqa hostga tiklash, failover, monitoring, navbatchi javobi va staging sinovlari ochiq. CI va tashqi xizmatlar ishlatilmadi.
+- Ishchi branchga 5747f0d gacha bo‘lgan main olindi. Keyin main’da f57c07c (4:3 tasvirni 16:9 gacha kengaytirish) va 447a6ac (qo‘shimcha POV va qayta yozish) paydo bo‘ldi. Keyingi alohida integratsiyada haqiqiy 4:3 eksportni saqlash, kengaytirishni alohida variant sifatida baholash, eski agent bilan moslik va to‘lovni qayta tekshirish kerak.
+- Mustaqil review’da topilgan bo‘sh xato matni tuzatildi. SIGTERM bilan to‘xtatilganda jarayon 1 kodi va “interrupted” xabari bilan yakunlandi, vaqtinchalik katalog olib tashlandi. Native va restore testlari 12/12, .env o‘qilmasdan Django SQLite 349/351, ikkita test o‘tkazib yuborildi. Django check va makemigrations --check --dry-run o‘tdi.

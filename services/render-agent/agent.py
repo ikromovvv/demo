@@ -13,6 +13,8 @@ Run:  python agent.py          (loops; Ctrl+C to stop)
 from __future__ import annotations
 
 import argparse
+import hashlib
+import http.client
 import json
 import os
 import re
@@ -24,12 +26,14 @@ import traceback
 import urllib.error
 import urllib.request
 import uuid
+from importlib.util import find_spec
 from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import autostart
 import secure_store
 import worker
-from record_clip import CS2_EXE, HLAE_DIR, WORK_ROOT, RenderError, find_ffmpeg, render_clip
+from record_clip import CS2_EXE, HLAE_DIR, WORK_ROOT, RenderError, find_ffmpeg, join_clips, render_clip
 
 FROZEN = bool(getattr(sys, "frozen", False))  # built with PyInstaller (packaging/build.ps1)
 HERE = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
@@ -160,20 +164,39 @@ class Api:
             return json.load(r)
 
     def claim(self) -> dict | None:
-        return self.post_json("/render/claim", {"agent": self.agent})["job"]
+        return self.post_json("/render/claim", {"agent": self.agent, "studio_v1": find_spec("PIL") is not None,
+                                               "multi_match_v1": True, "format_4_3": True,
+                                               "stretched_v1": True, "victim_pov_v1": True})["job"]
 
-    def download_demo(self, job: dict) -> Path:
+    def download_demo(self, job: dict, *, source_index: int | None = None) -> Path:
+        sha, size = job["demo_sha256"], job["demo_size"]
+        if not re.fullmatch(r"[a-f0-9]{64}", sha):
+            raise RenderError("invalid demo SHA-256")
         DEMO_CACHE.mkdir(parents=True, exist_ok=True)
-        dest = DEMO_CACHE / f"{job['demo_sha256']}.dem"
-        if dest.exists() and dest.stat().st_size == job["demo_size"]:
+        dest = DEMO_CACHE / f"{sha}.dem"
+        if dest.is_file() and dest.stat().st_size == size:
+            with dest.open("rb") as cached:
+                if hashlib.file_digest(cached, "sha256").hexdigest() == sha:
+                    return dest
+        log(f"downloading demo {sha[:10]} ({size / 1e6:.0f} MB)")
+        path = f"/render/jobs/{job['id']}/demo"
+        if source_index is not None:
+            path += f"?source={source_index}"
+        digest = hashlib.sha256()
+        tmp = None
+        try:
+            with self._open(path, timeout=600) as response, NamedTemporaryFile(dir=DEMO_CACHE, suffix=".part", delete=False) as f:
+                tmp = Path(f.name)
+                while chunk := response.read(1 << 20):
+                    digest.update(chunk)
+                    f.write(chunk)
+                if f.tell() != size or digest.hexdigest() != sha:
+                    raise RenderError(f"demo {sha[:10]} did not match the expected size and SHA-256")
+            tmp.replace(dest)
             return dest
-        log(f"downloading demo {job['demo_sha256'][:10]} ({job['demo_size'] / 1e6:.0f} MB)")
-        tmp = dest.with_suffix(".part")
-        with self._open(f"/render/jobs/{job['id']}/demo", timeout=600) as r, open(tmp, "wb") as f:
-            while chunk := r.read(1 << 20):
-                f.write(chunk)
-        tmp.replace(dest)
-        return dest
+        finally:
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
 
     def complete(self, job_id: int, mp4: Path, duration: float) -> None:
         boundary = uuid.uuid4().hex
@@ -275,23 +298,50 @@ def keep_alive(api: Api, job_id: int) -> threading.Event:
     return done
 
 
+def source_segments(source: dict) -> list[list[int]]:
+    return source.get("segments") or [[source["start_tick"], source["end_tick"]]]
+
+
 def run_job(api: Api, job: dict) -> None:
-    log(f"job {job['id']}: {job['player_name']} {len(job.get('segments') or [1])} segment(s)")
     t0 = time.time()
-    tick_s = sum(max(0, e - s) for s, e in (job.get("segments") or [[job["start_tick"], job["end_tick"]]])) / (job.get("tickrate") or 64)
     pinging = keep_alive(api, job["id"])
     try:
-        demo = api.download_demo(job)
-        out = OUT_DIR / f"clip-{job['id']}.mp4"
-        segments = job.get("segments") or [[job["start_tick"], job["end_tick"]]]
-        seconds = render_clip(demo, job["player_name"], segments, out, tickrate=job.get("tickrate") or 64,
-                              options=job.get("options"), kill_ticks=job.get("kill_ticks"), victim_views=job.get("victim_views"), log=log)
-        api.complete(job["id"], out, seconds)
+        multi_match = "sources" in job
+        sources = job["sources"] if multi_match else [job]
+        if not sources:
+            raise RenderError("montage has no sources")
+        tick_s = 0.0
+        options = job.get("options")
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix=f"clip-{job['id']}-", dir=OUT_DIR) as folder:
+            work = Path(folder)
+            clips = []
+            for index, source in enumerate(sources):
+                segments = source_segments(source)
+                rate = source.get("tickrate") or 64
+                tick_s += sum(max(0, end - start) for start, end in segments) / rate
+                log(f"job {job['id']}: source {index + 1}/{len(sources)}, {source['player_name']}, {len(segments)} segment(s)")
+                capture = {}
+                if multi_match:
+                    demo = api.download_demo({**source, "id": job["id"]}, source_index=index)
+                    capture["capture_root"] = work
+                else:
+                    demo = api.download_demo(job)
+                out = work / f"source-{index}.mp4"
+                seconds = render_clip(demo, source["player_name"], segments, out, tickrate=rate, options=options,
+                                      kill_ticks=source.get("kill_ticks"), hud_timeline=source.get("hud_timeline"),
+                                      victim_views=source.get("victim_views"), log=log,
+                                      **capture)
+                clips.append(out)
+            if len(clips) > 1:
+                log(f"job {job['id']}: joining {len(clips)} matches")
+                out = work / "montage.mp4"
+                seconds = join_clips(clips, out, options=options)
+            api.complete(job["id"], out, seconds)
         worker.record(STATS_FILE, job=job["id"], ok=True, wall_s=round(time.time() - t0, 1), video_s=round(seconds, 1), game_s=round(tick_s, 1),
                       options=job.get("options"))
-        out.unlink(missing_ok=True)
         log(f"job {job['id']}: uploaded")
-    except (RenderError, OSError, urllib.error.URLError, ValueError) as e:
+    except (RenderError, OSError, http.client.HTTPException, ValueError) as e:
         detail = str(e) if isinstance(e, RenderError) else "".join(traceback.format_exception_only(e)).strip()
         log(f"job {job['id']} failed: {detail}")
         worker.record(STATS_FILE, job=job["id"], ok=False, wall_s=round(time.time() - t0, 1), error=detail[:200])

@@ -2,6 +2,8 @@
 
 Holat sanasi: 2026-12-16. Talablar: [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md). Har bir funksiya bo'yicha batafsil (inglizcha) yozuv: [ROADMAP.md](ROADMAP.md).
 
+**Hisoblash usuli** — 46 ta belgilangan bandning 25 tasi yopiq, 21 tasi ochiq. Barcha bandlarning qiymati teng deb sanalganda 54% yopilgan. Bu ishlab chiqish vaqti yoki relizga tayyorlik foizi emas. Sinovlar va cheklovlar [ish rejasida](PRODUCTION_PLAN.md) alohida qayd etilgan.
+
 ## 1. Qilingan ishlar
 
 ### Asos (0–1-bosqich)
@@ -12,7 +14,7 @@ Holat sanasi: 2026-12-16. Talablar: [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMEN
 - [x] Parolni tiklash, ikki bosqichli kirish (2FA), faol seanslar, yangi qurilma haqida ogohlantirish, email tasdiqlash
 
 ### Sinxronlash va yaxlitlik (2-bosqich)
-- [x] Desktop agent: akkauntga ulash, FACEIT demolarini import qilish, CS2 + HLAE bilan klip yozish, o'rnatish paketi
+- [x] Desktop agent: akkauntga ulash, FACEIT demolarini import qilish, CS2 + HLAE bilan klip yozish, o'rnatish paketi. Web va mobil ilovada 4:3, 16:9 va 9:16 formatlari, HUD va [bir nechta matchdan Super montaj](HOME_PC.md).
 - [x] Lavhalarni aniqlash, tasdiqlash darajalari, FACEIT bilan solishtirish
 - [x] Xavf bahosi, belgilar, tekshiruv paneli va apellyatsiya, audit log
 - [x] Bildirishnomalar: saytda, email, Web Push, Telegram, haftalik xulosa
@@ -63,10 +65,11 @@ Holat sanasi: 2026-12-16. Talablar: [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMEN
 - [ ] Boshqa o'yinlar (PUBG, Mobile Legends: [MLBB_PLAN.md](MLBB_PLAN.md))
 
 ### Ishga tushirishdan oldin
-- [ ] Production server, HTTPS, `DEBUG=False`, kuchli `SECRET_KEY`
+- [ ] Production server, HTTPS, `DJANGO_DEBUG=0`, kuchli `DJANGO_SECRET_KEY`
 - [ ] Zaxira nusxa va tiklash sinovi, monitoring va ogohlantirishlar
 - [ ] Fayl ombori (R2 yoki B2)
-- [ ] Docker portlarini tashqi tarmoqdan yopish (hozir Postgres, Redis, MinIO barcha tarmoqlarga ochiq)
+- [x] Lokal Compose konfiguratsiyasida Postgres, Redis va MinIO portlari faqat 127.0.0.1 ga bog‘landi.
+- [ ] Production serverda faqat kerakli portlar ochiqligini tekshirish.
 - [ ] Huquqiy matnlarni yurist tekshiruvi, Valve/FACEIT shartlari
 - [ ] O'rnatgich uchun kod imzosi va yangilanish kanali
 - [ ] Yopiq beta (20–50 o'yinchi)
@@ -78,6 +81,7 @@ Holat sanasi: 2026-12-16. Talablar: [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMEN
 - Telegram bot, Web Push va haqiqiy email serveri
 - Mobil ilovaning yangi dizayni va yangi bo'limlari telefonda tasdiqlanmagan (faqat brauzerda sinov ma'lumoti bilan), Android'da sinalmagan
 - Telefonda video ko'rish va .dem yuklash haqiqiy qurilmada sinalmagan (brauzerda bu ikkisi ishlamaydi)
+- Haqiqiy Windows GPU’da 4:3, turli matchlardan bitta MP4, audio va HUD sinxronligi. Lokal brauzerda sun’iy video bilan tekshirildi.
 - Agentning Windows'ga kirishda avtomatik ishga tushishi, klip yozish paytida `Ctrl+C`
 - Parserdagi "sheriklarni ko'r qilish" soni yuqori ko'rinadi, etalon bilan solishtirilmagan
 

@@ -2,6 +2,12 @@ from django.conf import settings
 from django.db import models
 
 
+def demo_path(instance, filename):
+    from uuid import uuid4
+
+    return f"demos/{uuid4().hex}.dem"
+
+
 class Demo(models.Model):
     """One physical demo file, deduplicated by sha256. Users link to it via DemoUpload,
     so the same demo is parsed once even if all 10 players upload it."""
@@ -24,13 +30,17 @@ class Demo(models.Model):
         STEAM = "steam", "Steam"
 
     sha256 = models.CharField(max_length=64, unique=True)
-    file = models.FileField(upload_to="demos/%Y/%m/", null=True, blank=True)  # null once retention expires
+    file = models.FileField(upload_to=demo_path, null=True, blank=True)  # null once retention expires
     original_name = models.CharField(max_length=255)
     size_bytes = models.BigIntegerField()
     source = models.CharField(max_length=20, choices=Source.choices, default=Source.MANUAL_UPLOAD)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DOWNLOADED, db_index=True)
     error = models.TextField(blank=True)
     attempts = models.PositiveSmallIntegerField(default=0)
+    parse_attempts = models.PositiveSmallIntegerField(default=0)
+    parse_lease_until = models.DateTimeField(null=True, blank=True)
+    parse_retry_at = models.DateTimeField(null=True, blank=True)
+    parse_notification_pending = models.BooleanField(default=False, db_index=True)
     parser_version = models.CharField(max_length=32, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     processed_at = models.DateTimeField(null=True, blank=True)
@@ -194,6 +204,7 @@ class Clip(models.Model):
     requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="clips")
     kind = models.CharField(max_length=10, choices=Kind.choices)
     round_number = models.PositiveSmallIntegerField()  # 0 for montages
+    sources = models.JSONField(default=list, blank=True)  # ordered multi-match capture plans; empty for single demos
     rounds = models.JSONField(default=list)  # montage: the rounds it covers, ascending
     segments = models.JSONField(default=list)  # [[start_tick, end_tick], ...] the agent records in order
     steamid = models.CharField(max_length=20)

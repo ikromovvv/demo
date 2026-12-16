@@ -1,24 +1,37 @@
+import type { Clip } from "./api.ts";
+
 /* Pure helpers: no React Native imports, so they run under `node --test`. */
 
 export interface Team { name: string; players: string[]; score: number }
 export interface Row { steamid: string; name: string; kills: number; deaths: number; assists: number; damage: number; rounds: number; rating?: number | null }
 
-/** "http://192.168.1.5:8000" or ".../api/v1/" -> ".../api/v1". Returns null when it is not a usable address. */
-export function apiBase(input: string): string | null {
-  let s = input.trim().replace(/\/+$/, "");
-  if (!s) return null;
-  if (!/^[a-z]+:\/\//i.test(s)) s = `http://${s}`;
-  const m = /^(https?):\/\/([^/\s?#@]+)(\/[^\s?#]*)?$/i.exec(s);
-  if (!m) return null;
-  return `${m[1].toLowerCase()}://${m[2]}${m[3] && m[3] !== "/" ? m[3] : "/api/v1"}`;
+function localHost(host: string): boolean {
+  if (host === "localhost" || host === "[::1]") return true;
+  if (!/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)) return false;
+  const [a, b] = host.split(".").map(Number);
+  return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
 }
 
-/** True for plain http to something that is not on the local network: the password would cross the internet unencrypted. */
-export function insecureRemote(base: string): boolean {
-  const m = /^http:\/\/(\[[^\]]*\]|[^:/]+)/i.exec(base);
-  if (!m) return false;
-  const h = m[1].toLowerCase();
-  return !(h === "localhost" || h === "[::1]" || h.endsWith(".local") || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d/.test(h));
+type ServerAddress = { base: string; error?: never } | { base?: never; error: "badServer" | "httpsRequired" };
+
+export function serverAddress(input: string, development = typeof __DEV__ !== "undefined" && __DEV__): ServerAddress {
+  const value = input.trim();
+  const match = /^(?:(https?):\/\/)?(\[[\da-f:.]+\]|[a-z\d.-]+)(:\d+)?(\/[^\s?#\\]*)?$/i.exec(value);
+  if (!match) return { error: "badServer" };
+  const [, scheme, host, port = "", path = ""] = match;
+  if (!host.startsWith("[") && (host.length > 253 || host.split(".").some((label) => !/^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label)))) {
+    return { error: "badServer" };
+  }
+  try {
+    const local = localHost(host.toLowerCase());
+    const protocol = scheme?.toLowerCase() ?? (development && local ? "http" : "https");
+    const url = new URL(`${protocol}://${host}${port}${path}`);
+    if (url.port === "0" || (!host.startsWith("[") && url.hostname !== host.toLowerCase())) return { error: "badServer" };
+    if (url.protocol === "http:" && (!development || !local || !localHost(url.hostname))) return { error: "httpsRequired" };
+    return { base: `${url.origin}${url.pathname.replace(/\/+$/, "") || "/api/v1"}` };
+  } catch {
+    return { error: "badServer" };
+  }
 }
 
 /** Score from the player's side first; `won` is null for a draw or when we do not know which team is theirs. */
@@ -116,9 +129,28 @@ export function isNewClip(id: number, readyAt: string | null, seen: ReadonlySet<
   return !!readyAt && !seen.has(id) && now - Date.parse(readyAt) < NEW_HOURS * 3600_000;
 }
 
-export const duration = (seconds: number | null | undefined): string => (seconds ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}` : "");
+export function primaryMomentClips(clips: Clip[], steamid: string | undefined, rounds: ReadonlySet<number>): Map<number, Clip> {
+  const primary = new Map<number, Clip>();
+  for (const clip of clips) {
+    if (clip.kind !== "moment" || clip.options?.weapon || clip.steamid !== steamid || !rounds.has(clip.round_number)) continue;
+    const previous = primary.get(clip.round_number);
+    const ready = clip.status === "ready";
+    const previousReady = previous?.status === "ready";
+    if (!previous || (ready && !previousReady) || (ready === previousReady && clip.id > previous.id)) {
+      primary.set(clip.round_number, clip);
+    }
+  }
+  return primary;
+}
 
-export interface ClipOptions { quality: "720p" | "1080p" | "1440p"; fps: 60 | 120; format: "16:9" | "4:3" | "9:16"; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy"; victim_pov: boolean; weapon?: string }
+export function duration(seconds: number | null | undefined): string {
+  if (!seconds) return "";
+  const rounded = Math.round(seconds);
+  return `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, "0")}`;
+}
+
+export const CLIP_FORMATS = ["16:9", "4:3", "4:3-stretched", "9:16"] as const;
+export interface ClipOptions { quality: "720p" | "1080p" | "1440p"; fps: 60 | 120; format: typeof CLIP_FORMATS[number]; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy"; victim_pov: boolean; weapon?: string }
 export const CLIP_DEFAULTS: ClipOptions = { quality: "1080p", fps: 60, format: "16:9", hud: true, xray: false, slowmo: false, priority: "standard", victim_pov: false };
 export const EXTRA_COST = { quality: { "720p": 0, "1080p": 1, "1440p": 3 }, fps: { 60: 0, 120: 4 }, slowmo: 1, victim_pov: 2, priority: { fast: 3, standard: 0, economy: 0 } } as const;
 /** Credits for a clip; the server's table (core-api matches/pricing.py) is the one that charges. */

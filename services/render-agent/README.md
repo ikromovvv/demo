@@ -1,5 +1,7 @@
 # Render agent
 
+Upgrade the API and agent together. The agent advertises `format_4_3` for native 4:3, `stretched_v1` for 4:3 capture exported at 16:9, and `victim_pov_v1` for opponent replays. Multi-match edits also require `multi_match_v1` and Studio effects require `studio_v1`. Stop legacy agents before migrating. Verify the output display aspect ratio with FFprobe.
+
 Turns clip requests from the site ("Klip yaratish", "Raundni yozib olish") into real in-game POV videos.
 
 ```
@@ -29,10 +31,17 @@ AGENT_NAME=home-pc
 
 ## Run
 ```
+python -m pip install -r requirements.txt
 python agent.py          # poll forever
 python agent.py --once   # at most one job
 python record_clip.py --demo match.dem --player NAME --start-tick 13743 --end-tick 14667 --out clip.mp4
 ```
+
+The default `classic` template keeps the existing cuts and fades. `pulse` uses shorter windows around kills and adds a brief impact accent. `cinema` grades the gameplay and uses longer fades. `hype` uses fast cuts, a vivid grade, and center punch-ins on kills, with a full-bleed crop in 9:16. The optional `beat` mixes original synthesized percussion and kill accents under the game audio.
+
+The optional `shake` adds a brief camera jolt on confirmed kills. `freeze` holds the gameplay frame for about 160 ms at each kill while the soundtrack and clip timeline keep moving.
+
+The optional broadcast HUD replaces the game HUD with the two teams' scores, the elapsed round clock, and the selected player's name and K/D/A. The API supplies live snapshots from the recorded demo. The overlay works in portrait and landscape and follows the demo timeline during slow motion. The Windows package bundles Pillow for the HUD. Development runs from source need the requirements installed before the agent can claim jobs that use the studio features.
 
 
 ## Linking to your account (device authorization)
@@ -74,3 +83,9 @@ The package is **not code-signed**: Windows SmartScreen will warn. Publish the `
 ## Stopping in the middle of a job
 
 Ctrl+C (outside `--worker` mode) closes the game this agent started and returns the job to the queue; the try is not counted. While a job runs the agent pings the server every minute. If it is killed without a chance to say anything (window closed, power cut), the server takes the job back when the same agent asks for work again and the job has been silent for 3 minutes, or after 15 silent minutes for any agent.
+
+## Multi-match exports
+
+The updated worker advertises `multi_match_v1` and `format_4_3` at claim time, plus `studio_v1` when Pillow is available. A single-match job retains its previous shape. A multi-match job contains ordered `sources` and shared `id` and `options`. For each source the worker uses `GET /api/v1/render/jobs/{id}/demo?source={zero-based index}`, checks size and SHA-256, and captures that source with its own player name, tickrate, kill ticks and HUD timeline. FFmpeg joins the composed takes into one H.264/AAC MP4. Effects and beat start anew for each match. Temporary takes are discarded after success or failure. The usual demo cache policy applies.
+
+Update all API instances and agents before exposing the new client controls. An older API may interpret a multi-match request incorrectly and older workers do not understand multi-source jobs. Drain or refund pending jobs before rolling back. The default API upload limit remains 300 MiB. Budget disk space for the source demos, intermediate recordings and the final encode.

@@ -28,7 +28,7 @@ export function Highlights() {
     api.rate(h.id, next).catch(() => setMarks((m) => ({ ...m, [h.id]: before })));
   };
   return (
-    <Page get={() => Promise.all([api.highlights(), api.weaponKills(weapon)])} deps={[api, weapon]} every={() => 10000}>
+    <Page key={weapon} get={() => Promise.all([api.highlights(), api.weaponKills(weapon)])} deps={[api, weapon]} every={() => 10000}>
       {([{ results, counts }, guns], reload) => {
         const notable = results.filter((h) => !ROUTINE.includes(h.type));
         // one card per video (several highlights of a round share it): new ones first, then the most recently recorded
@@ -42,7 +42,8 @@ export function Highlights() {
           <>
             <Text style={s.h1}>{t("highlights")}</Text>
             {editing && (
-              <RecordDialog initial={editing.clip_options} title={`${editing.map} · ${t("round", { n: editing.round })}`} close={() => setEditing(null)} done={() => { setEditing(null); reload(); }}
+              <RecordDialog initial={editing.clip_options} verticalOnly={editing.clip_options?.template === "hype"}
+                title={`${editing.map} · ${t("round", { n: editing.round })}`} close={() => setEditing(null)} done={() => { setEditing(null); reload(); }}
                 submit={(options) => api.call<Clip>(`/matches/${editing.match_id}/clips`, { kind: "moment", steamid: editing.steamid, round_number: editing.round, options })} />
             )}
             {Object.keys(guns.weapons).length > 0 && (
@@ -56,7 +57,7 @@ export function Highlights() {
             {chosen === "video" && videos.map((group) => {
               const h = group[0];
               return (
-                <ClipCard key={h.clip_id} id={h.clip_id!} url={h.clip_url!} poster={h.poster_url} seconds={h.clip_seconds} readyAt={h.clip_ready_at}
+                <ClipCard key={h.clip_id} id={h.clip_id!} matchId={h.match_id} format={h.clip_options?.format} url={h.clip_url!} poster={h.poster_url} seconds={h.clip_seconds} readyAt={h.clip_ready_at}
                   title={`${h.map} · ${t("round", { n: h.round })}`} tag={group.map((x) => x.label).join(", ")} score={h.score} map={mapLabel(h.map)} date={day(h.at)}>
                   <Link title={t("again")} onPress={() => setEditing(h)} />
                   <Pressable accessibilityRole="button" onPress={() => openMatch(h.match_id)} style={{ alignSelf: "flex-start", borderWidth: 1, borderColor: c.line, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
@@ -72,7 +73,9 @@ export function Highlights() {
                   <View style={s.row}><Text style={[s.bold, { flex: 1 }]}>{h.label}</Text><Tag label={`R${h.round}`} color={c.muted} /></View>
                   <Text style={s.muted}>{mapLabel(h.map)} · {day(h.at)} · {t("kills", { n: h.kills })}</Text>
                   {h.clip_url && h.clip_id && (
-                    <ClipCard id={h.clip_id} url={h.clip_url} poster={h.poster_url} seconds={h.clip_seconds} readyAt={h.clip_ready_at} title={`${h.map} · ${t("round", { n: h.round })}`} tag="" />
+                    <ClipCard id={h.clip_id} matchId={h.match_id} format={h.clip_options?.format} url={h.clip_url} poster={h.poster_url} seconds={h.clip_seconds} readyAt={h.clip_ready_at} title={`${h.map} · ${t("round", { n: h.round })}`} tag="">
+                      <Link title={t("again")} onPress={() => setEditing(h)} />
+                    </ClipCard>
                   )}
                   <View style={[s.row, { marginTop: 4 }]}>
                     <Pressable accessibilityRole="button" onPress={() => openMatch(h.match_id)} style={{ borderWidth: 1, borderColor: c.line, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 }}>

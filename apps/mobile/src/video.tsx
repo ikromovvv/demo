@@ -5,47 +5,96 @@ import * as MediaLibrary from "expo-media-library/legacy";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { Download, Play } from "lucide-react-native";
-import { useEffect, useState, type ReactNode } from "react";
-import { Image, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Image, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { duration, isNewClip } from "./logic";
+import { createPlaybackSession, type Playback } from "./playback";
 import { markSeen, useSeen } from "./seen";
-import { c, F, s, Tag, useApp } from "./ui";
+import { Button, c, F, s, Tag, useApp } from "./ui";
 
-// The app stays upright; while a video plays the screen follows the way the phone is held.
 const native = Platform.OS !== "web";
-const upright = () => { if (native) ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {}); };
-upright();
+const { PORTRAIT_UP } = ScreenOrientation.OrientationLock;
+let orientation = Promise.resolve();
+let downloadNumber = 0;
 
-/** Full-screen playback with "save to gallery" and close under the picture. */
-function Player({ id, uri, close }: { id: number; uri: string; close: () => void }) {
+function turn(apply: () => Promise<void>, active: () => boolean = () => true) {
+  if (!native) return;
+  // Serialize native calls so closing the player restores portrait after a pending unlock.
+  orientation = orientation.then(async () => {
+    if (active()) await apply();
+  }).catch(() => {});
+}
+
+const portrait = () => ScreenOrientation.lockAsync(PORTRAIT_UP);
+turn(portrait);
+
+function aspect(format: unknown): number {
+  return format === "9:16" ? 9 / 16 : format === "4:3" ? 4 / 3 : 16 / 9;
+}
+
+type PlayerProps = {
+  uri: string; format: unknown; clipId?: number;
+  refresh: (signal: AbortSignal) => Promise<string>; retry: () => void; close: () => void;
+};
+type SaveStatus = "" | "saving" | "saved" | "noGallery" | "saveFailed";
+
+function Player({ uri, format, clipId, refresh, retry, close }: PlayerProps) {
   const { t } = useApp();
+  const { width, height } = useWindowDimensions();
   const player = useVideoPlayer(uri, (p) => { p.play(); });
   const { status, error } = useEvent(player, "statusChange", { status: player.status });
-  const [save, setSave] = useState<"" | "saving" | "saved" | "noGallery" | "saveFailed">("");
+  const [save, setSave] = useState<SaveStatus>("");
+  const saving = useRef<AbortController | null>(null);
+  const aspectRatio = aspect(format);
+  const playerWidth = Math.min(Math.max(width - 24, 1), Math.max(height - 100, 1) * aspectRatio);
 
   useEffect(() => {
-    if (native) ScreenOrientation.unlockAsync().catch(() => {});
-    return upright;
+    let active = true;
+    turn(() => ScreenOrientation.unlockAsync(), () => active);
+    return () => {
+      active = false;
+      turn(portrait);
+    };
   }, []);
 
+  useEffect(() => () => saving.current?.abort(), []);
+
   const toGallery = async () => {
-    setSave("saving");
+    if (saving.current) return;
+    const request = new AbortController();
+    saving.current = request;
+    const show = (next: SaveStatus) => { if (!request.signal.aborted) setSave(next); };
+    show("saving");
+    let file: File | undefined;
     try {
-      if (!(await MediaLibrary.requestPermissionsAsync(true)).granted) return setSave("noGallery");
-      const file = await File.downloadFileAsync(uri, new File(Paths.cache, `demolens-${id}.mp4`), { idempotent: true });
+      const permission = await MediaLibrary.requestPermissionsAsync(true);
+      if (request.signal.aborted) return;
+      if (!permission.granted) { show("noGallery"); return; }
+      const fresh = await refresh(request.signal);
+      if (request.signal.aborted) return;
+      if (!fresh) throw new Error("Video is no longer available");
+      file = new File(Paths.cache, `demolens-${clipId ?? "video"}-${Date.now()}-${++downloadNumber}.mp4`);
+      await File.downloadFileAsync(fresh, file);
       await MediaLibrary.saveToLibraryAsync(file.uri);
-      file.delete();
-      setSave("saved");
+      show("saved");
     } catch {
-      setSave("saveFailed");
+      show("saveFailed");
+    } finally {
+      try { if (file?.exists) file.delete(); } catch {}
+      saving.current = null;
     }
   };
 
   return (
     <View style={v.screen}>
-      <VideoView player={player} style={{ flex: 1 }} contentFit="contain" nativeControls />
-      {status === "loading" && <Text style={[s.muted, { textAlign: "center" }]}>{t("loadingVideo")}</Text>}
-      {status === "error" && <Text accessibilityRole="alert" style={[s.error, { textAlign: "center" }]}>{error?.message}</Text>}
+      <View style={v.picture}>
+        <VideoView player={player} style={{ width: playerWidth, aspectRatio }} contentFit="contain" nativeControls />
+        {status === "loading" && <Text style={[s.muted, { textAlign: "center" }]}>{t("loadingVideo")}</Text>}
+        {status === "error" && <>
+          {!!error?.message && <Text accessibilityRole="alert" style={[s.error, { textAlign: "center" }]}>{error.message}</Text>}
+          <Button title={t("retry")} onPress={retry} />
+        </>}
+      </View>
       <View style={v.bar}>
         {native && (
           <Pressable accessibilityRole="button" disabled={save === "saving"} onPress={toGallery} style={[v.button, { borderColor: c.primary }]}>
@@ -60,10 +109,57 @@ function Player({ id, uri, close }: { id: number; uri: string; close: () => void
   );
 }
 
-/** A large card for one video: picture with a play button and length, then title, tag, score, map and date. */
-export function ClipCard({ id, url, poster, seconds, readyAt, title, tag, score, map, date, children }: {
+function PlaybackModal({ url, format, matchId, clipId, close }: Playback & { close: () => void }) {
+  const { api, t } = useApp();
+  // A live list poll can change the ticket on the card while this player is open.
+  const [refresh] = useState(() => createPlaybackSession(api, { url, format, matchId, clipId }));
+  const [source, setSource] = useState<Awaited<ReturnType<typeof refresh>> | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => { setSource(null); setAttempt((number) => number + 1); };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    refresh(controller.signal).then((latest) => {
+      if (!controller.signal.aborted) setSource(latest);
+    }).catch(() => {
+      if (!controller.signal.aborted) setSource({ uri: "", format: undefined });
+    });
+    return () => controller.abort();
+  }, [attempt, refresh]);
+
+  const refreshForSave = async (signal: AbortSignal) => (await refresh(signal)).uri;
+
+  return (
+    <Modal visible animationType="fade" supportedOrientations={["portrait", "landscape"]} onRequestClose={close}>
+      {source?.uri ? <Player {...source} clipId={clipId} refresh={refreshForSave} retry={retry} close={close} />
+        : <View style={v.screen}>
+          <View style={v.picture}>
+            {source === null ? <Text style={s.muted}>{t("loadingVideo")}</Text> : <Button title={t("retry")} onPress={retry} />}
+          </View>
+          <View style={v.bar}>
+            <Pressable accessibilityRole="button" onPress={close} style={v.button}><Text style={s.bold}>{t("close")}</Text></Pressable>
+          </View>
+        </View>}
+    </Modal>
+  );
+}
+
+export function Watch(props: Playback) {
+  const { t } = useApp();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button title={t("watch")} onPress={() => setOpen(true)} icon={<Play size={16} color="#fff" />} />
+      {open && <PlaybackModal {...props} close={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** A video card with its poster, playback and match information. */
+export function ClipCard({ id, url, poster, seconds, readyAt, title, tag, score, map, date, matchId, format, children }: {
   id: number; url: string; poster: string | null; seconds: number | null; readyAt: string | null; title: string; tag: string;
-  score?: [number, number] | null; map?: string; date?: string; children?: ReactNode }) {
+  score?: [number, number] | null; map?: string; date?: string; matchId?: number; format?: unknown; children?: ReactNode;
+}) {
   const { api, t } = useApp();
   const seen = useSeen();
   const [open, setOpen] = useState(false);
@@ -90,17 +186,14 @@ export function ClipCard({ id, url, poster, seconds, readyAt, title, tag, score,
         )}
         {children}
       </View>
-      {open && (
-        <Modal visible animationType="fade" supportedOrientations={["portrait", "landscape"]} onRequestClose={() => setOpen(false)}>
-          <Player id={id} uri={full(url)} close={() => setOpen(false)} />
-        </Modal>
-      )}
+      {open && <PlaybackModal url={url} matchId={matchId} clipId={id} format={format} close={() => setOpen(false)} />}
     </View>
   );
 }
 
 const v = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#000", paddingTop: 8, paddingBottom: 14 },
+  picture: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8 },
   bar: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 12, paddingTop: 8 },
   button: { flexDirection: "row", gap: 8, alignItems: "center", borderWidth: 1, borderColor: c.line, borderRadius: 12, paddingHorizontal: 20, paddingVertical: 8 },
   play: { width: 58, height: 58, borderRadius: 29, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center", paddingLeft: 4 },

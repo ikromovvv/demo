@@ -9,6 +9,7 @@ import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Platform, Pressab
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { Api, ApiError, type Me } from "./src/api";
 import { translate, type Lang } from "./src/i18n";
+import { serverAddress } from "./src/logic";
 import { Nav, type Route } from "./src/nav";
 import { More, Pro, Settings, Support, TicketPage } from "./src/screens/Account";
 import { Alerts } from "./src/screens/Alerts";
@@ -76,7 +77,11 @@ export default function App() {
       const [token, base, l] = await Promise.all([load("token"), load("server"), load("lang")]);
       if (l === "uz" || l === "en") setLangState(l);
       if (base) setServer(base);
-      if (token && base) start(base, token);
+      if (token) {
+        const stored = base ? serverAddress(base) : null;
+        if (stored?.base) start(stored.base, token);
+        else await drop("token");
+      }
       setReady(true);
     })().catch(() => setReady(true));
   }, [start]);

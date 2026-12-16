@@ -5,6 +5,8 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import worker  # noqa: E402
@@ -26,14 +28,20 @@ class Preflight(unittest.TestCase):
         (self.tmp / "hlae" / "x64" / "AfxHookSource2.dll").write_text("x")
         (self.tmp / "cs2.exe").write_text("x")
 
-    def checks(self, **kw):
+    def checks(self, *, free_gb=20, **kw):
         args = dict(cs2_exe=self.tmp / "cs2.exe", hlae_dir=self.tmp / "hlae", work_dir=self.tmp / "work", ffmpeg="ffmpeg", run=fake_run())
         args.update(kw)
-        return {n: (ok, d) for n, ok, d in worker.preflight(**args)}
+        disk_usage = SimpleNamespace(free=free_gb * 1024 ** 3)
+        with patch.object(worker.shutil, "disk_usage", return_value=disk_usage):
+            return {n: (ok, d) for n, ok, d in worker.preflight(**args)}
 
     def test_a_ready_machine_passes_everything(self):
         c = self.checks(api_ready_url="http://x/ready", http_get=lambda u: 200)
         self.assertTrue(all(ok for ok, _ in c.values()), c)
+
+    def test_disk_space_below_the_minimum_fails(self):
+        c = self.checks(free_gb=19)
+        self.assertEqual(c["Free disk >= 20 GB"], (False, "19 GB free"))
 
     def test_each_missing_piece_is_reported_by_name(self):
         c = self.checks(run=fake_run(gpu=False), ffmpeg=None, cs2_exe=self.tmp / "nope.exe", hlae_dir=self.tmp / "none")

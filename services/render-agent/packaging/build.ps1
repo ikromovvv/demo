@@ -7,6 +7,7 @@ Set-Location $root
 $venv = Join-Path $PSScriptRoot ".build-venv"
 if (-not (Test-Path "$venv\Scripts\python.exe")) { python -m venv $venv }
 & "$venv\Scripts\python.exe" -m pip install --quiet --upgrade pip pyinstaller
+& "$venv\Scripts\python.exe" -m pip install --quiet -r requirements.txt
 $version = (& "$venv\Scripts\python.exe" agent.py --version).Trim()
 $work = Join-Path $PSScriptRoot "build"; $dist = Join-Path $PSScriptRoot "dist"
 Remove-Item -Recurse -Force $work, $dist -ErrorAction SilentlyContinue

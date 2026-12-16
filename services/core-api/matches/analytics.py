@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from config.media import clip_url
 from django.db.models import Q
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -128,7 +129,9 @@ def _score(teams, steamid) -> list[int] | None:
     a, b = teams[0], teams[1]
     if steamid in b.get("players", []):
         a, b = b, a
-    return [a.get("score", 0), b.get("score", 0)]
+    if steamid not in a.get("players", []) or not all(type(team.get("score")) is int for team in (a, b)):
+        return None
+    return [a["score"], b["score"]]
 
 
 class HighlightLibraryView(APIView):
@@ -149,13 +152,15 @@ class HighlightLibraryView(APIView):
         rows = list(qs)
         ready = {}
         for c in Clip.objects.filter(match_id__in={h.match_id for h in rows}, kind="moment", status="ready", requested_by=u).exclude(file=""):
+            if c.options.get("weapon"):
+                continue
             ready[(c.match_id, c.round_number, c.steamid)] = c  # later clips overwrite earlier ones: newest wins
         out = []
         for h in rows:
             c = ready.get((h.match_id, h.round_number, h.steamid))
             out.append({"id": h.id, "type": h.type, "label": h.label, "round": h.round_number, "kills": len(h.evidence_ticks),
                         "match_id": h.match_id, "map": h.match.map_name, "at": h.match.played_at or h.match.created_at,
-                        "feedback": h.feedback, "clip_url": f"/media/{c.file.name}" if c else None,
+                        "feedback": h.feedback, "clip_url": clip_url(c) if c else None,
                         "clip_seconds": c.duration_s if c else None, "clip_id": c.id if c else None,
                         "clip_ready_at": c.finished_at if c else None, "poster_url": poster_url(c) if c else None,
                         "score": _score(h.match.teams, u.steam_id), "steamid": h.steamid,
@@ -169,7 +174,7 @@ class HighlightLibraryView(APIView):
 def _video(c) -> dict | None:
     if not c:
         return None
-    return {"id": c.id, "status": c.status, "url": f"/media/{c.file.name}" if c.status == "ready" and c.file else None,
+    return {"id": c.id, "status": c.status, "url": clip_url(c) if c.status == "ready" else None,
             "seconds": c.duration_s, "ready_at": c.finished_at, "poster_url": poster_url(c) if c.status == "ready" and c.file else None,
             "options": c.options}
 
@@ -259,7 +264,7 @@ class PublicProfileView(APIView):
             clips = (Clip.objects.filter(requested_by=u, kind="moment", status="ready", steamid=u.steam_id).exclude(file="")
                      .select_related("match").order_by("-finished_at")[:12])
             out["highlights"] = [{"map": c.match.map_name, "round": c.round_number, "seconds": c.duration_s,
-                                  "clip_url": f"/media/{c.file.name}"} for c in clips]
+                                  "clip_url": clip_url(c)} for c in clips]
         return Response(out)
 
 
