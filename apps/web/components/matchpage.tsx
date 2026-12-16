@@ -8,6 +8,7 @@ import { bestMoments, fmtDuration, MOMENT_LABEL, type Moment } from "@/lib/momen
 import { AUTO_MONTAGE_ROUNDS, MAX_MONTAGE_ROUNDS, strongestRounds } from "@/lib/clipOptions";
 import type { MatchView } from "@/lib/types";
 import { ClipButton, MontageButton, RecordAllButton, useClips } from "./clips";
+import { Replay2D } from "./Replay2D";
 import { VerificationBadge } from "./match";
 
 /* ---------- abstract map backdrop (our own art, no Valve assets) ---------- */
@@ -129,7 +130,7 @@ export function ActionCards({ m, me }: { m: MatchView; me: string }) {
   return (
     <section aria-label={t("mp.tools")} className={`grid gap-3 ${(enabled || m.isSample) && myMoments.length ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
       {ACTIONS.map(({ icon: Icon, title, text, accent }) => title === "mp.a3t" && (enabled || m.isSample) && myMoments.length > 0 ? (
-        <MontageCard key={`${m.id}:${me}`} moments={myMoments} me={me} />
+        <MontageCard key={`${m.id}:${me}`} moments={myMoments} me={me} matchId={m.isSample ? undefined : m.id} />
       ) : title === "mp.a2t" && canRecord ? (
         <div key={title} className="flex flex-col gap-3 rounded-2xl border border-primary/50 bg-gradient-to-r from-deep/40 to-surface p-4">
           <div className="flex items-center gap-4">
@@ -168,7 +169,8 @@ export function ActionCards({ m, me }: { m: MatchView; me: string }) {
 }
 
 /** Pick which of my moments go into one video; the render agent records them back to back. */
-function MontageCard({ moments, me }: { moments: Moment[]; me: string }) {
+function MontageCard({ moments, me, matchId }: { moments: Moment[]; me: string; matchId?: string }) {
+  const [previewRound, setPreviewRound] = useState<number | null>(null);
   const t = useT();
   const { openDialog } = useClips();
   const ranked = useMemo(() => strongestRounds(moments), [moments]);
@@ -179,6 +181,7 @@ function MontageCard({ moments, me }: { moments: Moment[]; me: string }) {
   const toggle = (round: number) => setPicked((previous) => previous.includes(round)
     ? previous.filter((value) => value !== round)
     : previous.length < MAX_MONTAGE_ROUNDS ? [...previous, round] : previous);
+  const preview = byRound.find((moment) => moment.round === previewRound);
   const atLimit = selected.length >= MAX_MONTAGE_ROUNDS;
   const seconds = selected.reduce((sum, moment) => sum + moment.seconds + 5, 0);
   const rounds = selected.map((moment) => moment.round);
@@ -217,6 +220,23 @@ function MontageCard({ moments, me }: { moments: Moment[]; me: string }) {
           );
         })}
       </div>
+      {matchId && (
+        <div className="space-y-3 px-4 pb-4 sm:px-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 text-sm">
+              {t("studio.inspect")}
+              <select value={previewRound ?? ""} className="rounded-lg border border-line bg-surface px-3 py-2"
+                onChange={(event) => setPreviewRound(Number(event.target.value) || null)}>
+                <option value="">{t("studio.choose")}</option>
+                {byRound.map((moment) => <option value={moment.round} key={moment.round}>R{moment.round} · {MOMENT_LABEL[moment.primary] ?? moment.primary}</option>)}
+              </select>
+            </label>
+            {preview && <button type="button" className="px-2 py-1 text-sm text-cyan" onClick={() => setPreviewRound(null)}>{t("clip.close")}</button>}
+          </div>
+          {preview && <Replay2D key={preview.round} matchId={matchId} rounds={[preview.round]} me={me}
+            previewTick={Math.min(...preview.highlights.map((h) => h.evidence_ticks[0] ?? h.start_tick))} />}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface/70 px-4 py-3 sm:px-5">
         <div role="status">
           <p className="text-sm font-semibold">{t("mont.selected", { n: rounds.length, s: seconds })}</p>

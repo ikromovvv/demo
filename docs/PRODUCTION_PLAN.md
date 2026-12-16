@@ -46,3 +46,18 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 - Har PR uchun [agent tartibi](../AGENTS.md), test loglari, mustaqil review, monitoring, staging dalili va qaytarish rejasi. Ma’lumot o‘zgargan bo‘lsa forward-fix yoki tekshirilgan restore.
 - §13.2 bo‘yicha kritik testlar, xavfsizlik auditi va pentest, yuklama, restore, alert, incident rejasi va rollback tasdiqlanadi. Blocker/critical nuqsonlar nol bo‘lishi kerak.
 - Versiya va release notes bilan canary. KPI buzilsa tarqatishni to‘xtatish va tekshirilgan versiyaga qaytish. To‘liq qamrov bo‘yicha ochiq ishlar yopilgach full platform relizini alohida tasdiqlash.
+
+## 2026-12-16 — birinchi sprint natijalari
+
+- P0-1 va P0-4 kodga kirdi. Release HTTPS, web same-origin, login va saqlangan token, yuklash holatlari, haqiqiy o‘yinchi, durang va xatodan qaytish tekshirildi. Expo web sinovida test serveri ishlatildi.
+- P0-2 da DB orqali urinish boshqaruvi, 16 daqiqali lease, 30 va 120 soniyadan so‘ng qayta urinish, 30 soniyalik Beat tiklashi bor. Real PostgreSQL 15 + Redis 7 + Celery bilan worker uzilishi tekshirildi. Test parser natijasi sun’iy, lease muddati testda tezlashtirildi.
+- P0-3 da private S3, lokal vaqtinchalik parser fayli, SHA-256, imzolangan klip havolalari va DB’da o‘chirish navbati bor. Izolyatsiyalangan MinIO sinovida upload, test parser, 206 Range, imzosiz 403 va o‘chirish o‘tdi. R2/B2, real retention va avariyadan keyingi to‘liq restore ochiq.
+- [Uy PC profili](HOME_PC.md) bilan API, web, PostgreSQL 16, Redis 7, worker va Beat ishga tushdi. Lokal HTTP smoke testi o‘tdi. Bu ommaviy hosting sinovi o‘rnini bosmaydi.
+- Web va mobil Super montaj bir matchdan 6 ta eng yaxshi raundni taklif qiladi, qo‘lda 12 tagacha tanlanadi. Web’da 2D ko‘rib chiqish uchun positions kerak. Hype 9:16, Puls, Kino, Klassik, HUD, original ritm, kamera silkinishi va stop-kadr bor. FFmpeg sinovi sun’iy kadrlar va CPU bilan bajarildi. Bir xil parallel so‘rov, kredit qaytarish, eski agentlar va shaxsiy klip ruxsatlari tekshirildi.
+- Sinovlar ketma-ket turli commitlarda bajarildi. PostgreSQL 16 + Redis 7 bilan 344 testdan 343 tasi o‘tdi, 1 ta MinIO testi alohida o‘tdi. Render agent 29, web 8, mobil 14. Yakuniy holat uchun GitHub Actions natijasini ham tekshiring.
+
+### Navbat
+
+1. Windowsda real o‘yin yozuvi bilan HLAE/NVENC, 60/120 FPS, kadr markazi, HUD va audio vaqtini tekshirish. Haqiqiy telefonda video va upload. Disk, CPU va GPU xarajatlarini o‘lchash.
+2. Super montajni bir nechta match bo‘yicha kengaytirish. Har bir demo huquqini tekshirish, umumiy vaqt va narxni tasdiqlatish, litsenziyasi ruxsat etilgan audio va maxsus shablonlar. Hozircha avtomatik tanlov bitta match ichida.
+3. §11 bo‘yicha izolyatsiyalangan backup/restore mashqi, alertlar va rollback. §13 bo‘yicha E2E, accessibility va yuklama sinovlari. Keyin yuqoridagi staging, beta va to‘liq qamrov ro‘yxati. Har bir vazifa faqat o‘z dalillari bilan yopiladi.

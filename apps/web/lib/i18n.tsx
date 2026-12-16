@@ -131,6 +131,7 @@ const en = {
   "lang.label": "Language",
 
   // landing
+  "studio.inspect": "Preview in 2D", "studio.choose": "Select round",
   "studio.try": "Try the editor",
   "studio.preview": "Preview only. Upload your own demo to render a video.",
   "land.home": "Home",
@@ -592,6 +593,7 @@ const uz: Record<Key, string> = {
   "shell.skip": "Asosiy qismga oʻtish",
   "lang.label": "Til",
 
+  "studio.inspect": "2D ko‘rish", "studio.choose": "Raundni tanlang",
   "studio.try": "Montajni sinash",
   "studio.preview": "Bu namuna. Video yaratish uchun o‘z demo faylingizni yuklang.",
   "land.home": "Bosh sahifa",
