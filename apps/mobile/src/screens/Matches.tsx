@@ -1,3 +1,4 @@
+import { FaceitImports } from "../IntegrationsPanel";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { byDay } from "../logic";
@@ -17,7 +18,8 @@ export function Matches() {
             <Text style={s.h1}>{t("matches")}</Text>
             <UploadDemo done={reload} />
             <Pills value={source} onChange={setSource} items={[{ id: "all", label: `${t("all")} ${results.length}` }, { id: "faceit", label: "FACEIT" }, { id: "other", label: t("other") }]} />
-            {shown.length === 0 && <Text style={s.muted}>{t(results.length ? "noneHere" : "noMatches")}</Text>}
+            {source === "faceit" && <FaceitImports onRefresh={reload} />}
+            {source !== "faceit" && shown.length === 0 && <Text style={s.muted}>{t(results.length ? "noneHere" : "noMatches")}</Text>}
             {byDay(shown).map((g) => (
               <View key={g.day} style={p.list}>
                 <View style={[s.row, { backgroundColor: c.elevated, paddingHorizontal: 14, paddingVertical: 8, justifyContent: "flex-start" }]}>

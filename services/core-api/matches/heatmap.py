@@ -4,15 +4,23 @@ import hashlib
 import itertools
 import json
 import logging
+import os
+import subprocess
+from threading import BoundedSemaphore
 
 from django.core.cache import cache
 from django.db import connection
+from django.db.models import TextField
 from django.db.models.expressions import RawSQL
+from django.db.models.functions import Cast
 
 from .models import MatchPositions
 
 GRID = 48
 CACHE_SECONDS = 120
+GO_MIN_BYTES = 2 << 20
+GO_MAX_BYTES = 16 << 20
+GO_SLOT = BoundedSemaphore(1)
 logger = logging.getLogger(__name__)
 
 
@@ -68,12 +76,57 @@ def _cache_key(match_id, version, rosters, steamid, side):
     return f"heatmap:v1:{match_id}:{hashlib.sha256(selection).hexdigest()}"
 
 
+def _valid_output(decoded):
+    if not isinstance(decoded, dict) or set(decoded) != {"grid", "bounds", "samples"}:
+        return False
+    grid, bounds, samples = decoded["grid"], decoded["bounds"], decoded["samples"]
+    if not isinstance(bounds, list) or len(bounds) != 4 or any(type(v) is not int for v in bounds):
+        return False
+    if bounds[0] > bounds[2] or bounds[1] > bounds[3]:
+        return False
+    if not isinstance(grid, list) or len(grid) != GRID or type(samples) is not int:
+        return False
+    total = 0
+    for row in grid:
+        if not isinstance(row, list) or len(row) != GRID:
+            return False
+        if any(type(n) is not int or n < 0 for n in row):
+            return False
+        total += sum(row)
+    return total == samples
+
+
+def _go_heatmap(binary, raw, rosters, steamid, side):
+    body = raw.encode()
+    header = json.dumps({
+        "teams": {n: t for n, t, _ in rosters}, "steamid": steamid, "side": side,
+    }, separators=(",", ":")).encode() + b"\n"
+    if len(body) + len(header) > GO_MAX_BYTES or len(header) > 4096 or not GO_SLOT.acquire(blocking=False):
+        return None
+    try:
+        result = subprocess.run(
+            [binary], input=header + body, capture_output=True, check=True, timeout=1.5,
+            env={"GOMAXPROCS": "1", "GOMEMLIMIT": "64MiB"},
+        )
+        decoded = json.loads(result.stdout)
+        if decoded is not None and not _valid_output(decoded):
+            raise ValueError("Unexpected heatmap result")
+        return decoded
+    except (OSError, subprocess.SubprocessError, ValueError):
+        logger.warning("Go heatmap helper failed. Using the Python implementation.")
+        return None
+    finally:
+        GO_SLOT.release()
+
+
 def get_heatmap(match, steamid, side):
     """Call only after authorization. PostgreSQL reads the row version without loading JSON."""
     side = side if side in ("T", "CT") else "all"
     rosters = list(match.rounds.order_by("number").values_list("number", "t_players", "ct_players"))
     positions = MatchPositions.objects.filter(match=match)
     key = None
+    raw = None
+    binary = os.getenv("HEATMAP_GO_BINARY", "")
     if connection.vendor == "postgresql":
         positions = positions.annotate(revision=RawSQL("xmin::text || '/' || ctid::text", []))
         version = positions.values_list("pk", "revision").first()
@@ -89,19 +142,30 @@ def get_heatmap(match, steamid, side):
                 logger.warning("Could not read the heatmap cache")
 
         # If reprocessing updated the row during lookup, skip storing under the old key.
-        row = positions.values_list("data", "pk", "revision").first()
+        prefer_go = os.path.isabs(binary)
+        if prefer_go:
+            positions = positions.annotate(raw_data=Cast("data", TextField()))
+        row = positions.values_list("raw_data" if prefer_go else "data", "pk", "revision").first()
         if row is None:
             return None
         data, pk, revision = row
+        if prefer_go:
+            raw = data
         if (pk, revision) != version:
             key = None
     else:
         data = positions.values_list("data", flat=True).first()
 
-    if not data or "rounds" not in data:
-        return None
-    teams = {n: set(t) for n, t, _ in rosters}
-    result = build_heatmap(data["rounds"], teams, steamid, side)
+    result = None
+    if raw is not None and GO_MIN_BYTES <= len(raw) <= GO_MAX_BYTES:
+        result = _go_heatmap(binary, raw, rosters, steamid, side)
+    if result is None:
+        if raw is not None:
+            data = json.loads(raw)
+        if not data or "rounds" not in data:
+            return None
+        teams = {n: set(t) for n, t, _ in rosters}
+        result = build_heatmap(data["rounds"], teams, steamid, side)
     if result is not None and key:
         try:
             cache.set(key, result, CACHE_SECONDS)

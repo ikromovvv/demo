@@ -51,10 +51,12 @@ class ApiKeyAuthentication(BaseAuthentication):
 
 def _app_token(raw: str):
     """An access token a third-party app got through OAuth. It reads exactly what the person allowed, like a key."""
-    grant = OAuthGrant.objects.select_related("user", "app__owner").filter(access_hash=_hash(raw), access_expires_at__gt=timezone.now()).first()
-    if not grant or not grant.user.is_active or not grant.app.owner.is_active:
+    now = timezone.now()
+    active = OAuthGrant.objects.filter(access_hash=_hash(raw), access_expires_at__gt=now, user__is_active=True,
+                                       app__disabled=False, app__owner__is_active=True)
+    grant = active.select_related("user").first()
+    if not grant or not active.filter(pk=grant.pk).update(last_used_at=now):
         raise AuthenticationFailed("Invalid or expired access token.")
-    OAuthGrant.objects.filter(pk=grant.pk).update(last_used_at=timezone.now())
     return grant.user, grant
 
 

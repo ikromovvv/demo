@@ -163,8 +163,8 @@ def _import(user_id: int, faceit_match_id: str, url: str):
         cache.delete(key)
         cache.delete(f"faceit-history:{user.faceit_id}")
     except Exception as exc:
-        log.exception("faceit import %s failed", faceit_match_id)
-        cache.set(key, f"failed: {type(exc).__name__}: {exc}"[:200], 3600)
+        log.warning("FACEIT import failed (%s)", type(exc).__name__)
+        cache.set(key, "failed", 3600)
     finally:
         close_old_connections()
 
@@ -353,7 +353,7 @@ class FaceitMatchesView(APIView):
     def get(self, request):
         u = request.user
         if not u.faceit_id or not settings.FACEIT_API_KEY:
-            return Response({"results": [], "linked": bool(u.faceit_id)})
+            return Response({"results": [], "linked": bool(u.faceit_id), "error": "unavailable" if u.faceit_id else None})
         try:
             rows = history(u.faceit_id)
         except Exception:
@@ -367,5 +367,5 @@ class FaceitMatchesView(APIView):
                     played_at=datetime.fromtimestamp(r["finished_at"], tz=timezone.utc))
             st = cache.get(_state_key(u.id, r["faceit_match_id"]))
             r["import_state"] = None if r["match_id"] else ("importing" if st == "importing" else "failed" if st else None)
-            r["import_error"] = st if st and st != "importing" and not r["match_id"] else ""
+            r["import_error"] = "Import failed. Please retry." if r["import_state"] == "failed" else ""
         return Response({"results": rows, "linked": True})

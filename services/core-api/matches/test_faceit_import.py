@@ -25,6 +25,23 @@ class FaceitImportGuards(TestCase):
     def post(self):
         return self.c.post(f"/api/v1/faceit/matches/{MID}/import")
 
+    @override_settings(FACEIT_API_KEY="")
+    def test_linked_but_unconfigured_is_unavailable(self):
+        r = self.c.get("/api/v1/faceit/matches")
+        self.assertTrue(r.json()["linked"])
+        self.assertEqual(r.json()["error"], "unavailable")
+
+    @mock.patch("matches.faceit_history.crosscheck")
+    @mock.patch("matches.faceit_history.pair_rows")
+    def test_cached_exception_is_never_exposed(self, pair, check):
+        from .faceit_history import _state_key
+        pair.side_effect = lambda user, rows: rows[0].update(match_id=None)
+        cache.set(_state_key(self.u.id, MID), "failed: /private/download?secret=abc", 60)
+        r = self.c.get("/api/v1/faceit/matches")
+        self.assertEqual(r.json()["results"][0]["import_state"], "failed")
+        self.assertNotIn(b"/private/", r.content)
+        self.assertNotIn(b"secret", r.content)
+
     def test_already_imported_match_is_not_downloaded_again(self):
         d = Demo.objects.create(sha256="a" * 64, original_name=f"{MID}.dem", size_bytes=1)
         DemoUpload.objects.create(user=self.u, demo=d)

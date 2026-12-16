@@ -1,3 +1,6 @@
+import json
+import os
+from subprocess import CompletedProcess
 from unittest.mock import patch
 
 from django.core.cache import cache
@@ -7,7 +10,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import User
 
-from .heatmap import build_heatmap
+from .heatmap import _go_heatmap, build_heatmap
 from .models import Demo, DemoUpload, Match, MatchPositions, Round
 
 
@@ -30,6 +33,25 @@ class HeatmapTests(SimpleTestCase):
         positions = {"1": {"p": {"t": [[-5, -5, 0, 100]]}}}
         output = build_heatmap(positions, {1: {"t"}}, "", "all")
         self.assertEqual(output["grid"][0][0], 1)
+
+
+    def test_optional_go_binary_matches_python_including_filters(self):
+        binary = os.getenv("HEATMAP_TEST_GO_BINARY")
+        if not binary:
+            self.skipTest("Set HEATMAP_TEST_GO_BINARY to the compiled helper path")
+        rounds = {
+            "1": {"p": {"a": [[-200, 5, 0, 100], [2, 3, 0, 0], None], "b": [[4, 5, 0, 90]]}},
+            "2": {"p": {"a": [[24, 10, 0, 100]], "b": [[-12, 20, 0, 40]]}},
+            "3": {"p": {"a": [[200, -5, 0, 100]]}},
+        }
+        rosters = [(1, ["a"], ["b"]), (2, ["b"], ["a"])]
+        teams = {n: set(t) for n, t, _ in rosters}
+        raw = json.dumps({"rounds": rounds})
+        for player in ("", "a", "b", "missing"):
+            for side in ("T", "CT", "all"):
+                with self.subTest(player=player, side=side):
+                    self.assertEqual(_go_heatmap(binary, raw, rosters, player, side),
+                                     build_heatmap(rounds, teams, player, side))
 
 
 class HeatmapCacheTests(TestCase):
@@ -62,9 +84,34 @@ class HeatmapCacheTests(TestCase):
         positions.data["rounds"]["1"]["p"]["t"].append([2, 2, 0, 100])
         positions.save(update_fields=["data"])
         self.assertEqual(api.get(url).json()["samples"], 2)
+        cache.clear()
+        wrong_grid = [[0] * 48 for _ in range(48)]
+        wrong_grid[0][0] = 3
+        invalid_outputs = (
+            {"grid": [[]] * 48, "bounds": [0, 0, 1, 1], "samples": 0},
+            {"grid": wrong_grid, "bounds": [0, 0, 1, 1], "samples": 2},
+            {"grid": wrong_grid, "bounds": [2, 0, 1, 1], "samples": 3},
+            {"grid": wrong_grid, "bounds": [float("nan"), 0, 1, 1], "samples": 3},
+        )
+        for output in invalid_outputs:
+            cache.clear()
+            with patch.dict(os.environ, {"HEATMAP_GO_BINARY": "/mock/demolens-heatmap"}), patch(
+                "matches.heatmap.GO_MIN_BYTES", 0
+            ), patch("matches.heatmap.subprocess.run", return_value=CompletedProcess(
+                (), 0, stdout=json.dumps(output).encode()
+            )) as go:
+                self.assertEqual(api.get(url).json()["samples"], 2)
+                self.assertEqual(api.get(url).json()["samples"], 2)
+                go.assert_called_once()
         round_.t_players = []
         round_.save(update_fields=["t_players"])
         self.assertEqual(api.get(url).json()["samples"], 0)
+
+        cache.clear()
+        with patch.dict(os.environ, {"HEATMAP_GO_BINARY": "/absent/demolens-heatmap"}), patch(
+            "matches.heatmap.GO_MIN_BYTES", 0
+        ):
+            self.assertEqual(api.get(url).json()["samples"], 0)
 
         cache.clear()
         with patch("matches.heatmap.cache") as heatmap_cache:

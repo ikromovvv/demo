@@ -196,6 +196,12 @@ class OAuthApp(models.Model):
     secret_hash = models.CharField(max_length=64, blank=True)
     redirect_uris = models.JSONField(default=list)
     created_at = models.DateTimeField(auto_now_add=True)
+    disabled = models.BooleanField(default=False, db_default=False)
+
+    def invalidate_authorizations(self):
+        """Remove pending codes and issued grants while the caller holds the app row lock."""
+        OAuthCode.objects.filter(app=self).delete()
+        self.grants.all().delete()
 
 
 class OAuthGrant(models.Model):

@@ -69,6 +69,17 @@ jobs:
       - name: Restore isolated PostgreSQL and private media from backup
         working-directory: .
         run: python scripts/restore_drill.py --pg-bin /usr/lib/postgresql/16/bin
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.25.x"
+          cache: false
+      - name: Check heatmap helper and enable Python parity tests
+        working-directory: services/heatmap-go
+        run: |
+          go test ./...
+          go vet ./...
+          go build -trimpath -o "$RUNNER_TEMP/demolens-heatmap" .
+          echo "HEATMAP_TEST_GO_BINARY=$RUNNER_TEMP/demolens-heatmap" >> "$GITHUB_ENV"
       - name: Django system checks
         run: python manage.py check
       - name: Migrations are complete

@@ -17,7 +17,7 @@ After a `.dem` upload, the app checks the analysis status for up to three minute
 
 Clips stream through the native `expo-video` player. The server must support HTTP byte-range requests for playback and seeking on iOS.
 
-Remaining work includes push notifications, Steam / FACEIT / Google / Discord sign-in, store builds (needs Apple and Google developer accounts). 2FA setup, API keys, webhooks, OAuth applications, data export, account deletion, FACEIT import and Telegram linking stay on the website.
+Remaining work includes push notifications, Steam / FACEIT / Google / Discord sign-in, store builds (needs Apple and Google developer accounts). 2FA setup, API keys, webhooks, OAuth applications, data export, and account deletion stay on the website. Open the FACEIT filter under Matches to import a linked match. Open Settings to connect or disconnect Telegram.
 
 ### Replay imagery
 
