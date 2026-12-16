@@ -1,5 +1,7 @@
 # DemoLens
 
+Production plan: [TZ audit and release checklist](docs/PRODUCTION_PLAN.md) · [Agent workflow](AGENTS.md)
+
 **Analyze. Relive. Improve.** — CS2 demo analysis, highlights & AI coaching.
 
 Full requirements: [docs/PROJECT_REQUIREMENTS.md](docs/PROJECT_REQUIREMENTS.md) · Brand: [docs/BRAND_GUIDELINES.md](docs/BRAND_GUIDELINES.md) · Roadmap status: [docs/ROADMAP.md](docs/ROADMAP.md) · **What is done and what is next: [docs/STATUS_AND_NEXT.md](docs/STATUS_AND_NEXT.md)** (in Uzbek)
@@ -54,7 +56,7 @@ npm install; npm run dev    # https://localhost:3000 (FACEIT sign-in requires ht
 - Liveness `GET /api/v1/health`, readiness `GET /api/v1/ready` (DB + cache; 503 when degraded).
 - Every response has `X-Request-ID`; the same id is in the API logs and the demo-parsing task logs.
 - `LOG_FORMAT=json` for structured logs (default when `DJANGO_DEBUG=0`). Optional `SENTRY_DSN` (needs `sentry-sdk`).
-- CI: `.github/workflows/ci.yml` runs parser tests, API tests on PostgreSQL + Redis, and the web typecheck + build.
+- CI: `.github/workflows/ci.yml` runs parser tests, API tests on PostgreSQL + Redis, web typecheck + build, mobile typecheck + tests, SDK and render-agent tests.
 
 ## Non-negotiables (spec §1.1)
 

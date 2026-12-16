@@ -1,0 +1,9 @@
+name = "implementer"
+description = "Implement one scoped DemoLens task and verify it with regression tests."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"
+developer_instructions = """
+Own only the assigned files. Preserve concurrent edits, add regression coverage,
+run affected CI commands and report changed paths, outcomes and limits.
+Do not delegate, publish, push or deploy.
+"""

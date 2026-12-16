@@ -1,5 +1,4 @@
-# CI (spec §12, §13): every push and pull request must pass parser tests, API tests on the
-# production database engine (PostgreSQL + Redis), and a typecheck + production build of the web app.
+# CI (spec §12, §13) runs service and SDK tests, web typecheck and build, and mobile typecheck and tests.
 name: CI
 
 on:
@@ -94,3 +93,43 @@ jobs:
       - run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
+
+  mobile:
+    name: Mobile app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  sdk-and-render:
+    name: SDKs and render agent
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Test Python SDK
+        working-directory: packages/sdk-python
+        run: python -m unittest discover -s tests
+      - name: Test JavaScript SDK
+        working-directory: packages/sdk-js
+        run: npm test
+      - name: Test render agent
+        working-directory: services/render-agent
+        run: python -m unittest discover -s tests

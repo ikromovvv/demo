@@ -63,10 +63,11 @@ Holat sanasi: 2026-12-16. Talablar: [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMEN
 - [ ] Boshqa o'yinlar (PUBG, Mobile Legends: [MLBB_PLAN.md](MLBB_PLAN.md))
 
 ### Ishga tushirishdan oldin
-- [ ] Production server, HTTPS, `DEBUG=False`, kuchli `SECRET_KEY`
+- [ ] Production server, HTTPS, `DJANGO_DEBUG=0`, kuchli `DJANGO_SECRET_KEY`
 - [ ] Zaxira nusxa va tiklash sinovi, monitoring va ogohlantirishlar
 - [ ] Fayl ombori (R2 yoki B2)
-- [ ] Docker portlarini tashqi tarmoqdan yopish (hozir Postgres, Redis, MinIO barcha tarmoqlarga ochiq)
+- [x] Lokal Compose konfiguratsiyasida Postgres, Redis va MinIO portlari faqat 127.0.0.1 ga bog‘landi.
+- [ ] Production serverda faqat kerakli portlar ochiqligini tekshirish.
 - [ ] Huquqiy matnlarni yurist tekshiruvi, Valve/FACEIT shartlari
 - [ ] O'rnatgich uchun kod imzosi va yangilanish kanali
 - [ ] Yopiq beta (20–50 o'yinchi)
