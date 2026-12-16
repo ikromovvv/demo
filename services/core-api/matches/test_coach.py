@@ -5,8 +5,8 @@ from rest_framework.test import APIClient, APIRequestFactory, force_authenticate
 
 from accounts.models import User
 
-from .coach import MatchCoachView, findings_for
-from .models import DemoUpload, MatchPositions, PlayerMatchStat, Round
+from .coach import CareerCoachView, MatchCoachView, findings_for
+from .models import CoachDrillCompletion, DemoUpload, MatchPositions, PlayerMatchStat, Round
 from .round_coach import round_evidence
 from .test_analytics import STEAM, make_match
 
@@ -185,3 +185,65 @@ class CoachApiTests(TestCase):
         self.assertEqual(response.data["round_analysis"], [
             {"round": 1, "review": "review", "events": [{"kind": "kill", "tick": 164, "seconds": 1.0}]},
         ])
+
+    def test_training_progress_is_idempotent_and_only_current_plan_ids_are_returned(self):
+        for i in range(3):
+            self.make(f"1-progress-{i}.dem", 45.0)
+        url = "/api/v1/coach/progress"
+        first = self.c.post(url, {"id": "low_kast", "completed": True}, format="json")
+        self.assertEqual(first.status_code, 200)
+        saved = self.u.coach_drills.get(drill="low_kast")
+        duplicate = self.c.post(url, first.json(), format="json")
+        self.assertEqual(duplicate.json(), first.json())
+        self.assertEqual(duplicate["Cache-Control"], "private, no-store")
+        self.assertEqual(self.u.coach_drills.get(drill="low_kast").completed_at, saved.completed_at)
+        self.assertEqual(self.c.post(url, {"id": "team_kills", "completed": True}, format="json").status_code, 200)
+
+        career = self.c.get("/api/v1/coach")
+        self.assertEqual(career["Cache-Control"], "private, no-store")
+        self.assertEqual(career.json()["plan"], [{"id": "low_kast", "matches": 3, "of": 3}])
+        self.assertEqual(career.json()["completed_drills"], ["low_kast"])
+
+        for _ in range(2):
+            response = self.c.post(url, {"id": "low_kast", "completed": False}, format="json")
+            self.assertEqual(response.json(), {"id": "low_kast", "completed": False})
+        self.assertEqual(self.c.get("/api/v1/coach").json()["completed_drills"], [])
+
+    def test_training_progress_validates_and_isolates_accounts_and_privacy_export(self):
+        from accounts.privacy import build_export
+
+        url = "/api/v1/coach/progress"
+        valid = {"id": "low_kast", "completed": True}
+        self.assertIn(APIClient().post(url, valid, format="json").status_code, (401, 403))
+        for body in (
+            [], {}, {"id": ["low_kast"], "completed": True},
+            {"id": "low_kast", "completed": "false"}, {"id": "low_kast", "completed": 1},
+            {"id": "high_kast", "completed": True}, {**valid, "user_id": self.u.pk},
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(self.c.post(url, body, format="json").status_code, 400)
+        self.assertFalse(self.u.coach_drills.exists())
+        self.assertEqual(self.c.post(url, valid, format="json").status_code, 200)
+        other = User.objects.create_user("unrelated")
+        client = APIClient()
+        client.force_authenticate(other)
+        self.assertEqual(client.post(url, {**valid, "completed": False}, format="json").status_code, 200)
+        self.assertEqual([row["id"] for row in build_export(self.u)["coach_drills"]], ["low_kast"])
+        self.assertEqual(build_export(other)["coach_drills"], [])
+        self.u.delete()
+        self.assertFalse(CoachDrillCompletion.objects.exists())
+
+    def test_career_coach_batches_utility_rounds_and_lobby_stats(self):
+        for i in range(3):
+            match = self.make(f"1-lobby-{i}.dem", 70.0)
+            positions = match.positions
+            positions.data = {
+                "rounds": {"discarded_position_samples": [1, 2, 3]},
+                "utility": {STEAM: {"flashes": 10, "enemies_blinded": 2}},
+            }
+            positions.save(update_fields=["data"])
+        request = APIRequestFactory().get("/api/v1/coach")
+        force_authenticate(request, user=self.u)
+        with self.assertNumQueries(5):
+            response = CareerCoachView.as_view()(request)
+        self.assertEqual(response.data["plan"], [{"id": "flash_waste", "matches": 3, "of": 3}])

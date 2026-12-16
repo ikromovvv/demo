@@ -111,7 +111,8 @@ export interface RoundCoachAnalysis {
   review: "early_death" | "multi_kill" | "review" | "insufficient";
 }
 export interface MatchCoach { findings: Finding[]; round_analysis?: RoundCoachAnalysis[] }
-export interface CareerCoach { analysed: number; enough_data: boolean; plan: { id: string; matches: number; of: number }[];
+export interface CoachProgress { id: string; completed: boolean }
+export interface CareerCoach { analysed: number; enough_data: boolean; completed_drills?: string[]; plan: { id: string; matches: number; of: number }[];
   issues: { id: string; matches: number; of: number }[]; strengths: { id: string; matches: number; of: number }[] }
 export interface Utility { players: { steamid: string; name: string; smokes: number; flashes: number; hes: number; fires: number; enemies_blinded: number | null; team_blinded: number | null; utility_damage: number }[] }
 export interface Economy { rounds: { round: number; winner: string; T: { equip: number; type: BuyType }; CT: { equip: number; type: BuyType } }[];

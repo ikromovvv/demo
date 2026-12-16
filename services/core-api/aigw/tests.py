@@ -154,12 +154,14 @@ class ApiTests(TestCase):
     def test_chat_is_grounded_and_trims_history(self):
         for i in range(3):
             self.match(f"1-c{i}.dem", kast=40.0)
+        self.u.coach_drills.create(drill="low_kast")
         hist = [{"role": "assistant", "content": "stale"}] + [{"role": "user", "content": f"q{i}"} for i in range(12)]
         r = self.c.post("/api/v1/ai/chat", {"message": "what first?", "history": hist, "lang": "en"}, format="json")
         self.assertEqual(r.status_code, 200, r.content)
         call = self.fake.calls[0]
         self.assertIn("low_kast", call["system"])
-        self.assertNotIn("match_ids", call["system"])
+        for private_key in ("match_ids", "completed_drills", "completed_at"):
+            self.assertNotIn(private_key, call["system"])
         self.assertEqual(call["messages"][0]["role"], "user")
         self.assertEqual(call["messages"][-1]["content"], "what first?")
         self.assertLessEqual(len(call["messages"]), 2)  # same-role turns merged

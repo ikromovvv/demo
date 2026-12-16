@@ -467,12 +467,19 @@ export interface MatchCoach {
   round_analysis?: RoundCoachAnalysis[];
 }
 export interface CareerCoach {
+  completed_drills?: string[];
   analysed: number; enough_data: boolean; plan: { id: string; matches: number; of: number }[];
   issues: { id: string; matches: number; of: number; match_ids: number[] }[]; strengths: { id: string; matches: number; of: number; match_ids: number[] }[];
 }
 export const getMatchCoach = (matchId: string, signal?: AbortSignal) =>
   call<MatchCoach>(`/matches/${matchId}/coach`, { signal });
-export const getCareerCoach = () => call<CareerCoach>("/coach");
+export const getCareerCoach = (signal?: AbortSignal) => call<CareerCoach>("/coach", { signal, cache: "no-store" });
+export interface DrillProgress { id: string; completed: boolean }
+export const saveDrillProgress = ({ id, completed }: DrillProgress, signal?: AbortSignal) =>
+  call<DrillProgress>("/coach/progress", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, completed }), signal,
+  });
 
 /* ---------- tournaments ---------- */
 export type TournamentStatus = "open" | "running" | "finished" | "cancelled";

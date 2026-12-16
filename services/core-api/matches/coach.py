@@ -8,12 +8,13 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.parsers import JSONParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .analytics import _mine, _visible
-from .models import Match, MatchPositions, PlayerMatchStat
+from .models import CoachDrillCompletion, Match, MatchPositions, PlayerMatchStat, Round
 from .round_coach import EARLY_DEATH_S, early_death_rounds, round_evidence
 
 RECURRING_MIN_MATCHES = 3
@@ -104,30 +105,83 @@ class MatchCoachView(APIView):
         return response
 
 
+def career_recommendations(user) -> dict:
+    """Find recurring patterns in the last 20 matches using bounded queries."""
+    stats = list(_mine(user).only(
+        "match__kills", "match__tickrate", "steamid", "rounds", "utility_damage",
+        "opening_kills", "opening_deaths", "kast_pct", "team_kills", "clutch_attempts", "clutch_wins", "adr",
+    ).order_by("-match__played_at", "-match__created_at", "-match_id")[:CAREER_MATCHES])
+    match_ids = {stat.match_id for stat in stats}
+    rounds_by_match = defaultdict(list)
+    rounds = Round.objects.filter(match_id__in=match_ids).order_by().only(
+        "match_id", "number", "start_tick", "end_tick",
+    )
+    for rnd in rounds:
+        rounds_by_match[rnd.match_id].append(rnd)
+
+    utility_by_match = {
+        match_id: utility for match_id, utility in
+        MatchPositions.objects.filter(match_id__in=match_ids).values_list("match_id", "data__utility")
+        if isinstance(utility, dict)
+    }
+    stats_by_match = defaultdict(list)
+    for stat in PlayerMatchStat.objects.filter(match_id__in=utility_by_match).order_by().only(
+        "match_id", "steamid", "rounds", "utility_damage",
+    ):
+        stats_by_match[stat.match_id].append(stat)
+
+    per = defaultdict(lambda: {"matches": [], "severity": 0, "kind": ""})
+    analysed = len(stats)
+    for stat in stats:
+        mid = stat.match_id
+        findings = findings_for(stat.match, stat, rounds_by_match[mid], utility_by_match.get(mid), stats_by_match[mid])
+        for finding in findings:
+            entry = per[finding["id"]]
+            entry["matches"].append(mid)
+            entry["severity"] += finding["severity"]
+            entry["kind"] = finding["kind"]
+    recurring = []
+    for fid, entry in per.items():
+        matches = len(entry["matches"])
+        if matches >= RECURRING_MIN_MATCHES and matches / analysed >= RECURRING_SHARE:
+            recurring.append({
+                "id": fid, "kind": entry["kind"], "matches": matches, "of": analysed,
+                "match_ids": entry["matches"][:10], "score": entry["severity"],
+            })
+    recurring.sort(key=lambda row: (row["kind"] != "issue", -row["score"], -row["matches"]))
+    issues = [row for row in recurring if row["kind"] == "issue"]
+    return {
+        "analysed": analysed, "enough_data": analysed >= RECURRING_MIN_MATCHES, "issues": issues,
+        "strengths": [row for row in recurring if row["kind"] == "strength"],
+        "plan": [{"id": row["id"], "matches": row["matches"], "of": row["of"]} for row in issues[:3]],
+    }
+
+
 class CareerCoachView(APIView):
-    """GET coach → what keeps coming back over the last matches, and a training plan built only from that.
-
-    An issue is 'recurring' when it appears in at least 3 matches and at least 40% of the analysed ones; a single bad
-    game never makes the plan. Each plan item carries the matches that triggered it so the player can open the evidence."""
-
     def get(self, request):
-        stats = list(_mine(request.user).order_by("-match__played_at", "-match__created_at", "-match_id")[:CAREER_MATCHES])
-        per = defaultdict(lambda: {"matches": [], "severity": 0, "kind": ""})
-        analysed = 0
-        for s in stats:
-            analysed += 1
-            for f in _match_findings(s.match, s):
-                e = per[f["id"]]
-                e["matches"].append(s.match_id)
-                e["severity"] += f["severity"]
-                e["kind"] = f["kind"]
-        recurring = []
-        for fid, e in per.items():
-            if len(e["matches"]) >= RECURRING_MIN_MATCHES and len(e["matches"]) / max(analysed, 1) >= RECURRING_SHARE:
-                recurring.append({"id": fid, "kind": e["kind"], "matches": len(e["matches"]), "of": analysed, "match_ids": e["matches"][:10],
-                                  "score": e["severity"]})
-        recurring.sort(key=lambda r: (r["kind"] != "issue", -r["score"], -r["matches"]))
-        issues = [r for r in recurring if r["kind"] == "issue"]
-        return Response({"analysed": analysed, "enough_data": analysed >= RECURRING_MIN_MATCHES,
-                         "issues": issues, "strengths": [r for r in recurring if r["kind"] == "strength"],
-                         "plan": [{"id": r["id"], "matches": r["matches"], "of": r["of"]} for r in issues[:3]]})
+        data = career_recommendations(request.user)
+        plan_ids = [row["id"] for row in data["plan"]]
+        completed = set(request.user.coach_drills.filter(drill__in=plan_ids).values_list("drill", flat=True))
+        data["completed_drills"] = [drill for drill in plan_ids if drill in completed]
+        return Response(data, headers={"Cache-Control": "private, no-store"})
+
+
+class CoachProgressView(APIView):
+    parser_classes = [JSONParser]
+
+    def post(self, request):
+        payload = request.data
+        if not isinstance(payload, dict) or set(payload) != {"id", "completed"}:
+            raise ValidationError({"detail": "Provide the drill ID and completion state."})
+        drill = payload["id"]
+        completed = payload["completed"]
+        if not isinstance(drill, str) or drill not in CoachDrillCompletion.Drill.values:
+            raise ValidationError({"id": "Unknown training drill."})
+        if type(completed) is not bool:
+            raise ValidationError({"completed": "Expected true or false."})
+
+        if completed:
+            CoachDrillCompletion.objects.get_or_create(user=request.user, drill=drill)
+        else:
+            request.user.coach_drills.filter(drill=drill).delete()
+        return Response({"id": drill, "completed": completed}, headers={"Cache-Control": "private, no-store"})
