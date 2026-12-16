@@ -2,7 +2,7 @@
 
 **Analyze. Relive. Improve.** — CS2 demo analysis, highlights & AI coaching.
 
-Full requirements: [docs/PROJECT_REQUIREMENTS.md](docs/PROJECT_REQUIREMENTS.md) · Brand: [docs/BRAND_GUIDELINES.md](docs/BRAND_GUIDELINES.md) · Roadmap status: [docs/ROADMAP.md](docs/ROADMAP.md) · **What is done and what is next: [docs/STATUS_AND_NEXT.md](docs/STATUS_AND_NEXT.md)** (about 58% of the spec)
+Full requirements: [docs/PROJECT_REQUIREMENTS.md](docs/PROJECT_REQUIREMENTS.md) · Brand: [docs/BRAND_GUIDELINES.md](docs/BRAND_GUIDELINES.md) · Roadmap status: [docs/ROADMAP.md](docs/ROADMAP.md) · **What is done and what is next: [docs/STATUS_AND_NEXT.md](docs/STATUS_AND_NEXT.md)** (in Uzbek)
 
 ## Repository layout (spec §18, only what exists today)
 
@@ -23,7 +23,7 @@ demolens/
 └── docs/                     # Requirements, metrics formulas, Phase 0 report
 ```
 
-Other spec folders (mobile, desktop, ai-gateway, render-worker, SDKs) are created when their phase starts — the spec forbids building everything up front.
+The mobile app lives in `apps/mobile` (Expo).
 
 ## Quick start
 
