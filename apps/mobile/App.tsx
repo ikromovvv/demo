@@ -5,7 +5,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
 import { BarChart3, Bell, Clapperboard, LayoutDashboard, Swords, Trophy } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Platform, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, BackHandler, KeyboardAvoidingView, PanResponder, Platform, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { Api, ApiError, type Me } from "./src/api";
 import { translate, type Lang } from "./src/i18n";
@@ -89,6 +89,13 @@ export default function App() {
     return () => sub.remove();
   }, [stack, nav]);
 
+  // Swiping right from the left edge goes back, as elsewhere on a phone. Only the edge, so sideways lists keep working.
+  const swipe = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (e, g) => stack.length > 0 && e.nativeEvent.pageX - g.dx < 40 && g.dx > 12 && g.dx > 2 * Math.abs(g.dy),
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderRelease: (_, g) => { if (g.dx > 70 || g.vx > 0.5) nav.back(); },
+  }), [stack.length, nav]);
+
   const signedIn = (base: string, token: string) => { setServer(base); void save("server", base); void save("token", token); start(base, token); };
   const signOut = () => { api?.logout().catch(() => {}); forget(); }; // forget locally even if the server cannot be told
   const setToken = (token: string) => { if (api) { api.token = token; void save("token", token); } };
@@ -131,7 +138,7 @@ export default function App() {
             </Pressable>
           </View>
         </View>
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined} {...swipe.panHandlers}>
           {top ? <Screen key={`${top.name}-${"id" in top ? top.id : ""}`} route={top} back={nav.back} signOut={signOut} />
             : tab === "dashboard" ? <Dashboard /> : tab === "matches" ? <Matches /> : tab === "highlights" ? <Highlights />
             : tab === "analytics" ? <Analytics /> : <Leaderboard />}
