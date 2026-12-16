@@ -186,7 +186,7 @@ function MatchVideos({ m, loaded, openMontage }: { m: MatchDetail; loaded: Clip[
       })}
       {asking && (
         <RecordDialog title={editing?.kind === "montage" ? t(editing.sources?.length ? "m.multiTitle" : "m.title") : `${m.map_name} · ${t("round", { n: asking.round })}`}
-          kind={editing?.kind} initial={editing?.options} verticalOnly={editing?.options.template === "hype"} preview={preview}
+          kind={editing?.kind} initial={editing?.options} preview={preview}
           close={() => setAsking(null)} done={() => setAsking(null)} submit={submit} />
       )}
       {clips.length === 0 && <Text style={s.muted}>{t("noClips")}</Text>}
@@ -209,7 +209,7 @@ function VideoCard({ clip, match, tag, children, onRepeat }: {
     : [t("round", { n: clip.round_number }), formatLabel].filter(Boolean).join(" · ");
   const count = sources.length ? sources.reduce((total, source) => total + source.rounds.length, 0) : clip.rounds.length;
   const details = montage
-    ? `${t(`m.template.${template === "pulse" || template === "cinema" || template === "hype" ? template : "classic"}`)} · ${t("m.roundCount", { n: count })}${formatLabel ? ` · ${formatLabel}` : ""}`
+    ? `${t(`m.template.${template ?? "classic"}`)} · ${t("m.roundCount", { n: count })}${formatLabel ? ` · ${formatLabel}` : ""}`
     : "";
   if (clip.status === "ready" && clip.url) {
     const steamid = clip.steamid;

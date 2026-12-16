@@ -22,7 +22,7 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | 18 | Raund tahlili | Faqat mavjud dalilga tayangan izoh |
 | 19 | Mashq rejasi | Shaxsiy topshiriqlar va kuzatiladigan progress |
 | 20 | AI baholash | Oflayn baholash va xarajat testlari qo‘shildi. Mustaqil etalon va tillar bo‘yicha to‘liq tekshiruv ochiq. |
-| 21 | Montaj | Yangi shablonlar, eksport va agent mosligi |
+| 21 | Montaj | 1:1 MP4, Kvadrat shabloni va agentning mosligini tekshirish qo‘shildi. 4K, shaxsiy shablonlar va Windows GPU sinovi ochiq. |
 | 22 | Highlight | Lokal klassifikatsiya va baholash sinovlari o‘tdi. Real etalon bilan tekshirish kerak. |
 | 23 | Parser statistikasi | Solishtirish vositasi tayyor. Ruxsatli demo va tekshirilgan natijalar yo‘q. |
 | 24 | Team flash | O‘zini ko‘r qilish ajratildi, o‘lchov yo‘q bo‘lsa xulosa berilmaydi. Real etalon kerak. |

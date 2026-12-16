@@ -1,6 +1,6 @@
 # Render agent
 
-Upgrade the API and agent together. The agent advertises `format_4_3` for native 4:3, `stretched_v1` for 4:3 capture exported at 16:9, and `victim_pov_v1` for opponent replays. Multi-match edits also require `multi_match_v1` and Studio effects require `studio_v1`. Stop legacy agents before migrating. Verify the output display aspect ratio with FFprobe.
+Upgrade the API and agent together. The agent advertises `format_4_3` for native 4:3, `stretched_v1` for 4:3 capture exported at 16:9, and `victim_pov_v1` for opponent replays. Square exports require `square_v1` (agent v0.4.0+). Multi-match edits also require `multi_match_v1` and Studio effects require `studio_v1`. Stop legacy agents before migrating. Verify the output display aspect ratio with FFprobe.
 
 Turns clip requests from the site ("Klip yaratish", "Raundni yozib olish") into real in-game POV videos.
 
@@ -37,11 +37,11 @@ python agent.py --once   # at most one job
 python record_clip.py --demo match.dem --player NAME --start-tick 13743 --end-tick 14667 --out clip.mp4
 ```
 
-The default `classic` template keeps the existing cuts and fades. `pulse` uses shorter windows around kills and adds a brief impact accent. `cinema` grades the gameplay and uses longer fades. `hype` uses fast cuts, a vivid grade, and center punch-ins on kills, with a full-bleed crop in 9:16. The optional `beat` mixes original synthesized percussion and kill accents under the game audio.
+The default `classic` template keeps the existing cuts and fades. `pulse` uses shorter windows around kills and adds a brief impact accent. `cinema` grades the gameplay and uses longer fades. `hype` uses fast cuts, a vivid grade, and center punch-ins on kills, with a full-bleed crop in 9:16. The `square` template places widescreen gameplay inside an original graphic frame with a moving highlight below the action for a 1:1 feed post. Classic, Pulse and Cinema also support 1:1 with plain margins. Square uses 16:9 capture and exports 720×720, 1080×1080 or 1440×1440 without stretching the gameplay. Hype stays 9:16. Both original 4:3 and stretched 4:3 exports remain available in Classic, Pulse and Cinema. The optional `beat` mixes original synthesized percussion and kill accents under the game audio.
 
 The optional `shake` adds a brief camera jolt on confirmed kills. `freeze` holds the gameplay frame for about 160 ms at each kill while the soundtrack and clip timeline keep moving.
 
-The optional broadcast HUD replaces the game HUD with the two teams' scores, the elapsed round clock, and the selected player's name and K/D/A. The API supplies live snapshots from the recorded demo. The overlay works in portrait and landscape and follows the demo timeline during slow motion. The Windows package bundles Pillow for the HUD. Development runs from source need the requirements installed before the agent can claim jobs that use the studio features.
+The optional broadcast HUD replaces the game HUD with the two teams' scores, the elapsed round clock, and the selected player's name and K/D/A. The API supplies live snapshots from the recorded demo. The overlay works in portrait, landscape and square and follows the demo timeline during slow motion. In square output the score and player panels sit above the gameplay, with the kill badge in the lower margin. The Windows package bundles Pillow for the HUD. Development runs from source need the requirements installed before the agent can claim jobs that use the studio features.
 
 
 ## Linking to your account (device authorization)

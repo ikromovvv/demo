@@ -209,10 +209,10 @@ export async function getMatch(id: string): Promise<MatchView> {
 export interface ClipOptions {
   quality: "720p" | "1080p" | "1440p";
   fps: 60 | 120;
-  format: "16:9" | "4:3" | "4:3-stretched" | "9:16";
+  format: "16:9" | "4:3" | "4:3-stretched" | "9:16" | "1:1";
   hud: boolean;
   broadcast_hud: boolean;
-  template: "classic" | "pulse" | "cinema" | "hype";
+  template: "classic" | "pulse" | "cinema" | "hype" | "square";
   beat: boolean;
   shake: boolean;
   freeze: boolean;

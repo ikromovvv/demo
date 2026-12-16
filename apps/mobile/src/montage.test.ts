@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Api, type Clip, type MatchDetail } from "./api.ts";
-import { CLIP_DEFAULTS, CLIP_FORMATS } from "./logic.ts";
+import { CLIP_DEFAULTS, CLIP_FORMATS, clipCost, clipHudMode, normalizeClipOptions, withClipHud } from "./logic.ts";
 import { autoMontageRounds, crossMatchMontageRequest, existingMontage, MAX_MONTAGE_ROUNDS, MONTAGE_CREDITS, montageRequest, montageRounds, repeatCrossMatchMontage, toggleMontageRound } from "./match/montageOptions.ts";
 
 const player = { steamid: "me", kills: 20, deaths: 12, assists: 5, rating: 1.2 };
@@ -47,7 +47,7 @@ test("templates and broadcast HUD map to the existing montage API", async (t) =>
     assert.equal(request.options.freeze, false);
   }
 
-  assert.deepEqual(CLIP_FORMATS, ["16:9", "4:3", "4:3-stretched", "9:16"]);
+  assert.deepEqual(CLIP_FORMATS, ["16:9", "4:3", "4:3-stretched", "9:16", "1:1"]);
   for (const format of CLIP_FORMATS) {
     const request = montageRequest("me", eligible, [2], { template: "cinema", format })!;
     assert.equal(request.options.format, format);
@@ -125,18 +125,21 @@ test("cross-match preview and confirmed submission post distinct payloads to the
     ? { credit_cost: 8, duration_s: 25, quote: "signed" }
     : { id: 3, status: "queued", sources: request.sources, rounds: [] }));
   const api = new Api("https://demo.example", "token");
-  const quote = await api.previewCrossMatchMontage(request);
-  assert.deepEqual(quote, { credit_cost: 8, duration_s: 25, quote: "signed" });
-  const queued = await api.createCrossMatchMontage(request, quote.quote);
-  assert.equal(queued.status, "queued");
-  assert.deepEqual(queued.sources, request.sources);
-  const [[previewUrl, previewInit], [submitUrl, submitInit]] = fetchCall.mock.calls.map((call) => call.arguments);
-  assert.equal(previewUrl, "https://demo.example/api/v1/matches/10/clips");
-  assert.equal(submitUrl, previewUrl);
-  assert.equal(previewInit.method, "POST");
-  assert.equal(submitInit.method, "POST");
-  assert.deepEqual(JSON.parse(previewInit.body), { ...request, preview: true });
-  assert.deepEqual(JSON.parse(submitInit.body), { ...request, quote: "signed" });
+  const square = { ...request, options: normalizeClipOptions({ ...request.options, template: "square" }) };
+  assert.equal(square.options.format, "1:1");
+  for (const payload of [request, square]) {
+    const quote = await api.previewCrossMatchMontage(payload);
+    assert.deepEqual(quote, { credit_cost: 8, duration_s: 25, quote: "signed" });
+    const queued = await api.createCrossMatchMontage(payload, quote.quote);
+    assert.equal(queued.status, "queued");
+    assert.deepEqual(queued.sources, request.sources);
+  }
+  const posted = fetchCall.mock.calls.map(({ arguments: [url, init] }) => {
+    assert.equal(url, "https://demo.example/api/v1/matches/10/clips");
+    assert.equal(init?.method, "POST");
+    return JSON.parse(String(init?.body));
+  });
+  assert.deepEqual(posted, [request, square].flatMap((payload) => [{ ...payload, preview: true }, { ...payload, quote: "signed" }]));
 });
 
 test("re-recording a cross-match clip preserves its sources and montage effects", () => {
@@ -148,4 +151,39 @@ test("re-recording a cross-match clip preserves its sources and montage effects"
   const options = { ...CLIP_DEFAULTS, format: "4:3-stretched", victim_pov: true } as const;
   const request = repeatCrossMatchMontage(clip, options);
   assert.deepEqual(request, { kind: "montage", steamid: "me", sources, options: { ...options, template: "cinema", freeze: true } });
+});
+
+test("Square locks recording and montage to 1:1 while Hype stays vertical", () => {
+  const ordinary = { ...CLIP_DEFAULTS, format: "4:3" } as const;
+  const square = normalizeClipOptions({ ...ordinary, template: "square" });
+  assert.equal(square.format, "1:1");
+  assert.equal(clipCost("round", ordinary), clipCost("round", square));
+  assert.equal(normalizeClipOptions({ ...square, template: "hype" }).format, "9:16");
+  const squarePreset = montageRequest("me", [{ round: 1, types: [], score: 0 }], [1], { template: "square", format: "9:16" });
+  const cross = crossMatchMontageRequest(squarePreset, 17, [{ match_id: 19, rounds: [2] }]);
+  assert.equal(squarePreset?.options.format, "1:1");
+  assert.equal(cross?.options.template, "square");
+  assert.equal(cross?.options.format, "1:1");
+});
+
+test("re-recording a square montage revalidates legacy mixed settings and preserves effects", () => {
+  const clip = { kind: "montage", steamid: "me", sources: [{ match_id: 17, rounds: [1] }, { match_id: 19, rounds: [2] }],
+    options: { template: "square", broadcast_hud: true, freeze: true } } as Clip;
+  const request = repeatCrossMatchMontage(clip, { ...CLIP_DEFAULTS, format: "4:3" });
+  assert.equal(request.options.format, "1:1");
+  assert.equal(request.options.template, "square");
+  assert.equal(request.options.freeze, true);
+  assert.deepEqual(request.sources, clip.sources);
+});
+
+test("re-editing broadcast HUD permits game HUD or no HUD and retains square format", () => {
+  const legacy = normalizeClipOptions({ ...CLIP_DEFAULTS, template: "square", broadcast_hud: true });
+  assert.equal(clipHudMode(legacy), "broadcast");
+  const game = withClipHud(legacy, "game");
+  assert.equal(game.format, "1:1");
+  assert.deepEqual([game.hud, game.broadcast_hud], [true, false]);
+  const none = withClipHud(game, "none");
+  assert.deepEqual([none.hud, none.broadcast_hud], [false, false]);
+  const broadcast = withClipHud(none, "broadcast");
+  assert.deepEqual([broadcast.hud, broadcast.broadcast_hud], [false, true]);
 });

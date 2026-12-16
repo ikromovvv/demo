@@ -1,4 +1,4 @@
-import { serverAddress, type ClipOptions, type Row, type Team } from "./logic.ts";
+import { serverAddress, type ClipTemplate, type ClipOptions, type Row, type Team } from "./logic.ts";
 
 export class ApiError extends Error {
   status: number;
@@ -84,7 +84,7 @@ export class Api {
   readAll = () => this.call<{ unread: number }>("/auth/notifications", { all: true });
 }
 
-export type MontageTemplate = "classic" | "pulse" | "cinema" | "hype";
+export type MontageTemplate = ClipTemplate;
 interface MontageEffects { template: MontageTemplate; beat: boolean; shake: boolean; freeze: boolean; broadcast_hud: boolean }
 type SavedClipOptions = Partial<ClipOptions & MontageEffects>;
 export interface MontageOptions extends MontageEffects { quality: "1080p"; fps: 60; format: ClipOptions["format"]; priority: "standard"; xray: false; slowmo: false;

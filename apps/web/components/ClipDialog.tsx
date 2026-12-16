@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, Clapperboard, Gauge, Monitor, Settings2, Smartphone, Sparkles, X, Zap } from "lucide-react";
+import { Check, Clapperboard, Gauge, Monitor, Settings2, Smartphone, Sparkles, Square, X, Zap } from "lucide-react";
 import { quoteMontage, type ClipOptions, type MontageQuote, type MontageSource } from "@/lib/api";
 import {
   clipCost, DEFAULT_OPTIONS, FPS_COST, PRIORITY_COST, QUALITY_COST, SLOWMO_COST, VICTIM_POV_COST, type ClipTarget, normalizeClipOptions, withHud, withTemplate,
@@ -77,6 +77,7 @@ const STYLES: { id: ClipOptions["template"]; name: Key; description: Key; art: s
   { id: "pulse", name: "studio.pulse", description: "studio.pulseHint", art: "bg-[repeating-linear-gradient(115deg,#08252e_0px,#08252e_12px,#155465_13px,#08252e_15px)] text-cyan" },
   { id: "cinema", name: "studio.cinema", description: "studio.cinemaHint", art: "bg-[radial-gradient(ellipse_at_center,#8b5237,#272139_65%,#12121c)] text-amber-200" },
   { id: "hype", name: "studio.hype", description: "studio.hypeHint", art: "bg-gradient-to-br from-[#5d1357] via-[#281133] to-[#061e29] text-fuchsia-200" },
+  { id: "square", name: "studio.square", description: "studio.squareHint", art: "bg-gradient-to-br from-emerald-900 via-teal-950 to-slate-950 text-emerald-200" },
 ];
 
 export function ClipDialog({ target, credits, onSubmit, onClose, preview = false }: {
@@ -162,12 +163,13 @@ export function ClipDialog({ target, credits, onSubmit, onClose, preview = false
             </ul>
           )}
           <Section icon={Clapperboard} title={t("studio.style")}>
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-4" role="group" aria-label={t("studio.style")}>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" role="group" aria-label={t("studio.style")}>
               {STYLES.map(({ id, name, description, art }) => (
                 <button type="button" key={id} aria-pressed={o.template === id} onClick={() => setO((options) => withTemplate(options, id))}
                   className={`flex flex-col overflow-hidden rounded-xl border text-left ${o.template === id ? "border-cyan bg-cyan/10" : "border-line bg-elevated hover:border-cyan/50"}`}>
                   <span aria-hidden="true" className={`relative block h-14 w-full overflow-hidden border-b border-white/10 ${art}`}>
                     {id === "hype" && <span className="absolute left-auto right-3 top-1/2 grid h-11 w-7 -translate-y-1/2 rotate-12 place-items-center rounded-md border border-fuchsia-200/70 bg-black/45 font-mono text-[8px] shadow-[0_0_13px_#dd36be]">9:16</span>}
+                    {id === "square" && <span className="absolute right-3 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-md border border-emerald-200/60 bg-black/45 font-mono text-[9px]">1:1</span>}
                     <span className="absolute bottom-2 left-3 flex gap-1">
                       {[0, 1, 2, 3, 4].map((i) => <span key={i} className={`h-1 rounded-full bg-current ${id === "pulse" ? "w-2" : "w-5"} ${i % 2 ? "opacity-40" : "opacity-80"}`} />)}
                     </span>
@@ -240,7 +242,9 @@ export function ClipDialog({ target, credits, onSubmit, onClose, preview = false
             </Section>
 
             <Section icon={Smartphone} title={t("dlg.format")}>
-              {o.template === "hype" ? <p className="text-sm text-muted">{t("studio.hypeVertical")}</p> : (
+              {o.template === "hype" || o.template === "square" ? (
+                <p className="text-sm text-muted">{t(o.template === "hype" ? "studio.hypeVertical" : "studio.squareLocked")}</p>
+              ) : (
               <div role="group" aria-label={t("dlg.format")} className="grid gap-2 sm:grid-cols-2">
                 <Choice selected={o.format === "16:9"} onClick={() => set("format", "16:9")} title="16:9" sub={t("dlg.h169")}
                   icon={<Monitor size={14} aria-hidden="true" />} />
@@ -250,6 +254,8 @@ export function ClipDialog({ target, credits, onSubmit, onClose, preview = false
                   title={t("dlg.stretch43")} sub={t("dlg.h43stretched")} />
                 <Choice selected={vertical} onClick={() => set("format", "9:16")} title="9:16" sub={t("dlg.h916")}
                   icon={<Smartphone size={14} aria-hidden="true" />} />
+                <Choice selected={o.format === "1:1"} onClick={() => set("format", "1:1")} title="1:1" sub={t("dlg.h11")}
+                  icon={<Square size={14} aria-hidden="true" />} />
               </div>
               )}
             </Section>

@@ -60,5 +60,6 @@ export function withTemplate(options: ClipOptions, template: ClipOptions["templa
 }
 
 export function normalizeClipOptions(options: ClipOptions): ClipOptions {
-  return options.template === "hype" ? { ...options, format: "9:16" } : options;
+  const format = options.template === "hype" ? "9:16" : options.template === "square" ? "1:1" : options.format;
+  return format === options.format ? options : { ...options, format };
 }

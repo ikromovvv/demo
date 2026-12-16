@@ -1,5 +1,5 @@
 import type { Clip, CrossMatchMontageRequest, MatchDetail, MontageOptions, MontageRequest, MontageSource, MontageTemplate } from "../api.ts";
-import { clipCost, CLIP_DEFAULTS, type ClipOptions } from "../logic.ts";
+import { clipCost, CLIP_DEFAULTS, normalizeClipOptions, type ClipOptions } from "../logic.ts";
 
 export const MAX_MONTAGE_ROUNDS = 12;
 const AUTO_MONTAGE_ROUNDS = 6;
@@ -48,8 +48,8 @@ export function montageRequest(steamId: string | undefined, candidates: MontageR
   const rounds = [...new Set(selected)].sort((a, b) => a - b);
   if (!steamId || !rounds.length || rounds.length > MAX_MONTAGE_ROUNDS || rounds.some((round) => !valid.has(round))) return null;
   const { template, format = "16:9", broadcast = false, beat = template === "hype", shake = false, freeze = false, victim_pov = false } = choices;
-  const options: MontageOptions = { quality: "1080p", fps: 60, format: template === "hype" ? "9:16" : format, priority: "standard",
-    xray: false, slowmo: false, template, beat, shake, freeze, broadcast_hud: broadcast, hud: !broadcast, victim_pov };
+  const options = normalizeClipOptions<MontageOptions>({ quality: "1080p", fps: 60, format, priority: "standard",
+    xray: false, slowmo: false, template, beat, shake, freeze, broadcast_hud: broadcast, hud: !broadcast, victim_pov });
   return { kind: "montage", steamid: steamId, rounds, options };
 }
 
@@ -78,5 +78,5 @@ export function existingMontage(clips: Clip[], request: MontageRequest | null): 
 
 export function repeatCrossMatchMontage(clip: Clip, options: ClipOptions): CrossMatchMontageRequest {
   if (!clip.sources?.length) throw new Error("No cross-match sources");
-  return { kind: "montage", steamid: clip.steamid, sources: clip.sources, options: { ...clip.options, ...options } };
+  return { kind: "montage", steamid: clip.steamid, sources: clip.sources, options: normalizeClipOptions({ ...clip.options, ...options }) };
 }

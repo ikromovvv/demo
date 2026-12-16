@@ -6,7 +6,7 @@ from bisect import bisect_right
 from itertools import pairwise
 from pathlib import Path
 
-TEMPLATES = ("classic", "pulse", "cinema", "hype")
+TEMPLATES = ("classic", "pulse", "cinema", "hype", "square")
 FAST_TEMPLATES = ("pulse", "hype")
 SLOW_SCALE = 0.5
 
@@ -68,8 +68,9 @@ class BroadcastHud:
         self.ImageDraw = ImageDraw
         self.size = size
         self.unit = min(size) / 720
+        self.square = size[0] == size[1]
         self.top = int(size[1] * (0.11 if social else 0.075 if vertical else 0.045))
-        self.width = int(size[0] * (0.76 if social else 0.86 if vertical else 0.49))
+        self.width = int(size[0] * (0.76 if social else 0.72 if self.square else 0.86 if vertical else 0.49))
         self.left = int(size[0] * .05) if social else (size[0] - self.width) / 2
         self.small = self.font(ImageFont, 14)
         self.bold = self.font(ImageFont, 19)
@@ -120,8 +121,10 @@ class BroadcastHud:
         kda = " / ".join(str(state.get(stat, "–")) if state else "–" for stat in ("k", "d", "a"))
         text(left + width - 13 * u, 94, f"K/D/A   {kda}", self.small, anchor="rm")
         if impact and state and "k" in state:
-            draw.rounded_rectangle((left, top + 122 * u, left + 136 * u, top + 153 * u), radius=7 * u, fill=team_1)
-            text(left + 68 * u, 137, f'KILLS  {state["k"]}', self.small, "#161b29")
+            badge_top = (self.size[1] * .81) if self.square else (top + 122 * u)
+            draw.rounded_rectangle((left, badge_top, left + 136 * u, badge_top + 31 * u), radius=7 * u, fill=team_1)
+            draw.text((left + 68 * u, badge_top + 15 * u), f'KILLS  {state["k"]}', fill="#161b29",
+                      font=self.small, anchor="mm")
         image.save(path, compress_level=1)
 
     def timeline(self, directory: Path, frames, player: str, duration: float, fps: int, impacts: list[float]) -> Path:

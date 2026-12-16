@@ -298,12 +298,12 @@ export function MomentCard({ mo, rank }: { mo: Moment; rank: number }) {
   const big = mo.primary === "clutch" ? mo.tags.find((t) => /^1v\d$/.test(t)) ?? "CLUTCH" : MOMENT_LABEL[mo.primary];
   return (
     <article className={`group relative flex w-[290px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border bg-surface transition-colors hover:border-primary/70 ${mo.isMine ? "border-cyan/50" : "border-line"}`}>
-      <div className={`relative flex aspect-video flex-col bg-gradient-to-br ${st.grad} p-3`}>
+      <div className={`relative flex ${video?.options.format === "1:1" ? "aspect-square" : "aspect-video"} flex-col bg-gradient-to-br ${st.grad} p-3`}>
         {video && (
           <>
             {/* The finished clip is the card's preview: first frame as poster, plays muted on hover. */}
             <video src={`${video.url}#t=0.6`} muted loop playsInline preload="metadata" aria-hidden="true"
-              className="absolute inset-0 h-full w-full object-cover"
+              className={`absolute inset-0 h-full w-full ${video.options.format === "1:1" ? "bg-black object-contain" : "object-cover"}`}
               onMouseEnter={(e) => void e.currentTarget.play().catch(() => {})}
               onMouseLeave={(e) => { e.currentTarget.pause(); e.currentTarget.currentTime = 0.6; }} />
             <button type="button" onClick={() => play(video)} aria-label={t("clip.watch")}

@@ -159,7 +159,7 @@ test("cross-match round picker displays only distinct parsed highlight rounds fo
 
 test("montage quotes and confirmation post the same ordered payload with separate preview and quote fields", async (t) => {
   const { quoteMontage, requestClip } = require("../lib/api.ts");
-  const { DEFAULT_OPTIONS } = require("../lib/clipOptions.ts");
+  const { DEFAULT_OPTIONS, withTemplate } = require("../lib/clipOptions.ts");
   const bodies = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     assert.ok(url.endsWith("/matches/91/clips"));
@@ -172,10 +172,14 @@ test("montage quotes and confirmation post the same ordered payload with separat
     kind: "montage", steamid: "player", options: { ...DEFAULT_OPTIONS, format: "4:3-stretched", victim_pov: true },
     sources: [{ match_id: 91, rounds: [3] }, { match_id: 12, rounds: [3, 7] }],
   };
-  const quote = await quoteMontage(input);
-  assert.deepEqual(quote, { duration_s: 22.5, credit_cost: 0, quote: "server-quote" });
-  await requestClip(String(input.sources[0].match_id), { ...input, quote: quote.quote });
-  assert.deepEqual(bodies, [{ ...input, preview: true }, { ...input, quote: "server-quote" }]);
+  const square = { ...input, options: withTemplate(input.options, "square") };
+  for (const request of [input, square]) {
+    const quote = await quoteMontage(request);
+    assert.deepEqual(quote, { duration_s: 22.5, credit_cost: 0, quote: "server-quote" });
+    await requestClip(String(request.sources[0].match_id), { ...request, quote: quote.quote });
+  }
+  assert.equal(square.options.format, "1:1");
+  assert.deepEqual(bodies, [input, square].flatMap((request) => [{ ...request, preview: true }, { ...request, quote: "server-quote" }]));
 });
 
 
@@ -231,4 +235,18 @@ test("render requests and montage previews preserve API option validation messag
     message: rejection,
     status: 400,
   });
+});
+
+test("Square fixes 1:1 while each flexible template keeps it optional and Hype stays vertical", () => {
+  const { normalizeClipOptions, withTemplate, DEFAULT_OPTIONS, clipCost } = require("../lib/clipOptions.ts");
+  const square = withTemplate({ ...DEFAULT_OPTIONS, format: "4:3-stretched" }, "square");
+  assert.equal(square.format, "1:1");
+  assert.equal(square.beat, false);
+  assert.equal(clipCost("montage", square), clipCost("montage", DEFAULT_OPTIONS));
+  assert.equal(normalizeClipOptions({ ...square, format: "9:16" }).format, "1:1");
+  assert.equal(withTemplate(square, "hype").format, "9:16");
+  for (const template of ["classic", "pulse", "cinema"]) {
+    assert.equal(normalizeClipOptions({ ...DEFAULT_OPTIONS, template, format: "1:1" }).format, "1:1");
+    assert.equal(normalizeClipOptions({ ...DEFAULT_OPTIONS, template, format: "4:3" }).format, "4:3");
+  }
 });
