@@ -310,6 +310,21 @@ def run_job(api: Api, job: dict) -> None:
         pinging.set()
 
 
+def single_instance(path: Path):
+    """The open lock file while this is the only agent running here, else None. Two agents would share one device token;
+    renewing it from both looks like a stolen token and the server removes the device."""
+    import msvcrt
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    f = open(path, "a")
+    try:
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
 def main() -> None:
     # Windows consoles default to cp1252; errors from ffmpeg/CS2 may contain any character.
     if sys.stdout is None or sys.stderr is None:  # the windowless build has no console: keep a log file instead
@@ -360,6 +375,10 @@ def main() -> None:
         for name, ok, detail in checks:
             print(f"[{'ok' if ok else 'FAIL'}] {name}: {detail}")
         sys.exit(0 if all(ok for _, ok, _ in checks) else 1)
+    lock = single_instance(WORK_ROOT / "agent.lock")  # held until the process ends
+    if not lock:
+        log("another DemoLens agent is already running on this computer; close it first")
+        sys.exit(1)
     api = Api(os.environ.get("API_URL", "http://localhost:8000/api/v1"), os.environ.get("RENDER_AGENT_TOKEN", ""),
               os.environ.get("AGENT_NAME") or os.environ.get("COMPUTERNAME", "agent"))
     log(f"render agent '{api.agent}' polling {api.base} ({'operator token' if api.token else 'linked device'})")
