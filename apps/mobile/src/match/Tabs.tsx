@@ -86,7 +86,8 @@ export function VideoTab({ m }: { m: MatchDetail }) {
   const me = m.mine?.steamid;
   const act = useAction();
   return (
-    <Page get={() => api.call<Clip[]>(`/matches/${m.id}/clips`)} deps={[api, m.id]} inline>
+    <Page get={() => api.call<Clip[]>(`/matches/${m.id}/clips`)} deps={[api, m.id]} inline
+      every={(clips) => (clips.some((x) => x.status === "queued" || x.status === "rendering") ? 4000 : 15000)}>
       {(clips, reload) => {
         // My bright moments, one row per round: watch the video if there is one, otherwise queue it.
         const rounds = new Map<number, string[]>();
