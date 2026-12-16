@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adr, apiBase, board, insecureRemote, score, show } from "./logic.ts";
+import { adr, apiBase, board, byDay, insecureRemote, mapLabel, score, show, trend } from "./logic.ts";
 
 const teams = [{ name: "A", players: ["1", "2"], score: 13 }, { name: "B", players: ["3"], score: 8 }];
 
@@ -32,4 +32,13 @@ test("scoreboard order, adr and blanks", () => {
   assert.equal(adr({ ...row("1", 1), rounds: 0 }), null);
   assert.equal(show(null), "–");
   assert.equal(show(1.234, 2), "1.23");
+});
+
+test("map names, day groups and trend points", () => {
+  assert.equal(mapLabel("de_mirage"), "Mirage");
+  const m = (id: number, created_at: string) => ({ id, created_at, played_at: null });
+  const groups = byDay([m(1, "2026-01-01T10:00:00"), m(2, "2026-01-02T09:00:00"), m(3, "2026-01-02T12:00:00")]);
+  assert.deepEqual(groups.map((g) => [g.day, g.items.map((x) => x.id)]), [["02.01.2026", [3, 2]], ["01.01.2026", [1]]]);
+  assert.deepEqual(trend([1, 3], 100, 50, 10), [{ x: 10, y: 40 }, { x: 90, y: 10 }]);
+  assert.deepEqual(trend([2], 100, 50, 10), [{ x: 50, y: 40 }]);
 });

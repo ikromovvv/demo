@@ -3,7 +3,7 @@ import { ScrollView, Text, TextInput, View } from "react-native";
 import { Api, ApiError } from "../api";
 import type { Key, Lang } from "../i18n";
 import { apiBase, insecureRemote } from "../logic";
-import { Button, c, s } from "../ui";
+import { Button, c, Glow, LogoMark, s } from "../ui";
 
 interface Props { t: (k: Key) => string; lang: Lang; setLang: (l: Lang) => void; server: string; onSignedIn: (base: string, token: string) => void }
 
@@ -32,10 +32,12 @@ export function Login({ t, lang, setLang, server, onSignedIn }: Props) {
   const field = { style: s.input, placeholderTextColor: c.muted, autoCapitalize: "none" as const, autoCorrect: false };
   return (
     <ScrollView contentContainerStyle={[s.pad, { flexGrow: 1, justifyContent: "center" }]} keyboardShouldPersistTaps="handled">
+      <Glow>
       <View style={s.row}>
-        <Text style={s.title}>DemoLens</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}><LogoMark size={34} /><Text style={s.h1}>DemoLens</Text></View>
         <Button quiet title={lang === "uz" ? "EN" : "UZ"} onPress={() => setLang(lang === "uz" ? "en" : "uz")} />
       </View>
+      <Text style={s.muted}>{t("loginLead")}</Text>
       <TextInput {...field} accessibilityLabel={t("server")} placeholder={t("server")} value={address} onChangeText={setAddress} keyboardType="url" />
       {base && insecureRemote(base) && <Text style={s.error}>{t("insecure")}</Text>}
       <TextInput {...field} accessibilityLabel={t("login")} placeholder={t("login")} value={user} onChangeText={setUser} textContentType="username" autoComplete="username" />
@@ -43,6 +45,7 @@ export function Login({ t, lang, setLang, server, onSignedIn }: Props) {
       {needOtp && <TextInput {...field} accessibilityLabel={t("code")} placeholder={t("code")} value={otp} onChangeText={setOtp} autoComplete="one-time-code" />}
       {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
       <Button title={t("signIn")} onPress={submit} disabled={busy || !user || !password} />
+      </Glow>
     </ScrollView>
   );
 }

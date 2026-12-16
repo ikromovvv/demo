@@ -1,6 +1,6 @@
 # DemoLens mobile (Expo / React Native)
 
-First version: sign in (with two-factor), match list, match scoreboard and highlights, analytics, notifications. Uzbek and English.
+Looks like the website (same colours, Inter, logo, icons) with the same five tabs: home, matches, highlights, analytics, ranking; plus match page, notifications and sign-in with two-factor. Uzbek and English.
 
 ```powershell
 npm install
@@ -13,4 +13,4 @@ The sign-in screen asks for the server address. From a phone use the computer's 
 
 The token is kept in the system keychain or keystore (`expo-secure-store`). The web preview (`npm run web`) is for development only: it keeps the token in memory and the API must list its origin in `CORS_ALLOWED_ORIGINS`.
 
-Not yet: push notifications, Steam / FACEIT / Google / Discord sign-in, replay and video playback, store builds (needs Apple and Google developer accounts).
+Not yet: clip playback, demo upload, the radar chart and takeaways of the website dashboard, coach, friends, teams, tournaments, settings, push notifications, Steam / FACEIT / Google / Discord sign-in, replay and video playback, store builds (needs Apple and Google developer accounts).

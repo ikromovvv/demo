@@ -37,3 +37,31 @@ export function board(teams: Team[], rows: Row[]): { team: Team; rows: Row[] }[]
 }
 
 export const show = (v: number | null | undefined, digits = 0): string => (v === null || v === undefined ? "–" : v.toFixed(digits));
+
+/** "de_mirage" -> "Mirage". */
+export const mapLabel = (map: string): string => {
+  const s = map.replace(/^de_/, "");
+  return s ? s[0].toUpperCase() + s.slice(1) : map;
+};
+
+const pad = (n: number) => String(n).padStart(2, "0");
+export const day = (iso: string): string => { const d = new Date(iso); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`; };
+export const clock = (iso: string): string => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+
+/** Newest first, cut into one group per calendar day. */
+export function byDay<T extends { created_at: string; played_at: string | null }>(items: T[]): { day: string; items: T[] }[] {
+  const at = (x: T) => x.played_at ?? x.created_at;
+  const out: { day: string; items: T[] }[] = [];
+  for (const item of [...items].sort((a, b) => +new Date(at(b)) - +new Date(at(a)))) {
+    const d = day(at(item));
+    const last = out[out.length - 1];
+    if (last && last.day === d) last.items.push(item); else out.push({ day: d, items: [item] });
+  }
+  return out;
+}
+
+/** Points of a trend line inside a w×h box with padding p; a flat series sits on the bottom edge. */
+export function trend(values: number[], w: number, h: number, p: number): { x: number; y: number }[] {
+  const lo = Math.min(...values), span = Math.max(...values) - lo || 1;
+  return values.map((v, i) => ({ x: values.length < 2 ? w / 2 : p + (i * (w - 2 * p)) / (values.length - 1), y: h - p - ((v - lo) / span) * (h - 2 * p) }));
+}

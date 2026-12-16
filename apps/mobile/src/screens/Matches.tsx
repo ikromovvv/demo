@@ -1,31 +1,32 @@
-import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
-import { score, show } from "../logic";
-import { c, Load, s, useApp } from "../ui";
+import { useState } from "react";
+import { Text, View } from "react-native";
+import { byDay } from "../logic";
+import { MatchRow, p } from "../parts";
+import { c, Page, Pills, s, useApp } from "../ui";
 
-export function Matches({ open }: { open: (id: number) => void }) {
-  const { api, t } = useApp();
+export function Matches() {
+  const { api, t, openMatch } = useApp();
+  const [source, setSource] = useState<"all" | "faceit" | "other">("all");
   return (
-    <Load get={api.matches} deps={[api]}>
-      {(data, reload) => (
-        <FlatList data={data.results} keyExtractor={(m) => String(m.id)} contentContainerStyle={s.pad}
-          refreshControl={<RefreshControl refreshing={false} onRefresh={reload} tintColor={c.primary} />}
-          ListEmptyComponent={<Text style={s.muted}>{t("noMatches")}</Text>}
-          renderItem={({ item: m }) => {
-            const sc = score(m.teams, m.mine?.steamid);
-            return (
-              <Pressable accessibilityRole="button" onPress={() => open(m.id)} style={({ pressed }) => [s.card, pressed && { opacity: 0.7 }]}>
-                <View style={s.row}>
-                  <Text style={s.bold}>{m.map_name}</Text>
-                  {sc && <Text style={[s.bold, sc.won === true && { color: c.good }, sc.won === false && { color: c.bad }]}>{sc.mine} : {sc.theirs}</Text>}
+    <Page get={api.matches} deps={[api]}>
+      {({ results }) => {
+        const shown = results.filter((m) => source === "all" || (source === "faceit") === (m.demo?.source === "faceit"));
+        return (
+          <>
+            <Text style={s.h1}>{t("matches")}</Text>
+            <Pills value={source} onChange={setSource} items={[{ id: "all", label: `${t("all")} ${results.length}` }, { id: "faceit", label: "FACEIT" }, { id: "other", label: t("other") }]} />
+            {shown.length === 0 && <Text style={s.muted}>{t(results.length ? "noneHere" : "noMatches")}</Text>}
+            {byDay(shown).map((g) => (
+              <View key={g.day} style={p.list}>
+                <View style={[s.row, { backgroundColor: c.elevated, paddingHorizontal: 14, paddingVertical: 8, justifyContent: "flex-start" }]}>
+                  <Text style={s.bold}>{g.day}</Text><Text style={s.muted}>· {t("games", { n: g.items.length })}</Text>
                 </View>
-                <View style={s.row}>
-                  <Text style={s.muted}>{new Date(m.played_at ?? m.created_at).toLocaleDateString()}</Text>
-                  {m.mine && <Text style={s.muted}>{m.mine.kills}/{m.mine.deaths}/{m.mine.assists} · {show(m.mine.rating, 2)}</Text>}
-                </View>
-              </Pressable>
-            );
-          }} />
-      )}
-    </Load>
+                {g.items.map((m) => <MatchRow key={m.id} m={m} onPress={() => openMatch(m.id)} />)}
+              </View>
+            ))}
+          </>
+        );
+      }}
+    </Page>
   );
 }
