@@ -17,4 +17,12 @@ After a `.dem` upload, the app checks the analysis status for up to three minute
 
 Clips stream through the native `expo-video` player. The server must support HTTP byte-range requests for playback and seeking on iOS.
 
-Not yet: map pictures and heatmaps in the replay, push notifications, Steam / FACEIT / Google / Discord sign-in, store builds (needs Apple and Google developer accounts). 2FA setup, API keys, webhooks, OAuth applications, data export, account deletion, FACEIT import and Telegram linking stay on the website.
+Remaining work includes push notifications, Steam / FACEIT / Google / Discord sign-in, store builds (needs Apple and Google developer accounts). 2FA setup, API keys, webhooks, OAuth applications, data export, account deletion, FACEIT import and Telegram linking stay on the website.
+
+### Replay imagery
+
+Set `EXPO_PUBLIC_RADAR_URL=https://your-web-host.example/radars` before bundling to use the web radar manifest and authorized square map images. Serve `manifest.json` and its referenced files from that directory. Allow the web app origin to read the manifest if testing Expo Web across origins. The URL is public. Keep credentials out of it. Without imagery or calibration the replay uses a grid. Heatmap totals count live player samples across the match.
+
+### Dependency checks
+
+Use Node 24 for installs and checks. The lockfile pins the minimatch implementation used by Expo fingerprinting and the selector parser used by react-native-svg. When updating these dependencies run `npm ci`, `npm audit`, `npm test`, `npm run typecheck` and both native Expo exports. Remove overrides once the parent packages include compatible fixes.

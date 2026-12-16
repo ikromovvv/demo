@@ -66,6 +66,9 @@ jobs:
       - name: Check local launch and recovery helpers
         working-directory: .
         run: python -m unittest scripts.test_native scripts.test_restore_drill
+      - name: Restore isolated PostgreSQL and private media from backup
+        working-directory: .
+        run: python scripts/restore_drill.py --pg-bin /usr/lib/postgresql/16/bin
       - name: Django system checks
         run: python manage.py check
       - name: Migrations are complete
@@ -123,6 +126,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.25.x"
+          cache: false
+      - name: Test local checks and alert conditions
+        working-directory: tools/opscheck
+        run: go test ./...
       - name: Test Python SDK
         working-directory: packages/sdk-python
         run: python -m unittest discover -s tests

@@ -11,5 +11,5 @@ It never renders video or reconstructs a 3D replay.
 - benchmark.py : accuracy against human-labeled ground truth
 """
 
-PARSER_VERSION = "0.1.0"
+PARSER_VERSION = "0.1.1"
 OUTPUT_SCHEMA_VERSION = "1"

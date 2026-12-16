@@ -268,15 +268,13 @@ class PublicProfileView(APIView):
         return Response(out)
 
 
-GRID = 48  # heatmap resolution (cells per side)
-
-
-def _visible(request, match_id):
+def _visible(request, match_id, *, fields=()):
     from django.shortcuts import get_object_or_404
 
     from .models import Match
 
-    return get_object_or_404(Match.objects.filter(demo__uploads__user=request.user).distinct(), pk=match_id)
+    visible = Match.objects.filter(demo__uploads__user=request.user).distinct()
+    return get_object_or_404(visible.only(*fields) if fields else visible, pk=match_id)
 
 
 class PositionsView(APIView):
@@ -317,36 +315,13 @@ class HeatmapView(APIView):
     def get(self, request, match_id):
         from rest_framework.exceptions import NotFound
 
-        match = _visible(request, match_id)
-        pos = getattr(match, "positions", None)
-        if pos is None or not pos.data:
+        from .heatmap import get_heatmap
+
+        match = _visible(request, match_id, fields=("map_name",))
+        result = get_heatmap(match, request.query_params.get("steamid") or "", request.query_params.get("side", "all"))
+        if result is None:
             raise NotFound("No positions for this match.")
-        sid = request.query_params.get("steamid") or ""
-        side = request.query_params.get("side", "all")
-        rounds = {r.number: r for r in match.rounds.all()}
-        pts = []
-        for n, rr in pos.data["rounds"].items():
-            r = rounds.get(int(n))
-            if r is None:
-                continue
-            for who, arr in rr["p"].items():
-                if sid and who != sid:
-                    continue
-                mine_side = "T" if who in r.t_players else "CT"
-                if side in ("T", "CT") and mine_side != side:
-                    continue
-                pts += [(c[0], c[1]) for c in arr if c and c[3] > 0]
-        allx = [c[0] for rr in pos.data["rounds"].values() for arr in rr["p"].values() for c in arr if c]
-        ally = [c[1] for rr in pos.data["rounds"].values() for arr in rr["p"].values() for c in arr if c]
-        if not allx:
-            raise NotFound("No positions for this match.")
-        x0, y0, x1, y1 = min(allx), min(ally), max(allx), max(ally)
-        w, h = max(x1 - x0, 1), max(y1 - y0, 1)
-        grid = [[0] * GRID for _ in range(GRID)]
-        for x, y in pts:
-            gx, gy = min(GRID - 1, int((x - x0) / w * GRID)), min(GRID - 1, int((y - y0) / h * GRID))
-            grid[gy][gx] += 1
-        return Response({"grid": grid, "bounds": [x0, y0, x1, y1], "samples": len(pts), "map": match.map_name})
+        return Response({**result, "map": match.map_name})
 
 
 class UtilityView(APIView):
@@ -372,11 +347,11 @@ class UtilityView(APIView):
             n = max(rounds_in.get(sid, 0), 1)
             players.append({"steamid": sid, "name": name, "smokes": u.get("smokes", 0), "flashes": u.get("flashes", 0),
                             "hes": u.get("hes", 0), "fires": u.get("fires", 0),
-                            "enemies_blinded": u.get("enemies_blinded", 0), "enemy_blind_s": u.get("enemy_blind_s", 0),
-                            "team_blinded": u.get("team_blinded", 0), "team_blind_s": u.get("team_blind_s", 0),
+                            "enemies_blinded": u.get("enemies_blinded"), "enemy_blind_s": u.get("enemy_blind_s"),
+                            "team_blinded": u.get("team_blinded"), "team_blind_s": u.get("team_blind_s"),
                             "utility_damage": st.utility_damage if st else 0, "rounds": rounds_in.get(sid, 0),
                             "damage_per_round": round((st.utility_damage if st else 0) / n, 1)})
-        players.sort(key=lambda p: -p["enemy_blind_s"])
+        players.sort(key=lambda p: (p["enemy_blind_s"] is None, -(p["enemy_blind_s"] or 0)))
         throws = [{"round": int(n), "kind": e["kind"], "x": e["x"], "y": e["y"], "steamid": e.get("steamid"), "tick": e["tick"]}
                   for n, lst in pos.data.get("events", {}).items() for e in lst if e["kind"] in ("smoke", "flash", "he", "fire")]
         return Response({"players": players, "throws": throws, "map": match.map_name})

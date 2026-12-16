@@ -43,6 +43,10 @@ class RuleTests(TestCase):
         me = stat(utility_damage=0)
         self.assertEqual(self.run_rules(me, [stat("o")], None), {})  # recorded before utility existed: say nothing
 
+    def test_unavailable_flash_metrics_are_not_bad_performance(self):
+        self.assertEqual(self.run_rules(stat(), util={"me": {"flashes": 6}}), {})
+        self.assertIn("flash_waste", self.run_rules(stat(), util={"me": {"flashes": 6, "enemies_blinded": 0}}))
+
     def test_flash_waste_and_flash_good(self):
         self.assertIn("flash_waste", self.run_rules(stat(), util={"me": {"flashes": 10, "enemies_blinded": 3}}))
         self.assertIn("flash_good", self.run_rules(stat(), util={"me": {"flashes": 8, "enemies_blinded": 9}}))

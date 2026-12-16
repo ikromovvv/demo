@@ -1,9 +1,10 @@
-"""Run a disposable PostgreSQL 18 and local Django media restore drill."""
+"""Run a disposable PostgreSQL 16 or 18 and local Django media restore drill."""
 import argparse
 from contextlib import closing, contextmanager
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import signal
@@ -62,6 +63,12 @@ def stage(label):
     print(f"{label} complete ({monotonic() - start:.2f} s)", flush=True)
 
 
+def server_version(output):
+    match = re.match(r"postgres \(PostgreSQL\) ((?:16|18)\.\d+)(?:\s|$)", output)
+    require(match, "Expected PostgreSQL 16 or 18")
+    return match.group(1)
+
+
 @contextmanager
 def cluster(bin_dir):
     # Keep well below the Unix socket path limit, even with a long caller TMPDIR.
@@ -70,8 +77,7 @@ def cluster(bin_dir):
     socket_dir = workspace / "socket"
     env = clean_env(workspace)
     try:
-        version = run(bin_dir / "postgres", "--version", env=env).split()[-1]
-        require(version.split(".")[0] == "18", f"PostgreSQL 18 required, found {version}")
+        version = server_version(run(bin_dir / "postgres", "--version", env=env))
         socket_dir.mkdir(mode=0o700)
         run(bin_dir / "initdb", "-D", data, "-U", USER, "--auth-local=trust",
             "--auth-host=reject", "--encoding=UTF8", "--locale=C", env=env)
@@ -258,7 +264,7 @@ def interrupt(signum, frame):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pg-bin", type=Path, help="PostgreSQL 18 binary directory")
+    parser.add_argument("--pg-bin", type=Path, help="PostgreSQL 16 or 18 binary directory")
     args = parser.parse_args()
     signal.signal(signal.SIGTERM, interrupt)
     try:

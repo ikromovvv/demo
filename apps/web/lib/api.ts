@@ -382,8 +382,8 @@ export interface RoundPositions {
 }
 export interface ReplayEvent { tick: number; end: number | null; kind: "smoke" | "fire" | "flash" | "he" | "plant" | "defuse" | "explode"; x: number; y: number; steamid: string | null; site?: string | null }
 export const getPositions = (matchId: string, round: number) => call<RoundPositions>(`/matches/${matchId}/positions?round=${round}`);
-export interface UtilityPlayer { steamid: string; name: string; smokes: number; flashes: number; hes: number; fires: number; enemies_blinded: number;
-  enemy_blind_s: number; team_blinded: number; team_blind_s: number; utility_damage: number; rounds: number; damage_per_round: number }
+export interface UtilityPlayer { steamid: string; name: string; smokes: number; flashes: number; hes: number; fires: number; enemies_blinded: number | null;
+  enemy_blind_s: number | null; team_blinded: number | null; team_blind_s: number | null; utility_damage: number; rounds: number; damage_per_round: number }
 export interface UtilityData { players: UtilityPlayer[]; throws: { round: number; kind: "smoke" | "flash" | "he" | "fire"; x: number; y: number; steamid: string | null; tick: number }[]; map: string }
 export const getUtility = (matchId: string) => call<UtilityData>(`/matches/${matchId}/utility`);
 export interface Heatmap { grid: number[][]; bounds: [number, number, number, number]; samples: number; map: string }

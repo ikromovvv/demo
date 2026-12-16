@@ -105,7 +105,7 @@ export interface Finding { id: string; kind: "issue" | "strength"; severity: num
 export interface MatchCoach { findings: Finding[] }
 export interface CareerCoach { analysed: number; enough_data: boolean; plan: { id: string; matches: number; of: number }[];
   issues: { id: string; matches: number; of: number }[]; strengths: { id: string; matches: number; of: number }[] }
-export interface Utility { players: { steamid: string; name: string; smokes: number; flashes: number; hes: number; fires: number; enemies_blinded: number; team_blinded: number; utility_damage: number }[] }
+export interface Utility { players: { steamid: string; name: string; smokes: number; flashes: number; hes: number; fires: number; enemies_blinded: number | null; team_blinded: number | null; utility_damage: number }[] }
 export interface Economy { rounds: { round: number; winner: string; T: { equip: number; type: BuyType }; CT: { equip: number; type: BuyType } }[];
   record: Record<"T" | "CT", Record<BuyType, { rounds: number; won: number }>> }
 export type BuyType = "pistol" | "eco" | "force" | "full";

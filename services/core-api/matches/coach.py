@@ -36,16 +36,17 @@ def findings_for(match: Match, stat: PlayerMatchStat, rounds_list: list, util_al
     n = max(stat.rounds, 1)
     if util_all is not None:
         utility = util_all.get(stat.steamid, {})
-        tb, flashes, hit = utility.get("team_blinded", 0), utility.get("flashes", 0), utility.get("enemies_blinded", 0)
+        tb, flashes, hit = utility.get("team_blinded"), utility.get("flashes", 0), utility.get("enemies_blinded")
         # Judged against the rest of the lobby, not an absolute number: on real FACEIT demos the typical player already
         # blinds ~7 teammates a game, so a fixed "3+" would flag everyone. Only a clear outlier is a finding.
-        rest = [u.get("team_blinded", 0) for sid, u in util_all.items() if sid != stat.steamid and u.get("flashes", 0) >= 3]
+        rest = [u["team_blinded"] for sid, u in util_all.items()
+                if sid != stat.steamid and u.get("team_blinded") is not None and u.get("flashes", 0) >= 3]
         base = sum(rest) / len(rest) if rest else None
-        if base is not None and tb >= 6 and tb >= 1.5 * max(base, 1):
+        if base is not None and tb is not None and utility.get("team_blind_s") is not None and tb >= 6 and tb >= 1.5 * max(base, 1):
             add("team_flash", "issue", 3 if tb >= 2 * max(base, 1) else 2, _conf(flashes, 8, 4), count=tb, seconds=utility.get("team_blind_s", 0), avg=round(base, 1))
-        if flashes >= 6 and hit / flashes < 0.5:
+        if hit is not None and flashes >= 6 and hit / flashes < 0.5:
             add("flash_waste", "issue", 2, _conf(flashes, 10, 6), flashes=flashes, blinded=hit)
-        elif flashes >= 6 and hit / flashes >= 1.0:
+        elif hit is not None and flashes >= 6 and hit / flashes >= 1.0:
             add("flash_good", "strength", 1, _conf(flashes, 10, 6), flashes=flashes, blinded=hit)
         others = [s for s in all_stats if s.steamid != stat.steamid and s.rounds]
         avg = sum(s.utility_damage / s.rounds for s in others) / len(others) if others else 0

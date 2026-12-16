@@ -1,0 +1,37 @@
+# Tanlangan 25 band
+
+2026-12-16 · [TZ](PROJECT_REQUIREMENTS.md) · [Sinov va reliz dalillari](PRODUCTION_PLAN.md)
+
+Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qabul natijalari alohida qayd etiladi. Windows va GPU sinovi yakunda foydalanuvchi bilan bajariladi.
+
+| № | Ish | Hozirgi holat va keyingi tekshiruv |
+|---|---|---|
+| 1 | Mobil radar va heatmap | Lokal Expo eksporti o‘tdi. Litsenziyali radar va haqiqiy qurilma kerak. |
+| 2 | Mobil push | Ruxsat, tokenni bog‘lash va chiqishda bekor qilish |
+| 3 | Mobil ijtimoiy kirish | Steam, FACEIT, Google va Discord, bir martalik kod, 2FA |
+| 4 | Mobil akkaunt | 2FA, API kalitlari, webhooklar va akkauntni o‘chirish |
+| 5 | Mobil integratsiyalar | FACEIT import va Telegram bog‘lash |
+| 10 | Taqqoslash | Jamoalar va o‘yinchilar uchun teng davr va o‘lchovlar |
+| 11 | Faollik va bloklash | Ko‘rish ruxsatlari, aloqa va feed |
+| 12 | Yordam | Tiketga xususiy fayl biriktirish |
+| 13 | Turnirlar | Jamoaviy ishtirok, hisob kiritish va nizolar |
+| 14 | Jonli yangilanish | Avtorizatsiya, qayta ulanish va uzilishdan tiklanish |
+| 15 | Lokalizatsiya | EN, UZ, RU, TR, ES, PT, DE, FR va saqlangan tanlov |
+| 16 | AI provayderlari | Tanlash, maxfiylik va xarajat chegaralari |
+| 17 | Oqimli AI chat | Uzilish va sarf hisobini tekshirish |
+| 18 | Raund tahlili | Faqat mavjud dalilga tayangan izoh |
+| 19 | Mashq rejasi | Shaxsiy topshiriqlar va kuzatiladigan progress |
+| 20 | AI baholash | Aniqlik, til, maxfiylik va budjet regressiyalari |
+| 21 | Montaj | Yangi shablonlar, eksport va agent mosligi |
+| 22 | Highlight | Lokal klassifikatsiya va baholash sinovlari o‘tdi. Real etalon bilan tekshirish kerak. |
+| 23 | Parser statistikasi | Solishtirish vositasi tayyor. Ruxsatli demo va tekshirilgan natijalar yo‘q. |
+| 24 | Team flash | O‘zini ko‘r qilish ajratildi, o‘lchov yo‘q bo‘lsa xulosa berilmaydi. Real etalon kerak. |
+| 29 | OAuth boshqaruvi | Tahrir, sirni yangilash va moderatsiya |
+| 31 | Mobil bog‘liqliklar | Toza npm ci, audit 0, Expo eksportlari o‘tdi. |
+| 32 | Xavfsizlik | Akkaunt, OAuth, maxfiy media, ruxsat va sessiyalar auditi |
+| 33 | Yuklama | Lokal tayyorlik sinovi o‘tdi. Kichik serverda CPU, RAM va latency o‘lchovlari kerak. |
+| 34 | Monitoring va tiklash | Go tekshiruvi va lokal tiklash o‘tdi. Staging, navbatchi va off-site tiklash sinovlari ochiq. |
+
+## Kichik serverlar
+
+Hot path o‘zgarishlarida bir xil kirish va bir xil javob bilan vaqt va xotira sarfini solishtiring. Go yoki Rust yordamchisi faqat o‘lchangan foyda bo‘lsa qo‘llanadi. Doimiy qo‘shimcha jarayonlar va parallel ishlar sonini cheklang. TZ §4 dagi desktop Rust orkestratsiyasi va Python parser chegarasini saqlang.
