@@ -2,7 +2,7 @@ from django.urls import path
 
 from .teams import (MyInvitesView, TeamAnalyticsView, TeamDetailView, TeamInviteCancelView, TeamInviteView, TeamMemberView,
                     TeamsView)
-from .apikeys import ApiKeyDetailView, ApiKeysView
+from .apikeys import ApiKeyDetailView, ApiKeysView, ApiKeyUsageView
 from .webhooks import WebhookDeliveriesView, WebhookDetailView, WebhooksView, WebhookTestView
 from .entitlements import EntitlementsView
 from .privacy import DeleteAccountView, ExportView
@@ -69,6 +69,7 @@ urlpatterns = [
     path("entitlements", EntitlementsView.as_view()),
     path("api-keys", ApiKeysView.as_view()),
     path("api-keys/<int:pk>", ApiKeyDetailView.as_view()),
+    path("api-keys/<int:pk>/usage", ApiKeyUsageView.as_view()),
     path("friends", FriendsView.as_view()),
     path("friends/request", FriendRequestView.as_view()),
     path("friends/requests/<int:pk>", FriendAnswerView.as_view()),

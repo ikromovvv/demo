@@ -116,3 +116,59 @@ class OpenApiTests(TestCase):
         from .models import API_SCOPES
         self.assertEqual(set(real.values()) - set(API_SCOPES), set())
         self.assertEqual(spec["x-webhooks"]["events"], list(__import__("accounts.models", fromlist=["x"]).WEBHOOK_EVENTS))
+
+
+class UsageAndVersioningTests(ApiKeyTests):
+    def test_version_header_on_every_dev_response(self):
+        k = self.create()
+        c = self.key_client(k["secret"])
+        self.assertEqual(c.get("/api/v1/dev/me")["DemoLens-API-Version"], "1")
+        self.assertEqual(c.get("/api/v1/dev/me")["DemoLens-API-Version"], "1")
+        self.assertNotIn("Deprecation", c.get("/api/v1/dev/me"))
+
+    def test_deprecated_route_announces_its_sunset(self):
+        from unittest import mock
+        k = self.create()
+        with mock.patch.dict("accounts.apikeys.DEPRECATED", {"/api/v1/dev/me": "Wed, 01 Jul 2027 00:00:00 GMT"}):
+            r = self.key_client(k["secret"]).get("/api/v1/dev/me")
+        self.assertEqual((r["Deprecation"], r["Sunset"]), ("true", "Wed, 01 Jul 2027 00:00:00 GMT"))
+
+    def test_usage_counts_calls_errors_and_limits(self):
+        k = self.create(scopes=("profile:read",))
+        c = self.key_client(k["secret"])
+        for _ in range(3):
+            self.assertEqual(c.get("/api/v1/dev/me").status_code, 200)
+        self.assertEqual(c.get("/api/v1/dev/stats").status_code, 403)  # no scope: counted as an error
+        self.assertEqual(APIClient().get("/api/v1/dev/me").status_code, 401)  # no key: not counted for anyone
+        u = self.c.get(f"/api/v1/auth/api-keys/{k['id']}/usage").json()
+        self.assertEqual((u["total"], u["errors"], u["rate_limited"]), (4, 1, 0))
+        self.assertEqual(len(u["per_day"]), 30)
+        self.assertEqual(u["per_day"][-1]["calls"], 4)
+        self.assertEqual({e["endpoint"]: e["calls"] for e in u["per_endpoint"]}, {"/dev/me": 3, "/dev/stats": 1})
+
+    def test_usage_is_private_and_keeps_history_after_revoking(self):
+        k = self.create()
+        self.key_client(k["secret"]).get("/api/v1/dev/me")
+        other = APIClient()
+        other.force_authenticate(User.objects.create_user("nosy", password="x" * 12))
+        self.assertEqual(other.get(f"/api/v1/auth/api-keys/{k['id']}/usage").status_code, 404)
+        self.c.delete(f"/api/v1/auth/api-keys/{k['id']}")
+        self.assertEqual(self.c.get(f"/api/v1/auth/api-keys/{k['id']}/usage").json()["total"], 1)
+
+    def test_old_rows_are_pruned_and_days_validated(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import ApiKeyUsage
+        k = self.create()
+        key = ApiKey.objects.get()
+        ApiKeyUsage.objects.create(key=key, day=timezone.now().date() - timedelta(days=120), endpoint="/dev/me", status=200, count=9)
+        self.assertEqual(self.c.get(f"/api/v1/auth/api-keys/{k['id']}/usage?days=abc").status_code, 400)
+        self.assertEqual(self.c.get(f"/api/v1/auth/api-keys/{k['id']}/usage?days=500").json()["days"], 90)
+        self.assertEqual(ApiKeyUsage.objects.count(), 0)
+
+    def test_usage_is_deleted_with_the_key_owner(self):
+        k = self.create()
+        self.key_client(k["secret"]).get("/api/v1/dev/me")
+        self.u.delete()
+        from .models import ApiKeyUsage
+        self.assertEqual(ApiKeyUsage.objects.count(), 0)

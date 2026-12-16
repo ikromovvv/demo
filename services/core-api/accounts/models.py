@@ -173,6 +173,20 @@ class ApiKey(models.Model):
     revoked_at = models.DateTimeField(null=True, blank=True)
 
 
+class ApiKeyUsage(models.Model):
+    """Daily request counters per key, endpoint and status code (spec §5.12 usage analytics). Counters only: no request
+    bodies, no IP addresses. Rows older than 90 days are pruned when the owner opens the usage view."""
+    key = models.ForeignKey(ApiKey, on_delete=models.CASCADE, related_name="usage")
+    day = models.DateField()
+    endpoint = models.CharField(max_length=60)
+    status = models.PositiveSmallIntegerField()
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["key", "day", "endpoint", "status"], name="uniq_key_usage")]
+        indexes = [models.Index(fields=["key", "day"])]
+
+
 WEBHOOK_EVENTS = ("match.analyzed", "highlight.found", "clip.ready", "ping")
 WEBHOOK_MAX_FAILURES = 10  # consecutive failures before a hook is switched off
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+from datetime import timedelta
 
 from django.db.models import F
 from django.utils import timezone
@@ -19,7 +20,7 @@ from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
 from .entitlements import limit
-from .models import API_SCOPES, ApiKey
+from .models import API_SCOPES, ApiKey, ApiKeyUsage
 
 PREFIX = "dl_"
 
@@ -62,11 +63,35 @@ class KeyRateThrottle(SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": request.auth.pk} if isinstance(request.auth, ApiKey) else None
 
 
+# Versioning policy (spec §5.12): the major version lives in the URL (/api/v1). Inside v1 fields may be added, never removed or
+# changed in meaning. A route that is going away is listed here by path with its removal date; it then answers with
+# `Deprecation: true` and `Sunset: <http-date>` for at least 180 days before it is removed. Empty today: nothing is deprecated.
+API_VERSION = "1"
+DEPRECATED: dict[str, str] = {}  # "/api/v1/dev/old" -> "Wed, 01 Jul 2027 00:00:00 GMT"
+
+
 class DevBase(APIView):
     authentication_classes = [ApiKeyAuthentication]
     permission_classes = [HasScope]
     throttle_classes = [KeyRateThrottle]
     required_scope = ""
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["DemoLens-API-Version"] = API_VERSION
+        sunset = DEPRECATED.get(request.path)
+        if sunset:
+            response["Deprecation"] = "true"
+            response["Sunset"] = sunset
+        key = getattr(request, "auth", None)
+        if isinstance(key, ApiKey):  # a known key: count the call (auth failures have no key, so they are not counted)
+            _count(key, request.path.removeprefix("/api/v1")[:60], response.status_code)
+        return response
+
+
+def _count(key: ApiKey, endpoint: str, status_code: int) -> None:
+    row, _ = ApiKeyUsage.objects.get_or_create(key=key, day=timezone.now().date(), endpoint=endpoint, status=status_code)
+    ApiKeyUsage.objects.filter(pk=row.pk).update(count=F("count") + 1)
 
 
 def _public(k: ApiKey) -> dict:
@@ -105,6 +130,39 @@ class ApiKeyDetailView(APIView):
         key.revoked_at = timezone.now()
         key.save(update_fields=["revoked_at"])
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ApiKeyUsageView(APIView):
+    """GET → how a key of mine was used over the last `days` (default 30, max 90): totals, per day, per endpoint, and how many
+    calls failed or were rate limited. Counters only."""
+
+    def get(self, request, pk):
+        key = request.user.api_keys.filter(pk=pk).first()
+        if not key:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        try:
+            days = max(1, min(90, int(request.query_params.get("days", 30))))
+        except ValueError:
+            raise ValidationError({"days": "Must be a number."})
+        today = timezone.now().date()
+        key.usage.filter(day__lt=today - timedelta(days=90)).delete()
+        rows = list(key.usage.filter(day__gt=today - timedelta(days=days)))
+        by_day: dict = {}
+        by_endpoint: dict = {}
+        total = errors = limited = 0
+        for r in rows:
+            total += r.count
+            errors += r.count if r.status >= 400 and r.status != 429 else 0
+            limited += r.count if r.status == 429 else 0
+            d = by_day.setdefault(r.day, {"day": r.day, "calls": 0, "errors": 0})
+            d["calls"] += r.count
+            d["errors"] += r.count if r.status >= 400 else 0
+            e = by_endpoint.setdefault(r.endpoint, {"endpoint": r.endpoint, "calls": 0, "errors": 0})
+            e["calls"] += r.count
+            e["errors"] += r.count if r.status >= 400 else 0
+        series = [by_day.get(today - timedelta(days=i), {"day": today - timedelta(days=i), "calls": 0, "errors": 0}) for i in range(days - 1, -1, -1)]
+        return Response({"days": days, "total": total, "errors": errors, "rate_limited": limited, "per_day": series,
+                         "per_endpoint": sorted(by_endpoint.values(), key=lambda x: -x["calls"])})
 
 
 class DevMeView(DevBase):
