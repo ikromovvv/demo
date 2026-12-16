@@ -17,7 +17,8 @@ export interface Point { match_id: number; map: string; at: string; result: "win
 export type Analytics = { available: false; reason: string } | { available: true; career: Career; series: Point[]; form: { last5: Agg; previous5: Agg | null };
   maps: (Agg & { map: string; win_rate: number | null })[] };
 export interface MyStats { available: boolean; kd?: number; adr?: number | null; avg_rating?: number | null; kast_pct?: number | null }
-export interface Highlight { id: number; type: string; label: string; round: number; kills: number; match_id: number; map: string; at: string; feedback: string; clip_url: string | null }
+export interface Highlight { id: number; type: string; label: string; round: number; kills: number; match_id: number; map: string; at: string; feedback: string; clip_url: string | null; clip_id: number | null; clip_ready_at: string | null; clip_seconds: number | null;
+  poster_url: string | null; score: [number, number] | null }
 export interface BoardRow { rank?: number; user: string; matches: number; kd: number | null; adr: number | null; rating: number | null; me: boolean }
 export interface Leaderboard { min_matches: number; results: BoardRow[]; me: (BoardRow & { needs: number }) | null }
 export interface Notif { id: number; kind: string; url: string; data: Record<string, string | number>; read: boolean; created_at: string }
@@ -59,7 +60,7 @@ export class Api {
   readAll = () => this.call<{ unread: number }>("/auth/notifications", { all: true });
 }
 
-export interface Clip { id: number; kind: "moment" | "round" | "montage"; round_number: number; steamid: string; player_name: string; status: "queued" | "rendering" | "ready" | "failed"; error: string; duration_s: number | null; url: string | null }
+export interface Clip { id: number; kind: "moment" | "round" | "montage"; round_number: number; steamid: string; player_name: string; status: "queued" | "rendering" | "ready" | "failed"; error: string; duration_s: number | null; url: string | null; poster: string | null; finished_at: string | null }
 export interface Demo { id: number; original_name: string; status: string; error: string; match_id: number | null }
 export interface Positions { step: number; tickrate: number; bounds: [number, number, number, number] | null; t_players: string[]; ct_players: string[]; names: Record<string, string>; t: number[];
   p: Record<string, (number[] | null)[]>; kills: { tick: number; attacker: string | null; victim: string; weapon: string; headshot: boolean }[];

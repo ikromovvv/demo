@@ -20,6 +20,7 @@ from rest_framework.views import APIView
 
 from accounts.models import Device, User
 
+from .posters import poster_url
 from . import pricing
 from .models import Clip, Match, PlayerMatchStat
 
@@ -70,6 +71,10 @@ def _notify_clip(clip: Clip, kind: str) -> None:
 class ClipSerializer(serializers.ModelSerializer):
     url = serializers.SerializerMethodField()
     all_kills = serializers.SerializerMethodField()
+    poster = serializers.SerializerMethodField()
+
+    def get_poster(self, c):
+        return poster_url(c)
 
     def get_all_kills(self, c):
         return c.options_key.endswith(KILLS_SUFFIX)
@@ -77,7 +82,7 @@ class ClipSerializer(serializers.ModelSerializer):
     class Meta:
         model = Clip
         fields = ["id", "kind", "round_number", "rounds", "steamid", "player_name", "status", "error",
-                  "options", "all_kills", "credit_cost", "duration_s", "size_bytes", "url", "created_at", "finished_at"]
+                  "options", "all_kills", "credit_cost", "duration_s", "size_bytes", "url", "poster", "created_at", "finished_at"]
 
     def get_url(self, c):
         # Relative: the web app serves /media from the API, so the page and video share an origin.

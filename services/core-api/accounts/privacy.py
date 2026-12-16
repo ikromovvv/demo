@@ -14,6 +14,8 @@ import logging
 
 from django.core.cache import cache
 from django.core.files.storage import default_storage
+
+from matches.posters import poster_name
 from django.db import transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse
@@ -108,7 +110,7 @@ def delete_account(user) -> dict:
         user.delete()  # tokens, devices, keys, hooks, notifications, friends, AI rows cascade; stats in shared matches are unlinked
     cache.delete(f"email-rate:{uid}")
     failed = 0
-    for name in dict.fromkeys(files):
+    for name in dict.fromkeys([*files, *(poster_name(n) for n in files if n.endswith(".mp4"))]):
         try:
             default_storage.delete(name)
         except Exception:  # noqa: BLE001

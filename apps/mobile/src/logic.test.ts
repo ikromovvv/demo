@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adr, apiBase, board, byDay, insecureRemote, mapLabel, projector, radar, sampleAt, takeaways, score, show, trend } from "./logic.ts";
+import { adr, apiBase, board, byDay, insecureRemote, duration, isNewClip, mapLabel, projector, radar, sampleAt, takeaways, score, show, trend } from "./logic.ts";
 
 const teams = [{ name: "A", players: ["1", "2"], score: 13 }, { name: "B", players: ["3"], score: 8 }];
 
@@ -50,4 +50,14 @@ test("takeaways, radar and replay maths", () => {
   assert.deepEqual(projector([0, 0, 100, 100], 120, 10)(0, 0), [10, 110]);
   assert.deepEqual(sampleAt([[0, 0, 0, 100], [10, 20, 0, 0]], 16, 32), [5, 10, 0, 0]);
   assert.equal(sampleAt([null, null], 0, 32), null);
+});
+
+test("new video badge and duration", () => {
+  const now = Date.parse("2026-12-16T12:00:00Z");
+  assert.equal(isNewClip(1, "2026-12-16T10:00:00Z", new Set(), now), true);
+  assert.equal(isNewClip(1, "2026-12-16T10:00:00Z", new Set([1]), now), false);
+  assert.equal(isNewClip(2, "2026-12-13T10:00:00Z", new Set(), now), false);
+  assert.equal(isNewClip(3, null, new Set(), now), false);
+  assert.equal(duration(91.2), "1:31");
+  assert.equal(duration(null), "");
 });

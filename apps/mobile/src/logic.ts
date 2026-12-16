@@ -109,3 +109,11 @@ export function sampleAt(samples: (number[] | null)[], cur: number, step: number
   if (a && b) return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2], f < 0.5 ? a[3] : b[3]];
   return a ?? b ?? null;
 }
+
+export const NEW_HOURS = 48;
+/** A video is "new" until it has been watched, and only for two days after it was recorded. */
+export function isNewClip(id: number, readyAt: string | null, seen: ReadonlySet<number>, now: number): boolean {
+  return !!readyAt && !seen.has(id) && now - Date.parse(readyAt) < NEW_HOURS * 3600_000;
+}
+
+export const duration = (seconds: number | null | undefined): string => (seconds ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}` : "");

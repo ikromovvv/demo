@@ -1,11 +1,12 @@
 /* The match page's other tabs: coach, economy, utility, videos. */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { orEmpty, type BuyType, type Clip, type Economy, type MatchCoach, type MatchDetail, type Utility } from "../api";
 import { Findings } from "../screens/Coach";
 import { Link, useAction } from "../kit";
 import { Button, c, F, Page, s, Tag, useApp } from "../ui";
-import { Watch } from "../video";
+import { day, mapLabel, score } from "../logic";
+import { ClipCard } from "../video";
 
 export function CoachTab({ id }: { id: number }) {
   const { api, t, lang } = useApp();
@@ -96,34 +97,42 @@ export function VideoTab({ m }: { m: MatchDetail }) {
           .sort((a, b) => Number(b.status === "ready") - Number(a.status === "ready") || b.id - a.id)[0];
         const others = clips.filter((x) => !(x.kind === "moment" && x.steamid === me && rounds.has(x.round_number)));
         // rounds that already have a video come first
-        const list = [...rounds].sort((a, b) => Number(!!moment(b[0])?.url) - Number(!!moment(a[0])?.url) || a[0] - b[0]);
+        // new and recorded ones first, newest on top
+        const list = [...rounds].sort((a, b) => Number(!!moment(b[0])?.url) - Number(!!moment(a[0])?.url)
+          || (moment(b[0])?.finished_at ?? "").localeCompare(moment(a[0])?.finished_at ?? "") || a[0] - b[0]);
+        const result = score(m.teams, me);
+        const card = (clip: Clip, title: string, tag: string, children?: ReactNode) => (
+          <ClipCard key={clip.id} id={clip.id} url={clip.url!} poster={clip.poster} seconds={clip.duration_s} readyAt={clip.finished_at} title={title} tag={tag}
+            score={result ? [result.mine, result.theirs] : null} map={mapLabel(m.map_name)} date={day(m.played_at ?? m.created_at)}>{children}</ClipCard>
+        );
         return (
         <>
           {list.length > 0 && <Text style={s.h2}>{t("moments")}</Text>}
           {list.map(([round, labels]) => {
             const clip = moment(round);
+            if (clip?.status === "ready" && clip.url) return card(clip, `${m.map_name} · ${t("round", { n: round })}`, labels.join(", "));
             return (
               <View key={round} style={s.card}>
                 <View style={s.row}>
                   <Text style={[s.bold, { flex: 1 }]}>{t("round", { n: round })} · {labels.join(", ")}</Text>
                   {clip && clip.status !== "ready" && <Tag label={t(`cl.${clip.status}`)} color={clip.status === "failed" ? c.error : c.cyan} />}
                 </View>
-                {clip?.status === "ready" && clip.url ? <Watch url={clip.url} />
-                  : (!clip || clip.status === "failed") && <Link title={t("record")} onPress={() => act.run(() => api.call(`/matches/${m.id}/clips`, { kind: "moment", steamid: me, round_number: round }), reload)} />}
+                {(!clip || clip.status === "failed") && <Link title={t("record")} onPress={() => act.run(() => api.call(`/matches/${m.id}/clips`, { kind: "moment", steamid: me, round_number: round }), reload)} />}
               </View>
             );
           })}
           {act.note}
           {clips.length === 0 && <Text style={s.muted}>{t("noClips")}</Text>}
           <Text style={s.muted}>{t("recordNote")}</Text>
-          {others.map((clip) => (
+          {others.map((clip) => clip.status === "ready" && clip.url
+            ? card(clip, `${m.map_name} · ${clip.kind === "montage" ? "montage" : t("round", { n: clip.round_number })}`, clip.kind === "montage" ? "Montage" : t("roundTag"), <Text style={s.muted}>{clip.player_name}</Text>)
+            : (
             <View key={clip.id} style={s.card}>
               <View style={s.row}>
                 <Text style={s.bold}>{clip.kind === "montage" ? "Montage" : t("round", { n: clip.round_number })} · {clip.player_name}</Text>
                 <Tag label={t(`cl.${clip.status}`)} color={clip.status === "ready" ? c.success : clip.status === "failed" ? c.error : c.cyan} />
               </View>
               {!!clip.error && <Text style={s.error}>{clip.error}</Text>}
-              {clip.status === "ready" && clip.url && <Watch url={clip.url} />}
             </View>
           ))}
         </>
