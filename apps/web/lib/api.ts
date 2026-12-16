@@ -297,9 +297,26 @@ export type Analytics = { available: false; reason: string } | {
   form: { last5: Agg; previous5: Agg | null };
 };
 export const getAnalytics = () => call<Analytics>("/analytics");
-export interface BoardRow { rank?: number; user: string; matches: number; kd: number | null; adr: number | null; rating: number | null; kast_pct: number | null; me: boolean }
-export interface Leaderboard { min_matches: number; results: BoardRow[]; me: (BoardRow & { excluded: { unverified: number; risk: number; flagged: number }; needs: number; public: boolean }) | null }
-export const getLeaderboard = () => call<Leaderboard>("/leaderboard");
+export interface BoardRow { rank: number; user: string; matches: number; kd: number | null; adr: number | null; rating: number | null; kast_pct: number | null; me: boolean }
+export interface Leaderboard { min_matches: number; total: number; results: BoardRow[]; me: (Omit<BoardRow, "rank"> & { rank: number | null; excluded: { unverified: number; risk: number; flagged: number }; needs: number; public: boolean }) | null }
+type LeaderboardPayload = Omit<Leaderboard, "total" | "me"> & {
+  total?: number;
+  me: (Omit<NonNullable<Leaderboard["me"]>, "rank"> & { rank?: number | null }) | null;
+};
+export async function getLeaderboard(limit = 25, offset = 0, signal?: AbortSignal): Promise<Leaderboard> {
+  const data = await call<LeaderboardPayload>(
+    `/leaderboard?limit=${encodeURIComponent(limit)}&offset=${encodeURIComponent(offset)}`, { signal, cache: "no-store" },
+  );
+  const total = data.total;
+  const paged = typeof total === "number" && Number.isSafeInteger(total) && total >= 0;
+  const rank = data.me?.rank === undefined ? data.results.find((row) => row.me)?.rank ?? null : data.me.rank;
+  return {
+    ...data,
+    total: paged ? total : data.results.length,
+    results: paged ? data.results : data.results.slice(offset, offset + limit),
+    me: data.me ? { ...data.me, rank } : null,
+  };
+}
 
 /* ---------- highlight library ---------- */
 export interface LibraryHighlight { id: number; type: string; label: string; round: number; kills: number; match_id: number; map: string; at: string;

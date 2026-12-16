@@ -29,7 +29,7 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | 29 | OAuth boshqaruvi | Tahrir, sirni yangilash va moderatsiya lokal tekshirildi. Staging ochiq. |
 | 31 | Mobil bog‘liqliklar | Toza npm ci, audit 0, Expo eksportlari o‘tdi. |
 | 32 | Xavfsizlik | OAuth, import xatolari, bir martalik kod va 2FA tekshirildi. To‘liq audit va reliz sinovi ochiq. |
-| 33 | Yuklama | Lokal tayyorlik sinovi va do‘stlar lentasi uchun PostgreSQL o‘lchovi o‘tdi. Kichik serverda CPU, RAM va latency o‘lchovlari kerak. |
+| 33 | Yuklama | Reyting uchun SQL so‘rovlari 104 tadan 1 taga tushdi. Web va mobil ilova 25 tadan qator ko‘rsatadi. Lokal tayyorlik sinovi va do‘stlar lentasi uchun PostgreSQL o‘lchovi o‘tdi. Kichik serverda CPU, RAM va latency o‘lchovlari kerak. |
 | 34 | Monitoring va tiklash | Go tekshiruvi va lokal tiklash o‘tdi. Staging, navbatchi va off-site tiklash sinovlari ochiq. |
 
 ## Kichik serverlar

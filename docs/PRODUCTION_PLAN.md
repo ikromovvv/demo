@@ -183,3 +183,19 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 - Lokal PostgreSQL 18 va Redis bilan 49/49, agent 37/37, web 46/46 va mobil 56/56 test hamda ikkala TypeScript tekshiruvi o‘tdi. Lokal FFmpeg va libx264 bilan sintetik 60 FPS HUD, ritm va animatsiya sinovida 720², 1080², 1440² kadrlar, 1:1 SAR, ikkala chet va markazdagi kvadrat shakli saqlandi. Ikki xil lavha kerakli tartibda chiqdi. Video va audio har biri 2 soniya. Bu tekshiruv Windows yozuvi yoki GPU tezligini baholamaydi.
 - [Uy kompyuteridagi qabul sinovi](HOME_PC.md) uchun Windows, CS2, HLAE va NVENC kerak. Staging, haqiqiy demo, 4K va foydalanuvchi saqlaydigan shablonlar ochiq.
 - Next.js build, ikkala typecheck va Expo Android, iOS, web eksportlari o‘tdi. Web tarixidan ko‘p matchli versiyani ijro etish mumkin. Shu yerdan bevosita qayta tahrirlash hali ochiq.
+
+### 2026-12-16 · Reyting tezligi va sahifalash
+
+- [#8](https://github.com/ikromovvv/demo/pull/8) va [#9](https://github.com/ikromovvv/demo/pull/9) uchun main dagi beshtadan CI tekshiruvi o‘tdi (29c8224 va d90e855).
+- Reyting har bir o‘yinchi uchun alohida tarix yuklash o‘rniga bitta so‘rovdan 256 qatorlab o‘qiydi. Faol bo‘lmagan profillar va ikkala yo‘nalishdagi bloklar chiqarib tashlanadi. Web va mobil ilovada o‘z o‘rniga o‘tish, xatodan so‘ng qayta urinish va eski API bilan mahalliy sahifalash ishlaydi.
+- Lokal PostgreSQL 18 va Redis, autentifikatsiyalangan Django APIRequestFactory, HTTP qatlamisiz. 100 o‘yinchi, 100 ta umumiy demo, 1 000 statistika qatori, har birida 10 o‘yindan 7 tasi hisoblandi. d90e855 va yangi to‘liq JSON teng. 25 qatorli javobda foydalanuvchining 100-o‘rni saqlandi. Har variant uchun alohida Python jarayonida 5 ta qizdirish va 30 ta ketma-ket o‘lchov olindi. CPU va maksimal RSS faqat Python jarayoniga tegishli.
+
+| Variant | SQL | Bayt | CPU ms/so‘rov | p50 ms | p95 ms | So‘rov/s | RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| d90e855 | 104 | 10627 | 218.24 | 283.46 | 1046.77 | 2.40 | 89.7 |
+| Yangi to‘liq | 1 | 10627 | 8.05 | 23.46 | 25.34 | 44.24 | 83.7 |
+| 25 qator | 1 | 2848 | 5.91 | 16.12 | 20.47 | 60.50 | 83.9 |
+
+- Mashina yuklamasi o‘zgarib turdi. Dastlab 1 000 qatorlik paket bilan RSS 74.4 dan 84.1 MiB gacha oshgan. Xotira tejalishi tasdiqlanmadi. Har sahifa uchun barcha ko‘rinadigan statistika o‘qiladi va reyting saralanadi. Kichik serverda parallel yuklama, staging va haqiqiy qurilmada ekran o‘quvchi sinovi ochiq.
+- Lokal API 41/41, web 52/52, mobil 63/63, Django va migratsiyalar tekshiruvi hamda ikkala typecheck o‘tdi. Web build dastlabki tahrirda o‘tdi. Yakuniy build CI orqali tekshiriladi.
+- Migratsiya kerak emas. Avval API, keyin mijozlarni yangilang. Sahifalash ixtiyoriy, limit 1–100 va offset 0–1000000. Orqaga qaytishda avval mijozlarni qaytaring. API qaytarilsa ham profil maxfiyligi va faol bo‘lmagan hisoblar filtrini saqlang.
