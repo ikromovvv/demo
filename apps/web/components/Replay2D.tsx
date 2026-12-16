@@ -310,8 +310,8 @@ export function Replay2D({ matchId, rounds, me, previewTick }: {
                       {util.players.map((p) => (
                         <tr key={p.steamid} className={p.steamid === me ? "bg-primary/10" : ""}>
                           <th scope="row" className="max-w-[9rem] truncate px-2 py-1 text-left font-sans font-semibold">{p.name}</th>
-                          <td className="px-2 py-1">{p.flashes}</td><td className="px-2 py-1">{p.enemies_blinded}</td><td className="px-2 py-1">{p.enemy_blind_s.toFixed(1)}</td>
-                          <td className={`px-2 py-1 ${p.team_blinded ? "text-warning" : ""}`}>{p.team_blinded}</td><td className="px-2 py-1">{p.utility_damage}</td>
+                          <td className="px-2 py-1">{p.flashes}</td><td className="px-2 py-1">{p.enemies_blinded ?? "—"}</td><td className="px-2 py-1">{p.enemy_blind_s?.toFixed(1) ?? "—"}</td>
+                          <td className={`px-2 py-1 ${p.team_blinded ? "text-warning" : ""}`}>{p.team_blinded ?? "—"}</td><td className="px-2 py-1">{p.utility_damage}</td>
                         </tr>
                       ))}
                     </tbody>

@@ -16,6 +16,13 @@ class RestoreDrillTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.workspace = Path(directory.name)
 
+    def test_supported_postgres_versions_with_packaging_suffix(self):
+        self.assertEqual(drill.server_version("postgres (PostgreSQL) 16.4 (Ubuntu 16.4-1)"), "16.4")
+        self.assertEqual(drill.server_version("postgres (PostgreSQL) 18.1"), "18.1")
+        for text in ("postgres (PostgreSQL) 15.8", "postgres (PostgreSQL) 16.1beta", ""):
+            with self.assertRaises(RuntimeError):
+                drill.server_version(text)
+
     def test_child_environment_discards_external_service_settings(self):
         with patch.dict(os.environ, {
             "DATABASE_URL": "postgresql://outside/db", "PGHOST": "outside",

@@ -77,7 +77,7 @@ export function UtilityTab({ id }: { id: number }) {
             <View key={p.steamid} style={s.card}>
               <Text style={s.bold}>{p.name}</Text>
               <Text style={s.muted}>{t("utilLine", { s: p.smokes, f: p.flashes, h: p.hes, m: p.fires })}</Text>
-              <Text style={s.muted}>{t("utilLine2", { e: p.enemies_blinded, t: p.team_blinded, d: p.utility_damage })}</Text>
+              <Text style={s.muted}>{t("utilLine2", { e: p.enemies_blinded ?? "—", t: p.team_blinded ?? "—", d: p.utility_damage })}</Text>
             </View>
           ))}
         </>
