@@ -1,16 +1,17 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { Clapperboard, Download, Loader2, Play, RotateCcw, X } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Clapperboard, Download, Loader2, Play, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { getMe, listClips, requestClip, type Clip, type ClipOptions } from "@/lib/api";
 import { DEFAULT_OPTIONS, clipCost, type ClipTarget } from "@/lib/clipOptions";
-import { useT, type Key } from "@/lib/i18n";
+import { useI18n, useT, type Key } from "@/lib/i18n";
 import { ClipDialog } from "./ClipDialog";
 
 type Kind = Clip["kind"];
 
 interface ClipsCtx {
   enabled: boolean;
+  clips: Clip[];
   find: (kind: Kind, round: number, steamid: string) => Clip | undefined;
   findMontage: (rounds: number[], steamid: string, allKills?: boolean) => Clip | undefined;
   openDialog: (target: ClipTarget) => void;
@@ -22,6 +23,7 @@ interface ClipsCtx {
 
 const Ctx = createContext<ClipsCtx>({
   enabled: false,
+  clips: [],
   find: () => undefined,
   findMontage: () => undefined,
   openDialog: () => {},
@@ -45,6 +47,10 @@ export function ClipsProvider({ matchId, enabled, children }: { matchId: string;
   }, [enabled]);
 
   const refresh = useCallback(() => listClips(matchId).then(setClips).catch(() => {}), [matchId]);
+  const refreshPlayback = useCallback(async (id: number) => {
+    const fresh = await listClips(matchId);
+    return fresh.find((clip) => clip.id === id && clip.status === "ready")?.url ?? null;
+  }, [matchId]);
   useEffect(() => {
     if (enabled) refresh();
   }, [enabled, refresh]);
@@ -106,17 +112,17 @@ export function ClipsProvider({ matchId, enabled, children }: { matchId: string;
   );
 
   return (
-    <Ctx.Provider value={{ enabled, find, findMontage, openDialog: setDialog, recordAll, credits, play: setPlaying, error }}>
+    <Ctx.Provider value={{ enabled, clips, find, findMontage, openDialog: setDialog, recordAll, credits, play: setPlaying, error }}>
       {children}
       {dialog && (
-        <ClipDialog target={dialog} credits={credits} onClose={() => setDialog(null)}
+        <ClipDialog preview={!enabled} target={dialog} credits={credits} onClose={() => setDialog(null)}
           onSubmit={async (options) => {
             const err = await submit(dialog, options);
             if (!err) setDialog(null);
             return err;
           }} />
       )}
-      {playing && <ClipPlayer clip={playing} onClose={() => setPlaying(null)} />}
+      {playing && <ClipPlayer key={playing.id} clip={playing} refreshPlayback={refreshPlayback} onClose={() => setPlaying(null)} />}
     </Ctx.Provider>
   );
 }
@@ -125,7 +131,8 @@ export function ClipsProvider({ matchId, enabled, children }: { matchId: string;
 export function ClipButton({ kind, round, steamid, className = "" }: { kind: Kind; round: number; steamid: string; className?: string }) {
   const { enabled, find, openDialog } = useClips();
   if (!enabled || !steamid) return null;
-  return <ClipControl clip={find(kind, round, steamid)} onMake={() => openDialog({ kind, round, rounds: [round], steamid })} className={className} />;
+  const clip = find(kind, round, steamid);
+  return <ClipControl clip={clip} onMake={() => openDialog({ kind, round, rounds: [round], steamid, initialOptions: clip?.options })} className={className} />;
 }
 
 /** Queues every listed moment at default settings after showing the total price. */
@@ -155,8 +162,9 @@ export function RecordAllButton({ rounds, steamid, className = "" }: { rounds: n
 
 export function MontageButton({ rounds, steamid, className = "", makeLabel, allKills = false }: { rounds: number[]; steamid: string; className?: string; makeLabel?: Key; allKills?: boolean }) {
   const { enabled, findMontage, openDialog } = useClips();
-  if (!enabled || !steamid || !rounds.length) return null;
-  return <ClipControl clip={findMontage(rounds, steamid, allKills)} onMake={() => openDialog({ kind: "montage", round: 0, rounds, steamid, allKills })}
+  if (!steamid || !rounds.length || (!enabled && allKills)) return null;
+  const clip = findMontage(rounds, steamid, allKills);
+  return <ClipControl clip={clip} onMake={() => openDialog({ kind: "montage", round: 0, rounds, steamid, allKills, initialOptions: clip?.options })}
     className={className} makeLabel={makeLabel ?? "mont.make"} />;
 }
 
@@ -167,10 +175,15 @@ function ClipControl({ clip, onMake, className = "", makeLabel = "clip.make" }: 
 
   if (clip?.status === "ready" && clip.url) {
     return (
-      <button type="button" onClick={() => play(clip)} className={`${base} bg-primary text-white hover:bg-primary/85`}>
-        <Play size={14} aria-hidden="true" /> {t("clip.watch")}
-        {clip.duration_s ? <span className="font-mono opacity-80">{Math.round(clip.duration_s)}s</span> : null}
-      </button>
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <button type="button" onClick={() => play(clip)} className={`${base} bg-primary text-white hover:bg-primary/85`}>
+          <Play size={14} aria-hidden="true" /> {t("clip.watch")}
+          {clip.duration_s ? <span className="font-mono opacity-80">{Math.round(clip.duration_s)}s</span> : null}
+        </button>
+        <button type="button" onClick={onMake} className={`${base} bg-elevated text-ink ring-1 ring-line hover:ring-primary`}>
+          <SlidersHorizontal size={14} aria-hidden="true" /> {t("studio.remix")}
+        </button>
+      </span>
     );
   }
   if (clip && (clip.status === "queued" || clip.status === "rendering")) {
@@ -192,34 +205,108 @@ function ClipControl({ clip, onMake, className = "", makeLabel = "clip.make" }: 
   );
 }
 
-function ClipPlayer({ clip, onClose }: { clip: Clip; onClose: () => void }) {
+const templateLabels: Record<ClipOptions["template"], Key> = {
+  classic: "studio.classic", pulse: "studio.pulse", cinema: "studio.cinema", hype: "studio.hype",
+};
+
+export function ClipVersions() {
+  const { t, lang } = useI18n();
+  const { clips, play } = useClips();
+  if (!clips.length) return null;
+
+  const date = new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" });
+  return (
+    <details className="card p-4">
+      <summary className="cursor-pointer text-sm font-semibold">{t("studio.versions", { n: clips.length })}</summary>
+      <ul className="mt-3 max-h-72 divide-y divide-line overflow-y-auto">
+        {[...clips].sort((a, b) => b.id - a.id).map((clip) => {
+          const source = clip.kind === "montage"
+            ? clip.all_kills ? t("mont.all") : clip.rounds.map((round) => `R${round}`).join(", ")
+            : `${t("clip.round")} ${clip.round_number}`;
+          return (
+            <li key={clip.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">{clip.player_name} · {t(templateLabels[clip.options.template ?? "classic"])}</p>
+                <p className="text-xs text-muted">
+                  {source} · {clip.options.format ?? DEFAULT_OPTIONS.format} · {clip.options.quality ?? DEFAULT_OPTIONS.quality} · {clip.options.fps ?? DEFAULT_OPTIONS.fps} FPS
+                  {clip.options.broadcast_hud && ` · ${t("studio.broadcast")}`}
+                  {clip.options.beat && ` · ${t("studio.beat")}`}
+                  { ` · ${date.format(new Date(clip.created_at))}`}
+                </p>
+              </div>
+              {clip.status === "ready" ? (
+                <button type="button" onClick={() => play(clip)} className="inline-flex items-center gap-1.5 rounded-lg bg-elevated px-3 py-1.5 text-xs font-semibold ring-1 ring-line hover:ring-primary"
+                  aria-label={`${t("clip.watch")} · ${clip.player_name} · ${t(templateLabels[clip.options.template ?? "classic"])} · ${date.format(new Date(clip.created_at))}`}>
+                  <Play size={14} aria-hidden="true" /> {t("clip.watch")}
+                </button>
+              ) : <span className="text-xs text-muted">{t(clip.status === "queued" ? "clip.queued" : clip.status === "rendering" ? "clip.rendering" : "studio.failed")}</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
+function ClipPlayer({ clip, refreshPlayback, onClose }: {
+  clip: Clip;
+  refreshPlayback: (id: number) => Promise<string | null>;
+  onClose: () => void;
+}) {
   const t = useT();
+  const [playback, setPlayback] = useState<{ status: "loading" | "error" } | { status: "ready"; url: string }>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const renew = () => {
+    setPlayback({ status: "loading" });
+    setAttempt((previous) => previous + 1);
+  };
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    let active = true;
+    refreshPlayback(clip.id).then((url) => {
+      if (active) setPlayback(url ? { status: "ready", url } : { status: "error" });
+    }).catch(() => { if (active) setPlayback({ status: "error" }); });
+    return () => { active = false; };
+  }, [attempt, clip.id, refreshPlayback]);
+  useEffect(() => {
+    const node = dialog.current;
+    node?.showModal();
+    return () => node?.close();
+  }, []);
   const title = clip.kind === "montage"
-    ? `${clip.player_name} · ${t("mont.title")} (${clip.rounds.map((r) => `R${r}`).join(", ")})`
+    ? `${clip.player_name} · ${clip.all_kills ? t("mont.all") : t("mont.title")}`
     : `${clip.player_name} · ${t("clip.round")} ${clip.round_number}`;
   return (
-    <div role="dialog" aria-modal="true" aria-label={title} onClick={onClose}
-      className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-sm">
-      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-5xl overflow-hidden rounded-2xl border border-line bg-surface">
-        <video src={clip.url ?? undefined} controls autoPlay playsInline className="aspect-video w-full bg-black" />
+    <dialog ref={dialog} aria-label={title} onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+      className="fixed inset-0 m-auto w-[calc(100%-1rem)] max-w-5xl overflow-hidden rounded-2xl border border-line bg-surface p-0 text-ink backdrop:bg-black/80 backdrop:backdrop-blur-sm">
+      <div>
+        {playback.status === "ready" ? (
+          <video src={playback.url} controls autoPlay playsInline onError={() => setPlayback({ status: "error" })}
+            className="max-h-[75dvh] w-full bg-black" />
+        ) : (
+          <div className="grid min-h-40 place-content-center gap-3 p-5 text-center">
+            <p role="status" className="text-sm text-muted">{t(playback.status === "loading" ? "mp.loading" : "studio.playbackError")}</p>
+            {playback.status === "error" && <button type="button" className="rounded-lg bg-elevated px-3 py-2 text-sm ring-1 ring-line" onClick={renew}>{t("studio.refreshLink")}</button>}
+          </div>
+        )}
         <div className="flex items-center gap-3 px-4 py-3">
           <p className="min-w-0 flex-1 truncate font-semibold">{title}</p>
-          <a href={clip.url ?? "#"} download={`demolens-${clip.kind === "montage" ? "montage" : `r${clip.round_number}`}-${clip.player_name}.mp4`}
+          {playback.status === "ready" && <a href={playback.url} download={`demolens-clip-${clip.id}.mp4`}
             className="inline-flex items-center gap-1.5 rounded-lg bg-elevated px-3 py-1.5 text-sm ring-1 ring-line hover:ring-primary">
             <Download size={15} aria-hidden="true" /> {t("clip.download")}
-          </a>
+          </a>}
+          {playback.status === "ready" && <button type="button" onClick={renew} title={t("studio.refreshLink")}
+            aria-label={t("studio.refreshLink")} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-elevated">
+            <RotateCcw size={16} aria-hidden="true" />
+          </button>}
           <button type="button" onClick={onClose} aria-label={t("clip.close")}
             className="grid h-8 w-8 place-items-center rounded-lg hover:bg-elevated">
             <X size={18} aria-hidden="true" />
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
 

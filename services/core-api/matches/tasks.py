@@ -279,3 +279,33 @@ def enforce_retention() -> dict:
     from .retention import run
 
     return run(apply=True)
+
+
+@shared_task(name="matches.tasks.expire_clip_queue")
+def expire_clip_queue():
+    """Refund abandoned jobs, including ones no compatible desktop agent picked up."""
+    from django.db.models import F
+    from .clips import CLAIM_TIMEOUT, _notify_clip
+    from .models import Clip
+
+    now = timezone.now()
+    overdue = Clip.objects.filter(created_at__lt=now - timedelta(hours=24)).filter(
+        Q(status=Clip.Status.QUEUED) | Q(status=Clip.Status.RENDERING, claimed_at__lt=now - CLAIM_TIMEOUT)
+    )
+    count = 0
+    for pk, owner in list(overdue.values_list("pk", "requested_by_id")[:100]):
+        with transaction.atomic():
+            user = get_user_model().objects.select_for_update().filter(pk=owner).first()
+            job = overdue.select_for_update(skip_locked=True).filter(pk=pk, requested_by_id=owner).first()
+            if not job:
+                continue
+            if user and not job.refunded and job.credit_cost:
+                get_user_model().objects.filter(pk=owner).update(credits=F("credits") + job.credit_cost)
+                job.refunded = True
+            job.status = Clip.Status.FAILED
+            job.finished_at = now
+            job.error = "Render queue expired. Connect an updated desktop agent and retry."
+            job.save(update_fields=["status", "finished_at", "error", "refunded"])
+            transaction.on_commit(lambda clip=job: _notify_clip(clip, "video_failed"), robust=True)
+            count += 1
+    return count

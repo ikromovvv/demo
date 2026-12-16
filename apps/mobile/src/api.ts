@@ -6,11 +6,11 @@ export class ApiError extends Error {
   constructor(message: string, status: number, code?: string) { super(message); this.status = status; this.code = code; }
 }
 
-export interface Me { id: number; username: string; steam_id?: string | null; faceit_nickname?: string | null }
+export interface Me { id: number; username: string; steam_id?: string | null; faceit_nickname?: string | null; credits?: number }
 export interface MatchListItem { id: number; map_name: string; rounds_played: number; teams: Team[]; created_at: string; played_at: string | null;
   verification: "verified" | "partially_verified" | "unverified"; demo: { source: string }; top_highlights: Record<string, number>;
   mine: { steamid: string; kills: number; deaths: number; assists: number; rating: number | null } | null }
-export interface MatchDetail extends MatchListItem { players: Row[]; highlights: { steamid: string; round_number: number; label: string; type: string }[] }
+export interface MatchDetail extends MatchListItem { players: Row[]; rounds: { number: number }[]; highlights: { steamid: string; round_number: number; label: string; type: string }[] }
 export interface Agg { matches: number; kd: number | null; adr: number | null; rating: number | null; kast_pct: number | null; hs_pct: number | null }
 export interface Career extends Agg { entry_success_pct: number | null; clutch_attempts: number; clutch_wins: number; utility_damage_per_round: number | null }
 export interface Point { match_id: number; map: string; at: string; result: "win" | "loss" | "draw" | null; kd: number | null; adr: number | null; rating: number | null; hs_pct: number | null }
@@ -61,6 +61,8 @@ export class Api {
   me = () => this.call<Me>("/auth/me");
   matches = () => this.call<{ results: MatchListItem[] }>("/matches");
   match = (id: number) => this.call<MatchDetail>(`/matches/${id}`);
+  clips = (id: number, signal?: AbortSignal) => this.call<Clip[]>(`/matches/${id}/clips`, undefined, undefined, signal);
+  createMontage = (id: number, request: MontageRequest) => this.call<Clip>(`/matches/${id}/clips`, request);
   analytics = () => this.call<Analytics>("/analytics");
   myStats = () => this.call<MyStats>("/me/stats");
   highlights = () => this.call<{ results: Highlight[]; counts: Record<string, number> }>("/highlight-library");
@@ -70,7 +72,13 @@ export class Api {
   readAll = () => this.call<{ unread: number }>("/auth/notifications", { all: true });
 }
 
-export interface Clip { id: number; kind: "moment" | "round" | "montage"; round_number: number; steamid: string; player_name: string; status: "queued" | "rendering" | "ready" | "failed"; error: string; duration_s: number | null; url: string | null }
+export type MontageTemplate = "classic" | "pulse" | "cinema" | "hype";
+export interface MontageOptions { quality: "1080p"; fps: 60; format: "16:9" | "9:16"; priority: "standard"; xray: false; slowmo: false;
+  template: MontageTemplate; beat: boolean; shake: boolean; freeze: boolean; broadcast_hud: boolean; hud: boolean }
+export interface MontageRequest { kind: "montage"; rounds: number[]; steamid: string; options: MontageOptions }
+export interface Clip { id: number; kind: "moment" | "round" | "montage"; round_number: number; rounds: number[]; steamid: string;
+  player_name: string; status: "queued" | "rendering" | "ready" | "failed"; error: string; duration_s: number | null; url: string | null;
+  options: Partial<Record<keyof MontageOptions, unknown>>; all_kills: boolean }
 export interface Demo { id: number; original_name: string; status: string; error: string; match_id: number | null }
 export interface Positions { step: number; tickrate: number; bounds: [number, number, number, number] | null; t_players: string[]; ct_players: string[]; names: Record<string, string>; t: number[];
   p: Record<string, (number[] | null)[]>; kills: { tick: number; attacker: string | null; victim: string; weapon: string; headshot: boolean }[];

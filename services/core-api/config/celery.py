@@ -43,6 +43,7 @@ def _clear_request_id(task_id=None, **_):
 # Periodic jobs. Needs a beat process next to the worker: `celery -A config beat`. Without Redis (eager dev mode) nothing is scheduled;
 # run `manage.py enforce_retention --apply` from cron / Task Scheduler instead.
 app.conf.beat_schedule = {
+    "expire-clip-queue": {"task": "matches.tasks.expire_clip_queue", "schedule": 300.0},
     "recover-parses": {"task": "matches.tasks.recover_parses", "schedule": 30.0},
     "drain-privacy-deletions": {"task": "accounts.tasks.drain_deletions", "schedule": 300.0},
     "expire-pro-hourly": {"task": "matches.tasks.expire_pro", "schedule": 3600.0},

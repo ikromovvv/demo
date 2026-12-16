@@ -12,6 +12,11 @@ export const DEFAULT_OPTIONS: ClipOptions = {
   fps: 60,
   format: "16:9",
   hud: true,
+  broadcast_hud: false,
+  template: "classic",
+  beat: false,
+  shake: false,
+  freeze: false,
   xray: false,
   slowmo: false,
   priority: "standard",
@@ -26,5 +31,31 @@ export interface ClipTarget {
   round: number; // moment/round
   rounds: number[]; // montage
   steamid: string;
+  initialOptions?: Partial<ClipOptions>;
   allKills?: boolean; // montage of every kill, not only the detected highlights
+}
+
+export const MAX_MONTAGE_ROUNDS = 12;
+export const AUTO_MONTAGE_ROUNDS = 6;
+
+export function strongestRounds<T extends { round: number; score: number }>(moments: T[]): T[] {
+  const byRound = new Map<number, T>();
+  for (const moment of moments) {
+    const previous = byRound.get(moment.round);
+    if (!previous || moment.score > previous.score) byRound.set(moment.round, moment);
+  }
+  return [...byRound.values()].sort((a, b) => b.score - a.score || a.round - b.round);
+}
+
+export function withHud(options: ClipOptions, mode: "game" | "broadcast" | "none"): ClipOptions {
+  return { ...options, hud: mode === "game", broadcast_hud: mode === "broadcast" };
+}
+
+export function withTemplate(options: ClipOptions, template: ClipOptions["template"]): ClipOptions {
+  if (options.template === template) return normalizeClipOptions(options);
+  return normalizeClipOptions({ ...options, template, beat: template === "hype" });
+}
+
+export function normalizeClipOptions(options: ClipOptions): ClipOptions {
+  return options.template === "hype" ? { ...options, format: "9:16" } : options;
 }

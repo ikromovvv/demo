@@ -201,6 +201,11 @@ export interface ClipOptions {
   fps: 60 | 120;
   format: "16:9" | "9:16";
   hud: boolean;
+  broadcast_hud: boolean;
+  template: "classic" | "pulse" | "cinema" | "hype";
+  beat: boolean;
+  shake: boolean;
+  freeze: boolean;
   xray: boolean;
   slowmo: boolean;
   priority: "fast" | "standard" | "economy";
@@ -225,7 +230,7 @@ export interface Clip {
   finished_at: string | null;
 }
 
-export const listClips = (matchId: string) => call<Clip[]>(`/matches/${matchId}/clips`);
+export const listClips = (matchId: string) => call<Clip[]>(`/matches/${matchId}/clips`, { cache: "no-store" });
 
 export const requestClip = (
   matchId: string,

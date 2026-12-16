@@ -89,3 +89,37 @@ test("a real draw is distinct from a loss and a missing match score", () => {
   });
   assert.equal(matchResult({ teams: [], rounds, roundsPlayed: 3 }, "me"), null);
 });
+
+const { DEFAULT_OPTIONS, clipCost, strongestRounds, withHud } = require("../lib/clipOptions.ts");
+
+test("montage ranks each round by its strongest scored moment with deterministic ties", () => {
+  const rounds = strongestRounds([
+    { round: 1, score: 2 },
+    { round: 2, score: 9 },
+    { round: 5, score: 11 },
+    { round: 1, score: 11 },
+  ]);
+  assert.deepEqual(rounds.map(({ round, score }) => [round, score]), [[1, 11], [5, 11], [2, 9]]);
+});
+
+test("tournament HUD disables game HUD and styles do not affect pricing", () => {
+  const edited = withHud({ ...DEFAULT_OPTIONS, template: "pulse" }, "broadcast");
+  assert.deepEqual([edited.hud, edited.broadcast_hud], [false, true]);
+  assert.deepEqual([withHud(edited, "game").hud, withHud(edited, "game").broadcast_hud], [true, false]);
+  for (const kind of ["moment", "round", "montage"]) {
+    assert.equal(clipCost(kind, edited), clipCost(kind, DEFAULT_OPTIONS));
+  }
+});
+
+test("Hype defaults to vertical with an optional beat, without changing the price", () => {
+  const { normalizeClipOptions, withTemplate } = require("../lib/clipOptions.ts");
+  const hype = withTemplate(DEFAULT_OPTIONS, "hype");
+  assert.equal(hype.format, "9:16");
+  assert.equal(hype.beat, true);
+  const muted = normalizeClipOptions({ ...hype, beat: false, format: "16:9" });
+  assert.equal(muted.format, "9:16");
+  assert.equal(muted.beat, false);
+  assert.equal(withTemplate(muted, "hype").beat, false);
+  assert.equal(withTemplate(hype, "cinema").beat, false);
+  assert.equal(clipCost("montage", hype), clipCost("montage", DEFAULT_OPTIONS));
+});

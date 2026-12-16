@@ -8,7 +8,7 @@ from config.media import clip_url
 from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import F, Max, Min
+from django.db.models import F, Max, Min, Q
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -21,7 +21,7 @@ from rest_framework.views import APIView
 
 from accounts.models import Device, User
 
-from . import pricing
+from . import broadcast, pricing
 from .models import Clip, Match, PlayerMatchStat
 
 PAD_BEFORE_S, PAD_AFTER_S = 3, 2
@@ -120,7 +120,10 @@ class MatchClipsView(APIView):
         match = _visible_match(request, match_id)
         return Response(ClipSerializer(match.clips.filter(requested_by=request.user), many=True).data)
 
+    @transaction.atomic
     def post(self, request, match_id):
+        # Serialize the duplicate check, queue limit and credit debit for this owner.
+        User.objects.select_for_update().only("pk").get(pk=request.user.pk)
         match = _visible_match(request, match_id)
         kind = request.data.get("kind")
         if kind not in Clip.Kind.values:
@@ -179,7 +182,7 @@ class MatchClipsView(APIView):
             fields = dict(segments=segments, start_tick=start, end_tick=end, options=options, options_key=okey,
                           priority=pricing.rank(options), credit_cost=price, refunded=False, requested_by=request.user)
             if existing:  # failed before: try again from scratch
-                for k, v in {**fields, "status": Clip.Status.QUEUED, "error": "", "attempts": 0, "finished_at": None}.items():
+                for k, v in {**fields, "status": Clip.Status.QUEUED, "error": "", "attempts": 0, "finished_at": None, "created_at": timezone.now(), "claimed_at": None}.items():
                     setattr(existing, k, v)
                 existing.save()
                 clip = existing
@@ -212,8 +215,10 @@ class AgentView(APIView):
     throttle_classes = []  # token-gated, and it polls every few seconds by design
     permission_classes = [IsRenderAgent]
 
-    def job(self, job_id, agent=None) -> Clip:
+    def job(self, job_id, agent=None, *, lock=False) -> Clip:
         qs = Clip.objects.filter(pk=job_id, status=Clip.Status.RENDERING)
+        if lock:
+            qs = qs.select_for_update(of=("self",))
         if self.request.device:
             qs = qs.filter(requested_by=self.request.device.user)
         clip = qs.select_related("match__demo").first()
@@ -236,7 +241,17 @@ class ClaimView(AgentView):
             Clip.objects.filter(status=Clip.Status.RENDERING, claimed_at__lt=stale).update(status=Clip.Status.QUEUED)
             Clip.objects.filter(status=Clip.Status.RENDERING, agent=agent, claimed_at__lt=timezone.now() - RESTART_GRACE,
                                 **({"requested_by": device.user} if device else {})).update(status=Clip.Status.QUEUED)
-            clip = (Clip.objects.select_for_update(skip_locked=True).select_related("match__demo")
+            # Legacy agents would silently export the wrong style and charge the user.
+            compatible = Clip.objects.all()
+            if request.data.get("studio_v1") is not True:
+                compatible = compatible.filter(
+                    Q(options__template__isnull=True) | Q(options__template="classic"),
+                    Q(options__broadcast_hud__isnull=True) | Q(options__broadcast_hud=False),
+                    Q(options__beat__isnull=True) | Q(options__beat=False),
+                    Q(options__shake__isnull=True) | Q(options__shake=False),
+                    Q(options__freeze__isnull=True) | Q(options__freeze=False),
+                )
+            clip = (compatible.select_for_update(skip_locked=True).select_related("match__demo")
                     .filter(status=Clip.Status.QUEUED, match__demo__file__gt="")
                     .filter(**({"requested_by": device.user} if device else {}))  # a user's agent never sees others' jobs
                     .order_by("-priority", "created_at").first())
@@ -254,6 +269,7 @@ class ClaimView(AgentView):
             "id": clip.id, "demo_sha256": demo.sha256, "demo_size": demo.size_bytes,
             "player_name": clip.player_name, "steamid": clip.steamid,
             "start_tick": clip.start_tick, "end_tick": clip.end_tick, "tickrate": clip.match.tickrate or 64,
+            "hud_timeline": broadcast.timeline(clip.match, clip.steamid) if clip.options.get("broadcast_hud") else [],
             "segments": segments, "options": {**pricing.DEFAULTS, **clip.options}, "kill_ticks": kill_ticks,
         }})
 
@@ -269,8 +285,9 @@ class JobDemoView(AgentView):
 class JobCompleteView(AgentView):
     parser_classes = [MultiPartParser]
 
+    @transaction.atomic
     def post(self, request, job_id):
-        clip = self.job(job_id, request.data.get("agent"))
+        clip = self.job(job_id, request.data.get("agent"), lock=True)
         f = request.FILES.get("file")
         if not f:
             raise ValidationError({"file": "Upload the MP4 as 'file'."})
@@ -289,8 +306,9 @@ class JobCompleteView(AgentView):
 
 
 class JobFailView(AgentView):
+    @transaction.atomic
     def post(self, request, job_id):
-        clip = self.job(job_id, request.data.get("agent"))
+        clip = self.job(job_id, request.data.get("agent"), lock=True)
         clip.error = str(request.data.get("error") or "unknown error")[:2000]
         clip.status = Clip.Status.QUEUED if clip.attempts < MAX_ATTEMPTS else Clip.Status.FAILED
         clip.finished_at = timezone.now() if clip.status == Clip.Status.FAILED else None
