@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CheckCircle2, LogOut, ShieldCheck } from "lucide-react";
 import { InstallApp } from "@/components/InstallApp";
+import { KeyUsage } from "@/components/KeyUsage";
 import { OAuthButton, useProviders } from "@/components/OAuthButtons";
 import { SecuritySection } from "@/components/SecuritySection";
 import { FaceitButton, SteamButton } from "@/components/SteamButton";
@@ -132,6 +133,7 @@ function ApiKeys() {
   const [d, setD] = useState<Awaited<ReturnType<typeof listApiKeys>> | null>(null);
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<string[]>(["stats:read"]);
+  const [open, setOpen] = useState<number | null>(null);
   const [secret, setSecret] = useState("");
   const [err, setErr] = useState("");
   const load = () => listApiKeys().then(setD).catch(() => {});
@@ -175,12 +177,14 @@ function ApiKeys() {
               <code className="text-xs text-muted">{k.prefix}…</code>
               <span className="text-xs text-muted">{k.scopes.join(", ")}</span>
               <span className="ml-auto text-xs text-muted">{k.revoked ? t("ak.revoked") : t("ak.used", { n: k.use_count })}</span>
+              <button aria-expanded={open === k.id} onClick={() => setOpen(open === k.id ? null : k.id)} className="rounded-lg border border-line px-3 py-1.5 text-xs hover:border-primary">{t("ak.stats")}</button>
               {!k.revoked && <button onClick={() => revokeApiKey(k.id).then(load)} className="rounded-lg border border-line px-3 py-1.5 text-xs hover:border-error hover:text-error">{t("ak.revoke")}</button>}
+              {open === k.id && <div className="w-full"><KeyUsage id={k.id} /></div>}
             </li>
           ))}
         </ul>
       )}
-      <p className="mt-3 text-xs text-muted">{t("ak.usage")} <code>curl -H "Authorization: Bearer dl_…" {API_URL}/dev/stats</code> <a className="text-primary hover:underline" href={`${API_URL}/dev/openapi.json`} target="_blank" rel="noreferrer">OpenAPI</a> · {t("ak.sdk")}</p>
+      <p className="mt-3 text-xs text-muted">{t("ak.usage")} <code>curl -H "Authorization: Bearer dl_…" {API_URL}/dev/stats</code> <a className="text-primary hover:underline" href={`${API_URL}/dev/openapi.json`} target="_blank" rel="noreferrer">OpenAPI</a> · {t("ak.sdk")} · <a className="text-primary hover:underline" href="/developers">{t("ak.docs")}</a></p>
     </section>
   );
 }

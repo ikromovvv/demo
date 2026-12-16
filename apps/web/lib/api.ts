@@ -497,3 +497,7 @@ export async function oauthSignIn(provider: OAuthProvider, next: string) {
   window.location.assign(url);
 }
 export const oauthUnlink = (provider: OAuthProvider) => jpost<Me>(`/auth/oauth/${provider}/unlink`, {});
+
+// ---- API key usage
+export interface KeyUsage { days: number; total: number; errors: number; rate_limited: number; per_day: { day: string; calls: number; errors: number }[]; per_endpoint: { endpoint: string; calls: number; errors: number }[] }
+export const getKeyUsage = (id: number) => call<KeyUsage>(`/auth/api-keys/${id}/usage`);
