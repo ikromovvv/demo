@@ -27,7 +27,7 @@ from accounts.models import User
 
 from .clips import AgentView
 from .models import Demo, DemoUpload, Match, PlayerMatchStat
-from .tasks import process_demo
+from .tasks import dispatch_demo
 
 log = logging.getLogger(__name__)
 MATCH_API = "https://open.faceit.com/data/v4/matches/"
@@ -181,8 +181,9 @@ def _ingest(tmp, digest: str, size: int, name: str, users) -> Demo:
     for u in users:
         DemoUpload.objects.get_or_create(user=u, demo=demo)
         cache.delete(f"faceit-history:{u.faceit_id}")
-    if created or demo.status == Demo.Status.FAILED:
-        process_demo.delay(demo.id)
+    if created or Demo.objects.filter(pk=demo.pk, status=Demo.Status.FAILED).update(status=Demo.Status.DOWNLOADED):
+        dispatch_demo(demo.id)
+        demo.refresh_from_db()
     return demo
 
 

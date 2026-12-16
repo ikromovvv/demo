@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from django.utils import timezone
 
 
 class User(AbstractUser):
@@ -320,3 +321,11 @@ class OAuthIdentity(models.Model):
             models.UniqueConstraint(fields=["provider", "subject"], name="one_identity_per_provider_account"),
             models.UniqueConstraint(fields=["user", "provider"], name="one_identity_per_provider_per_user"),
         ]
+
+
+class PendingFileDeletion(models.Model):
+    """Durable work item. No foreign key to the account that just disappeared."""
+    name = models.CharField(max_length=1024, unique=True)
+    attempts = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    next_try = models.DateTimeField(default=timezone.now, db_index=True)

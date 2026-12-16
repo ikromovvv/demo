@@ -15,7 +15,7 @@ from rest_framework.views import APIView
 from adminpanel import flags
 from .models import Demo, DemoUpload, Highlight, Match, PlayerMatchStat
 from .serializers import DemoSerializer, HighlightSerializer, MatchDetailSerializer, MatchListSerializer
-from .tasks import process_demo
+from .tasks import dispatch_demo
 
 CS2_DEMO_MAGIC = b"PBDEMS2\x00"
 
@@ -72,8 +72,8 @@ class DemoUploadView(APIView):
             demo.save(update_fields=["file", "raw_retention_until", "retention_warned_at"])
         DemoUpload.objects.get_or_create(user=request.user, demo=demo)
 
-        if created or demo.status == Demo.Status.FAILED:
-            transaction.on_commit(lambda: process_demo.delay(demo.id))
+        if created or Demo.objects.filter(pk=demo.pk, status=Demo.Status.FAILED).update(status=Demo.Status.DOWNLOADED):
+            transaction.on_commit(lambda: dispatch_demo(demo.id))
         demo.refresh_from_db()
         return Response(DemoSerializer(demo).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
@@ -89,9 +89,8 @@ class DemoViewSet(viewsets.ReadOnlyModelViewSet):
         demo = self.get_object()
         if demo.status != Demo.Status.FAILED and not request.user.is_staff:
             raise ValidationError({"detail": "Only failed demos can be reprocessed."})
-        if demo.status != Demo.Status.FAILED:
-            Demo.objects.filter(pk=demo.pk).update(status=Demo.Status.DOWNLOADED)
-        process_demo.delay(demo.id)
+        if Demo.objects.filter(pk=demo.pk, status=demo.status).update(status=Demo.Status.DOWNLOADED):
+            dispatch_demo(demo.id)
         demo.refresh_from_db()
         return Response(DemoSerializer(demo).data)
 

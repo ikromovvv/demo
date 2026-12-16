@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from config.media import clip_url
 from django.db.models import Q
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -144,7 +145,7 @@ class HighlightLibraryView(APIView):
             c = ready.get((h.match_id, h.round_number, h.steamid))
             out.append({"id": h.id, "type": h.type, "label": h.label, "round": h.round_number, "kills": len(h.evidence_ticks),
                         "match_id": h.match_id, "map": h.match.map_name, "at": h.match.played_at or h.match.created_at,
-                        "feedback": h.feedback, "clip_url": f"/media/{c.file.name}" if c else None,
+                        "feedback": h.feedback, "clip_url": clip_url(c) if c else None,
                         "clip_seconds": c.duration_s if c else None})
         counts: dict[str, int] = {}
         for h in rows:
@@ -194,7 +195,7 @@ class PublicProfileView(APIView):
             clips = (Clip.objects.filter(requested_by=u, kind="moment", status="ready", steamid=u.steam_id).exclude(file="")
                      .select_related("match").order_by("-finished_at")[:12])
             out["highlights"] = [{"map": c.match.map_name, "round": c.round_number, "seconds": c.duration_s,
-                                  "clip_url": f"/media/{c.file.name}"} for c in clips]
+                                  "clip_url": clip_url(c)} for c in clips]
         return Response(out)
 
 

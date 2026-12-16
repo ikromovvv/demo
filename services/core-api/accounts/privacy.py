@@ -13,7 +13,6 @@ import json
 import logging
 
 from django.core.cache import cache
-from django.core.files.storage import default_storage
 from django.db import transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse
@@ -24,7 +23,8 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from .models import Team
+from .models import PendingFileDeletion, Team
+from .tasks import enqueue_deletions
 
 log = logging.getLogger(__name__)
 
@@ -94,7 +94,7 @@ def delete_account(user) -> dict:
     uid = user.pk
     files: list[str] = []
     with transaction.atomic():
-        mine = list(Demo.objects.filter(uploads__user=user))
+        mine = list(Demo.objects.select_for_update().filter(uploads__user=user).order_by('pk'))
         orphans = [d for d in mine if not d.uploads.exclude(user=user).exists()]
         for d in orphans:
             if d.file:
@@ -106,16 +106,13 @@ def delete_account(user) -> dict:
         Team.objects.filter(created_by=user).delete()  # solo teams only: blockers() refused the rest
         Demo.objects.filter(pk__in=orphan_ids).delete()  # cascades match, rounds, stats, highlights, positions, remaining clips
         user.delete()  # tokens, devices, keys, hooks, notifications, friends, AI rows cascade; stats in shared matches are unlinked
+        job_ids = enqueue_deletions(files)
     cache.delete(f"email-rate:{uid}")
-    failed = 0
-    for name in dict.fromkeys(files):
-        try:
-            default_storage.delete(name)
-        except Exception:  # noqa: BLE001
-            failed += 1
-            log.exception("could not remove stored file %s while deleting account %s", name, uid)
-    log.info("account deleted", extra={"event": "account_deleted", "user_id": uid, "demos_removed": len(orphans), "files": len(files), "files_failed": failed})
-    return {"demos_removed": len(orphans), "demos_kept_for_others": len(mine) - len(orphans), "files_removed": len(files) - failed}
+    pending = PendingFileDeletion.objects.filter(pk__in=job_ids).count()
+    log.info("account deleted", extra={"event": "account_deleted", "user_id": uid, "demos_removed": len(orphans),
+                                       "files": len(job_ids), "files_pending": pending})
+    return {"demos_removed": len(orphans), "demos_kept_for_others": len(mine) - len(orphans),
+            "files_removed": len(job_ids) - pending, "files_pending": pending}
 
 
 class DeleteAccountView(APIView):

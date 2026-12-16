@@ -8,3 +8,4 @@ psycopg[binary]>=3.2
 zstandard>=0.22
 anthropic>=1
 pywebpush>=2
+django-storages[s3]>=1.14.4,<2

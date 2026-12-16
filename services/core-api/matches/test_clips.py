@@ -88,6 +88,16 @@ class ClipTests(TestCase):
         with override_settings(RENDER_AGENT_TOKEN=""):  # unset token disables the agent API
             self.assertEqual(self.agent().post("/api/v1/render/claim", {}, HTTP_AUTHORIZATION="Agent ").status_code, 403)
 
+    def test_same_demo_does_not_share_private_clips(self):
+        first = self.queue().json()
+        other = self.client_for("shared")
+        self.upload(other)
+        endpoint = f"/api/v1/matches/{self.match.pk}/clips"
+        self.assertEqual(other.get(endpoint).json(), [])
+        second = self.queue(c=other).json()
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual([c["id"] for c in self.c.get(endpoint).json()], [first["id"]])
+
     def test_full_render_cycle(self):
         clip_id = self.queue().json()["id"]
         a = self.agent()

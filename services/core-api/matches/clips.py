@@ -4,6 +4,7 @@ import hmac
 import time
 from datetime import timedelta
 
+from config.media import clip_url
 from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
@@ -80,8 +81,7 @@ class ClipSerializer(serializers.ModelSerializer):
                   "options", "all_kills", "credit_cost", "duration_s", "size_bytes", "url", "created_at", "finished_at"]
 
     def get_url(self, c):
-        # Relative: the web app serves /media from the API, so the page and video share an origin.
-        return f"/{settings.MEDIA_URL.strip('/')}/{c.file.name}" if c.file else None
+        return clip_url(c)
 
 
 def _visible_match(request, match_id) -> Match:
@@ -118,7 +118,7 @@ class MatchClipsView(APIView):
 
     def get(self, request, match_id):
         match = _visible_match(request, match_id)
-        return Response(ClipSerializer(match.clips.all(), many=True).data)
+        return Response(ClipSerializer(match.clips.filter(requested_by=request.user), many=True).data)
 
     def post(self, request, match_id):
         match = _visible_match(request, match_id)
@@ -142,7 +142,7 @@ class MatchClipsView(APIView):
                 raise ValidationError({"rounds": "This player has no kills in the match."})
             okey += KILLS_SUFFIX
             round_number = 0
-            existing = (Clip.objects.filter(match=match, kind=kind, steamid=steamid, options_key=okey)
+            existing = (Clip.objects.filter(requested_by=request.user, match=match, kind=kind, steamid=steamid, options_key=okey)
                         .order_by("-created_at").first())
         elif kind == Clip.Kind.MONTAGE:
             rounds = request.data.get("rounds")
@@ -152,7 +152,7 @@ class MatchClipsView(APIView):
             if len(rounds) > MAX_MONTAGE_ROUNDS:
                 raise ValidationError({"rounds": f"At most {MAX_MONTAGE_ROUNDS} rounds in one montage."})
             round_number = 0
-            existing = (Clip.objects.filter(match=match, kind=kind, steamid=steamid, rounds=rounds, options_key=okey)
+            existing = (Clip.objects.filter(requested_by=request.user, match=match, kind=kind, steamid=steamid, rounds=rounds, options_key=okey)
                         .order_by("-created_at").first())
         else:
             try:
@@ -160,7 +160,7 @@ class MatchClipsView(APIView):
             except (TypeError, ValueError):
                 raise ValidationError({"round_number": "A round number is required."})
             rounds = [round_number]
-            existing = (Clip.objects.filter(match=match, kind=kind, round_number=round_number, steamid=steamid,
+            existing = (Clip.objects.filter(requested_by=request.user, match=match, kind=kind, round_number=round_number, steamid=steamid,
                                             options_key=okey).order_by("-created_at").first())
         if existing and existing.status != Clip.Status.FAILED:
             return Response(ClipSerializer(existing).data)

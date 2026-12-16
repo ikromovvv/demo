@@ -12,7 +12,9 @@ import logging
 from datetime import timedelta
 
 from django.conf import settings
-from django.core.files.storage import default_storage
+from django.db import transaction
+
+from accounts.tasks import enqueue_deletions
 from django.utils import timezone
 
 from .models import Clip, Demo
@@ -67,12 +69,9 @@ def run(*, apply: bool = False, now=None) -> dict:
         out["expired"] += 1
         out["bytes"] += d.size_bytes
         if apply:
-            name = d.file.name
-            Demo.objects.filter(pk=d.pk).update(file=None)
-            try:
-                default_storage.delete(name)
-            except Exception:  # noqa: BLE001  the row no longer points at it; a leftover object is cleaned by the next storage audit
-                log.exception("could not remove expired demo file %s", name)
+            with transaction.atomic():
+                if due.filter(pk=d.pk, file=d.file.name).update(file=None):
+                    enqueue_deletions([d.file.name])
     if apply:
         log.info("retention applied", extra={"event": "retention", **out})
     return out
