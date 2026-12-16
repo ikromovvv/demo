@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 import time
 import traceback
 import urllib.error
@@ -35,6 +36,7 @@ HERE = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resol
 DEMO_CACHE = WORK_ROOT / "demos"
 OUT_DIR = WORK_ROOT / "out"
 POLL_SECONDS = 5
+ALIVE_SECONDS = 60  # how often a job in progress tells the server it is still being worked on
 STATS_FILE = WORK_ROOT / "worker-stats.jsonl"
 DEMO_CACHE_MAX_BYTES = int(float(os.environ.get("DEMO_CACHE_MAX_GB", "30")) * 1024 ** 3)
 
@@ -209,6 +211,12 @@ class Api:
         finally:
             tmp.unlink(missing_ok=True)
 
+    def alive(self, job_id: int) -> None:
+        self.post_json(f"/render/jobs/{job_id}/alive", {"agent": self.agent})
+
+    def release(self, job_id: int) -> None:
+        self.post_json(f"/render/jobs/{job_id}/release", {"agent": self.agent})
+
     def fail(self, job_id: int, error: str) -> str:
         return self.post_json(f"/render/jobs/{job_id}/fail", {"agent": self.agent, "error": error})["status"]
 
@@ -252,10 +260,26 @@ def import_downloads(api: Api) -> None:
         SEEN.write_text(json.dumps(sorted(done)))
 
 
+def keep_alive(api: Api, job_id: int) -> threading.Event:
+    """Ping the server in the background while a job runs. Set the returned event to stop."""
+    done = threading.Event()
+
+    def loop() -> None:
+        while not done.wait(ALIVE_SECONDS):
+            try:
+                api.alive(job_id)
+            except Exception as e:  # noqa: BLE001 - a missed ping must never stop a render
+                log(f"job {job_id}: could not report progress: {e}")
+
+    threading.Thread(target=loop, daemon=True).start()
+    return done
+
+
 def run_job(api: Api, job: dict) -> None:
     log(f"job {job['id']}: {job['player_name']} {len(job.get('segments') or [1])} segment(s)")
     t0 = time.time()
     tick_s = sum(max(0, e - s) for s, e in (job.get("segments") or [[job["start_tick"], job["end_tick"]]])) / (job.get("tickrate") or 64)
+    pinging = keep_alive(api, job["id"])
     try:
         demo = api.download_demo(job)
         out = OUT_DIR / f"clip-{job['id']}.mp4"
@@ -275,6 +299,15 @@ def run_job(api: Api, job: dict) -> None:
             log(f"job {job['id']}: now {api.fail(job['id'], detail)}")
         except urllib.error.URLError as e2:
             log(f"could not report the failure: {e2}")
+    except BaseException:  # Ctrl+C, or a bug: give the job back instead of leaving it "rendering"
+        log(f"job {job['id']}: stopped before it finished, returning it to the queue")
+        try:
+            api.release(job["id"])
+        except Exception as e2:  # noqa: BLE001 - the server takes it back by itself after a few minutes
+            log(f"could not return the job: {e2}")
+        raise
+    finally:
+        pinging.set()
 
 
 def main() -> None:
@@ -354,7 +387,10 @@ def main() -> None:
                 api.heartbeat("rendering")
             except (urllib.error.URLError, OSError):
                 pass
-            run_job(api, job)
+            try:
+                run_job(api, job)
+            except KeyboardInterrupt:
+                break
             if args.worker:
                 worker.trim_cache(DEMO_CACHE, DEMO_CACHE_MAX_BYTES)
         elif args.once:

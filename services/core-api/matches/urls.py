@@ -4,7 +4,7 @@ from rest_framework.routers import DefaultRouter
 from .coach import CareerCoachView, MatchCoachView
 from .analytics import AnalyticsView, HeatmapView, HighlightLibraryView, LeaderboardView, PositionsView, PublicProfileView, UtilityView
 from .faceit_history import AgentDemoView, FaceitImportView, FaceitMatchesView
-from .clips import ClaimView, JobCompleteView, JobDemoView, JobFailView, MatchClipsView, AgentHeartbeatView
+from .clips import ClaimView, JobCompleteView, JobDemoView, JobAliveView, JobFailView, JobReleaseView, MatchClipsView, AgentHeartbeatView
 from .economy import EconomyView
 from .review import AppealDecideView, AppealView, IntegrityView, ReviewMatchView, ReviewQueueView
 from .views import DemoUploadView, DemoViewSet, HighlightViewSet, MatchViewSet, MyStatsView
@@ -41,5 +41,7 @@ urlpatterns = [
     path("render/jobs/<int:job_id>/demo", JobDemoView.as_view()),
     path("render/jobs/<int:job_id>/complete", JobCompleteView.as_view()),
     path("render/jobs/<int:job_id>/fail", JobFailView.as_view()),
+    path("render/jobs/<int:job_id>/alive", JobAliveView.as_view()),
+    path("render/jobs/<int:job_id>/release", JobReleaseView.as_view()),
     path("", include(router.urls)),
 ]

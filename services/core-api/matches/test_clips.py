@@ -1,3 +1,5 @@
+from django.utils import timezone
+from datetime import timedelta
 from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -116,6 +118,48 @@ class ClipTests(TestCase):
             self.assertEqual(r.json()["status"], expected)
         self.assertEqual(self.queue().status_code, 201)  # a user can ask again after a final failure
         self.assertEqual(Clip.objects.get().status, "queued")
+
+    def claim(self, a, name="pc1"):
+        return a.post("/api/v1/render/claim", {"agent": name}, format="json", **AGENT).json()["job"]
+
+    def job_post(self, a, clip_id, what, name="pc1"):
+        return a.post(f"/api/v1/render/jobs/{clip_id}/{what}", {"agent": name}, format="json", **AGENT)
+
+    def silent_for(self, minutes):
+        Clip.objects.filter(status="rendering").update(claimed_at=timezone.now() - timedelta(minutes=minutes))
+
+    def test_release_returns_the_job_without_spending_a_try(self):
+        clip_id = self.queue().json()["id"]
+        a = self.agent()
+        self.claim(a)
+        self.assertEqual(self.job_post(a, clip_id, "release", "other").status_code, 404)
+        self.assertEqual(self.job_post(a, clip_id, "release").json()["status"], "queued")
+        clip = Clip.objects.get()
+        self.assertEqual((clip.status, clip.attempts, clip.claimed_at), ("queued", 0, None))
+        self.assertEqual(self.job_post(a, clip_id, "release").status_code, 404)  # nothing left to give back
+        self.assertEqual(self.claim(a)["id"], clip_id)
+
+    def test_restarted_agent_gets_its_silent_job_back(self):
+        clip_id = self.queue().json()["id"]
+        a = self.agent()
+        self.claim(a)
+        self.assertIsNone(self.claim(a))  # just claimed: not taken back
+        self.silent_for(5)
+        self.assertIsNone(self.claim(a, "pc2"))  # another agent waits for the full timeout
+        self.assertEqual(self.claim(a)["id"], clip_id)
+
+    def test_alive_keeps_a_long_render(self):
+        clip_id = self.queue().json()["id"]
+        a = self.agent()
+        self.claim(a)
+        self.silent_for(14)
+        self.assertEqual(self.job_post(a, clip_id, "alive", "pc2").status_code, 404)
+        self.assertEqual(self.job_post(a, clip_id, "alive").status_code, 200)
+        self.assertIsNone(self.claim(a, "pc2"))
+        self.assertIsNone(self.claim(a))
+        self.silent_for(16)
+        self.assertEqual(self.claim(a, "pc2")["id"], clip_id)
+        self.assertEqual(self.job_post(a, clip_id, "alive").status_code, 404)  # the old agent no longer holds it
 
     def test_montage_queue_dedupe_and_segments(self):
         body = {"kind": "montage", "rounds": [self.h.round_number], "steamid": self.h.steamid}

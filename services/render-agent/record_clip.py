@@ -273,15 +273,20 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
     subprocess.Popen(hlae)
 
     # The game quits itself after recording; wait for cs2.exe to appear and then exit.
-    while not cs2_running():
-        if time.time() - t0 > 120:
-            raise RenderError("CS2 did not start")
-        time.sleep(2)
-    while cs2_running():
-        if time.time() - t0 > timeout:
-            subprocess.run(["taskkill", "/IM", "cs2.exe", "/F"], capture_output=True)
-            raise RenderError(f"timed out after {timeout}s (see {job} and game/csgo/console.log)")
-        time.sleep(3)
+    try:
+        while not cs2_running():
+            if time.time() - t0 > 120:
+                raise RenderError("CS2 did not start")
+            time.sleep(2)
+        while cs2_running():
+            if time.time() - t0 > timeout:
+                subprocess.run(["taskkill", "/IM", "cs2.exe", "/F"], capture_output=True)
+                raise RenderError(f"timed out after {timeout}s (see {job} and game/csgo/console.log)")
+            time.sleep(3)
+    except KeyboardInterrupt:
+        # This game was started by us (we refuse to start while CS2 is already open), so close it rather than leave it recording.
+        subprocess.run(["taskkill", "/IM", "cs2.exe", "/F"], capture_output=True)
+        raise
     log(f"game exited after {time.time() - t0:.0f}s")
 
     takes = []

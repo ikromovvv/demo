@@ -70,3 +70,7 @@ It copies the program to `%LOCALAPPDATA%\Programs\DemoLensAgent`, writes `.env` 
 shortcut and the sign-in auto-start. `-NoAutostart`, `-NoShortcut` and `-InstallDir` change that. `uninstall.ps1` removes the auto-start
 entry, the shortcut and the folder; it leaves the linked-device token and clips (remove the device under Settings -> Desktop agents).
 The package is **not code-signed**: Windows SmartScreen will warn. Publish the `.sha256` beside the download so people can verify it.
+
+## Stopping in the middle of a job
+
+Ctrl+C (outside `--worker` mode) closes the game this agent started and returns the job to the queue; the try is not counted. While a job runs the agent pings the server every minute. If it is killed without a chance to say anything (window closed, power cut), the server takes the job back when the same agent asks for work again and the job has been silent for 3 minutes, or after 15 silent minutes for any agent.

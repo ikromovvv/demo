@@ -25,7 +25,10 @@ from .models import Clip, Match, PlayerMatchStat
 
 PAD_BEFORE_S, PAD_AFTER_S = 3, 2
 MAX_ACTIVE_PER_USER = 5
-CLAIM_TIMEOUT = timedelta(minutes=15)  # a claimed job with no result after this is handed out again
+CLAIM_TIMEOUT = timedelta(minutes=15)  # a claimed job with no result and no sign of life after this is handed out again
+# An agent renders one job at a time and pings it every minute. So if the same agent asks for work while a job of its own has been
+# silent for this long, it was restarted or crashed, and the job can go back at once.
+RESTART_GRACE = timedelta(minutes=3)
 MAX_ATTEMPTS = 3
 MAX_MONTAGE_ROUNDS = 12
 KILLS_SUFFIX = ":kills"  # options_key marker of a montage that holds every kill of the player, not just highlights
@@ -231,6 +234,8 @@ class ClaimView(AgentView):
         with transaction.atomic():
             stale = timezone.now() - CLAIM_TIMEOUT
             Clip.objects.filter(status=Clip.Status.RENDERING, claimed_at__lt=stale).update(status=Clip.Status.QUEUED)
+            Clip.objects.filter(status=Clip.Status.RENDERING, agent=agent, claimed_at__lt=timezone.now() - RESTART_GRACE,
+                                **({"requested_by": device.user} if device else {})).update(status=Clip.Status.QUEUED)
             clip = (Clip.objects.select_for_update(skip_locked=True).select_related("match__demo")
                     .filter(status=Clip.Status.QUEUED, match__demo__file__gt="")
                     .filter(**({"requested_by": device.user} if device else {}))  # a user's agent never sees others' jobs
@@ -297,6 +302,25 @@ class JobFailView(AgentView):
         if clip.status == Clip.Status.FAILED:
             _notify_clip(clip, "video_failed")
         return Response({"status": clip.status})
+
+
+class JobAliveView(AgentView):
+    """POST {agent}: "still working on it". Moves claimed_at forward so a long render is not handed out twice."""
+
+    def post(self, request, job_id):
+        clip = self.job(job_id, request.data.get("agent"))
+        Clip.objects.filter(pk=clip.pk, status=Clip.Status.RENDERING).update(claimed_at=timezone.now())
+        return Response({"ok": True})
+
+
+class JobReleaseView(AgentView):
+    """POST {agent}: the agent is stopping before it finished. The job goes back to the queue and the try is not counted."""
+
+    def post(self, request, job_id):
+        clip = self.job(job_id, request.data.get("agent"))
+        Clip.objects.filter(pk=clip.pk, status=Clip.Status.RENDERING).update(
+            status=Clip.Status.QUEUED, claimed_at=None, attempts=max(0, clip.attempts - 1))
+        return Response({"status": Clip.Status.QUEUED})
 
 
 class AgentHeartbeatView(AgentView):
