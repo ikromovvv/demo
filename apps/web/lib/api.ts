@@ -376,16 +376,30 @@ export async function downloadMyData(): Promise<void> {
 export const deleteAccount = (username: string, password: string) =>
   call<{ demos_removed: number; demos_kept_for_others: number }>("/auth/me/delete", json("POST", { username, password }));
 
-export const listTeams = () => call<{ results: TeamRow[] }>("/auth/teams");
+export const listTeams = (signal?: AbortSignal) => call<{ results: TeamRow[] }>("/auth/teams", { signal, cache: "no-store" });
 export const createTeam = (name: string, tag: string) => call<TeamRow>("/auth/teams", json("POST", { name, tag }));
-export const getTeam = (id: string) => call<TeamDetail>(`/auth/teams/${id}`);
+export const getTeam = (id: string, signal?: AbortSignal) => call<TeamDetail>(`/auth/teams/${id}`, { signal, cache: "no-store" });
 export const disbandTeam = (id: number) => call<null>(`/auth/teams/${id}`, { method: "DELETE" });
 export const inviteToTeam = (id: number, username: string, role: TeamRole) => call<{ id: number }>(`/auth/teams/${id}/invite`, json("POST", { username, role }));
 export const cancelInvite = (id: number, inviteId: number) => call<null>(`/auth/teams/${id}/invites/${inviteId}`, { method: "DELETE" });
 export const setMemberRole = (id: number, userId: number, role: TeamRole) => call<unknown>(`/auth/teams/${id}/members/${userId}`, json("PATCH", { role }));
 export const setShareStats = (id: number, userId: number, share: boolean) => call<unknown>(`/auth/teams/${id}/members/${userId}`, json("PATCH", { share_stats: share }));
 export const removeMember = (id: number, userId: number) => call<null>(`/auth/teams/${id}/members/${userId}`, { method: "DELETE" });
-export const getTeamAnalytics = (id: string) => call<TeamAnalytics>(`/auth/teams/${id}/analytics`);
+export const getTeamAnalytics = (id: string, signal?: AbortSignal) =>
+  call<TeamAnalytics>(`/auth/teams/${id}/analytics`, { signal, cache: "no-store" });
+export type CompareDays = 7 | 30 | 90;
+export type CompareQuery =
+  | { kind: "players"; left: number; right: number; days: CompareDays }
+  | { kind: "teams"; right: number; days: CompareDays };
+export type ComparisonSide = { id: number; name: string; matches: number; players: number;
+  kd: number | null; adr: number | null; rating: number | null; kast_pct: number | null; hs_pct: number | null };
+export type TeamComparisonResult = { kind: CompareQuery["kind"]; days: CompareDays; start: string; end: string; formula: string;
+  left: ComparisonSide; right: ComparisonSide };
+export function compareTeam(id: number, query: CompareQuery, signal?: AbortSignal) {
+  const params = new URLSearchParams({ kind: query.kind, right: String(query.right), days: String(query.days) });
+  if (query.kind === "players") params.set("left", String(query.left));
+  return call<TeamComparisonResult>(`/auth/teams/${id}/compare?${params}`, { signal, cache: "no-store" });
+}
 export const myInvites = () => call<{ results: { id: number; team: string; role: TeamRole; from: string }[] }>("/auth/teams/invites");
 export const answerInvite = (id: number, accept: boolean) => call<unknown>("/auth/teams/invites", json("POST", { id, accept }));
 

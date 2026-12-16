@@ -5,7 +5,10 @@ removes people. A team's owner and coaches see each member's stats; a member can
 (`share_stats`), and then shows up in the roster without numbers. Teams are invisible to non-members (404)."""
 from __future__ import annotations
 
+from collections import defaultdict
+
 from django.db import IntegrityError, transaction
+from django.db.models import F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import status
@@ -171,23 +174,45 @@ class TeamInviteCancelView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+def _roster_rows(user_ids):
+    """Match _mine per uploader without retrieving event streams or querying each player."""
+    from matches.models import PlayerMatchStat
+
+    uploads = "match__demo__uploads"
+    rows = (PlayerMatchStat.objects
+            .annotate(uploader=F(f"{uploads}__user_id"), linked_steam=F(f"{uploads}__user__steam_id"))
+            .filter(Q(user_id=F("uploader")) | (Q(steamid=F("linked_steam")) & ~Q(linked_steam="")),
+                    uploader__in=user_ids)
+            .order_by("match__played_at", "match__created_at", "match_id")
+            .values_list("uploader", "kills", "deaths", "rounds", "damage", "opening_kills", "opening_deaths",
+                         "rating", "kast_pct", "headshot_kills", "clutch_attempts", "clutch_wins", "utility_damage",
+                         named=True))
+    grouped = defaultdict(list)
+    for row in rows.iterator(chunk_size=512):
+        grouped[row.uploader].append(row)
+    return grouped
+
+
 class TeamAnalyticsView(APIView):
     """GET → coach dashboard: every sharing member's career numbers and form (last 5 vs the 5 before), plus the team
     average. Owner and coaches only; plain members get 403 because the numbers belong to their teammates."""
 
     def get(self, request, team_id):
-        from matches.analytics import _agg, _mine
+        from matches.analytics import _agg
 
         me = _membership(request, team_id)
         if me.role not in (R.OWNER, R.COACH):
             raise PermissionDenied("Only the owner and coaches see team analytics.")
         blocked = blocked_ids(request.user)
         rows_out, all_rows = [], []
-        for m in me.team.memberships.select_related("user").order_by("joined_at"):
-            shared = m.share_stats and m.user_id not in blocked
+        members = list(me.team.memberships.select_related("user").order_by("joined_at"))
+        sharing = {m.user_id for m in members if m.share_stats and m.user.is_active and m.user_id not in blocked}
+        grouped = _roster_rows(sharing)
+        for m in members:
+            shared = m.user_id in sharing
             entry = {"user_id": m.user_id, "name": m.user.faceit_nickname or m.user.username, "role": m.role, "shared": shared}
             if shared:
-                rows = list(_mine(m.user))
+                rows = grouped[m.user_id]
                 entry.update(career=_agg(rows) if rows else None, last5=_agg(rows[-5:]) if rows else None,
                              previous5=_agg(rows[-10:-5]) if len(rows) > 5 else None)
                 if m.role != R.COACH:
@@ -197,4 +222,5 @@ class TeamAnalyticsView(APIView):
             c, l, p = e.get("career"), e.get("last5"), e.get("previous5")
             # A drop of 0.2 rating between the two windows is worth a conversation; it is a prompt, not a verdict.
             e["attention"] = bool(l and p and l["rating"] is not None and p["rating"] is not None and p["rating"] - l["rating"] >= 0.2)
-        return Response({"members": rows_out, "team": _agg(all_rows) if all_rows else None})
+        return Response({"members": rows_out, "team": _agg(all_rows) if all_rows else None},
+                        headers={"Cache-Control": "private, no-store"})

@@ -159,3 +159,18 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 
 - Avval accounts.0024 migratsiyasi va barcha API jarayonlari, so‘ng mijozlar yangilanadi. Eski API jarayonlariga trafik qolmasin. Rollbackda lentani yoping, bloklar jadvali va ruxsat tekshiruvlarini saqlang. Stagingda ikki akkaunt bilan bloklash, sahifalash, ruxsatni qaytarish va telefonda ilovani qayta ochishni sinang.
 - [PR #6](https://github.com/ikromovvv/demo/pull/6) hamda main 4c4f9bb uchun CI muvaffaqiyatli yakunlandi. Ushbu yangi o‘zgarishlar uchun lokal PostgreSQL 18 va Redis bilan 83/83 test, Django check va migratsiya tekshiruvi, web 40/40, mobil 45/45, ikkala typecheck, Next.js build va Android, iOS, web Expo eksportlari o‘tdi. Bildirishnoma jo‘natish tranzaksiyadan keyin boshlanadi. Oldin yuborilgan xabar va muddati tugamagan imzolangan media havolasi bloklash bilan qaytarib olinmaydi.
+
+### 2026-12-16 · Jamoa va o‘yinchilarni taqqoslash
+
+- [PR #7](https://github.com/ikromovvv/demo/pull/7) va main d92ba38 uchun CI o‘tdi. Bu bo‘limdagi yangi taqqoslash funksiyasi alohida tekshiriladi.
+- Jamoa egasi yoki murabbiy bir jamoaning ikki o‘yinchisini yoki o‘zi boshqaradigan ikki jamoani solishtirishi mumkin. Har ikki tomon uchun bitta UTC vaqt oralig‘i qo‘llanadi. 7, 30 va 90 kunlik davrlar mavjud. Match va o‘yinchi qatorlarida hltv_1_0 formulasi talab qilinadi. O‘yin vaqti noma’lum bo‘lsa, import sanasi bilan almashtirilmaydi.
+- Jamoa natijasi hozirgi tarkibdagi ruxsat bergan faol o‘yinchilarning o‘zlari yuklagan, bog‘langan Steam ID orqali tasdiqlangan o‘yinlaridan hisoblanadi. Murabbiylar va ikki tomonlama bloklangan juftliklar chiqariladi. Jamoa sifatida birga o‘ynaganlik shart emas. O‘yin va o‘yinchilar takrorsiz sanaladi. Rating va KAST mavjud o‘yinchi-match qiymatlari bo‘yicha o‘rtachadir. K/D, ADR va HS foizi yig‘indilar nisbatidan olinadi. Maxraj nol bo‘lsa qiymat ko‘rsatilmaydi.
+- Murabbiy paneli uchun avvalgi va yangi hisobni PostgreSQL 18 da bir xil 10 o‘yinchi, har biriga 12 ta sintetik o‘yin, o‘yinda 500 ta hodisa bilan tekshirdik. Har o‘yinchining barcha o‘yinlari, oxirgi beshtasi, oldingi beshtasi va umumiy natijalar teng chiqdi. Alohida Python jarayonlarida bir qizdirishdan so‘ng 40 tadan ketma-ket hisoblash o‘lchandi. CPU va maksimal RSS Python jarayoniga tegishli. HTTP, qurilma va ishlab turgan kichik serverdagi ko‘rsatkichlar alohida o‘lchanadi.
+
+| Murabbiy paneli hisobi | CPU ms/hisob | Maksimal RSS MiB | p95 ms | Hisob/s |
+|---|---|---|---|---|
+| Har o‘yinchi bo‘yicha to‘liq matchlar | 41.91 | 88.1 | 98.37 | 11.55 |
+| Bitta so‘rovda kerakli ustunlar | 1.49 | 73.4 | 3.44 | 354.75 |
+
+- Migratsiya talab qilinmaydi. Avval API, keyin web va mobil mijozlar yangilanadi. Rollbackda taqqoslash boshqaruvlarini va yangi marshrutni olib tashlang. Bloklar, ulashish roziligi va murabbiy roli tekshiruvlari saqlanishi kerak.
+- Lokal PostgreSQL 18 va Redis bilan 36/36, web 45/45, mobil 53/53 test o‘tdi. Django check, migratsiya holati, ikkala TypeScript tekshiruvi, Next.js build va Expo Android, iOS hamda web eksportlari o‘tdi. Playwright lokal sinov ma’lumotlari bilan 360 va 1280 piksel kenglikda o‘yinchilar jadvalini ko‘rsatdi. Davr o‘zgartirilganda oldingi jadval yopildi. Haqiqiy telefon, serverdagi yuklama va stagingda rollarni almashtirish alohida qoladi.

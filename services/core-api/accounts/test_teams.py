@@ -74,3 +74,43 @@ class TeamTests(TestCase):
     def test_owner_can_disband(self):
         self.assertEqual(self.o.delete(f"/api/v1/auth/teams/{self.tid}").status_code, 204)
         self.assertFalse(Team.objects.exists())
+
+    def test_roster_preserves_per_uploader_stats_with_constant_queries(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from matches.analytics import _agg, _mine
+        from matches.models import DemoUpload
+        from matches.test_crosscheck import STEAM, make_match
+
+        self.join(self.p, self.player)
+        self.join(self.c, self.coach, "coach")
+        self.player.steam_id = STEAM
+        self.player.save(update_fields=["steam_id"])
+        for i in range(12):
+            game = make_match(self.player, f"fixture{i}.dem", (12 + i, 10, 3))
+            if i % 2:
+                game.players.update(user=None)
+            # The coach also uploaded this game but was not in the game.
+            DemoUpload.objects.create(user=self.coach, demo=game.demo)
+        make_match(self.owner, "owner.dem", (5, 15, 0))
+        make_match(self.coach, "coach.dem", (12, 8, 4))
+        owner_rows = list(_mine(self.owner))
+        player_rows = list(_mine(self.player))
+        with CaptureQueriesContext(connection) as queries:
+            response = self.c.get(f"/api/v1/auth/teams/{self.tid}/analytics")
+            data = response.json()
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(len(queries), 4)
+        for query in queries:
+            self.assertNotIn('"matches_match"."kills"', query["sql"])
+        by_id = {m["user_id"]: m for m in data["members"]}
+        self.assertEqual(by_id[self.coach.pk]["career"]["matches"], 1)
+        self.assertEqual(by_id[self.player.pk]["career"], _agg(player_rows))
+        self.assertEqual(by_id[self.player.pk]["last5"], _agg(player_rows[-5:]))
+        self.assertEqual(by_id[self.player.pk]["previous5"], _agg(player_rows[-10:-5]))
+        self.assertEqual(data["team"], _agg(owner_rows + player_rows))
+        self.player.is_active = False
+        self.player.save(update_fields=["is_active"])
+        data = self.c.get(f"/api/v1/auth/teams/{self.tid}/analytics").json()
+        self.assertEqual(data["team"], _agg(owner_rows))
+        self.assertNotIn("career", next(m for m in data["members"] if m["user_id"] == self.player.id))

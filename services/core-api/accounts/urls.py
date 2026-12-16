@@ -1,5 +1,6 @@
 from django.urls import path
 
+from .comparisons import TeamComparisonView
 from .teams import (MyInvitesView, TeamAnalyticsView, TeamDetailView, TeamInviteCancelView, TeamInviteView, TeamMemberView,
                     TeamsView)
 from .apikeys import ApiKeyDetailView, ApiKeysView, ApiKeyUsageView
@@ -92,6 +93,7 @@ urlpatterns = [
     path("teams/<int:team_id>/invites/<int:invite_id>", TeamInviteCancelView.as_view()),
     path("teams/<int:team_id>/members/<int:user_id>", TeamMemberView.as_view()),
     path("teams/<int:team_id>/analytics", TeamAnalyticsView.as_view()),
+    path("teams/<int:team_id>/compare", TeamComparisonView.as_view()),
     path("notifications", NotificationsView.as_view()),
     path("notifications/prefs", NotificationPrefsView.as_view()),
 ]

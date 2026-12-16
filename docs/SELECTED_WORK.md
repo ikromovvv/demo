@@ -11,7 +11,7 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | 3 | Mobil ijtimoiy kirish | Web va API orqali bir martalik kod va 2FA tekshiriladi. Mobil brauzer va ilovaga xavfsiz qaytish ochiq. |
 | 4 | Mobil akkaunt | Mobil 2FA, API kalitlari, webhooklar va akkauntni o‘chirish qo‘shildi. Telefonda sinash kerak. |
 | 5 | Mobil integratsiyalar | FACEIT import va Telegram ulanishi implementatsiya qilindi. Jonli xizmat va qurilma tekshiruvi ochiq. |
-| 10 | Taqqoslash | Jamoalar va o‘yinchilar uchun teng davr va o‘lchovlar |
+| 10 | Taqqoslash | Web va mobilda ikki o‘yinchi yoki ikki jamoa uchun 7, 30 yoki 90 kunlik taqqoslash. Haqiqiy qurilma va staging tekshiruvi ochiq. |
 | 11 | Faollik va bloklash | Web va mobil bloklash hamda o‘yinlar lentasi qo‘shildi. Haqiqiy qurilma va staging tekshiruvlari ochiq. |
 | 12 | Yordam | Web, admin va mobil tiketlar uchun yopiq fayllar qo‘shildi. Staging va telefon sinovi ochiq. |
 | 13 | Turnirlar | Jamoaviy ishtirok, hisob kiritish va nizolar |

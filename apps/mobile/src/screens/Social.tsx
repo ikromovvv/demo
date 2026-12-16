@@ -1,8 +1,10 @@
 /* Friends and teams. */
-import { useState } from "react";
-import { Text, View } from "react-native";
-import type { Invite, TeamAnalytics, TeamDetail, TeamRow } from "../api";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { ActivityIndicator, AppState, RefreshControl, ScrollView, Text, View } from "react-native";
+import type { Invite, TeamRow } from "../api";
 import { show } from "../logic";
+import { canCompareTeams, TeamReader, type TeamLoadProblem, type TeamSnapshot } from "../teamComparison";
+import { TeamComparison } from "./TeamComparison";
 import { confirm, Field, Head, Item, Link, Toggle, useAction } from "../kit";
 import { useNav } from "../nav";
 import { Button, c, Page, s, Tag, useApp } from "../ui";
@@ -44,14 +46,56 @@ export function Teams() {
   );
 }
 
+function TeamPage({ id, children }: { id: number; children: (data: TeamSnapshot, reload: () => void, revision: number) => ReactNode }) {
+  const { api, lang, t } = useApp();
+  const [reader] = useState(() => new TeamReader());
+  const [data, setData] = useState<TeamSnapshot | null>(null);
+  const [error, setError] = useState<TeamLoadProblem | null>(null);
+  const [revision, setRevision] = useState(0);
+  const reload = useCallback(() => {
+    setRevision((value) => value + 1);
+    setData(null);
+    setError(null);
+    void reader.read(api, id, setData, setError);
+  }, [api, id, reader]);
+  useEffect(() => {
+    reload();
+    const foreground = AppState.addEventListener("change", (state) => {
+      if (state === "active") reload();
+    });
+    return () => {
+      foreground.remove();
+      reader.invalidate();
+    };
+  }, [reader, reload]);
+  const message = error === "permission"
+    ? lang === "uz" ? "Bu jamoa mavjud emas yoki uni koʻrishga ruxsatingiz yoʻq." : "This team is unavailable or you don’t have access."
+    : t("offline");
+  return (
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.pad}
+      refreshControl={<RefreshControl refreshing={data === null && !error} onRefresh={reload} tintColor={c.primary} />}>
+      {data ? children(data, reload, revision) : <>
+        <Head title={t("teams")} />
+        {error ? <><Text style={s.error} accessibilityRole="alert">{message}</Text><Button quiet title={t("retry")} onPress={reload} /></>
+          : <ActivityIndicator color={c.primary} />}
+      </>}
+    </ScrollView>
+  );
+}
+
 export function Team({ id }: { id: number }) {
+  const { api, me } = useApp();
+  return <TeamScreen key={`${api.base}:${me.id}:${id}`} id={id} />;
+}
+
+function TeamScreen({ id }: { id: number }) {
   const { api, t } = useApp();
   const { back } = useNav();
   const [name, setName] = useState("");
   const act = useAction();
   return (
-    <Page get={async () => ({ team: await api.call<TeamDetail>(`/auth/teams/${id}`), stats: await api.call<TeamAnalytics>(`/auth/teams/${id}/analytics`).catch(() => null) })} deps={[api, id]}>
-      {({ team, stats }, reload) => {
+    <TeamPage id={id}>
+      {({ team, stats }, reload, revision) => {
         const owner = team.my_role === "owner";
         const member = (userId: number) => `/auth/teams/${id}/members/${userId}`;
         return (
@@ -59,6 +103,7 @@ export function Team({ id }: { id: number }) {
             <Head title={`[${team.tag}] ${team.name}`} />
             <View style={s.card}><Toggle label={t("share")} value={team.my_share_stats} onChange={(v) => act.run(() => api.call(member(team.my_user_id), { share_stats: v }, "PATCH"), reload)} /></View>
             {stats?.team && <View style={s.card}><Text style={s.bold}>{t("teamAvg")}</Text><Text style={s.mono}>{t("rating")} {show(stats.team.rating, 2)} · K/D {show(stats.team.kd, 2)} · ADR {show(stats.team.adr, 1)}</Text></View>}
+            {canCompareTeams(team.my_role) && <TeamComparison key={revision} team={team} stats={stats} refreshTeam={reload} />}
             {team.roster.map((r) => {
               const own = stats?.members.find((x) => x.user_id === r.user_id);
               return (
@@ -85,6 +130,6 @@ export function Team({ id }: { id: number }) {
           </>
         );
       }}
-    </Page>
+    </TeamPage>
   );
 }
