@@ -171,6 +171,14 @@ def join_takes(takes: list[tuple[Path, Path | None]], out: Path, fade: float = 0
 
 
 QUALITY = {"720p": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440)}
+
+
+def frame_size(quality: str, format: str) -> tuple[int, int]:
+    """The resolution the game is started at. 4:3 keeps the quality's height (1080p -> 1440x1080); 9:16 is cut from 16:9."""
+    width, height = QUALITY[quality]
+    return (height * 4 // 3, height) if format == "4:3" else (width, height)
+
+
 SLOW_SCALE, SLOW_BEFORE_S, SLOW_AFTER_S = 0.5, 0.6, 0.9  # playback speed and window around each kill
 
 
@@ -211,7 +219,7 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
     """Record each [start, end] tick span from `player`'s eyes, in one game session, into one MP4.
     options (see core-api matches/pricing.py): quality, fps, format, hud, xray, slowmo. Returns seconds of video."""
     o = {"quality": "1080p", "fps": 60, "format": "16:9", "hud": True, "xray": False, "slowmo": False, **(options or {})}
-    width, height = QUALITY[o["quality"]]
+    width, height = frame_size(o["quality"], o["format"])
     fps = int(o["fps"])
     if " " in str(WORK_ROOT):
         raise RenderError("RENDER_WORK_DIR must not contain spaces (it goes through the game's command line)")
@@ -322,7 +330,7 @@ def main() -> None:
     ap.add_argument("--post", type=float, default=2.0, help="seconds after end tick")
     ap.add_argument("--fps", type=int, default=60)
     ap.add_argument("--quality", default="1080p", choices=list(QUALITY))
-    ap.add_argument("--format", default="16:9", choices=["16:9", "9:16"])
+    ap.add_argument("--format", default="16:9", choices=["16:9", "4:3", "9:16"])
     ap.add_argument("--no-hud", action="store_true")
     ap.add_argument("--xray", action="store_true")
     ap.add_argument("--slowmo", action="store_true")

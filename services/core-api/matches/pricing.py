@@ -8,7 +8,7 @@ from rest_framework.exceptions import ValidationError
 # quality -> (width, height, extra credits)
 QUALITY = {"720p": (1280, 720, 0), "1080p": (1920, 1080, 1), "1440p": (2560, 1440, 3)}
 FPS = {60: 0, 120: 4}  # fps -> extra credits
-FORMATS = ("16:9", "9:16")  # 9:16 = vertical for Reels/TikTok, gameplay over a blurred copy of itself
+FORMATS = ("16:9", "4:3", "9:16")  # 4:3 = the game itself runs in 4:3; 9:16 = vertical for Reels/TikTok, gameplay over a blurred copy of itself
 SLOWMO_COST = 1
 PRIORITY = {"fast": (2, 3), "standard": (1, 0), "economy": (0, 0)}  # name -> (queue rank, extra credits)
 BASE_COST = {"moment": 2, "round": 3, "montage": 4}

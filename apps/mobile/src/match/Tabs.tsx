@@ -6,6 +6,7 @@ import { Findings } from "../screens/Coach";
 import { Link, useAction } from "../kit";
 import { Button, c, F, Page, s, Tag, useApp } from "../ui";
 import { day, mapLabel, score } from "../logic";
+import { RecordDialog } from "../recordDialog";
 import { ClipCard } from "../video";
 
 export function CoachTab({ id }: { id: number }) {
@@ -85,7 +86,7 @@ export function UtilityTab({ id }: { id: number }) {
 export function VideoTab({ m }: { m: MatchDetail }) {
   const { api, t } = useApp();
   const me = m.mine?.steamid;
-  const act = useAction();
+  const [asking, setAsking] = useState<number | null>(null); // the round whose recording options are being chosen
   return (
     <Page get={() => api.call<Clip[]>(`/matches/${m.id}/clips`)} deps={[api, m.id]} inline
       every={(clips) => (clips.some((x) => x.status === "queued" || x.status === "rendering") ? 4000 : 15000)}>
@@ -110,18 +111,24 @@ export function VideoTab({ m }: { m: MatchDetail }) {
           {list.length > 0 && <Text style={s.h2}>{t("moments")}</Text>}
           {list.map(([round, labels]) => {
             const clip = moment(round);
-            if (clip?.status === "ready" && clip.url) return card(clip, `${m.map_name} · ${t("round", { n: round })}`, labels.join(", "));
+            const waiting = clips.find((x) => x.kind === "moment" && x.steamid === me && x.round_number === round && (x.status === "queued" || x.status === "rendering"));
+            if (clip?.status === "ready" && clip.url) return card(clip, `${m.map_name} · ${t("round", { n: round })}`, labels.join(", "), waiting
+              ? <View style={{ flexDirection: "row" }}><Tag label={`${t(`cl.${waiting.status}`)} · ${waiting.options?.format ?? ""}`} color={c.cyan} /></View>
+              : <Link title={t("again")} onPress={() => setAsking(round)} />);
             return (
               <View key={round} style={s.card}>
                 <View style={s.row}>
                   <Text style={[s.bold, { flex: 1 }]}>{t("round", { n: round })} · {labels.join(", ")}</Text>
                   {clip && clip.status !== "ready" && <Tag label={t(`cl.${clip.status}`)} color={clip.status === "failed" ? c.error : c.cyan} />}
                 </View>
-                {(!clip || clip.status === "failed") && <Link title={t("record")} onPress={() => act.run(() => api.call(`/matches/${m.id}/clips`, { kind: "moment", steamid: me, round_number: round }), reload)} />}
+                {(!clip || clip.status === "failed") && <Link title={t("record")} onPress={() => setAsking(round)} />}
               </View>
             );
           })}
-          {act.note}
+          {asking !== null && (
+            <RecordDialog title={`${m.map_name} · ${t("round", { n: asking })}`} close={() => setAsking(null)} done={() => { setAsking(null); reload(); }}
+              submit={(options) => api.call(`/matches/${m.id}/clips`, { kind: "moment", steamid: me, round_number: asking, options })} />
+          )}
           {clips.length === 0 && <Text style={s.muted}>{t("noClips")}</Text>}
           <Text style={s.muted}>{t("recordNote")}</Text>
           {others.map((clip) => clip.status === "ready" && clip.url

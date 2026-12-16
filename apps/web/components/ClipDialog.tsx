@@ -135,7 +135,9 @@ export function ClipDialog({ target, credits, onSubmit, onClose }: {
 
           <Section icon={Smartphone} title={t("dlg.format")}>
             <div role="radiogroup" aria-label={t("dlg.format")} className="flex gap-2">
-              <Choice selected={!vertical} onClick={() => set("format", "16:9")} title="16:9" sub={t("dlg.h169")}
+              <Choice selected={o.format === "16:9"} onClick={() => set("format", "16:9")} title="16:9" sub={t("dlg.h169")}
+                icon={<Monitor size={14} aria-hidden="true" />} />
+              <Choice selected={o.format === "4:3"} onClick={() => set("format", "4:3")} title="4:3" sub={t("dlg.h43")}
                 icon={<Monitor size={14} aria-hidden="true" />} />
               <Choice selected={vertical} onClick={() => set("format", "9:16")} title="9:16" sub={t("dlg.h916")}
                 icon={<Smartphone size={14} aria-hidden="true" />} />

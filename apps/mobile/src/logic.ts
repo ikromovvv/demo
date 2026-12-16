@@ -117,3 +117,9 @@ export function isNewClip(id: number, readyAt: string | null, seen: ReadonlySet<
 }
 
 export const duration = (seconds: number | null | undefined): string => (seconds ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}` : "");
+
+export interface ClipOptions { quality: "720p" | "1080p" | "1440p"; fps: 60 | 120; format: "16:9" | "4:3" | "9:16"; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy" }
+export const CLIP_DEFAULTS: ClipOptions = { quality: "1080p", fps: 60, format: "16:9", hud: true, xray: false, slowmo: false, priority: "standard" };
+export const EXTRA_COST = { quality: { "720p": 0, "1080p": 1, "1440p": 3 }, fps: { 60: 0, 120: 4 }, slowmo: 1, priority: { fast: 3, standard: 0, economy: 0 } } as const;
+/** Credits for a moment clip; the server's table (core-api matches/pricing.py) is the one that charges. */
+export const momentCost = (o: ClipOptions): number => 2 + EXTRA_COST.quality[o.quality] + EXTRA_COST.fps[o.fps] + (o.slowmo ? EXTRA_COST.slowmo : 0) + EXTRA_COST.priority[o.priority];

@@ -60,7 +60,7 @@ export class Api {
   readAll = () => this.call<{ unread: number }>("/auth/notifications", { all: true });
 }
 
-export interface Clip { id: number; kind: "moment" | "round" | "montage"; round_number: number; steamid: string; player_name: string; status: "queued" | "rendering" | "ready" | "failed"; error: string; duration_s: number | null; url: string | null; poster: string | null; finished_at: string | null }
+export interface Clip { id: number; kind: "moment" | "round" | "montage"; round_number: number; steamid: string; player_name: string; status: "queued" | "rendering" | "ready" | "failed"; error: string; duration_s: number | null; url: string | null; options?: { format?: string }; poster: string | null; finished_at: string | null }
 export interface Demo { id: number; original_name: string; status: string; error: string; match_id: number | null }
 export interface Positions { step: number; tickrate: number; bounds: [number, number, number, number] | null; t_players: string[]; ct_players: string[]; names: Record<string, string>; t: number[];
   p: Record<string, (number[] | null)[]>; kills: { tick: number; attacker: string | null; victim: string; weapon: string; headshot: boolean }[];
