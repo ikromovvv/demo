@@ -11,24 +11,22 @@ import { duration, isNewClip } from "./logic";
 import { markSeen, useSeen } from "./seen";
 import { c, F, s, Tag, useApp } from "./ui";
 
-// The app stays upright; only a playing wide video turns the screen (even with the phone's rotation lock on).
+// The app stays upright; while a video plays the screen follows the way the phone is held.
 const native = Platform.OS !== "web";
-const turn = (lock: ScreenOrientation.OrientationLock) => { if (native) ScreenOrientation.lockAsync(lock).catch(() => {}); };
-turn(ScreenOrientation.OrientationLock.PORTRAIT_UP);
+const upright = () => { if (native) ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {}); };
+upright();
 
 /** Full-screen playback with "save to gallery" and close under the picture. */
-function Player({ id, uri, poster, close }: { id: number; uri: string; poster: string | null; close: () => void }) {
+function Player({ id, uri, close }: { id: number; uri: string; close: () => void }) {
   const { t } = useApp();
   const player = useVideoPlayer(uri, (p) => { p.play(); });
   const { status, error } = useEvent(player, "statusChange", { status: player.status });
   const [save, setSave] = useState<"" | "saving" | "saved" | "noGallery" | "saveFailed">("");
 
   useEffect(() => {
-    const wide = () => turn(ScreenOrientation.OrientationLock.LANDSCAPE);
-    // the poster is a frame of the video, so it tells whether this one is vertical (9:16)
-    if (poster) Image.getSize(poster, (w, h) => { if (w >= h) wide(); }, wide); else wide();
-    return () => turn(ScreenOrientation.OrientationLock.PORTRAIT_UP);
-  }, [poster]);
+    if (native) ScreenOrientation.unlockAsync().catch(() => {});
+    return upright;
+  }, []);
 
   const toGallery = async () => {
     setSave("saving");
@@ -94,7 +92,7 @@ export function ClipCard({ id, url, poster, seconds, readyAt, title, tag, score,
       </View>
       {open && (
         <Modal visible animationType="fade" supportedOrientations={["portrait", "landscape"]} onRequestClose={() => setOpen(false)}>
-          <Player id={id} uri={full(url)} poster={poster ? full(poster) : null} close={() => setOpen(false)} />
+          <Player id={id} uri={full(url)} close={() => setOpen(false)} />
         </Modal>
       )}
     </View>
