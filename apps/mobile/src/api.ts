@@ -104,7 +104,13 @@ export interface Positions { step: number; tickrate: number; bounds: [number, nu
   p: Record<string, (number[] | null)[]>; kills: { tick: number; attacker: string | null; victim: string; weapon: string; headshot: boolean }[];
   events: { tick: number; end: number | null; kind: "smoke" | "fire" | "flash" | "he" | "plant" | "defuse" | "explode"; x: number; y: number }[] }
 export interface Finding { id: string; kind: "issue" | "strength"; severity: number; confidence: "high" | "medium" | "low"; rounds: number[]; params: Record<string, number | string> }
-export interface MatchCoach { findings: Finding[] }
+export interface RoundCoachEvent { kind: "kill" | "death" | "assist"; tick: number; seconds: number | null }
+export interface RoundCoachAnalysis {
+  round: number;
+  events: RoundCoachEvent[];
+  review: "early_death" | "multi_kill" | "review" | "insufficient";
+}
+export interface MatchCoach { findings: Finding[]; round_analysis?: RoundCoachAnalysis[] }
 export interface CareerCoach { analysed: number; enough_data: boolean; plan: { id: string; matches: number; of: number }[];
   issues: { id: string; matches: number; of: number }[]; strengths: { id: string; matches: number; of: number }[] }
 export interface Utility { players: { steamid: string; name: string; smokes: number; flashes: number; hes: number; fires: number; enemies_blinded: number | null; team_blinded: number | null; utility_damage: number }[] }

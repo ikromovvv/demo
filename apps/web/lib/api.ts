@@ -449,12 +449,29 @@ export const chatCoach = (message: string, history: ChatTurn[], lang: string) =>
 
 /* ---------- rule-based coach (spec §5.8) ---------- */
 export interface Finding { id: string; kind: "issue" | "strength"; severity: number; confidence: "high" | "medium" | "low"; rounds: number[]; params: Record<string, number | string> }
-export interface MatchCoach { player: string; rounds: number; has_utility: boolean; findings: Finding[] }
+export interface RoundCoachEvent {
+  kind: "kill" | "death" | "assist";
+  tick: number;
+  seconds: number | null;
+}
+export interface RoundCoachAnalysis {
+  round: number;
+  events: RoundCoachEvent[];
+  review: "early_death" | "multi_kill" | "review" | "insufficient";
+}
+export interface MatchCoach {
+  player: string;
+  rounds: number;
+  has_utility: boolean;
+  findings: Finding[];
+  round_analysis?: RoundCoachAnalysis[];
+}
 export interface CareerCoach {
   analysed: number; enough_data: boolean; plan: { id: string; matches: number; of: number }[];
   issues: { id: string; matches: number; of: number; match_ids: number[] }[]; strengths: { id: string; matches: number; of: number; match_ids: number[] }[];
 }
-export const getMatchCoach = (matchId: string) => call<MatchCoach>(`/matches/${matchId}/coach`);
+export const getMatchCoach = (matchId: string, signal?: AbortSignal) =>
+  call<MatchCoach>(`/matches/${matchId}/coach`, { signal });
 export const getCareerCoach = () => call<CareerCoach>("/coach");
 
 /* ---------- tournaments ---------- */

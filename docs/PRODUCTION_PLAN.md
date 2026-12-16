@@ -208,3 +208,18 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 - Saqlash va o‘chirish serverga so‘rov yubormaydi. Backend, parser va agent o‘zgarmadi. Versiyani qaytarish uchun mijozni oldingi versiyaga qaytaring. Saqlangan uslublar eski versiyada o‘qilmaydi. Migratsiya kerak emas.
 - Staging va jismoniy qurilmada bir nechta akkaunt bilan qayta kirish, xotiraga ruxsat bo‘lmaganda xabar, ko‘p matchli montaj narxini yangilash va ekran o‘quvchi sinovlari ochiq. Maxsus logo, rang, intro/outro, 4K va Windows GPU sinovlari ham qolgan.
 - Lokal web 57/57 va mobil 67/67 test, ikkala typecheck o‘tdi. Dastlabki Next.js build vaqtida pages-manifest.json topilmadi. Ketma-ket qayta ishga tushirilgan build va typecheck o‘tdi. Review vaqtida kechikkan profil javobi montaj oynasini qayta ochib, tanlovni tozalashi aniqlandi. Endi muharrir faqat sessiya o‘zgarganda yangilanadi. Regressiya testi va takroriy review o‘tdi.
+
+### 2026-12-16 · Raund tahlili (18)
+
+- [Shaxsiy shablonlar](https://github.com/ikromovvv/demo/pull/11) main dagi c97180b commitiga qo‘shildi. [Besh tekshiruv o‘tdi](https://github.com/ikromovvv/demo/actions/runs/49863554667).
+- Foydalanuvchi o‘zi yuklagan va qatnashgan matchdagi raundni tanlaydi. Coach o‘yinchining qayd etilgan voqealari va tahlil savolini ko‘rsatadi. Vaqt muzlatish davri tugaganidan hisoblanadi. Tickrate noma’lum bo‘lsa faqat tick ko‘rsatiladi. Dalil kam bo‘lsa sabab yoki natija taxmin qilinmaydi. Savollar qoidalar asosida tanlanadi. Alohida AI izohi butun matchga tegishli.
+- GET /matches/{id}/coach javobiga round_analysis qo‘shildi. Raundni almashtirish qo‘shimcha so‘rov yoki provayder chaqiruvini talab qilmaydi. PostgreSQL replay JSON maydonidan faqat utility qismini qaytaradi. Bu o‘zgarish bitta match sahifasiga tegishli.
+- Lokal PostgreSQL 18 va Redis, Django APIRequestFactory, 24 raund, 24 voqea, 548 976 baytlik sintetik JSON. c97180b bilan avvalgi maydonlar teng, yangi 24 raund tekshirildi. Har variant alohida Python jarayonida 5 ta qizdirish va 30 ketma-ket chaqiruv bilan sinaldi. CPU va maksimal RSS faqat Python uchun.
+
+| Variant | SQL | Javob bayt | CPU ms/so‘rov | p50 ms | p95 ms | So‘rov/s | RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| c97180b | 5 | 176 | 29.46 | 33.84 | 100.31 | 22.78 | 130.9 |
+| Raund tahlili | 5 | 2313 | 10.37 | 15.86 | 23.43 | 59.44 | 83.4 |
+
+- Lokal SQLite 49/49. PostgreSQL sinovida avval AI_ENABLED=0 sozlamasi provayder o‘rniga test javoblarini ishlatuvchi gateway sinovlariga to‘sqinlik qildi. Test rejimida AI_ENABLED=1 bilan 62/62, Django va migratsiya tekshiruvlari o‘tdi. Jonli provayder chaqirilmadi. Web 60/60, mobil 69/69 va ikkala typecheck o‘tdi.
+- Avval API, keyin mijozlarni yangilang. Eski API bilan raund tanlovi yashiriladi. Migratsiya yo‘q, mijozlarni mustaqil qaytarish mumkin. Staging, haqiqiy demo etaloni, kichik serverda HTTP yuklamasi va qurilmada ekran o‘quvchi sinovi ochiq.
