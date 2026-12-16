@@ -11,11 +11,10 @@ from rest_framework.views import APIView
 
 from accounts.models import User
 
-from .posters import poster_url
-from . import integrity
+from .leaderboard import LeaderboardView, MIN_LEADERBOARD_MATCHES  # noqa: F401 (re-exported)
 from .models import PlayerMatchStat
+from .posters import poster_url
 
-MIN_LEADERBOARD_MATCHES = 3  # a ranking from one lucky game says nothing
 _ANALYTICS_JSON_FIELDS = (
     "match__kills", "match__provenance", "match__warnings", "match__side_round_wins", "match__risk_flags", "multi_kills",
 )
@@ -90,40 +89,6 @@ class AnalyticsView(APIView):
             "career": _agg(rows), "series": series, "maps": maps,
             "form": {"last5": _agg(recent), "previous5": _agg(before) if before else None},
         })
-
-
-class LeaderboardView(APIView):
-    """GET → players ranked by average rating over matches the integrity policy lets count (verified enough, low risk,
-    not flagged). Only users whose stats are set to public are listed (spec §10.2) plus the requester, who also sees how many of their
-    matches were left out and why."""
-
-    def get(self, request):
-        from accounts.friends import blocked_ids, friend_ids
-
-        users = User.objects.filter(Q(stats_visibility=User.Visibility.PUBLIC) | Q(pk=request.user.pk)
-                                    | Q(stats_visibility=User.Visibility.FRIENDS, pk__in=friend_ids(request.user)))
-        users = users.exclude(pk__in=blocked_ids(request.user)).distinct()
-        board, mine = [], None
-        for u in users:
-            rows = list(_mine(u).defer(*_ANALYTICS_JSON_FIELDS, "match__teams"))
-            counted = [r for r in rows if integrity.leaderboard_eligible(r.match)]
-            excluded = {"unverified": 0, "risk": 0, "flagged": 0}
-            for r in rows:
-                if r in counted:
-                    continue
-                m = r.match
-                excluded["flagged" if m.review_status == "flagged" else "unverified" if m.verification == "unverified" else "risk"] += 1
-            entry = {"user": u.faceit_nickname or u.username, "matches": len(counted), **{k: v for k, v in _agg(counted).items() if k in ("kd", "adr", "rating", "kast_pct")},
-                     "me": u.pk == request.user.pk}
-            if u.pk == request.user.pk:
-                mine = {**entry, "excluded": excluded, "needs": max(0, MIN_LEADERBOARD_MATCHES - len(counted)),
-                        "public": u.stats_visibility == User.Visibility.PUBLIC}
-            if len(counted) >= MIN_LEADERBOARD_MATCHES and entry["rating"] is not None:
-                board.append(entry)
-        board.sort(key=lambda e: -e["rating"])
-        for i, e in enumerate(board, 1):
-            e["rank"] = i
-        return Response({"min_matches": MIN_LEADERBOARD_MATCHES, "results": board, "me": mine})
 
 
 def _score(teams, steamid) -> list[int] | None:

@@ -1,3 +1,4 @@
+import { leaderboardPath, paginatedLeaderboard, type LeaderboardPayload } from "./leaderboardData.ts";
 import { serverAddress, type ClipTemplate, type ClipOptions, type Row, type Team } from "./logic.ts";
 
 export class ApiError extends Error {
@@ -24,8 +25,8 @@ export interface Video { id: number; status: "queued" | "rendering" | "ready"; u
 export interface WeaponMatch { match_id: number; map: string; at: string; score: [number, number] | null; kills: number; can_record: boolean; video: Video | null;
   rounds: { round: number; kills: number; headshots: number; video: Video | null }[] }
 export interface WeaponKills { weapons: Record<string, number>; steamid: string; matches: WeaponMatch[] }
-export interface BoardRow { rank?: number; user: string; matches: number; kd: number | null; adr: number | null; rating: number | null; me: boolean }
-export interface Leaderboard { min_matches: number; results: BoardRow[]; me: (BoardRow & { needs: number }) | null }
+export interface BoardRow { rank: number; user: string; matches: number; kd: number | null; adr: number | null; rating: number | null; me: boolean }
+export interface Leaderboard { min_matches: number; total: number; results: BoardRow[]; me: (Omit<BoardRow, "rank"> & { rank: number | null; needs: number }) | null }
 export interface Notif { id: number; kind: string; url: string; data: Record<string, string | number>; read: boolean; created_at: string }
 
 /** A 404 here means "nothing was recorded for this match": show our own empty text, not an error. */
@@ -79,7 +80,8 @@ export class Api {
   highlights = () => this.call<{ results: Highlight[]; counts: Record<string, number> }>("/highlight-library");
   weaponKills = (weapon: string) => this.call<WeaponKills>(`/weapon-kills?weapon=${encodeURIComponent(weapon)}`);
   rate = (id: number, feedback: "correct" | "wrong" | "") => this.call<unknown>(`/highlights/${id}`, { feedback }, "PATCH");
-  leaderboard = () => this.call<Leaderboard>("/leaderboard");
+  leaderboard = async (offset: number, signal?: AbortSignal): Promise<Leaderboard> =>
+    paginatedLeaderboard(await this.call<LeaderboardPayload>(leaderboardPath(offset), undefined, "GET", signal), offset);
   notifications = () => this.call<{ results: Notif[]; unread: number }>("/auth/notifications");
   readAll = () => this.call<{ unread: number }>("/auth/notifications", { all: true });
 }
