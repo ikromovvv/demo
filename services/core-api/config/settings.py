@@ -19,7 +19,9 @@ def _load_dotenv(path: Path) -> None:
         os.environ.setdefault(key.strip(), value.split(" #", 1)[0].strip().strip('"').strip("'"))
 
 
-_load_dotenv(BASE_DIR / ".env")
+# Local profiles and restore drills must not inherit services from a checkout.
+if os.environ.get("DJANGO_LOAD_DOTENV", "1") != "0":
+    _load_dotenv(BASE_DIR / ".env")
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-insecure-key" if DEBUG else "")

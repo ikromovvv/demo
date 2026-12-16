@@ -53,14 +53,14 @@ def runtime_env(data, secret):
                   "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
                   "LANG", "LC_ALL", "TERM"}
     base = {key: value for key, value in os.environ.items() if key.upper() in essentials}
-    api = dict(base, DJANGO_SETTINGS_MODULE="config.settings", DJANGO_DEBUG="1",
+    api = dict(base, DJANGO_LOAD_DOTENV="0", DJANGO_SETTINGS_MODULE="config.settings", DJANGO_DEBUG="1",
                DJANGO_SECRET_KEY=secret, DJANGO_ALLOWED_HOSTS=HOST,
                DATABASE_URL="sqlite:///" + quote((data / "db.sqlite3").as_posix(), safe="/:"),
                MEDIA_ROOT=str(data / "media"), REDIS_URL="", CELERY_TASK_ALWAYS_EAGER="1",
                CORS_ALLOWED_ORIGINS=WEB_URL, PUBLIC_API_URL=WEB_URL, FRONTEND_URL=WEB_URL,
                AI_ENABLED="0", EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend",
                TRUST_FORWARDED_FOR="0", DEMO_RETENTION_DAYS="0")
-    # An existing services/core-api/.env also cannot turn on these integrations.
+    # Explicitly disable provider integrations in this local profile.
     keys = ("EMAIL_HOST", "EMAIL_HOST_USER", "EMAIL_HOST_PASSWORD", "S3_BUCKET", "SENTRY_DSN",
             "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "TELEGRAM_BOT_TOKEN", "STEAM_WEB_API_KEY",
             "FACEIT_CLIENT_ID", "FACEIT_CLIENT_SECRET", "FACEIT_API_KEY", "GOOGLE_CLIENT_ID",

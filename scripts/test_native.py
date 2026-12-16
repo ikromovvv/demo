@@ -16,6 +16,7 @@ class NativeTests(unittest.TestCase):
             "DATABASE_URL": "postgres://production",
             "REDIS_URL": "redis://production",
             "DJANGO_SETTINGS_MODULE": "production",
+            "DJANGO_LOAD_DOTENV": "1",
             "DJANGO_SECRET_KEY": "production-secret",
             "AI_ENABLED": "1",
             "ANTHROPIC_API_KEY": "provider-secret",
@@ -34,6 +35,7 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(api["DATABASE_URL"],
                          "sqlite:///C:/Users/Test%20User/Projects/Demo%20%231/out/native/db.sqlite3")
         self.assertEqual(api["MEDIA_ROOT"], str(data / "media"))
+        self.assertEqual(api["DJANGO_LOAD_DOTENV"], "0")
         self.assertEqual(api["DJANGO_SETTINGS_MODULE"], "config.settings")
         self.assertEqual(api["DJANGO_SECRET_KEY"], "local-secret")
         self.assertEqual(api["DJANGO_ALLOWED_HOSTS"], "127.0.0.1")
