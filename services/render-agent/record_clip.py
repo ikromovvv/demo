@@ -18,13 +18,20 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
+from itertools import pairwise
 import json
+from math import ceil
 import os
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 from pathlib import Path
+
+from studio import BroadcastHud, FAST_TEMPLATES, SLOW_SCALE, TEMPLATES, hud_frames, merge_windows, slow_time, trim_fast_segments
+from studio_audio import write_beat
 
 HLAE_DIR = Path(os.environ.get("HLAE_DIR", str(Path.home() / "demolens-tools" / "hlae")))
 WORK_ROOT = Path(os.environ.get("RENDER_WORK_DIR", str(Path.home() / "demolens-tools" / "work")))
@@ -130,10 +137,14 @@ def ffprobe_duration(path: Path) -> float:
 
 # Web delivery bitrate cap by output height (the shorter side of the 16:9 recording)
 MAXRATE_MBIT = {720: 6, 1080: 10, 1440: 18}
+WINDOWS_COMMAND_LIMIT = 32_767  # Includes the terminating NUL passed to CreateProcessW.
 
 
 def join_takes(takes: list[tuple[Path, Path | None]], out: Path, fade: float = 0.25, *,
-               size: tuple[int, int] = (1920, 1080), vertical: bool = False, fps: int = 60) -> float:
+               size: tuple[int, int] = (1920, 1080), vertical: bool = False, fps: int = 60,
+               template: str = "classic", accents: list[list[float]] | None = None,
+               overlays: list[Path] | None = None, encoder: str = "h264_nvenc", beat: bool = False,
+               shake: bool = False, freeze: bool = False) -> float:
     """Mux each take with its audio, fade the cuts, and concatenate into one web-ready MP4.
     vertical=True makes a 9:16 video: the 16:9 gameplay centered over a blurred, enlarged copy of itself."""
     out_w, out_h = (size[1], size[0]) if vertical else size
@@ -141,49 +152,135 @@ def join_takes(takes: list[tuple[Path, Path | None]], out: Path, fade: float = 0
     for video, wav in takes:
         cmd += ["-i", str(video)]
         cmd += ["-i", str(wav)] if wav else ["-f", "lavfi", "-t", "3600", "-i", "anullsrc=r=48000:cl=stereo"]
-    filters, labels, total = [], [], 0.0
+    for overlay in overlays or []:
+        cmd += ["-f", "concat", "-safe", "0", "-i", str(overlay)]
+    filters, labels, impacts, total = [], [], [], 0.0
     for n, (video, _) in enumerate(takes):
         d = ffprobe_duration(video)
+        beats = accents[n] if accents else []
+        impacts.extend(total + at for at in beats)
         total += d
-        if vertical:
+        if vertical and template == "hype":
+            filters.append(f"[{2 * n}:v]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h}[s{n}]")
+        elif vertical:
             filters.append(f"[{2 * n}:v]split=2[bg{n}][fg{n}];"
                            f"[bg{n}]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},boxblur=30:6[b{n}];"
                            f"[fg{n}]scale={out_w}:-2[f{n}];[b{n}][f{n}]overlay=(W-w)/2:(H-h)/2[s{n}]")
         else:
             filters.append(f"[{2 * n}:v]scale={out_w}:{out_h}[s{n}]")
-        if len(takes) == 1:
-            filters.append(f"[s{n}]null[v{n}]")
-            filters.append(f"[{2 * n + 1}:a]atrim=0:{d:.3f}[a{n}]")
-        else:
-            filters.append(f"[s{n}]fade=t=in:d={fade},fade=t=out:st={max(0, d - fade):.3f}:d={fade}[v{n}]")
-            filters.append(f"[{2 * n + 1}:a]atrim=0:{d:.3f},afade=t=in:d={fade},"
-                           f"afade=t=out:st={max(0, d - fade):.3f}:d={fade}[a{n}]")
+        video_fx = []
+        if freeze and beats:
+            gaps = []
+            last_frame = round(d * fps) - 1
+            hit_frames = sorted({ceil(at * fps) for at in beats if ceil(at * fps) < last_frame})
+            for impact, following in pairwise([*hit_frames, last_frame]):
+                end = min(impact + round(.16 * fps), following - 1)
+                if impact < end:
+                    gaps.append(f"between(n,{impact + 1},{end})")
+            if gaps:
+                video_fx += [f"select='not({'+'.join(gaps)})'", f"fps={fps}:start_time=0"]
+        cut_fade = fade if len(takes) > 1 else 0
+        if template in FAST_TEMPLATES:
+            cut_fade = 0
+        if template == "pulse" and beats:
+            flash = "+".join(f"between(t,{at:.4f},{at + .11:.4f})" for at in beats)
+            video_fx.append(f"eq=brightness=0.10:saturation=1.25:enable='{flash}'")
+        if template == "hype":
+            video_fx.append("eq=contrast=1.13:saturation=1.33:gamma=1.04")
+        if beats and (template == "hype" or shake):
+            video_fx.append(impact_camera(beats, fps, (out_w, out_h), punch=template == "hype", shake=shake))
+        if template == "cinema":
+            cut_fade = min(0.48, d / 3)
+            video_fx += ["eq=contrast=1.09:saturation=0.78:brightness=-0.018",
+                         "colorbalance=rs=-0.027:bs=0.045:rh=0.035:bh=-0.02", "vignette=PI/5"]
+        audio_fx = [f"atrim=0:{d:.6f}"]
+        if cut_fade:
+            fades = f"t=in:d={cut_fade:.3f}", f"t=out:st={max(0, d - cut_fade):.3f}:d={cut_fade:.3f}"
+            video_fx += [f"fade={spec}" for spec in fades]
+            audio_fx += [f"afade={spec}" for spec in fades]
+        output = f"g{n}" if overlays else f"v{n}"
+        filters.append(f"[s{n}]{','.join(video_fx) or 'null'}[{output}]")
+        if overlays:
+            filters.append(f"[{output}][{2 * len(takes) + n}:v]overlay=shortest=1:eof_action=repeat[v{n}]")
+        filters.append(f"[{2 * n + 1}:a]{','.join(audio_fx)}[a{n}]")
         labels.append(f"[v{n}][a{n}]")
-    filters.append(f"{''.join(labels)}concat=n={len(takes)}:v=1:a=1[v][a]")
-    cmd += ["-filter_complex", ";".join(filters), "-map", "[v]", "-map", "[a]",
+    audio_out = "game" if beat else "a"
+    filters.append(f"{''.join(labels)}concat=n={len(takes)}:v=1:a=1[v][{audio_out}]")
+    if beat:
+        beat_input = 2 * len(takes) + len(overlays or [])
+        filters += ["[game]volume=0.9[game_mix]", f"[{beat_input}:a]volume=0.62[beat_mix]",
+                    "[game_mix][beat_mix]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.88:level=0:latency=1[a]"]
+    encoding = ["-map", "[v]", "-map", "[a]",
             "-c:a", "aac", "-b:a", "160k",
-            "-c:v", "h264_nvenc", "-preset", "p5", "-cq", "24",
+            *video_encoder(encoder, 24),
             "-maxrate", f"{int(MAXRATE_MBIT[size[1]] * (1.5 if fps > 60 else 1))}M",
             "-bufsize", f"{int(MAXRATE_MBIT[size[1]] * 2 * (1.5 if fps > 60 else 1))}M", "-r", str(fps),
             "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)]
-    subprocess.run(cmd, check=True)
-    return total
+    with TemporaryDirectory(prefix="studio-compose-", dir=out.parent) as folder:
+        work = Path(folder)
+        if beat:
+            bed = work / "beat.wav"
+            write_beat(bed, total, impacts)
+            cmd += ["-i", str(bed)]
+        run_ffmpeg([*cmd, *filter_script(work, ";\n".join(filters)), *encoding], "clip composition")
+    return ffprobe_duration(out)
 
 
 QUALITY = {"720p": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440)}
-SLOW_SCALE, SLOW_BEFORE_S, SLOW_AFTER_S = 0.5, 0.6, 0.9  # playback speed and window around each kill
+SLOW_BEFORE_S, SLOW_AFTER_S = 0.6, 0.9
+
+
+def impact_camera(beats: list[float], fps: int, size: tuple[int, int], *, punch: bool, shake: bool) -> str:
+    zoom = "1"
+    x, y = "iw/2-iw/zoom/2", "ih/2-ih/zoom/2"
+    if punch:
+        punches = "+".join(f"if(between(on/{fps},{at:.4f},{at + .27:.4f}),1-(on/{fps}-{at:.4f})/.27,0)"
+                            for at in beats)
+        zoom += f"+.22*min(1,{punches})"
+    if shake:
+        # Leave room to move the picture without exposing black edges.
+        shakes = "+".join(f"if(between(on/{fps},{at:.4f},{at + .22:.4f}),1-(on/{fps}-{at:.4f})/.22,0)"
+                           for at in beats)
+        strength = f"min(1,{shakes})"
+        zoom += f"+.075*{strength}"
+        x += f"+(iw-iw/zoom)*.40*{strength}*sin(on*1.7+1.6)"
+        y += f"+(ih-ih/zoom)*.40*{strength}*sin(on*1.3+.8)"
+    width, height = size
+    return f"zoompan=z='{zoom}':x='{x}':y='{y}':d=1:s={width}x{height}:fps={fps}"
+
+
+def video_encoder(encoder: str, quality: int) -> list[str]:
+    if encoder == "h264_nvenc":
+        return ["-c:v", encoder, "-preset", "p5", "-cq", str(quality)]
+    return ["-c:v", encoder, "-preset", "veryfast", "-crf", str(quality)]
+
+
+def filter_script(directory: Path, graph: str) -> list[str]:
+    path = directory / "filters.txt"
+    path.write_text(graph, encoding="utf-8")
+    return ["-filter_complex_script", str(path)]
+
+
+def run_ffmpeg(cmd: list[str], step: str) -> None:
+    if sys.platform == "win32":
+        # subprocess serializes list arguments using the same Windows quoting rules.
+        units = len(subprocess.list2cmdline(cmd).encode("utf-16-le", errors="surrogatepass")) // 2 + 1
+        if units > WINDOWS_COMMAND_LIMIT:
+            raise RenderError(f"{step} exceeds the Windows FFmpeg command limit ({units} of {WINDOWS_COMMAND_LIMIT}). "
+                              "Use a shorter render work path or render fewer takes.")
+    result = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+    if result.returncode:
+        raise RenderError(f"{step} failed: {result.stderr[-600:]}")
 
 
 def slow_take(video: Path, wav: Path | None, windows: list[tuple[float, float]], fps: int,
-              out_dir: Path) -> tuple[Path, Path | None]:
+              out_dir: Path, *, encoder: str = "h264_nvenc") -> tuple[Path, Path | None]:
     """Slow the given [start, end] second windows of one take to SLOW_SCALE speed (video and audio).
     Done after recording because CS2 demo playback ignores host/demo timescale."""
     dur = ffprobe_duration(video)
     cuts = [0.0]
-    for a, b in sorted(windows):
-        a, b = max(a, cuts[-1]), min(b, dur)
-        if b - a > 0.05:
-            cuts += [a, b]
+    for a, b in merge_windows([(max(0, a), min(dur, b)) for a, b in windows]):
+        cuts += [a, b]
     cuts.append(dur)
     pieces = [(cuts[i], cuts[i + 1], i % 2 == 1) for i in range(len(cuts) - 1) if cuts[i + 1] - cuts[i] > 0.01]
     vf, af = [], []
@@ -195,22 +292,59 @@ def slow_take(video: Path, wav: Path | None, windows: list[tuple[float, float]],
                    + [("".join(f"[v{n}]" for n in range(k)) + f"concat=n={k}:v=1:a=0,fps={fps}[vo]")]
                    + ([] if not wav else ["".join(f"[a{n}]" for n in range(k)) + f"concat=n={k}:v=0:a=1[ao]"]))
     ov, oa = out_dir / f"{video.stem}-slow.mp4", out_dir / f"{video.stem}-slow.wav"
-    cmd = [find_ffmpeg(), "-y", "-v", "error", "-i", str(video)] + (["-i", str(wav)] if wav else []) + [
-        "-filter_complex", flt, "-map", "[vo]", "-c:v", "h264_nvenc", "-preset", "p5", "-cq", "18", str(ov)]
+    cmd = [find_ffmpeg(), "-y", "-v", "error", "-i", str(video)] + (["-i", str(wav)] if wav else [])
+    encoding = ["-map", "[vo]", *video_encoder(encoder, 18), str(ov)]
     if wav:
-        cmd += ["-map", "[ao]", str(oa)]
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    if r.returncode:
-        raise RenderError(f"slow-motion failed: {r.stderr[-400:]}")
+        encoding += ["-map", "[ao]", str(oa)]
+    with TemporaryDirectory(prefix="studio-slow-", dir=out_dir) as folder:
+        run_ffmpeg([*cmd, *filter_script(Path(folder), flt), *encoding], "slow motion")
     return ov, (oa if wav else None)
+
+
+def compose_takes(takes: list[tuple[Path, Path | None]], out: Path, starts: list[int], rate: int,
+                  kills: list[int], player: str, snapshots: list[dict], *, size: tuple[int, int],
+                  vertical: bool, fps: int, slowmo: bool, template: str, broadcast_hud: bool,
+                  encoder: str = "h264_nvenc", beat: bool = False, shake: bool = False, freeze: bool = False) -> float:
+    if not broadcast_hud and not beat and (not kills or (not (slowmo or shake or freeze) and template not in FAST_TEMPLATES)):
+        return join_takes(takes, out, size=size, vertical=vertical, fps=fps, template=template, encoder=encoder)
+    processed, accents, overlay_frames = [], [], []
+    try:
+        hud = BroadcastHud(size[::-1] if vertical else size, vertical, vertical and template == "hype") if broadcast_hud else None
+    except ImportError as error:
+        raise RenderError("the broadcast HUD requires Pillow") from error
+    for index, ((video, wav), start) in enumerate(zip(takes, starts, strict=True)):
+        duration = ffprobe_duration(video)
+        events = [(kill - start) / rate for kill in kills]
+        windows = merge_windows([(max(0, event - SLOW_BEFORE_S), min(duration, event + SLOW_AFTER_S))
+                                 for event in events if slowmo and -1 <= event <= duration + 1])
+        windows = [(a, b) for a, b in windows if b - a > 0.05]
+        take = slow_take(video, wav, windows, fps, video.parent, encoder=encoder) if windows else (video, wav)
+        processed.append(take)
+        accents.append([slow_time(event, windows) for event in events if 0 <= event < duration])
+        if hud:
+            frames = [(slow_time(at, windows), state, elapsed)
+                      for at, state, elapsed in hud_frames(snapshots, start, duration, rate)]
+            overlay_frames.append((frames, ffprobe_duration(take[0]), accents[index] if template == "hype" else []))
+    with ExitStack() as stack:
+        overlays = []
+        if hud:
+            directory = Path(stack.enter_context(TemporaryDirectory(prefix="studio-hud-", dir=out.parent)))
+            overlays = [hud.timeline(directory / str(index), frames, player, duration, fps, cues)
+                        for index, (frames, duration, cues) in enumerate(overlay_frames)]
+        return join_takes(processed, out, size=size, vertical=vertical, fps=fps, template=template,
+                          accents=accents, overlays=overlays, encoder=encoder, beat=beat, shake=shake, freeze=freeze)
 
 
 def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *, tickrate: float = TICKRATE,
                 options: dict | None = None, kill_ticks: list[int] | None = None,
-                timeout: int | None = None, log=print) -> float:
+                hud_timeline: list[dict] | None = None, timeout: int | None = None, log=print) -> float:
     """Record each [start, end] tick span from `player`'s eyes, in one game session, into one MP4.
-    options (see core-api matches/pricing.py): quality, fps, format, hud, xray, slowmo. Returns seconds of video."""
-    o = {"quality": "1080p", "fps": 60, "format": "16:9", "hud": True, "xray": False, "slowmo": False, **(options or {})}
+    Returns seconds of video. The job can include studio template options and HUD snapshots."""
+    o = {"quality": "1080p", "fps": 60, "format": "16:9", "hud": True, "xray": False, "slowmo": False,
+         "template": "classic", "broadcast_hud": False, "beat": False, "shake": False, "freeze": False,
+         **(options or {})}
+    if o["template"] not in TEMPLATES:
+        raise RenderError("unknown montage template")
     width, height = QUALITY[o["quality"]]
     fps = int(o["fps"])
     if " " in str(WORK_ROOT):
@@ -227,9 +361,11 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
         demo = job / "clip.dem"
 
     rate = int(round(tickrate))
+    kills = sorted(set(kill_ticks or []))
+    if o["template"] in FAST_TEMPLATES:
+        segments = trim_fast_segments(segments, kills, rate, o["template"])
     segs = [{"setup": max(rate, s - 2 * rate), "start": max(rate, s), "end": e} for s, e in sorted(segments)]
     seconds = sum(x["end"] - x["start"] for x in segs) / rate
-    kills = sorted(kill_ticks or []) if o["slowmo"] else []
     timeout = timeout or int(240 + seconds * 4 * (fps / 60))
     cfg = {
         "player": player,
@@ -245,7 +381,7 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
             "cl_trueview_show_status 0",
             "spec_mode 1",
             f"spec_show_xray {1 if o['xray'] else 0}",
-            f"cl_drawhud {1 if o['hud'] else 0}",
+            f"cl_drawhud {1 if o['hud'] and not o['broadcast_hud'] else 0}",
             "demoui",  # the demo playback bar is open by default; this toggles it off
             f'mirv_streams record name "{fwd(rec_dir)}"',
             f"mirv_streams record fps {fps}",
@@ -298,15 +434,11 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
     if len(takes) != len(segs):
         raise RenderError(f"expected {len(segs)} recordings, got {len(takes)} in {rec_dir}")
 
-    if kills:
-        slowed = []
-        for (video, wav), sg in zip(takes, segs):
-            wins = [((k - sg["start"]) / rate - SLOW_BEFORE_S, (k - sg["start"]) / rate + SLOW_AFTER_S)
-                    for k in kills if sg["start"] - rate <= k <= sg["end"] + rate]
-            slowed.append(slow_take(video, wav, wins, fps, video.parent) if wins else (video, wav))
-        takes = slowed
     out.parent.mkdir(parents=True, exist_ok=True)
-    total = join_takes(takes, out, size=(width, height), vertical=o["format"] == "9:16", fps=fps)
+    total = compose_takes(takes, out, [sg["start"] for sg in segs], rate, kills, player, hud_timeline or [],
+                          size=(width, height), vertical=o["format"] == "9:16", fps=fps, slowmo=o["slowmo"],
+                          template=o["template"], broadcast_hud=o["broadcast_hud"], beat=o["beat"],
+                          shake=o["shake"], freeze=o["freeze"])
     shutil.rmtree(job, ignore_errors=True)
     log(f"done: {out} ({out.stat().st_size / 1e6:.1f} MB, {total:.1f}s) in {time.time() - t0:.0f}s")
     return total
@@ -326,14 +458,21 @@ def main() -> None:
     ap.add_argument("--no-hud", action="store_true")
     ap.add_argument("--xray", action="store_true")
     ap.add_argument("--slowmo", action="store_true")
-    ap.add_argument("--kill-ticks", default="", help="comma-separated ticks, for --slowmo")
+    ap.add_argument("--template", default="classic", choices=TEMPLATES)
+    ap.add_argument("--broadcast-hud", action="store_true")
+    ap.add_argument("--beat", action="store_true")
+    ap.add_argument("--shake", action="store_true")
+    ap.add_argument("--freeze", action="store_true")
+    ap.add_argument("--kill-ticks", default="", help="comma-separated confirmed kill ticks for timed effects")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     try:
         render_clip(args.demo, args.player,
                     [[args.start_tick - int(args.pre * TICKRATE), args.end_tick + int(args.post * TICKRATE)]],
                     args.out, options={"fps": args.fps, "quality": args.quality, "format": args.format,
-                                       "hud": not args.no_hud, "slowmo": args.slowmo, "xray": args.xray},
+                                       "hud": not args.no_hud, "slowmo": args.slowmo, "xray": args.xray,
+                                       "template": args.template, "broadcast_hud": args.broadcast_hud, "beat": args.beat,
+                                       "shake": args.shake, "freeze": args.freeze},
                     kill_ticks=[int(t) for t in args.kill_ticks.split(",") if t])
     except RenderError as e:
         sys.exit(str(e))

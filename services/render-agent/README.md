@@ -29,10 +29,17 @@ AGENT_NAME=home-pc
 
 ## Run
 ```
+python -m pip install -r requirements.txt
 python agent.py          # poll forever
 python agent.py --once   # at most one job
 python record_clip.py --demo match.dem --player NAME --start-tick 13743 --end-tick 14667 --out clip.mp4
 ```
+
+The default `classic` template keeps the existing cuts and fades. `pulse` uses shorter windows around kills and adds a brief impact accent. `cinema` grades the gameplay and uses longer fades. `hype` uses fast cuts, a vivid grade, and center punch-ins on kills, with a full-bleed crop in 9:16. The optional `beat` mixes original synthesized percussion and kill accents under the game audio.
+
+The optional `shake` adds a brief camera jolt on confirmed kills. `freeze` holds the gameplay frame for about 160 ms at each kill while the soundtrack and clip timeline keep moving.
+
+The optional broadcast HUD replaces the game HUD with the two teams' scores, the elapsed round clock, and the selected player's name and K/D/A. The API supplies live snapshots from the recorded demo. The overlay works in portrait and landscape and follows the demo timeline during slow motion. The Windows package bundles Pillow for the HUD. Development runs from source need the requirements installed before the agent can claim jobs that use the studio features.
 
 
 ## Linking to your account (device authorization)

@@ -24,6 +24,7 @@ import traceback
 import urllib.error
 import urllib.request
 import uuid
+from importlib.util import find_spec
 from pathlib import Path
 
 import autostart
@@ -160,7 +161,7 @@ class Api:
             return json.load(r)
 
     def claim(self) -> dict | None:
-        return self.post_json("/render/claim", {"agent": self.agent})["job"]
+        return self.post_json("/render/claim", {"agent": self.agent, "studio_v1": find_spec("PIL") is not None})["job"]
 
     def download_demo(self, job: dict) -> Path:
         DEMO_CACHE.mkdir(parents=True, exist_ok=True)
@@ -285,7 +286,8 @@ def run_job(api: Api, job: dict) -> None:
         out = OUT_DIR / f"clip-{job['id']}.mp4"
         segments = job.get("segments") or [[job["start_tick"], job["end_tick"]]]
         seconds = render_clip(demo, job["player_name"], segments, out, tickrate=job.get("tickrate") or 64,
-                              options=job.get("options"), kill_ticks=job.get("kill_ticks"), log=log)
+                              options=job.get("options"), kill_ticks=job.get("kill_ticks"),
+                              hud_timeline=job.get("hud_timeline"), log=log)
         api.complete(job["id"], out, seconds)
         worker.record(STATS_FILE, job=job["id"], ok=True, wall_s=round(time.time() - t0, 1), video_s=round(seconds, 1), game_s=round(tick_s, 1),
                       options=job.get("options"))
