@@ -1,6 +1,6 @@
-import { ArrowLeft } from "lucide-react-native";
+import { ArrowLeft, Play } from "lucide-react-native";
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { adr, board, show } from "../logic";
 import { Replay } from "../match/Replay";
 import { CoachTab, EconomyTab, UtilityTab, VideoTab } from "../match/Tabs";
@@ -44,9 +44,10 @@ export function Match({ id, back }: { id: number; back: () => void }) {
               <Text style={s.bold}>{t("yourHl")}</Text>
               {own.length === 0 && <Text style={s.muted}>{t("noHl")}</Text>}
               {own.map((h, i) => (
-                <View key={i} style={[s.row, q.line, { justifyContent: "flex-start" }]}>
+                <Pressable key={i} accessibilityRole="button" onPress={() => setTab("video")} style={[s.row, q.line, { justifyContent: "flex-start" }]}>
                   <Text style={q.badge}>R{h.round_number}</Text><Text style={[s.text, { flex: 1 }]}>{h.label}</Text>
-                </View>
+                  <Play size={14} color={c.primary} />
+                </Pressable>
               ))}
             </View>
             </>)}

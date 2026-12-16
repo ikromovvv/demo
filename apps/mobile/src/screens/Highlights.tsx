@@ -12,7 +12,7 @@ const ORDER = ["ace", "4k", "clutch", "3k", "multi_kill", "wallbang", "noscope",
 
 export function Highlights() {
   const { api, t, openMatch } = useApp();
-  const [type, setType] = useState("all");
+  const [type, setType] = useState("");
   const [marks, setMarks] = useState<Record<number, string>>({});
   const mark = (h: Highlight, fb: "correct" | "wrong") => {
     const before = marks[h.id] ?? h.feedback;
@@ -24,11 +24,13 @@ export function Highlights() {
     <Page get={api.highlights} deps={[api]}>
       {({ results, counts }) => {
         const notable = results.filter((h) => !ROUTINE.includes(h.type));
-        const list = type === "all" ? notable : results.filter((h) => h.type === type);
+        const videos = results.filter((h) => h.clip_url);
+        const chosen = type || (videos.length ? "video" : "all"); // open on the moments that can be watched
+        const list = chosen === "video" ? videos : chosen === "all" ? notable : results.filter((h) => h.type === chosen);
         return (
           <>
             <Text style={s.h1}>{t("highlights")}</Text>
-            <Pills value={type} onChange={setType} items={[{ id: "all", label: t("notable", { n: notable.length }) },
+            <Pills value={chosen} onChange={setType} items={[...(videos.length ? [{ id: "video", label: t("withVideo", { n: videos.length }) }] : []), { id: "all", label: t("notable", { n: notable.length }) },
               ...ORDER.filter((k) => counts[k]).map((k) => ({ id: k, label: `${k.replace("_", " ").toUpperCase()} ${counts[k]}` }))]} />
             {list.length === 0 && <Text style={s.muted}>{t("noHl")}</Text>}
             {list.slice(0, 60).map((h) => {
@@ -37,7 +39,7 @@ export function Highlights() {
                 <View key={h.id} style={s.card}>
                   <View style={s.row}><Text style={[s.bold, { flex: 1 }]}>{h.label}</Text><Tag label={`R${h.round}`} color={c.muted} /></View>
                   <Text style={s.muted}>{mapLabel(h.map)} · {day(h.at)} · {t("kills", { n: h.kills })}</Text>
-                  {h.clip_url && <Watch url={h.clip_url} name={`highlight-${h.id}.mp4`} />}
+                  {h.clip_url && <Watch url={h.clip_url} />}
                   <View style={[s.row, { marginTop: 4 }]}>
                     <Pressable accessibilityRole="button" onPress={() => openMatch(h.match_id)} style={{ borderWidth: 1, borderColor: c.line, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
                       <Text style={[s.text, { fontSize: 12 }]}>{t("open")}</Text>

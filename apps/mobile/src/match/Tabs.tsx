@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { orEmpty, type BuyType, type Clip, type Economy, type MatchCoach, type MatchDetail, type Utility } from "../api";
 import { Findings } from "../screens/Coach";
-import { useAction } from "../kit";
+import { Link, useAction } from "../kit";
 import { Button, c, F, Page, s, Tag, useApp } from "../ui";
 import { Watch } from "../video";
 
@@ -84,38 +84,50 @@ export function UtilityTab({ id }: { id: number }) {
 export function VideoTab({ m }: { m: MatchDetail }) {
   const { api, t } = useApp();
   const me = m.mine?.steamid;
-  const [round, setRound] = useState(m.highlights.find((h) => h.steamid === me)?.round_number ?? 1);
-  const [done, setDone] = useState("");
   const act = useAction();
   return (
     <Page get={() => api.call<Clip[]>(`/matches/${m.id}/clips`)} deps={[api, m.id]} inline>
-      {(clips, reload) => (
+      {(clips, reload) => {
+        // My bright moments, one row per round: watch the video if there is one, otherwise queue it.
+        const rounds = new Map<number, string[]>();
+        for (const h of m.highlights) if (h.steamid === me) rounds.set(h.round_number, [...(rounds.get(h.round_number) ?? []), h.label]);
+        const moment = (round: number) => clips.filter((x) => x.kind === "moment" && x.steamid === me && x.round_number === round)
+          .sort((a, b) => Number(b.status === "ready") - Number(a.status === "ready") || b.id - a.id)[0];
+        const others = clips.filter((x) => !(x.kind === "moment" && x.steamid === me && rounds.has(x.round_number)));
+        // rounds that already have a video come first
+        const list = [...rounds].sort((a, b) => Number(!!moment(b[0])?.url) - Number(!!moment(a[0])?.url) || a[0] - b[0]);
+        return (
         <>
+          {list.length > 0 && <Text style={s.h2}>{t("moments")}</Text>}
+          {list.map(([round, labels]) => {
+            const clip = moment(round);
+            return (
+              <View key={round} style={s.card}>
+                <View style={s.row}>
+                  <Text style={[s.bold, { flex: 1 }]}>{t("round", { n: round })} · {labels.join(", ")}</Text>
+                  {clip && clip.status !== "ready" && <Tag label={t(`cl.${clip.status}`)} color={clip.status === "failed" ? c.error : c.cyan} />}
+                </View>
+                {clip?.status === "ready" && clip.url ? <Watch url={clip.url} />
+                  : (!clip || clip.status === "failed") && <Link title={t("record")} onPress={() => act.run(() => api.call(`/matches/${m.id}/clips`, { kind: "moment", steamid: me, round_number: round }), reload)} />}
+              </View>
+            );
+          })}
+          {act.note}
           {clips.length === 0 && <Text style={s.muted}>{t("noClips")}</Text>}
-          {clips.map((clip) => (
+          <Text style={s.muted}>{t("recordNote")}</Text>
+          {others.map((clip) => (
             <View key={clip.id} style={s.card}>
               <View style={s.row}>
                 <Text style={s.bold}>{clip.kind === "montage" ? "Montage" : t("round", { n: clip.round_number })} · {clip.player_name}</Text>
                 <Tag label={t(`cl.${clip.status}`)} color={clip.status === "ready" ? c.success : clip.status === "failed" ? c.error : c.cyan} />
               </View>
               {!!clip.error && <Text style={s.error}>{clip.error}</Text>}
-              {clip.url && <Watch url={clip.url} name={`clip-${clip.id}.mp4`} />}
+              {clip.status === "ready" && clip.url && <Watch url={clip.url} />}
             </View>
           ))}
-          {me && (
-            <View style={s.card}>
-              <View style={s.row}>
-                <Button quiet title="−" onPress={() => setRound(Math.max(1, round - 1))} />
-                <Text style={s.bold}>{t("round", { n: round })}</Text>
-                <Button quiet title="+" onPress={() => setRound(Math.min(m.rounds_played, round + 1))} />
-              </View>
-              <Button disabled={act.busy} title={t("record", { n: round })} onPress={() => act.run(() => api.call(`/matches/${m.id}/clips`, { kind: "round", steamid: me, round_number: round }), () => { setDone(t("queued")); reload(); })} />
-              <Text style={s.muted}>{done || t("recordNote")}</Text>
-              {act.note}
-            </View>
-          )}
         </>
-      )}
+        );
+      }}
     </Page>
   );
 }
