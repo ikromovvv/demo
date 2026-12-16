@@ -3,13 +3,19 @@ from django.db import models
 
 
 class Tournament(models.Model):
-    """A single-elimination bracket run by its owner (spec §5.9 community, Phase 6 "tournaments and brackets")."""
+    """A bracket or group tournament run by its owner (spec §5.9 community, Phase 6 "tournaments and brackets")."""
     class Status(models.TextChoices):
         OPEN = "open"
         RUNNING = "running"
         FINISHED = "finished"
         CANCELLED = "cancelled"
 
+    class Format(models.TextChoices):
+        SINGLE = "single"
+        DOUBLE = "double"
+        GROUPS = "groups"  # round-robin groups, then a single-elimination playoff
+
+    format = models.CharField(max_length=8, choices=Format.choices, default=Format.SINGLE)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="tournaments_owned")
     name = models.CharField(max_length=80)
     description = models.CharField(max_length=500, blank=True)
@@ -37,6 +43,10 @@ class Entry(models.Model):
 class Fixture(models.Model):
     """One bracket slot. Round 1 is the first round; slot counts from the top of the bracket. A missing player in round 1 is a bye."""
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="fixtures")
+    stage = models.CharField(max_length=8, default="main")  # main | winners | losers | final | group | playoff
+    group = models.PositiveSmallIntegerField(default=0)  # 1.. for group-stage matches
+    a_void = models.BooleanField(default=False)  # double elimination: nobody will ever arrive on this side (a bye upstream)
+    b_void = models.BooleanField(default=False)
     round = models.PositiveSmallIntegerField()
     slot = models.PositiveSmallIntegerField()
     player_a = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
@@ -45,5 +55,5 @@ class Fixture(models.Model):
     bye = models.BooleanField(default=False)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["tournament", "round", "slot"], name="uniq_fixture_slot")]
-        ordering = ["round", "slot"]
+        constraints = [models.UniqueConstraint(fields=["tournament", "stage", "group", "round", "slot"], name="uniq_fixture_place")]
+        ordering = ["stage", "group", "round", "slot"]

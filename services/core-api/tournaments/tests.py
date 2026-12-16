@@ -5,8 +5,8 @@ from rest_framework.test import APIClient
 
 from accounts.models import Notification, User
 
-from .bracket import first_round, seed_order, size_for
-from .models import Fixture, Tournament
+from .bracket import first_round, round_robin, seed_order, size_for, standings
+from .models import Entry, Fixture, Tournament
 
 
 class BracketMaths(SimpleTestCase):
@@ -117,3 +117,93 @@ class TournamentFlow(TestCase):
         self.assertEqual(self.c.get("/api/v1/tournaments").json(), [])
         self.assertEqual(APIClient().get("/api/v1/tournaments").status_code, 401)
         self.assertEqual(Tournament.objects.get().status, "cancelled")
+
+
+class Formats(TestCase):
+    """Whole tournaments played out with random results, checked by what must be true at the end."""
+
+    def play(self, fmt, n, seed):
+        rng = random.Random(seed)
+        users = [User.objects.create_user(f"{fmt}{n}_{seed}_{i}", email=f"{fmt}{n}_{seed}_{i}@x.test") for i in range(n)]
+        t = Tournament.objects.create(owner=users[0], name="Cup", max_players=64, format=fmt)
+        for u in users:
+            Entry.objects.create(tournament=t, user=u)
+        c = client(users[0])
+        r = c.post(f"/api/v1/tournaments/{t.id}/start")
+        self.assertEqual(r.status_code, 200, r.content)
+        losses = {u.pk: 0 for u in users}
+        played = 0
+        while True:
+            open_ = [f for f in Fixture.objects.filter(tournament=t, winner__isnull=True) if f.player_a_id and f.player_b_id]
+            if not open_:
+                break
+            f = rng.choice(open_)
+            winner = rng.choice([f.player_a_id, f.player_b_id])
+            r = c.post(f"/api/v1/tournaments/{t.id}/fixtures/{f.id}/result", {"winner": winner}, format="json")
+            self.assertEqual(r.status_code, 200, r.content)
+            losses[f.player_a_id + f.player_b_id - winner] += 1
+            played += 1
+        t.refresh_from_db()
+        self.assertEqual(t.status, "finished", (fmt, n, seed))
+        self.assertIsNotNone(t.champion_id)
+        return t, losses, played, r.json()
+
+    def test_double_elimination_needs_two_defeats_to_go_out(self):
+        for n in (4, 5, 6, 7, 8, 9, 11, 16, 17):
+            for seed in range(3):
+                t, losses, played, _ = self.play("double", n, seed)
+                self.assertLessEqual(losses[t.champion_id], 1, (n, seed))
+                self.assertEqual([v for p, v in losses.items() if p != t.champion_id], [2] * (n - 1), (n, seed))
+                self.assertIn(played, (2 * n - 2, 2 * n - 1), (n, seed))
+
+    def test_bracket_reset_only_when_the_winners_champion_loses_the_first_final(self):
+        seen = set()
+        for seed in range(12):
+            t, losses, _, _ = self.play("double", 4, 100 + seed)
+            finals = list(Fixture.objects.filter(tournament=t, stage="final").order_by("round"))
+            reset = len(finals) == 2
+            self.assertEqual(reset, finals[0].winner_id == finals[0].player_b_id)
+            self.assertEqual(t.champion_id, finals[-1].winner_id)
+            seen.add(reset)
+        self.assertEqual(seen, {True, False})
+
+    def test_groups_then_playoff(self):
+        for n, groups in ((6, 2), (7, 2), (11, 2), (12, 4), (23, 4), (24, 8)):
+            t, _, played, body = self.play("groups", n, n)
+            self.assertEqual(len(body["standings"]), groups, n)
+            sizes = [len(g["rows"]) for g in body["standings"]]
+            self.assertEqual(sum(sizes), n)
+            self.assertLessEqual(max(sizes) - min(sizes), 1)
+            self.assertEqual(played, sum(s * (s - 1) // 2 for s in sizes) + 2 * groups - 1, n)
+            qualified = {row["id"] for g in body["standings"] for row in g["rows"][:2]}
+            first = Fixture.objects.filter(tournament=t, stage="playoff", round=1)
+            self.assertEqual({p for f in first for p in (f.player_a_id, f.player_b_id)}, qualified)
+            for g in body["standings"]:  # the two from one group cannot meet before the final
+                two = [g["rows"][0]["id"], g["rows"][1]["id"]]
+                halves = {f.slot < first.count() / 2 for f in first for p in (f.player_a_id, f.player_b_id) if p in two}
+                self.assertEqual(len(halves), 2, n)
+
+    def test_format_rules(self):
+        owner = User.objects.create_user("o", password="x" * 12)
+        c = client(owner)
+        self.assertEqual(c.post("/api/v1/tournaments", {"name": "Cup one", "format": "swiss"}, format="json").status_code, 400)
+        self.assertEqual(c.post("/api/v1/tournaments", {"name": "Cup one", "format": "groups", "max_players": 4}, format="json").status_code, 400)
+        r = c.post("/api/v1/tournaments", {"name": "Cup one", "format": "groups", "max_players": 8}, format="json")
+        self.assertEqual((r.status_code, r.json()["format"]), (201, "groups"))
+        for i in range(4):
+            client(User.objects.create_user(f"g{i}", email=f"g{i}@x.test", password="x" * 12)).post(f"/api/v1/tournaments/{r.json()['id']}/join")
+        r = c.post(f"/api/v1/tournaments/{r.json()['id']}/start")
+        self.assertEqual((r.status_code, r.json()["code"]), (400, "too_few"))
+
+
+class Standings(SimpleTestCase):
+    def test_round_robin_and_tie_breaks(self):
+        for n in range(3, 9):
+            rounds = round_robin(list(range(n)))
+            pairs = [frozenset(p) for r in rounds for p in r]
+            self.assertEqual(len(set(pairs)), n * (n - 1) // 2, n)
+            self.assertEqual(len(pairs), len(set(pairs)), n)
+            self.assertTrue(all(len({x for p in r for x in p}) == 2 * len(r) for r in rounds), n)
+        # 1 and 2 both have two wins; 2 beat 1. 3 and 4 both have one; 4 beat 3.
+        results = [(2, 1), (1, 3), (1, 4), (2, 3), (4, 3)]
+        self.assertEqual([p for p, _, _ in standings([1, 2, 3, 4], results, {})], [2, 1, 4, 3])

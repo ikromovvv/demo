@@ -386,16 +386,21 @@ export const getCareerCoach = () => call<CareerCoach>("/coach");
 
 /* ---------- tournaments ---------- */
 export type TournamentStatus = "open" | "running" | "finished" | "cancelled";
-export interface TournamentBrief { id: number; name: string; status: TournamentStatus; max_players: number; owner: string; players: number; champion: string | null; created_at: string }
-export interface TFixture { id: number; slot: number; bye: boolean; a: { id: number; name: string } | null; b: { id: number; name: string } | null; winner: number | null }
+export type TournamentFormat = "single" | "double" | "groups";
+export type TStageName = "group" | "playoff" | "main" | "winners" | "losers" | "final";
+export interface TStage { stage: TStageName; group: number; rounds: { round: number; fixtures: TFixture[] }[] }
+export interface TournamentBrief { id: number; name: string; format: TournamentFormat; status: TournamentStatus; max_players: number; owner: string; players: number; champion: string | null; created_at: string }
+export interface TFixture { id: number; slot: number; bye: boolean; void: boolean; a: { id: number; name: string } | null; b: { id: number; name: string } | null; winner: number | null }
 export interface TournamentDetail extends TournamentBrief {
   description: string; is_owner: boolean; joined: boolean;
   entries: { id: number; name: string; seed: number | null }[]; rounds: { round: number; fixtures: TFixture[] }[];
+  stages: TStage[];
+  standings: { group: number; rows: { id: number; name: string; wins: number; losses: number }[] }[];
 }
 export const listTournaments = (mine = false) => call<TournamentBrief[]>(`/tournaments${mine ? "?mine=1" : ""}`);
 export const getTournament = (id: string | number) => call<TournamentDetail>(`/tournaments/${id}`);
-export const createTournament = (name: string, max_players: number, description: string) =>
-  call<TournamentDetail>("/tournaments", json("POST", { name, max_players, description }));
+export const createTournament = (name: string, max_players: number, description: string, format: TournamentFormat) =>
+  call<TournamentDetail>("/tournaments", json("POST", { name, max_players, description, format }));
 export const joinTournament = (id: number) => call<TournamentDetail>(`/tournaments/${id}/join`, { method: "POST" });
 export const leaveTournament = (id: number) => call<TournamentDetail>(`/tournaments/${id}/join`, { method: "DELETE" });
 export const startTournament = (id: number) => call<TournamentDetail>(`/tournaments/${id}/start`, { method: "POST" });

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { createTournament, getToken, listTournaments, type TournamentBrief } from "@/lib/api";
+import { createTournament, getToken, listTournaments, type TournamentBrief, type TournamentFormat } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { useT } from "@/lib/i18n";
 
@@ -19,6 +19,7 @@ export default function TournamentsPage() {
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
   const [max, setMax] = useState(16);
+  const [format, setFormat] = useState<TournamentFormat>("single");
   const [err, setErr] = useState("");
   const load = useCallback(() => {
     if (!getToken()) return setAnon(true);
@@ -29,7 +30,7 @@ export default function TournamentsPage() {
   const make = (e: React.FormEvent) => {
     e.preventDefault();
     setErr("");
-    createTournament(name.trim(), max, desc.trim()).then((d) => router.push(`/tournaments/${d.id}`)).catch((x: Error) => setErr(x.message));
+    createTournament(name.trim(), format === "groups" ? Math.max(max, 8) : max, desc.trim(), format).then((d) => router.push(`/tournaments/${d.id}`)).catch((x: Error) => setErr(x.message));
   };
   return (
     <div className="space-y-6">
@@ -46,9 +47,15 @@ export default function TournamentsPage() {
               className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 focus:border-primary focus:outline-none" />
           </label>
           <label className="text-sm">{t("tn.max")}
-            <select value={max} onChange={(e) => setMax(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2">
-              {[4, 8, 16, 32, 64].map((n) => <option key={n} value={n}>{n}</option>)}
+            <select value={format === "groups" ? Math.max(max, 8) : max} onChange={(e) => setMax(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2">
+              {(format === "groups" ? [8, 16, 32, 64] : [4, 8, 16, 32, 64]).map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
+          </label>
+          <label className="text-sm sm:col-span-2">{t("tn.format")}
+            <select value={format} onChange={(e) => setFormat(e.target.value as TournamentFormat)} className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2">
+              {(["single", "double", "groups"] as const).map((f) => <option key={f} value={f}>{t(`tn.f.${f}`)}</option>)}
+            </select>
+            <span className="mt-1 block text-xs text-muted">{t(`tn.fh.${format}`)}</span>
           </label>
           <label className="text-sm sm:col-span-2">{t("tn.desc")}
             <input value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={500}
@@ -79,7 +86,7 @@ export default function TournamentsPage() {
                     <span className="font-semibold">{r.name}</span>
                     <span className={`rounded-full px-2 py-0.5 text-xs ${badge[r.status]}`}>{t(`tn.st.${r.status}` as never)}</span>
                   </div>
-                  <p className="mt-1 text-xs text-muted">{t("tn.players", { n: r.players, max: r.max_players })} · {t("tn.by", { name: r.owner })}</p>
+                  <p className="mt-1 text-xs text-muted">{t(`tn.f.${r.format}`)} · {t("tn.players", { n: r.players, max: r.max_players })} · {t("tn.by", { name: r.owner })}</p>
                   {r.champion && <p className="mt-1 text-sm">{t("tn.champion", { name: r.champion })}</p>}
                 </Link>
               </li>

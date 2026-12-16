@@ -13,11 +13,13 @@ from rest_framework.views import APIView
 
 from accounts.notifications import notify
 
-from .bracket import first_round, size_for
+from .bracket import (first_round, lb_rounds, lb_slots, loser_target, playoff_pairs, round_robin, size_for, split_groups,
+                      standings, winner_target)
 from .models import Entry, Fixture, Tournament
 
 MIN_PLAYERS, MAX_PLAYERS = 4, 64
 MAX_ACTIVE_PER_OWNER = 3
+MIN_GROUP_PLAYERS = 6  # two groups of three
 
 
 def _name(u) -> str:
@@ -25,39 +27,163 @@ def _name(u) -> str:
 
 
 def _brief(t: Tournament, n: int | None = None) -> dict:
-    return {"id": t.id, "name": t.name, "status": t.status, "max_players": t.max_players, "owner": _name(t.owner),
+    return {"id": t.id, "name": t.name, "status": t.status, "format": t.format, "max_players": t.max_players, "owner": _name(t.owner),
             "players": n if n is not None else t.entries.count(), "champion": _name(t.champion) if t.champion_id else None,
             "created_at": t.created_at}
 
 
-def _detail(t: Tournament, me) -> dict:
-    entries = list(t.entries.select_related("user"))
-    rounds: dict[int, list] = {}
-    for f in t.fixtures.select_related("player_a", "player_b", "winner"):
-        rounds.setdefault(f.round, []).append({
-            "id": f.id, "slot": f.slot, "bye": f.bye,
+def _fixture(f: Fixture) -> dict:
+    return {"id": f.id, "slot": f.slot, "bye": f.bye, "void": f.a_void and f.b_void,
             "a": {"id": f.player_a_id, "name": _name(f.player_a)} if f.player_a_id else None,
             "b": {"id": f.player_b_id, "name": _name(f.player_b)} if f.player_b_id else None,
-            "winner": f.winner_id})
+            "winner": f.winner_id}
+
+
+def _tables(fixtures: list[Fixture], seed: dict) -> dict[int, list[tuple]]:
+    """Group number -> [(user id, wins, losses)], best first."""
+    groups: dict[int, list[Fixture]] = {}
+    for f in fixtures:
+        if f.stage == "group":
+            groups.setdefault(f.group, []).append(f)
+    out = {}
+    for g, fx in sorted(groups.items()):
+        players = sorted({p for f in fx for p in (f.player_a_id, f.player_b_id) if p})
+        results = [(f.winner_id, f.player_b_id if f.winner_id == f.player_a_id else f.player_a_id) for f in fx if f.winner_id]
+        out[g] = standings(players, results, seed)
+    return out
+
+
+STAGE_ORDER = ("group", "playoff", "main", "winners", "losers", "final")
+
+
+def _detail(t: Tournament, me) -> dict:
+    entries = list(t.entries.select_related("user"))
+    fixtures = list(t.fixtures.select_related("player_a", "player_b", "winner"))
+    stages: dict[tuple, dict[int, list]] = {}
+    for f in fixtures:
+        stages.setdefault((f.stage, f.group), {}).setdefault(f.round, []).append(_fixture(f))
+    listed = [{"stage": s, "group": g, "rounds": [{"round": r, "fixtures": fx} for r, fx in sorted(rounds.items())]}
+              for (s, g), rounds in sorted(stages.items(), key=lambda kv: (STAGE_ORDER.index(kv[0][0]), kv[0][1]))]
+    names = {e.user_id: _name(e.user) for e in entries}
+    tables = _tables(fixtures, {e.user_id: e.seed for e in entries})
     return {**_brief(t, len(entries)), "description": t.description, "is_owner": t.owner_id == me.pk,
             "joined": any(e.user_id == me.pk for e in entries),
             "entries": [{"id": e.user_id, "name": _name(e.user), "seed": e.seed} for e in sorted(entries, key=lambda e: (e.seed or 999, e.id))],
-            "rounds": [{"round": r, "fixtures": fx} for r, fx in sorted(rounds.items())]}
+            "rounds": next((s["rounds"] for s in listed if s["stage"] == "main"), []),  # single elimination only
+            "stages": listed,
+            "standings": [{"group": g, "rows": [{"id": p, "name": names.get(p, ""), "wins": w, "losses": l} for p, w, l in rows]}
+                          for g, rows in tables.items()]}
+
+
+def _finish(t: Tournament, winner_id) -> None:
+    t.status, t.champion_id = Tournament.Status.FINISHED, winner_id
+    t.save(update_fields=["status", "champion"])
+    for e in t.entries.select_related("user"):
+        notify(e.user, "tournament_end", url=f"/tournaments/{t.id}", dedupe_key=f"tournament-end-{t.id}", name=t.name, winner=_name(t.champion))
+
+
+def _place(t: Tournament, target: tuple, player_id) -> None:
+    """Double elimination: send a player (or, when None, the news that nobody is coming) to (stage, round, slot, side)."""
+    stage, rnd, slot, side = target
+    f = Fixture.objects.select_for_update().get(tournament=t, stage=stage, round=rnd, slot=slot)
+    letter = "a" if side == 0 else "b"
+    if player_id is None:
+        setattr(f, f"{letter}_void", True)
+    else:
+        setattr(f, f"player_{letter}_id", player_id)
+    present = f.player_a_id or f.player_b_id
+    if (f.a_void and f.b_void) or (present and (f.a_void or f.b_void)):  # nothing to play: pass on at once
+        f.bye, f.winner_id = True, present
+        f.save()
+        _advance(f)
+    else:
+        f.save()
+
+
+def _k(t: Tournament) -> int:
+    return t.fixtures.filter(stage="winners").order_by("-round").values_list("round", flat=True).first()
+
+
+def _playoff(t: Tournament) -> None:
+    fixtures = list(t.fixtures.all())
+    tables = _tables(fixtures, {e.user_id: e.seed for e in t.entries.all()})
+    pairs = playoff_pairs([[p for p, _, _ in rows] for _, rows in sorted(tables.items())])
+    size = len(pairs) * 2
+    for r in range(1, size.bit_length()):
+        for slot in range(size >> r):
+            pa, pb = pairs[slot] if r == 1 else (None, None)
+            Fixture.objects.create(tournament=t, stage="playoff", round=r, slot=slot, player_a_id=pa, player_b_id=pb)
 
 
 def _advance(fixture: Fixture) -> None:
-    """Record the winner of `fixture` in the next round's slot, or finish the tournament after the final."""
+    """Move people on after `fixture` is decided (its winner is None only for a match nobody will play)."""
     t = fixture.tournament
-    final = t.fixtures.order_by("-round").values_list("round", flat=True).first()
-    if fixture.round == final:
-        t.status, t.champion_id = Tournament.Status.FINISHED, fixture.winner_id
-        t.save(update_fields=["status", "champion"])
-        for e in t.entries.select_related("user"):
-            notify(e.user, "tournament_end", url=f"/tournaments/{t.id}", dedupe_key=f"tournament-end-{t.id}", name=t.name, winner=_name(t.champion))
+    stage = fixture.stage
+    if stage == "group":
+        if not t.fixtures.filter(stage="group", winner__isnull=True).exists():
+            _playoff(t)
         return
-    nxt = Fixture.objects.select_for_update().get(tournament=t, round=fixture.round + 1, slot=fixture.slot // 2)
-    setattr(nxt, "player_a_id" if fixture.slot % 2 == 0 else "player_b_id", fixture.winner_id)
-    nxt.save(update_fields=["player_a", "player_b"])
+    if stage in ("main", "playoff"):
+        final = t.fixtures.filter(stage=stage).order_by("-round").values_list("round", flat=True).first()
+        if fixture.round == final:
+            _finish(t, fixture.winner_id)
+            return
+        nxt = Fixture.objects.select_for_update().get(tournament=t, stage=stage, round=fixture.round + 1, slot=fixture.slot // 2)
+        setattr(nxt, "player_a_id" if fixture.slot % 2 == 0 else "player_b_id", fixture.winner_id)
+        nxt.save(update_fields=["player_a", "player_b"])
+        return
+    if stage == "final":
+        # Side a comes from the winners bracket and has not lost yet: if side b takes the first final, both have one defeat.
+        if fixture.round == 1 and fixture.winner_id == fixture.player_b_id:
+            Fixture.objects.create(tournament=t, stage="final", round=2, slot=0, player_a_id=fixture.player_a_id, player_b_id=fixture.player_b_id)
+        else:
+            _finish(t, fixture.winner_id)
+        return
+    k = _k(t)
+    _place(t, winner_target(stage, fixture.round, fixture.slot, k), fixture.winner_id)
+    if stage == "winners":
+        loser = None if fixture.bye else (fixture.player_b_id if fixture.winner_id == fixture.player_a_id else fixture.player_a_id)
+        _place(t, loser_target(fixture.round, fixture.slot, k), loser)
+
+
+def _draw_elimination(t: Tournament, entries: list, double: bool) -> None:
+    order = first_round([e.user_id for e in entries], random.Random())
+    seed_of = {p: s for sa, sb, pa, pb in order for s, p in ((sa, pa), (sb, pb)) if p}
+    for e in entries:
+        e.seed = seed_of[e.user_id]
+        e.save(update_fields=["seed"])
+    size = size_for(len(entries))
+    k = size.bit_length() - 1
+    stage = "winners" if double else "main"
+    for r in range(1, k + 1):
+        for slot in range(size >> r):
+            Fixture.objects.create(tournament=t, stage=stage, round=r, slot=slot)
+    if double:
+        for r in range(1, lb_rounds(k) + 1):
+            for slot in range(lb_slots(k, r)):
+                Fixture.objects.create(tournament=t, stage="losers", round=r, slot=slot)
+        Fixture.objects.create(tournament=t, stage="final", round=1, slot=0)
+    for slot, (_, _, pa, pb) in enumerate(order):
+        f = Fixture.objects.get(tournament=t, stage=stage, round=1, slot=slot)
+        f.player_a_id, f.player_b_id = pa, pb
+        if pa is None or pb is None:  # a bye: the present player moves on without playing
+            f.bye, f.winner_id = True, pa or pb
+        f.save()
+        if f.bye:
+            _advance(f)
+
+
+def _draw_groups(t: Tournament, entries: list) -> None:
+    by_id = {e.user_id: e for e in entries}
+    number = 0
+    for g, players in enumerate(split_groups(list(by_id), random.Random()), start=1):
+        for p in players:  # the draw position doubles as the last tie-break
+            number += 1
+            by_id[p].seed = number
+            by_id[p].save(update_fields=["seed"])
+        for r, pairs in enumerate(round_robin(players), start=1):
+            for slot, (pa, pb) in enumerate(pairs):
+                Fixture.objects.create(tournament=t, stage="group", group=g, round=r, slot=slot, player_a_id=pa, player_b_id=pb)
 
 
 class TournamentsView(APIView):
@@ -77,10 +203,15 @@ class TournamentsView(APIView):
             raise ValidationError({"max_players": "Must be a number."})
         if not MIN_PLAYERS <= size <= MAX_PLAYERS:
             raise ValidationError({"max_players": f"Between {MIN_PLAYERS} and {MAX_PLAYERS} players."})
+        fmt = request.data.get("format") or Tournament.Format.SINGLE
+        if fmt not in Tournament.Format.values:
+            raise ValidationError({"format": "Choose single, double or groups."})
+        if fmt == Tournament.Format.GROUPS and size < MIN_GROUP_PLAYERS:
+            raise ValidationError({"max_players": f"A group stage needs at least {MIN_GROUP_PLAYERS} places."})
         active = Tournament.objects.filter(owner=request.user, status__in=[Tournament.Status.OPEN, Tournament.Status.RUNNING]).count()
         if active >= MAX_ACTIVE_PER_OWNER:
             raise ValidationError({"detail": f"You can run at most {MAX_ACTIVE_PER_OWNER} tournaments at a time.", "code": "limit"})
-        t = Tournament.objects.create(owner=request.user, name=name, max_players=size,
+        t = Tournament.objects.create(owner=request.user, name=name, max_players=size, format=fmt,
                                       description=str(request.data.get("description") or "").strip()[:500])
         Entry.objects.create(tournament=t, user=request.user)  # the organiser plays too; they can leave before the start
         return Response(_detail(t, request.user), status=status.HTTP_201_CREATED)
@@ -128,30 +259,13 @@ class StartView(APIView):
             if t.status != Tournament.Status.OPEN:
                 raise ValidationError({"detail": "Already started or closed."})
             entries = list(t.entries.select_related("user"))
-            if len(entries) < MIN_PLAYERS:
-                raise ValidationError({"detail": f"At least {MIN_PLAYERS} players are needed.", "code": "too_few"})
-            order = first_round([e.user_id for e in entries], random.Random())
-            seed_of = {}
-            for sa, sb, pa, pb in order:
-                for s, p in ((sa, pa), (sb, pb)):
-                    if p:
-                        seed_of[p] = s
-            for e in entries:
-                e.seed = seed_of[e.user_id]
-                e.save(update_fields=["seed"])
-            size = size_for(len(entries))
-            rounds = size.bit_length() - 1
-            for r in range(1, rounds + 1):
-                for slot in range(size >> r):
-                    Fixture.objects.create(tournament=t, round=r, slot=slot)
-            for slot, (_, _, pa, pb) in enumerate(order):
-                f = Fixture.objects.get(tournament=t, round=1, slot=slot)
-                f.player_a_id, f.player_b_id = pa, pb
-                if pa is None or pb is None:  # a bye: the present player moves on without playing
-                    f.bye, f.winner_id = True, pa or pb
-                f.save()
-                if f.bye:
-                    _advance(f)
+            need = MIN_GROUP_PLAYERS if t.format == Tournament.Format.GROUPS else MIN_PLAYERS
+            if len(entries) < need:
+                raise ValidationError({"detail": f"At least {need} players are needed.", "code": "too_few"})
+            if t.format == Tournament.Format.GROUPS:
+                _draw_groups(t, entries)
+            else:
+                _draw_elimination(t, entries, double=t.format == Tournament.Format.DOUBLE)
             t.status, t.started_at = Tournament.Status.RUNNING, timezone.now()
             t.save(update_fields=["status", "started_at"])
             for e in entries:
