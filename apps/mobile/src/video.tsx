@@ -1,65 +1,145 @@
 /* Clips are streamed from the server (it answers byte ranges, which the iPhone player needs). */
 import { useEvent } from "expo";
+import { File, Paths } from "expo-file-system";
+import * as MediaLibrary from "expo-media-library/legacy";
+import * as ScreenOrientation from "expo-screen-orientation";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { Play } from "lucide-react-native";
-import { useEffect, useState, type ReactNode } from "react";
-import { Image, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Download, Play } from "lucide-react-native";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Image, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { duration, isNewClip } from "./logic";
+import { resolvePlayback, type Playback } from "./playback";
 import { markSeen, useSeen } from "./seen";
 import { Button, c, F, s, Tag, useApp } from "./ui";
 
-function Player({ uri, aspectRatio, retry }: { uri: string; aspectRatio: number; retry: () => void }) {
-  const { t } = useApp();
-  const { width, height } = useWindowDimensions();
-  const player = useVideoPlayer(uri, (p) => { p.play(); });
-  const { status } = useEvent(player, "statusChange", { status: player.status });
-  const playerWidth = Math.min(Math.max(width - 24, 1), Math.max(height - 100, 1) * aspectRatio);
-  return (
-    <View style={{ gap: 10 }}>
-      <VideoView player={player} style={{ width: playerWidth, aspectRatio, alignSelf: "center" }} contentFit="contain" nativeControls />
-      {status === "loading" && <Text style={[s.muted, { textAlign: "center" }]}>{t("loadingVideo")}</Text>}
-      {status === "error" && <Button title={t("retry")} onPress={retry} />}
-    </View>
-  );
+const native = Platform.OS !== "web";
+const { LANDSCAPE, PORTRAIT_UP } = ScreenOrientation.OrientationLock;
+let orientation = Promise.resolve();
+let downloadNumber = 0;
+
+function turn(lock: ScreenOrientation.OrientationLock, active: () => boolean = () => true) {
+  if (!native) return;
+  // Serialize native calls so closing the player restores portrait after a pending landscape lock.
+  orientation = orientation.then(async () => {
+    if (active()) await ScreenOrientation.lockAsync(lock);
+  }).catch(() => {});
 }
+
+turn(PORTRAIT_UP);
 
 function aspect(format: unknown): number {
   return format === "9:16" ? 9 / 16 : format === "4:3" ? 4 / 3 : 16 / 9;
 }
 
-type Playback = { url: string; format?: unknown; matchId?: number; clipId?: number };
+type PlayerProps = {
+  uri: string; format: unknown; poster: string | null; clipId?: number;
+  refresh: (signal: AbortSignal) => Promise<string>; retry: () => void; close: () => void;
+};
+type SaveStatus = "" | "saving" | "saved" | "noGallery" | "saveFailed";
 
-function PlaybackModal({ url, format, matchId, clipId, close }: Playback & { close: () => void }) {
+function Player({ uri, format, poster, clipId, refresh, retry, close }: PlayerProps) {
+  const { t } = useApp();
+  const { width, height } = useWindowDimensions();
+  const player = useVideoPlayer(uri, (p) => { p.play(); });
+  const { status, error } = useEvent(player, "statusChange", { status: player.status });
+  const [save, setSave] = useState<SaveStatus>("");
+  const saving = useRef<AbortController | null>(null);
+  const aspectRatio = aspect(format);
+  const playerWidth = Math.min(Math.max(width - 24, 1), Math.max(height - 100, 1) * aspectRatio);
+
+  useEffect(() => {
+    let active = true;
+    const wide = () => { if (active) turn(LANDSCAPE, () => active); };
+    if (format == null && poster) Image.getSize(poster, (w, h) => { if (w >= h) wide(); }, wide);
+    else if (aspect(format) > 1) wide();
+    return () => {
+      active = false;
+      turn(PORTRAIT_UP);
+    };
+  }, [format, poster]);
+
+  useEffect(() => () => saving.current?.abort(), []);
+
+  const toGallery = async () => {
+    if (saving.current) return;
+    const request = new AbortController();
+    saving.current = request;
+    const show = (next: SaveStatus) => { if (!request.signal.aborted) setSave(next); };
+    show("saving");
+    let file: File | undefined;
+    try {
+      const permission = await MediaLibrary.requestPermissionsAsync(true);
+      if (request.signal.aborted) return;
+      if (!permission.granted) { show("noGallery"); return; }
+      const fresh = await refresh(request.signal);
+      if (request.signal.aborted) return;
+      if (!fresh) throw new Error("Video is no longer available");
+      file = new File(Paths.cache, `demolens-${clipId ?? "video"}-${Date.now()}-${++downloadNumber}.mp4`);
+      await File.downloadFileAsync(fresh, file);
+      await MediaLibrary.saveToLibraryAsync(file.uri);
+      show("saved");
+    } catch {
+      show("saveFailed");
+    } finally {
+      try { if (file?.exists) file.delete(); } catch {}
+      saving.current = null;
+    }
+  };
+
+  return (
+    <View style={v.screen}>
+      <View style={v.picture}>
+        <VideoView player={player} style={{ width: playerWidth, aspectRatio }} contentFit="contain" nativeControls />
+        {status === "loading" && <Text style={[s.muted, { textAlign: "center" }]}>{t("loadingVideo")}</Text>}
+        {status === "error" && <>
+          {!!error?.message && <Text accessibilityRole="alert" style={[s.error, { textAlign: "center" }]}>{error.message}</Text>}
+          <Button title={t("retry")} onPress={retry} />
+        </>}
+      </View>
+      <View style={v.bar}>
+        {native && (
+          <Pressable accessibilityRole="button" disabled={save === "saving"} onPress={toGallery} style={[v.button, { borderColor: c.primary }]}>
+            <Download size={16} color="#fff" />
+            <Text style={s.bold}>{t(save === "saving" ? "saving" : save === "saved" ? "saved" : "saveGallery")}</Text>
+          </Pressable>
+        )}
+        <Pressable accessibilityRole="button" onPress={close} style={v.button}><Text style={s.bold}>{t("close")}</Text></Pressable>
+        {(save === "noGallery" || save === "saveFailed") && <Text accessibilityRole="alert" style={s.error}>{t(save)}</Text>}
+      </View>
+    </View>
+  );
+}
+
+function PlaybackModal({ url, format, poster, matchId, clipId, close }: Playback & { close: () => void }) {
   const { api, t } = useApp();
-  const [source, setSource] = useState<{ uri: string; format: unknown } | null>(null);
-  const [attempt, setAttempt] = useState({ url });
-  const retry = () => { setSource(null); setAttempt({ url }); };
+  const [source, setSource] = useState<Awaited<ReturnType<typeof resolvePlayback>> | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => { setSource(null); setAttempt((number) => number + 1); };
 
   useEffect(() => {
     const controller = new AbortController();
-    const load = async () => {
-      const clip = matchId && clipId
-        ? (await api.clips(matchId, controller.signal)).find((item) => item.id === clipId)
-        : undefined;
-      const path = matchId && clipId ? clip?.url : attempt.url;
-      if (!controller.signal.aborted) {
-        setSource({ uri: path ? new URL(path, api.base).toString() : "", format: clip?.options?.format ?? format });
-      }
-    };
-    load().catch(() => { if (!controller.signal.aborted) setSource({ uri: "", format }); });
+    resolvePlayback(api, { url, format, poster, matchId, clipId }, controller.signal).then((latest) => {
+      if (!controller.signal.aborted) setSource(latest);
+    }).catch(() => {
+      if (!controller.signal.aborted) setSource({ uri: "", format, poster: null });
+    });
     return () => controller.abort();
-  }, [api, attempt, matchId, clipId, format]);
+  }, [api, attempt, url, poster, matchId, clipId, format]);
+
+  const refresh = async (signal: AbortSignal) =>
+    (await resolvePlayback(api, { url, format, poster, matchId, clipId }, signal)).uri;
 
   return (
-    <Modal visible animationType="fade" transparent supportedOrientations={["portrait", "landscape"]} onRequestClose={close}>
-      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.95)", justifyContent: "center", padding: 12, gap: 16 }}>
-        {source === null ? <Text style={s.muted}>{t("loadingVideo")}</Text>
-          : source.uri ? <Player uri={source.uri} aspectRatio={aspect(source.format)} retry={retry} />
-          : <Button title={t("retry")} onPress={retry} />}
-        <Pressable accessibilityRole="button" onPress={close} style={{ alignSelf: "center", borderWidth: 1, borderColor: c.line, borderRadius: 12, paddingHorizontal: 24, paddingVertical: 10 }}>
-          <Text style={s.bold}>{t("close")}</Text>
-        </Pressable>
-      </View>
+    <Modal visible animationType="fade" supportedOrientations={["portrait", "landscape"]} onRequestClose={close}>
+      {source?.uri ? <Player {...source} clipId={clipId} refresh={refresh} retry={retry} close={close} />
+        : <View style={v.screen}>
+          <View style={v.picture}>
+            {source === null ? <Text style={s.muted}>{t("loadingVideo")}</Text> : <Button title={t("retry")} onPress={retry} />}
+          </View>
+          <View style={v.bar}>
+            <Pressable accessibilityRole="button" onPress={close} style={v.button}><Text style={s.bold}>{t("close")}</Text></Pressable>
+          </View>
+        </View>}
     </Modal>
   );
 }
@@ -106,12 +186,16 @@ export function ClipCard({ id, url, poster, seconds, readyAt, title, tag, score,
         )}
         {children}
       </View>
-      {open && <PlaybackModal url={url} matchId={matchId} clipId={id} format={format} close={() => setOpen(false)} />}
+      {open && <PlaybackModal url={url} matchId={matchId} clipId={id} format={format} poster={poster} close={() => setOpen(false)} />}
     </View>
   );
 }
 
 const v = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: "#000", paddingTop: 8, paddingBottom: 14 },
+  picture: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8 },
+  bar: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 12, paddingTop: 8 },
+  button: { flexDirection: "row", gap: 8, alignItems: "center", borderWidth: 1, borderColor: c.line, borderRadius: 12, paddingHorizontal: 20, paddingVertical: 8 },
   play: { width: 58, height: 58, borderRadius: 29, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center", paddingLeft: 4 },
   chip: { position: "absolute", color: "#fff", fontSize: 12, fontFamily: F.b, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, overflow: "hidden" },
   fresh: { top: 10, left: 10, backgroundColor: c.primary },

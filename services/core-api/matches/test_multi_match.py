@@ -157,10 +157,17 @@ class MultiMatchTests(TestCase):
         clip.save()
         self.book()
         editor = connection.schema_editor()
+        ambiguous = Clip.objects.get(pk=clip.pk)
+        ambiguous.pk = None
+        ambiguous.options.pop("victim_pov")
+        ambiguous.save()
         migration.relabel(apps, editor)
+        ambiguous.refresh_from_db()
+        self.assertEqual(ambiguous.options["format"], "4:3")
+        self.assertEqual(ambiguous.options_key, original)
         clip.refresh_from_db()
         self.assertEqual(clip.options_key, pricing.key(pricing.normalize({"format": "4:3-stretched"})))
-        self.assertEqual(Clip.objects.exclude(pk=clip.pk).get().options["format"], "4:3")
+        self.assertEqual(Clip.objects.get(kind="montage").options["format"], "4:3")
         data["options"]["format"] = "4:3-stretched"
         before = self.balance()
         self.assertEqual(self.client.post(self.url, data, format="json").json()["id"], clip.id)

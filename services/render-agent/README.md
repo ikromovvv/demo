@@ -1,5 +1,7 @@
 # Render agent
 
+Upgrade the API and agent together. The agent advertises `format_4_3` for native 4:3, `stretched_v1` for 4:3 capture exported at 16:9, and `victim_pov_v1` for opponent replays. Multi-match edits also require `multi_match_v1` and Studio effects require `studio_v1`. Stop legacy agents before migrating. Verify the output display aspect ratio with FFprobe.
+
 Turns clip requests from the site ("Klip yaratish", "Raundni yozib olish") into real in-game POV videos.
 
 ```

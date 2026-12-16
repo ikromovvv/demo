@@ -1,4 +1,4 @@
-"""Only the pre-Studio renderer used 4:3 to mean a stretched export."""
+"""Relabel exports from the pre-Studio POV release. Earlier 4:3 rows require a media audit."""
 import hashlib
 import json
 
@@ -8,7 +8,7 @@ from django.db import migrations
 def relabel(apps, schema_editor, old="4:3", new="4:3-stretched"):
     clips = apps.get_model("matches", "Clip").objects.using(schema_editor.connection.alias)
     for clip in clips.filter(options__format=old).iterator(chunk_size=500):
-        if "template" in clip.options:
+        if "template" in clip.options or "victim_pov" not in clip.options:
             continue
         options = {**clip.options, "format": new}
         keyed = {k: v for k, v in options.items() if k != "victim_pov" or v}

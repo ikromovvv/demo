@@ -4,6 +4,13 @@
 
 **Qaror — ishlab chiqishni davom ettirish, ommaviy relizni kutish.** Upload → parser → statistika → replay zanjiri bor. [ROADMAP](ROADMAP.md) tarixiy qaydlarida ayrim tayyor funksiyalar ham navbatda turibdi. Foizlar reliz mezoni sifatida ishlatilmaydi. Quyidagi jadval ustuvor ishlarni ko‘rsatadi. Har bir relizda TZ va funksiyalar ro‘yxati bo‘yicha qamrovni qayta tekshiramiz.
 
+## 2026-12-16 · main bilan integratsiya
+
+- 3105df4 gacha bo‘lgan mobil pleyer, galereya, highlight filtri va raqib rakursi Studio, HUD va ko‘p matchli montaj bilan birlashtirildi. Asl 4:3 va 16:9 gacha cho‘zilgan 4:3 alohida. Hype 9:16 qoladi.
+- Lokal PostgreSQL 18 + Redis va SQLite sinovlarida 358 tadan test, mos ravishda 1 va 2 tasi o‘tkazib yuborildi. Parser 22, render 35, SDK 4+4, ishga tushirish va tiklash 12, web 20 test va 28 sahifali build o‘tdi. Playwright 390 px da cho‘zilgan format va raqib rakursi tanlandi. CI PostgreSQL 16 va Redis’ni bevosita runnerda ishga tushiradi. CI natijasini PR tekshiruvlaridan tekshiring.
+- Reliz oldidan yozishni to‘xtating, zaxira oling va eski agentlarni o‘chiring. 0016 faqat Studio’dan oldingi victim_pov maydoni bor 4:3 yozuvlarni cho‘zilgan deb belgilaydi. template va victim_pov yo‘q eski 4:3 yozuvlarda fayl DAR qiymatini FFprobe bilan, navbatdagilarni agent tarixi bilan tekshiring. Audit tugamaguncha bunday bazada eksportni yoqmang.
+- Ortga qaytishda navbatni to‘xtating va yangi yozuvlarni saqlab oling. Oldingi API, agent va bazani bitta tekshirilgan zaxiradan tiklang. Windows CS2, HLAE, GPU, telefon aylanishi va galereya ruxsatlari, staging va jonli provayderlar alohida tekshiriladi.
+
 ## Hozirgi dalillar
 
 - Lokal Compose portlari faqat 127.0.0.1 ga bog‘landi. Ishlayotgan serverlar o‘zgartirilmadi.
@@ -69,7 +76,7 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 - [Uy PC](HOME_PC.md) uchun Python 3.12, SQLite, lokal fayllar, sinxron Celery va Next dev. macOS’da avvaldan o‘rnatilgan venv bilan migratsiya, API va web ishga tushishi, ikkala ready manzili, to‘xtatish va qayta ishga tushirish tekshirildi. Review’da topilgan ikki muammo tuzatildi. Yuklash bevosita Django’ga boradi (CORS, 11 MiB sun’iy fayl, 31 s sun’iy parser kechikishi, 201 va mos SHA-256). Lokal kalit saqlanadi, ikki alohida Python jarayonida TOTP shifrlash va ochish o‘tdi. To‘liq 2FA login hali sinalmagan.
 - Lokal natija — npm ci, TypeScript, web 14/14, Next production build (28/28 statik sahifa), launcher 5/5. Mustaqil review tuzatishlardan keyin lokal sinov uchun ma’qulladi. Django check va migratsiya tekshiruvi o‘tdi. SQLite’da 342 test o‘tdi, 2 tasi o‘tkazib yuborildi. Test to‘plamida AI sozlamasi odatiy holatda, haqiqiy provayder kalitlari yo‘q. Uy profilida AI o‘chiq, AI yoqilishini kutadigan testlar bu rejimda o‘tmaydi.
 - CI uchun PostgreSQL va Redis konteynerlari kerak. Shu pushda CI o‘tkazib yuboriladi. Staging, tashqi provayderlar, Windows’da noldan o‘rnatish, real demo, HLAE/NVENC, yuklama va §13.2 release mezonlari tasdiqlanmagan. Email akkauntida namuna ishlaydi, haqiqiy avtomontaj uchun matchdagi o‘yinchi akkauntga bog‘langan bo‘lishi kerak.
-- Keyingi integratsiya — origin/main dagi 6ea3a8f va 48a6fe6 bilan video kartalari hamda 4:3 formatni moslash. Sinov merge’da to‘qqizta fayl to‘qnashdi. Keyin bir nechta matchdan montaj va yuqoridagi navbat. Qaytarish uchun lokal jarayonlarni Ctrl+C bilan to‘xtating, out/native ma’lumotlari va kalitini birga saqlang. Avvalgi web buildni tiklang. Server sxemasi o‘zgarmadi.
+- Video kartalari va 4:3 bo‘yicha integratsiya natijalari yuqorida.
 
 ### 2026-12-16 · 4:3 va bir nechta matchdan Super montaj · §§5.7, 10, 12–13
 
