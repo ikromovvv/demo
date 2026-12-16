@@ -13,7 +13,7 @@ from rest_framework.views import APIView
 
 from accounts.notifications import notify
 
-from .bracket import (first_round, lb_rounds, lb_slots, loser_target, playoff_pairs, round_robin, size_for, split_groups,
+from .bracket import (first_round, lb_rounds, lb_slots, loser_target, pairs_by_seed, playoff_pairs, round_robin, size_for, split_groups,
                       standings, winner_target)
 from .models import Entry, Fixture, Tournament
 
@@ -152,7 +152,12 @@ def _draw_elimination(t: Tournament, entries: list, double: bool) -> None:
     for e in entries:
         e.seed = seed_of[e.user_id]
         e.save(update_fields=["seed"])
-    size = size_for(len(entries))
+    _build_elimination(t, order, double)
+
+
+def _build_elimination(t: Tournament, order: list, double: bool) -> None:
+    """Create the bracket for a finished draw (`order` = round 1 pairs) and move the byes on."""
+    size = size_for(sum(p is not None for _, _, a, b in order for p in (a, b)))
     k = size.bit_length() - 1
     stage = "winners" if double else "main"
     for r in range(1, k + 1):
@@ -274,6 +279,17 @@ class StartView(APIView):
 
 
 class ResultView(APIView):
+    def delete(self, request, pk, fixture_id):
+        with transaction.atomic():
+            t = _owner_tournament(request, pk, lock=True)
+            if t.status not in (Tournament.Status.RUNNING, Tournament.Status.FINISHED):
+                raise ValidationError({"detail": "The tournament is not running."})
+            f = get_object_or_404(Fixture, pk=fixture_id, tournament=t)
+            if f.bye or not f.winner_id:
+                raise ValidationError({"detail": "This match has no result to take back."})
+            _undo(t, f)
+        return Response(_detail(Tournament.objects.get(pk=pk), request.user))
+
     def post(self, request, pk, fixture_id):
         with transaction.atomic():
             t = _owner_tournament(request, pk, lock=True)
@@ -292,6 +308,46 @@ class ResultView(APIView):
             f.save(update_fields=["winner"])
             _advance(f)
         return Response(_detail(Tournament.objects.get(pk=pk), request.user))
+
+
+def _place_of(f: Fixture) -> tuple:
+    return f.stage, f.group, f.round, f.slot
+
+
+def _undo(t: Tournament, target: Fixture) -> None:
+    """Take one result back by putting the draw back as it was and entering every other result again. A result that can no longer
+    be entered was built on the one being removed: refuse then, and the surrounding transaction leaves everything as it was."""
+    fixtures = list(t.fixtures.all())
+    entries = list(t.entries.all())
+    first = [f for f in fixtures if f.stage in ("main", "winners") and f.round == 1]
+    if any(not f.bye and not (f.player_a_id and f.player_b_id) for f in first) or (
+            t.format == Tournament.Format.GROUPS and any(f.stage == "group" and not (f.player_a_id and f.player_b_id) for f in fixtures)):
+        raise ValidationError({"detail": "A player of this tournament has deleted their account, so results can no longer be changed."})
+    kept = [(_place_of(f), f.player_a_id, f.player_b_id, f.winner_id) for f in fixtures
+            if f.winner_id and not f.bye and f.pk != target.pk]
+    t.status, t.champion = Tournament.Status.RUNNING, None
+    t.save(update_fields=["status", "champion"])
+    if t.format == Tournament.Format.GROUPS:
+        t.fixtures.filter(stage="playoff").delete()
+        t.fixtures.update(winner=None)
+    else:
+        t.fixtures.all().delete()
+        seeded = [e.user_id for e in sorted(entries, key=lambda e: e.seed or 999)]
+        _build_elimination(t, pairs_by_seed(seeded), double=t.format == Tournament.Format.DOUBLE)
+    while kept:
+        waiting = []
+        for place, a, b, winner in kept:
+            stage, group, rnd, slot = place
+            f = t.fixtures.filter(stage=stage, group=group, round=rnd, slot=slot, winner__isnull=True).first()
+            if f and (f.player_a_id, f.player_b_id) == (a, b):
+                f.winner_id = winner
+                f.save(update_fields=["winner"])
+                _advance(f)
+            else:
+                waiting.append((place, a, b, winner))
+        if len(waiting) == len(kept):
+            raise ValidationError({"detail": "Later matches were played on this result. Take those back first.", "code": "depends"})
+        kept = waiting
 
 
 class CancelView(APIView):

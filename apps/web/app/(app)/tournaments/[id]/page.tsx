@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import {
-  cancelTournament, getTournament, joinTournament, leaveTournament, reportResult, startTournament, type TFixture, type TournamentDetail, type TStage,
+  cancelTournament, getTournament, joinTournament, leaveTournament, reportResult, startTournament, undoResult, type TFixture, type TournamentDetail, type TStage,
 } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 
@@ -94,7 +94,13 @@ export default function TournamentPage() {
                   <div key={r.round} className={`flex w-56 flex-col gap-3 ${s.stage === "group" ? "" : "justify-around"}`}>
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">{label(s, r.round)}</h3>
                     {r.fixtures.filter((f) => !f.void).map((f) => (
-                      <div key={f.id} className="card space-y-1 p-2"><Player f={f} side="a" /><Player f={f} side="b" /></div>
+                      <div key={f.id} className="card space-y-1 p-2">
+                        <Player f={f} side="a" /><Player f={f} side="b" />
+                        {d.is_owner && (d.status === "running" || d.status === "finished") && f.winner && !f.bye && (
+                          <button onClick={() => window.confirm(t("tn.confirmUndo")) && act(undoResult(d.id, f.id))}
+                            aria-label={`${t("tn.undo")}: ${f.a?.name} – ${f.b?.name}`} className="w-full rounded px-2 py-0.5 text-right text-xs text-muted hover:text-error">{t("tn.undo")}</button>
+                        )}
+                      </div>
                     ))}
                   </div>
                 ))}

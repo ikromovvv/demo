@@ -207,3 +207,70 @@ class Standings(SimpleTestCase):
         # 1 and 2 both have two wins; 2 beat 1. 3 and 4 both have one; 4 beat 3.
         results = [(2, 1), (1, 3), (1, 4), (2, 3), (4, 3)]
         self.assertEqual([p for p, _, _ in standings([1, 2, 3, 4], results, {})], [2, 1, 4, 3])
+
+
+class Undo(TestCase):
+    def make(self, fmt, n):
+        users = [User.objects.create_user(f"u{fmt}{n}_{i}", email=f"u{fmt}{n}_{i}@x.test") for i in range(n)]
+        t = Tournament.objects.create(owner=users[0], name="Cup", max_players=64, format=fmt)
+        for u in users:
+            Entry.objects.create(tournament=t, user=u)
+        c = client(users[0])
+        self.assertEqual(c.post(f"/api/v1/tournaments/{t.id}/start").status_code, 200)
+        return t, c, users
+
+    def open_fixtures(self, t):
+        return [f for f in Fixture.objects.filter(tournament=t, winner__isnull=True).order_by("id") if f.player_a_id and f.player_b_id]
+
+    def win(self, t, c, f, winner=None):
+        r = c.post(f"/api/v1/tournaments/{t.id}/fixtures/{f.id}/result", {"winner": winner or f.player_a_id}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def undo(self, t, c, f):
+        return c.delete(f"/api/v1/tournaments/{t.id}/fixtures/{f.id}/result")
+
+    def state(self, t):
+        t.refresh_from_db()
+        return t.status, t.champion_id, sorted((f.stage, f.group, f.round, f.slot, f.player_a_id or 0, f.player_b_id or 0, f.winner_id or 0)
+                                               for f in Fixture.objects.filter(tournament=t))
+
+    def test_taking_back_the_latest_result_restores_the_previous_state(self):
+        for fmt, n in (("single", 5), ("double", 6), ("double", 8), ("groups", 7)):
+            t, c, _ = self.make(fmt, n)
+            rng = random.Random(n)
+            while self.open_fixtures(t):
+                before = self.state(t)
+                f = rng.choice(self.open_fixtures(t))
+                place = (f.stage, f.group, f.round, f.slot)
+                winner = rng.choice([f.player_a_id, f.player_b_id])
+                self.win(t, c, f, winner)
+                last = Fixture.objects.get(tournament=t, stage=place[0], group=place[1], round=place[2], slot=place[3])
+                self.assertEqual(self.undo(t, c, last).status_code, 200, (fmt, n, place))
+                self.assertEqual(self.state(t), before, (fmt, n, place))
+                self.win(t, c, self.open_fixtures(t)[[(x.stage, x.group, x.round, x.slot) for x in self.open_fixtures(t)].index(place)], winner)
+            self.assertEqual(self.state(t)[0], "finished")
+
+    def test_refuses_when_later_matches_stand_on_it(self):
+        t, c, _ = self.make("single", 4)
+        semi_a, semi_b = self.open_fixtures(t)
+        self.win(t, c, semi_a)
+        self.win(t, c, semi_b)
+        self.win(t, c, self.open_fixtures(t)[0])
+        before = self.state(t)
+        semi = Fixture.objects.get(tournament=t, round=1, slot=0)
+        r = self.undo(t, c, semi)
+        self.assertEqual((r.status_code, r.json()["code"]), (400, "depends"))
+        self.assertEqual(self.state(t), before)  # nothing changed
+        self.assertEqual(self.undo(t, c, Fixture.objects.get(tournament=t, round=2, slot=0)).status_code, 200)
+        self.assertEqual(self.state(t)[:2], ("running", None))
+        self.assertEqual(self.undo(t, c, Fixture.objects.get(tournament=t, round=1, slot=0)).status_code, 200)
+
+    def test_only_the_organiser_and_only_real_results(self):
+        t, c, users = self.make("single", 5)
+        bye = Fixture.objects.filter(tournament=t, bye=True).first()
+        self.assertEqual(self.undo(t, c, bye).status_code, 400)
+        f = self.open_fixtures(t)[0]
+        self.assertEqual(self.undo(t, c, f).status_code, 400)
+        self.win(t, c, f)
+        f = Fixture.objects.get(tournament=t, stage=f.stage, round=f.round, slot=f.slot)
+        self.assertEqual(self.undo(t, client(users[1]), f).status_code, 403)

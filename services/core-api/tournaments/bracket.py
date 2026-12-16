@@ -25,6 +25,11 @@ def first_round(players: list, rng: random.Random | None = None) -> list[tuple]:
     rng = rng or random.Random()
     seeded = list(players)
     rng.shuffle(seeded)  # no rating to seed by yet: a random draw
+    return pairs_by_seed(seeded)
+
+
+def pairs_by_seed(seeded: list) -> list[tuple]:
+    """Round 1 for players already listed in seed order (seed 1 first): the same shape as first_round, with no draw."""
     size = size_for(len(seeded))
     order = seed_order(size)
     pick = lambda seed: seeded[seed - 1] if seed <= len(seeded) else None
