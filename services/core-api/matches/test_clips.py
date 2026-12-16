@@ -2,12 +2,15 @@ from django.utils import timezone
 from datetime import timedelta
 from unittest import mock
 
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
 from rest_framework.test import APIClient
 
-from accounts.models import User
+from accounts.devices import digest
+from accounts.models import Device, User
 
+from .clips import RENDER_OPERATOR_LAST_SEEN_KEY
 from .models import Clip, Highlight, Match
 from .tests import TMP_MEDIA, DemoFlowTests, fake_result
 
@@ -120,6 +123,67 @@ class ClipTests(TestCase):
         with override_settings(RENDER_AGENT_TOKEN=""):  # unset token disables the agent API
             self.assertEqual(self.agent().post("/api/v1/render/claim", {}, HTTP_AUTHORIZATION="Agent ").status_code, 403)
 
+    def test_empty_operator_poll_records_heartbeat(self):
+        a = self.agent()
+        with mock.patch("matches.clips.time") as clock:
+            clock.time.return_value = 1000
+            r = a.post("/api/v1/render/claim", {}, format="json", **AGENT)
+        self.assertEqual(r.status_code, 200)
+        self.assertIsNone(r.json()["job"])
+        self.assertEqual(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY), 1000)
+        self.assertEqual(cache.get("render-agent-last-seen"), 1000)
+
+    def test_failed_operator_poll_does_not_refresh_operator_heartbeat(self):
+        cache.set(RENDER_OPERATOR_LAST_SEEN_KEY, 1000, None)
+        a = self.agent()
+        a.raise_request_exception = False
+        with mock.patch("matches.clips.time") as clock:
+            clock.time.return_value = 1060
+            with mock.patch("matches.clips.Clip.objects.filter", side_effect=RuntimeError("Queue lookup failed")):
+                r = a.post("/api/v1/render/claim", {}, format="json", **AGENT)
+        self.assertEqual(r.status_code, 500)
+        self.assertEqual(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY), 1000)
+        self.assertEqual(cache.get("render-agent-last-seen"), 1060)
+
+    def test_cache_write_failure_does_not_interrupt_claim_or_keepalive(self):
+        clip_id = self.queue().json()["id"]
+        a = self.agent()
+        with mock.patch("matches.clips.cache") as failing_cache, self.assertLogs("matches.clips", level="WARNING") as logs:
+            failing_cache.set.side_effect = OSError("Simulated cache failure")
+            claim = a.post("/api/v1/render/claim", {"agent": "pc1"}, format="json", **AGENT)
+            self.assertEqual(claim.status_code, 200)
+            self.assertEqual(claim.json()["job"]["id"], clip_id)
+            self.assertEqual(Clip.objects.get(pk=clip_id).status, Clip.Status.RENDERING)
+            self.silent_for(14)
+            claimed_at = Clip.objects.get(pk=clip_id).claimed_at
+            alive = self.job_post(a, clip_id, "alive")
+            self.assertEqual(alive.status_code, 200)
+            self.assertGreater(Clip.objects.get(pk=clip_id).claimed_at, claimed_at)
+        self.assertEqual([call.args[0] for call in failing_cache.set.call_args_list],
+                         ["render-agent-last-seen", RENDER_OPERATOR_LAST_SEEN_KEY, RENDER_OPERATOR_LAST_SEEN_KEY])
+        self.assertEqual([record.getMessage() for record in logs.records],
+                         ["Could not record render heartbeat in cache."] * 3)
+
+    def test_device_claim_and_keepalive_do_not_refresh_operator_heartbeat(self):
+        Device.objects.create(user=User.objects.get(username="owner"), name="desktop",
+                              access_hash=digest("desktop-access"), refresh_hash=digest("desktop-refresh"),
+                              access_expires=timezone.now() + timedelta(minutes=5))
+        clip_id = self.queue().json()["id"]
+        a = self.agent()
+        a.credentials(HTTP_AUTHORIZATION="Device desktop-access")
+        with mock.patch("matches.clips.time") as clock:
+            clock.time.return_value = 1000
+            r = a.post("/api/v1/render/claim", {"agent": "desktop"}, format="json")
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json()["job"]["id"], clip_id)
+            self.assertIsNone(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY))
+            self.assertEqual(cache.get("render-agent-last-seen"), 1000)
+            clock.time.return_value = 1060
+            r = a.post(f"/api/v1/render/jobs/{clip_id}/alive", {"agent": "desktop"}, format="json")
+            self.assertEqual(r.status_code, 200)
+            self.assertIsNone(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY))
+            self.assertEqual(cache.get("render-agent-last-seen"), 1000)
+
     def test_same_demo_does_not_share_private_clips(self):
         first = self.queue().json()
         other = self.client_for("shared")
@@ -226,6 +290,36 @@ class ClipTests(TestCase):
         self.silent_for(16)
         self.assertEqual(self.claim(a, "pc2")["id"], clip_id)
         self.assertEqual(self.job_post(a, clip_id, "alive").status_code, 404)  # the old agent no longer holds it
+
+    def test_operator_keepalive_refreshes_heartbeat_only_after_accepted_update(self):
+        clip_id = self.queue().json()["id"]
+        a = self.agent()
+        with mock.patch("matches.clips.time") as clock:
+            clock.time.return_value = 1000
+            self.assertEqual(self.claim(a)["id"], clip_id)
+            self.assertEqual(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY), 1000)
+            self.silent_for(14)
+            claimed_at = Clip.objects.get(pk=clip_id).claimed_at
+            clock.time.return_value = 1840
+            self.assertEqual(a.post("/api/v1/render/claim", {}, HTTP_AUTHORIZATION="Agent wrong").status_code, 403)
+            self.assertEqual(a.post(f"/api/v1/render/jobs/{clip_id}/alive", {}).status_code, 403)
+            self.assertEqual(self.job_post(a, clip_id, "alive", "pc2").status_code, 404)
+            for body in ({}, {"agent": ""}, {"agent": "   "}):
+                with self.subTest(body=body):
+                    r = a.post(f"/api/v1/render/jobs/{clip_id}/alive", body, format="json", **AGENT)
+                    self.assertEqual(r.status_code, 400)
+                    self.assertEqual(Clip.objects.get(pk=clip_id).claimed_at, claimed_at)
+                    self.assertEqual(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY), 1000)
+            self.assertEqual(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY), 1000)
+
+            self.assertEqual(self.job_post(a, clip_id, "alive").status_code, 200)
+            self.assertEqual(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY), 1840)
+            self.assertEqual(cache.get("render-agent-last-seen"), 1000)
+
+            self.assertEqual(self.job_post(a, clip_id, "release").status_code, 200)
+            clock.time.return_value = 1900
+            self.assertEqual(self.job_post(a, clip_id, "alive").status_code, 404)
+            self.assertEqual(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY), 1840)
 
     def test_montage_queue_dedupe_and_segments(self):
         body = {"kind": "montage", "rounds": [self.h.round_number], "steamid": self.h.steamid}

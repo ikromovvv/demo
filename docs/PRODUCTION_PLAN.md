@@ -11,6 +11,13 @@
 - Reliz oldidan yozishni to‘xtating, zaxira oling va eski agentlarni o‘chiring. 0016 faqat Studio’dan oldingi victim_pov maydoni bor 4:3 yozuvlarni cho‘zilgan deb belgilaydi. template va victim_pov yo‘q eski 4:3 yozuvlarda fayl DAR qiymatini FFprobe bilan, navbatdagilarni agent tarixi bilan tekshiring. Audit tugamaguncha bunday bazada eksportni yoqmang.
 - Ortga qaytishda navbatni to‘xtating va yangi yozuvlarni saqlab oling. Oldingi API, agent va bazani bitta tekshirilgan zaxiradan tiklang. Windows CS2, HLAE, GPU, telefon aylanishi va galereya ruxsatlari, staging va jonli provayderlar alohida tekshiriladi.
 
+## 2026-12-16 · §11.1 · Render serveri bilan oxirgi aloqa
+
+- [PR #1](https://github.com/ikromovvv/demo/pull/1) tekshiruvlarining beshalasi ham GitHub Actions’da o‘tdi. Docker ishlatilmadi. Integratsiya main’ga 57600a6 sifatida qo‘shildi.
+- Operator uchun `demolens_render_operator_last_seen_seconds` qo‘shildi. O‘yinchining shaxsiy agenti umumiy ko‘rsatkichni yangilaydi. Operator ko‘rsatkichi server ish so‘raganda yoki aktiv topshiriqni uzaytirganda yangilanadi. Kuzatuv bo‘lmasa qiymat −1.
+- Lokal SQLite tanlangan 41 testdan 40 tasi o‘tdi, bittasi PostgreSQL talab qiladi. Keshga yozish xatosi simulyatsiya qilinganda ham agent topshiriqni oldi va muddatini uzaytirdi. Django check va migratsiya tekshiruvi o‘tdi.
+- [Staging sinovi](GPU_WORKER_RUNBOOK.md#verify-operator-activity) uchun umumiy Redis, haqiqiy operator va o‘yinchi qurilmasi kerak. Ogohlantirish chegarasi o‘lchovdan keyin belgilanadi. Navbatchiga yetkazish sinovi ochiq. Ortga qaytishda yangi ko‘rsatkichga bog‘liq qoidalarni olib tashlab, oldingi API versiyasini tiklang.
+
 ## Hozirgi dalillar
 
 - Lokal Compose portlari faqat 127.0.0.1 ga bog‘landi. Ishlayotgan serverlar o‘zgartirilmadi.

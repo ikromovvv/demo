@@ -110,7 +110,7 @@ def metrics(request):
     from django.http import HttpResponse
     from django.utils import timezone
 
-    from matches.clips import CLAIM_TIMEOUT
+    from matches.clips import CLAIM_TIMEOUT, RENDER_OPERATOR_LAST_SEEN_KEY
     from matches.models import Clip, Demo
 
     expected = getattr(settings, "METRICS_TOKEN", "")
@@ -140,6 +140,10 @@ def metrics(request):
     seen = cache.get("render-agent-last-seen")
     gauge("demolens_render_agent_last_seen_seconds", "Seconds since a render agent last polled (-1 = never)",
           [({}, round(time.time() - seen) if seen else -1)])
+    operator_seen = cache.get(RENDER_OPERATOR_LAST_SEEN_KEY)
+    gauge("demolens_render_operator_last_seen_seconds",
+          "Seconds since an operator render agent last polled or renewed a job (-1 = no recorded heartbeat)",
+          [({}, max(0, round(time.time() - operator_seen)) if operator_seen is not None else -1)])
     return HttpResponse("\n".join(lines) + "\n", content_type="text/plain; version=0.0.4")
 
 
