@@ -1,0 +1,39 @@
+/* Pure helpers: no React Native imports, so they run under `node --test`. */
+
+export interface Team { name: string; players: string[]; score: number }
+export interface Row { steamid: string; name: string; kills: number; deaths: number; assists: number; damage: number; rounds: number; rating?: number | null }
+
+/** "http://192.168.1.5:8000" or ".../api/v1/" -> ".../api/v1". Returns null when it is not a usable address. */
+export function apiBase(input: string): string | null {
+  let s = input.trim().replace(/\/+$/, "");
+  if (!s) return null;
+  if (!/^[a-z]+:\/\//i.test(s)) s = `http://${s}`;
+  const m = /^(https?):\/\/([^/\s?#@]+)(\/[^\s?#]*)?$/i.exec(s);
+  if (!m) return null;
+  return `${m[1].toLowerCase()}://${m[2]}${m[3] && m[3] !== "/" ? m[3] : "/api/v1"}`;
+}
+
+/** True for plain http to something that is not on the local network: the password would cross the internet unencrypted. */
+export function insecureRemote(base: string): boolean {
+  const m = /^http:\/\/(\[[^\]]*\]|[^:/]+)/i.exec(base);
+  if (!m) return false;
+  const h = m[1].toLowerCase();
+  return !(h === "localhost" || h === "[::1]" || h.endsWith(".local") || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d/.test(h));
+}
+
+/** Score from the player's side first; `won` is null for a draw or when we do not know which team is theirs. */
+export function score(teams: Team[], steamid: string | null | undefined): { mine: number; theirs: number; won: boolean | null } | null {
+  if (teams.length < 2) return null;
+  const i = teams.findIndex((t) => !!steamid && t.players.includes(steamid));
+  const [a, b] = i === 1 ? [teams[1], teams[0]] : [teams[0], teams[1]];
+  return { mine: a.score, theirs: b.score, won: i < 0 || a.score === b.score ? null : a.score > b.score };
+}
+
+export const adr = (r: Row): number | null => (r.rounds ? Math.round((r.damage / r.rounds) * 10) / 10 : null);
+
+/** Players of each team, most kills first. */
+export function board(teams: Team[], rows: Row[]): { team: Team; rows: Row[] }[] {
+  return teams.map((team) => ({ team, rows: rows.filter((r) => team.players.includes(r.steamid)).sort((a, b) => b.kills - a.kills || a.deaths - b.deaths) }));
+}
+
+export const show = (v: number | null | undefined, digits = 0): string => (v === null || v === undefined ? "–" : v.toFixed(digits));
