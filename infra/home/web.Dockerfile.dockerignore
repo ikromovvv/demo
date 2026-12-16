@@ -1,0 +1,11 @@
+**
+!apps/web/
+**/.env*
+**/.next
+**/node_modules
+**/*.tsbuildinfo
+**/certificates
+**/*.pem
+**/*.key
+**/radars/*.png
+!packages/design-system/

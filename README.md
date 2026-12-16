@@ -1,5 +1,7 @@
 # DemoLens
 
+[Windows home PC setup and Super Montage](docs/HOME_PC.md)
+
 Production plan: [TZ audit and release checklist](docs/PRODUCTION_PLAN.md) · [Agent workflow](AGENTS.md)
 
 **Analyze. Relive. Improve.** — CS2 demo analysis, highlights & AI coaching.
