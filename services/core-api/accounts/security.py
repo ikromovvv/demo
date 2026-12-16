@@ -3,8 +3,8 @@
 * Reset: a one-hour signed link emailed to the account's address. The token is tied to the current password hash, so it works once
   and dies as soon as the password changes. The request always answers the same way, so it cannot be used to find out who has an
   account. A reset ends every login session of the account.
-* Two-factor: authenticator-app codes (TOTP) plus 8 single-use recovery codes. Email/password sign-in then needs a code. Steam and
-  FACEIT sign-ins are authenticated by those providers and are not asked for one.
+* Two-factor: authenticator-app codes (TOTP) plus 8 single-use recovery codes. When enabled, password sign-in and
+  exchanges after Steam, FACEIT, Google or Discord sign-in require a second factor before creating a session.
 """
 from __future__ import annotations
 
@@ -155,7 +155,7 @@ def check_second_factor(user, code: str) -> bool:
 
 
 def login_check(user, otp) -> None:
-    """Called after the password is right: raise unless the account has no 2FA or the code is good."""
+    """Check the second factor after password or external identity verification."""
     if not user.totp_enabled:
         return
     if not otp:

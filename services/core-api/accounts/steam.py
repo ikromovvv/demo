@@ -11,7 +11,7 @@ Flow
    endpoint, return_to, claimed_id format and nonce reuse, then either link the SteamID
    to the account in `state` or log in / create the Steam user.
 3. Redirect to FRONTEND_URL/auth/steam?code=…  (one-time, 2-minute code, NOT the token)
-4. POST /auth/steam/exchange {code} -> {token}. Tokens never travel in URLs.
+4. POST /auth/exchange (or /auth/steam/exchange) {code, otp?} -> {token}. Tokens never travel in URLs.
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ import re
 import secrets
 import urllib.parse
 import urllib.request
+from collections.abc import Mapping
 
 from django.conf import settings
 from django.core import signing
@@ -27,11 +28,13 @@ from django.core.cache import cache
 from django.db import transaction
 from django.http import HttpResponseRedirect
 from rest_framework import permissions, status
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
 from .models import User
+from .security import login_check
 from .serializers import MeSerializer
 
 STEAM_OPENID = "https://steamcommunity.com/openid/login"
@@ -155,7 +158,7 @@ def claim_match_stats(user: User) -> int:
 
 
 def issue_login_code(user: User) -> str:
-    """One-time, short-lived code the frontend swaps for a token (shared by Steam and FACEIT)."""
+    """Issue a one-time, short-lived code after a provider callback."""
     code = secrets.token_urlsafe(32)
     cache.set(f"login-code:{code}", user.pk, CODE_TTL)
     return code
@@ -202,17 +205,33 @@ class SteamExchangeView(APIView):
     authentication_classes = []
     throttle_classes = [AnonRateThrottle]
 
+    @transaction.atomic
     def post(self, request):
-        code = str(request.data.get("code", ""))
-        uid = cache.get(f"login-code:{code}") if code else None
+        invalid = ValidationError({"detail": "Invalid or expired sign-in code."})
+        code = request.data.get("code") if isinstance(request.data, Mapping) else None
+        if not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", code):
+            raise invalid
+        key = f"login-code:{code}"
+        uid = cache.get(key)
         if uid is None:
-            return Response({"detail": "Invalid or expired sign-in code."}, status=status.HTTP_400_BAD_REQUEST)
-        cache.delete(f"login-code:{code}")  # one-time
-        user = User.objects.get(pk=uid)
+            raise invalid
+        user = User.objects.select_for_update().filter(pk=uid, is_active=True).first()
+        if user is None:
+            cache.delete(key)
+            raise invalid
+        # A request that waited for this user must recheck before spending a second factor.
+        if cache.get(key) != uid:
+            raise invalid
+        login_check(user, request.data.get("otp"))
+        # Claim only after 2FA succeeds. An expired or already removed code never creates a session.
+        if not cache.delete(key):
+            raise invalid
         from . import sessions
 
         raw = sessions.issue(request, user)
-        return Response({"token": raw, "user": MeSerializer(user).data})
+        response = Response({"token": raw, "user": MeSerializer(user).data})
+        response["Cache-Control"] = "no-store"
+        return response
 
 
 class SteamUnlinkView(APIView):

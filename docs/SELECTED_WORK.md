@@ -8,7 +8,7 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 |---|---|---|
 | 1 | Mobil radar va heatmap | Lokal Expo eksporti o‘tdi. Litsenziyali radar va haqiqiy qurilma kerak. |
 | 2 | Mobil push | Ruxsat, tokenni bog‘lash va chiqishda bekor qilish |
-| 3 | Mobil ijtimoiy kirish | Steam, FACEIT, Google va Discord, bir martalik kod, 2FA |
+| 3 | Mobil ijtimoiy kirish | Web va API orqali bir martalik kod va 2FA tekshiriladi. Mobil brauzer va ilovaga xavfsiz qaytish ochiq. |
 | 4 | Mobil akkaunt | Mobil 2FA, API kalitlari, webhooklar va akkauntni o‘chirish qo‘shildi. Telefonda sinash kerak. |
 | 5 | Mobil integratsiyalar | FACEIT import va Telegram ulanishi implementatsiya qilindi. Jonli xizmat va qurilma tekshiruvi ochiq. |
 | 10 | Taqqoslash | Jamoalar va o‘yinchilar uchun teng davr va o‘lchovlar |
@@ -28,7 +28,7 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | 24 | Team flash | O‘zini ko‘r qilish ajratildi, o‘lchov yo‘q bo‘lsa xulosa berilmaydi. Real etalon kerak. |
 | 29 | OAuth boshqaruvi | Tahrir, sirni yangilash va moderatsiya lokal tekshirildi. Staging ochiq. |
 | 31 | Mobil bog‘liqliklar | Toza npm ci, audit 0, Expo eksportlari o‘tdi. |
-| 32 | Xavfsizlik | OAuth va import xatolarining maxfiyligi tekshirildi. To‘liq audit va reliz sinovi ochiq. |
+| 32 | Xavfsizlik | OAuth, import xatolari, bir martalik kod va 2FA tekshirildi. To‘liq audit va reliz sinovi ochiq. |
 | 33 | Yuklama | Lokal tayyorlik sinovi o‘tdi. Kichik serverda CPU, RAM va latency o‘lchovlari kerak. |
 | 34 | Monitoring va tiklash | Go tekshiruvi va lokal tiklash o‘tdi. Staging, navbatchi va off-site tiklash sinovlari ochiq. |
 
