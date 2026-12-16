@@ -118,10 +118,59 @@ test("Hype defaults to vertical with an optional beat, without changing the pric
   const hype = withTemplate(DEFAULT_OPTIONS, "hype");
   assert.equal(hype.format, "9:16");
   assert.equal(hype.beat, true);
-  const muted = normalizeClipOptions({ ...hype, beat: false, format: "16:9" });
+  assert.equal(normalizeClipOptions({ ...DEFAULT_OPTIONS, format: "4:3" }).format, "4:3");
+  const muted = normalizeClipOptions({ ...hype, beat: false, format: "4:3" });
   assert.equal(muted.format, "9:16");
   assert.equal(muted.beat, false);
   assert.equal(withTemplate(muted, "hype").beat, false);
   assert.equal(withTemplate(hype, "cinema").beat, false);
   assert.equal(clipCost("montage", hype), clipCost("montage", DEFAULT_OPTIONS));
+});
+
+test("cross-match selection preserves group order, deduplicates by match and round, and enforces the combined cap", () => {
+  const { moveMontageSource, sourceRoundCount, toggleSourceRound } = require("../lib/montageSources.ts");
+  const toggle = (sources, id, round) => toggleSourceRound(sources, id, round, 12);
+  let sources = toggle([], 41, 3);
+  sources = toggle(toggle(sources, 12, 3), 41, 1);
+  assert.deepEqual(sources, [{ match_id: 41, rounds: [1, 3] }, { match_id: 12, rounds: [3] }]);
+  assert.deepEqual(moveMontageSource(sources, 0, 1), [sources[1], sources[0]]);
+  assert.equal(moveMontageSource(sources, 0, -1), sources);
+
+  for (let round = 4; round <= 12; round++) sources = toggle(sources, 41, round);
+  assert.equal(sourceRoundCount(sources), 12);
+  assert.equal(toggle(sources, 13, 1), sources);
+  sources = toggle(sources, 12, 3);
+  assert.deepEqual(sources.map((entry) => entry.match_id), [41]);
+  assert.equal(sourceRoundCount(sources), 11);
+});
+
+test("cross-match round picker displays only distinct parsed highlight rounds for the chosen player", () => {
+  const { montageRounds } = require("../lib/montageSources.ts");
+  const rounds = [{ number: 1 }, { number: 3 }, { number: 5 }];
+  const highlights = [
+    { player: "mine", round: 3 }, { player: "mine", round: 3 }, { player: "mine", round: 1 },
+    { player: "other", round: 5 }, { player: "mine", round: 7 },
+  ];
+  assert.deepEqual(montageRounds({ rounds, highlights }, "mine"), [1, 3]);
+});
+
+test("montage quotes and confirmation post the same ordered payload with separate preview and quote fields", async (t) => {
+  const { quoteMontage, requestClip } = require("../lib/api.ts");
+  const { DEFAULT_OPTIONS } = require("../lib/clipOptions.ts");
+  const bodies = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.ok(url.endsWith("/matches/91/clips"));
+    assert.equal(init.method, "POST");
+    const body = JSON.parse(init.body);
+    bodies.push(body);
+    return Response.json(body.preview ? { duration_s: 22.5, credit_cost: 0, quote: "server-quote" } : { id: 81 });
+  });
+  const input = {
+    kind: "montage", steamid: "player", options: { ...DEFAULT_OPTIONS, format: "4:3" },
+    sources: [{ match_id: 91, rounds: [3] }, { match_id: 12, rounds: [3, 7] }],
+  };
+  const quote = await quoteMontage(input);
+  assert.deepEqual(quote, { duration_s: 22.5, credit_cost: 0, quote: "server-quote" });
+  await requestClip(String(input.sources[0].match_id), { ...input, quote: quote.quote });
+  assert.deepEqual(bodies, [{ ...input, preview: true }, { ...input, quote: "server-quote" }]);
 });

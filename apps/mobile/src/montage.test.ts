@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Api, type Clip, type MatchDetail } from "./api.ts";
-import { autoMontageRounds, existingMontage, MAX_MONTAGE_ROUNDS, MONTAGE_CREDITS, montageRequest, montageRounds, toggleMontageRound } from "./match/montageOptions.ts";
+import { autoMontageRounds, crossMatchMontageRequest, existingMontage, MAX_MONTAGE_ROUNDS, MONTAGE_CREDITS, montageRequest, montageRounds, toggleMontageRound } from "./match/montageOptions.ts";
 
 const player = { steamid: "me", kills: 20, deaths: 12, assists: 5, rating: 1.2 };
 const rounds = Array.from({ length: 14 }, (_, index) => ({ number: index + 1 }));
@@ -46,7 +46,13 @@ test("templates and broadcast HUD map to the existing montage API", async (t) =>
     assert.equal(request.options.freeze, false);
   }
 
-  const request = montageRequest("me", eligible, [2], { template: "hype", broadcast: true, shake: true, freeze: true })!;
+  for (const format of ["16:9", "4:3", "9:16"] as const) {
+    const request = montageRequest("me", eligible, [2], { template: "cinema", format })!;
+    assert.equal(request.options.format, format);
+    assert.equal(crossMatchMontageRequest(request, 19, [{ match_id: 20, rounds: [1] }])?.options.format, format);
+  }
+
+  const request = montageRequest("me", eligible, [2], { template: "hype", format: "4:3", broadcast: true, shake: true, freeze: true })!;
   assert.equal(request.options.format, "9:16");
   assert.equal(request.options.hud, false);
   assert.equal(request.options.broadcast_hud, true);
@@ -69,17 +75,60 @@ test("a matching live or ready clip can be reused while failed, all-kills and di
   const request = montageRequest("me", eligible, [2], { template: "classic" })!;
   const existing: Clip = {
     id: 2, kind: "montage", round_number: 0, rounds: [2], steamid: "me", player_name: "Player", status: "ready",
-    error: "", duration_s: 15, url: "/video", options: request.options, all_kills: false,
+    error: "", duration_s: 15, url: "/video", options: request.options, all_kills: false, poster: null, finished_at: null,
   };
   assert.equal(existingMontage([existing], request)?.url, "/video");
+  const fourByThree = montageRequest("me", eligible, [2], { template: "classic", format: "4:3" })!;
+  assert.equal(existingMontage([existing], fourByThree), undefined);
+  assert.equal(existingMontage([existing, { ...existing, id: 8, options: fourByThree.options }], fourByThree)?.id, 8);
   const { shake: _shake, freeze: _freeze, ...legacy } = request.options;
   assert.equal(existingMontage([{ ...existing, options: legacy }], request)?.id, 2);
   assert.equal(existingMontage([{ ...existing, status: "queued" }], request)?.id, 2);
   assert.equal(existingMontage([{ ...existing, status: "failed" }], request), undefined);
   assert.equal(existingMontage([{ ...existing, all_kills: true }], request), undefined);
+  assert.equal(existingMontage([{ ...existing, rounds: [], sources: [{ match_id: 1, rounds: [2] }, { match_id: 2, rounds: [2] }] }], request), undefined);
   assert.equal(existingMontage([existing], montageRequest("me", eligible, [2], { template: "pulse" })), undefined);
   assert.equal(existingMontage([existing], montageRequest("me", eligible, [2], { template: "classic", broadcast: true })), undefined);
   assert.equal(existingMontage([existing], montageRequest("me", eligible, [2], { template: "classic", beat: true })), undefined);
   assert.equal(existingMontage([existing], montageRequest("me", eligible, [2], { template: "classic", shake: true })), undefined);
   assert.equal(existingMontage([existing], montageRequest("me", eligible, [2], { template: "classic", freeze: true })), undefined);
+});
+
+
+test("cross-match montage preserves group order and counts repeated round numbers in different matches", () => {
+  const eligible = rounds.map(({ number }) => ({ round: number, types: ["ace"], score: 1 }));
+  const first = montageRequest("me", eligible, [1, 2], { template: "pulse" })!;
+  const second = { match_id: 30, rounds: [3, 1, 3] };
+  const third = { match_id: 20, rounds: [2] };
+  const cross = crossMatchMontageRequest(first, 10, [second, third])!;
+  assert.deepEqual(cross.sources, [{ match_id: 10, rounds: [1, 2] }, { match_id: 30, rounds: [1, 3] }, third]);
+  assert.equal(cross.steamid, "me");
+  assert.deepEqual(cross.options, first.options);
+  assert.equal("rounds" in cross, false);
+  assert.equal(crossMatchMontageRequest(first, 10, []), null);
+  assert.equal(crossMatchMontageRequest(first, 10, [second, second]), null);
+  assert.equal(crossMatchMontageRequest(first, 10, [{ ...second, rounds: [] }]), null);
+  assert.equal(crossMatchMontageRequest(first, 10, [{ ...second, match_id: 10 }]), null);
+  assert.equal(crossMatchMontageRequest(first, 10, [{ ...second, rounds: rounds.slice(0, 11).map(({ number }) => number) }]), null);
+});
+
+test("cross-match preview and confirmed submission post distinct payloads to the first match", async (t) => {
+  const first = montageRequest("me", [{ round: 1, types: ["ace"], score: 1 }], [1], { template: "classic", format: "4:3" })!;
+  const request = crossMatchMontageRequest(first, 10, [{ match_id: 20, rounds: [1] }])!;
+  const fetchCall = t.mock.method(globalThis, "fetch", async (_url, init) => Response.json(JSON.parse(init.body).preview
+    ? { credit_cost: 8, duration_s: 25, quote: "signed" }
+    : { id: 3, status: "queued", sources: request.sources, rounds: [] }));
+  const api = new Api("https://demo.example", "token");
+  const quote = await api.previewCrossMatchMontage(request);
+  assert.deepEqual(quote, { credit_cost: 8, duration_s: 25, quote: "signed" });
+  const queued = await api.createCrossMatchMontage(request, quote.quote);
+  assert.equal(queued.status, "queued");
+  assert.deepEqual(queued.sources, request.sources);
+  const [[previewUrl, previewInit], [submitUrl, submitInit]] = fetchCall.mock.calls.map((call) => call.arguments);
+  assert.equal(previewUrl, "https://demo.example/api/v1/matches/10/clips");
+  assert.equal(submitUrl, previewUrl);
+  assert.equal(previewInit.method, "POST");
+  assert.equal(submitInit.method, "POST");
+  assert.deepEqual(JSON.parse(previewInit.body), { ...request, preview: true });
+  assert.deepEqual(JSON.parse(submitInit.body), { ...request, quote: "signed" });
 });

@@ -128,11 +128,14 @@ def cs2_running() -> bool:
     return "cs2.exe" in out
 
 
-def ffprobe_duration(path: Path) -> float:
-    probe = find_tool("ffprobe")
-    out = subprocess.run([probe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
-                         capture_output=True, text=True, check=True).stdout.strip()
-    return float(out)
+def ffprobe_duration(path: Path, *, video_only: bool = False) -> float:
+    cmd = [find_tool("ffprobe"), "-v", "error"]
+    cmd += ["-select_streams", "v:0", "-show_entries", "stream=duration"] if video_only else ["-show_entries", "format=duration"]
+    probe = subprocess.run([*cmd, "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+    try:
+        return float(probe.stdout.strip())
+    except ValueError as e:
+        raise RenderError(f"could not read the duration of {path.name}: {probe.stderr.strip()[-400:]}") from e
 
 
 # Web delivery bitrate cap by output height (the shorter side of the 16:9 recording)
@@ -230,6 +233,12 @@ QUALITY = {"720p": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440)}
 SLOW_BEFORE_S, SLOW_AFTER_S = 0.6, 0.9
 
 
+def frame_size(quality: str, format: str) -> tuple[int, int]:
+    """Return the game recording size. Portrait output is cropped from widescreen gameplay."""
+    width, height = QUALITY[quality]
+    return (height * 4 // 3, height) if format == "4:3" else (width, height)
+
+
 def impact_camera(beats: list[float], fps: int, size: tuple[int, int], *, punch: bool, shake: bool) -> str:
     zoom = "1"
     x, y = "iw/2-iw/zoom/2", "ih/2-ih/zoom/2"
@@ -271,6 +280,36 @@ def run_ffmpeg(cmd: list[str], step: str) -> None:
     result = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
     if result.returncode:
         raise RenderError(f"{step} failed: {result.stderr[-600:]}")
+
+
+def join_clips(clips: list[Path], out: Path, *, options: dict | None = None, encoder: str = "h264_nvenc") -> float:
+    """Join already composed matches, rebuilding timestamps and keeping audio aligned to their video."""
+    options = options or {}
+    fps = int(options.get("fps", 60))
+    fmt = options.get("format", "16:9")
+    width, height = frame_size(options.get("quality", "1080p"), fmt)
+    maxrate = MAXRATE_MBIT[height] * (1.5 if fps > 60 else 1)
+    if fmt == "9:16":
+        width, height = height, width
+    cmd = [find_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-filter_complex_threads", "2"]
+    filters, labels = [], []
+    for index, clip in enumerate(clips):
+        frames = round(ffprobe_duration(clip, video_only=True) * fps)
+        if frames <= 0:
+            raise RenderError(f"montage source {index + 1} has no video frames")
+        samples = round(frames * 48000 / fps)
+        cmd += ["-threads", "2", "-i", str(clip)]
+        filters += [f"[{index}:v]setpts=PTS-STARTPTS,fps={fps},scale={width}:{height},setsar=1[v{index}]",
+                    f"[{index}:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,"
+                    f"apad,atrim=end_sample={samples}[a{index}]"]
+        labels.append(f"[v{index}][a{index}]")
+    filters.append(f"{''.join(labels)}concat=n={len(clips)}:v=1:a=1[v][a]")
+    with TemporaryDirectory(prefix="montage-join-", dir=out.parent) as folder:
+        run_ffmpeg([*cmd, *filter_script(Path(folder), ";\n".join(filters)), "-map", "[v]", "-map", "[a]",
+                    *video_encoder(encoder, 22), "-maxrate", f"{int(maxrate)}M", "-bufsize", f"{int(maxrate * 2)}M",
+                    "-c:a", "aac", "-b:a", "160k", "-r", str(fps), "-pix_fmt", "yuv420p",
+                    "-movflags", "+faststart", str(out)], "montage composition")
+    return ffprobe_duration(out)
 
 
 def slow_take(video: Path, wav: Path | None, windows: list[tuple[float, float]], fps: int,
@@ -337,7 +376,8 @@ def compose_takes(takes: list[tuple[Path, Path | None]], out: Path, starts: list
 
 def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *, tickrate: float = TICKRATE,
                 options: dict | None = None, kill_ticks: list[int] | None = None,
-                hud_timeline: list[dict] | None = None, timeout: int | None = None, log=print) -> float:
+                hud_timeline: list[dict] | None = None, timeout: int | None = None, log=print,
+                capture_root: Path = WORK_ROOT) -> float:
     """Record each [start, end] tick span from `player`'s eyes, in one game session, into one MP4.
     Returns seconds of video. The job can include studio template options and HUD snapshots."""
     o = {"quality": "1080p", "fps": 60, "format": "16:9", "hud": True, "xray": False, "slowmo": False,
@@ -345,15 +385,15 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
          **(options or {})}
     if o["template"] not in TEMPLATES:
         raise RenderError("unknown montage template")
-    width, height = QUALITY[o["quality"]]
+    width, height = frame_size(o["quality"], o["format"])
     fps = int(o["fps"])
-    if " " in str(WORK_ROOT):
+    if " " in str(capture_root):
         raise RenderError("RENDER_WORK_DIR must not contain spaces (it goes through the game's command line)")
     if not segments:
         raise RenderError("nothing to record")
     if cs2_running():
         raise RenderError("CS2 is already running; close it so the render can start its own instance")
-    job = WORK_ROOT / time.strftime("job-%Y%m%d-%H%M%S")
+    job = capture_root / time.strftime("job-%Y%m%d-%H%M%S")
     rec_dir = job / "rec"
     rec_dir.mkdir(parents=True)
     if " " in str(demo):  # the path goes through the game's command line unquoted
@@ -454,7 +494,7 @@ def main() -> None:
     ap.add_argument("--post", type=float, default=2.0, help="seconds after end tick")
     ap.add_argument("--fps", type=int, default=60)
     ap.add_argument("--quality", default="1080p", choices=list(QUALITY))
-    ap.add_argument("--format", default="16:9", choices=["16:9", "9:16"])
+    ap.add_argument("--format", default="16:9", choices=["16:9", "4:3", "9:16"])
     ap.add_argument("--no-hud", action="store_true")
     ap.add_argument("--xray", action="store_true")
     ap.add_argument("--slowmo", action="store_true")

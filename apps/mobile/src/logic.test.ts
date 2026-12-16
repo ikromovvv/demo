@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Api, ApiError, type Demo } from "./api.ts";
+import { Api, ApiError, type Clip, type Demo } from "./api.ts";
 import { demoState, waitForDemo } from "./demoStatus.ts";
-import { adr, board, byDay, mapLabel, projector, radar, sampleAt, serverAddress, takeaways, score, show, trend } from "./logic.ts";
+import { adr, board, byDay, CLIP_DEFAULTS, duration, isNewClip, mapLabel, momentCost, primaryMomentClips, projector, radar, sampleAt, serverAddress, takeaways, score, show, trend } from "./logic.ts";
 
 const teams = [{ name: "A", players: ["1", "2"], score: 13 }, { name: "B", players: ["3"], score: 8 }];
 
@@ -102,4 +102,36 @@ test("takeaways, radar and replay maths", () => {
   assert.deepEqual(projector([0, 0, 100, 100], 120, 10)(0, 0), [10, 110]);
   assert.deepEqual(sampleAt([[0, 0, 0, 100], [10, 20, 0, 0]], 16, 32), [5, 10, 0, 0]);
   assert.equal(sampleAt([null, null], 0, 32), null);
+});
+
+test("new video badge and duration", () => {
+  const now = Date.parse("2026-12-16T12:00:00Z");
+  assert.equal(isNewClip(1, "2026-12-16T10:00:00Z", new Set(), now), true);
+  assert.equal(isNewClip(1, "2026-12-16T10:00:00Z", new Set([1]), now), false);
+  assert.equal(isNewClip(2, "2026-12-13T10:00:00Z", new Set(), now), false);
+  assert.equal(isNewClip(3, null, new Set(), now), false);
+  assert.equal(duration(91.2), "1:31");
+  assert.equal(duration(59.9), "1:00");
+  assert.equal(duration(119.9), "2:00");
+  assert.equal(duration(null), "");
+});
+
+test("clip price matches the server table", () => {
+  assert.equal(momentCost(CLIP_DEFAULTS), 3);
+  assert.equal(momentCost({ ...CLIP_DEFAULTS, quality: "1440p", fps: 120, slowmo: true, priority: "fast" }), 13);
+});
+
+
+test("ready moment versions stay available when the latest format is featured", () => {
+  const moment: Clip = {
+    id: 1, kind: "moment", round_number: 2, rounds: [2], steamid: "1", player_name: "Player", status: "ready",
+    error: "", duration_s: 12, url: "/video/1", options: { format: "16:9" }, all_kills: false, poster: null, finished_at: null,
+  };
+  const alternate: Clip = { ...moment, id: 2, url: "/video/2", options: { format: "4:3" } };
+  const queued: Clip = { ...moment, id: 3, status: "queued", url: null };
+  const versions = [queued, moment, alternate];
+  const primary = primaryMomentClips(versions, "1", new Set([2]));
+  assert.equal(primary.get(2), alternate);
+  assert.deepEqual(versions.filter(({ round_number, id }) => primary.get(round_number)?.id !== id), [queued, moment]);
+  assert.equal(primaryMomentClips(versions, "2", new Set([2])).size, 0);
 });

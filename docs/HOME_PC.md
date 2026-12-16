@@ -54,6 +54,14 @@ Docker Desktop profili uchun `API_URL` portini `18080` ga o‘zgartiring va agen
 4. Turnir HUD’i hisobni boshlang‘ich jamoalar bo‘yicha, vaqtni raund boshlanganidan beri va K/D/A’ni joriy voqeagacha ko‘rsatadi. Hype’da original ritmni o‘chirish mumkin. Kamera silkinishi va stop-kadr ixtiyoriy.
 5. Avval qisqa testni eksport qiling. Ovoz, hisob, kadr va ijroni tekshiring. Avvalgi versiyalar eksport tarixida saqlanadi. Buyurtma 24 soat davomida olinmasa, Beat va worker ishlaganda kredit avtomatik qaytariladi.
 
+## Bir nechta matchdan Super montaj
+
+1. Bir akkauntga bog‘langan o‘yinchi qatnashgan kamida ikkita tahlil qilingan demo kerak. Har birida shu o‘yinchi uchun highlight bo‘lsin. Saqlash muddati tugagan asl faylni qayta yuklang.
+2. Web’da **Super montaj → Bir nechta matchdan montaj** tugmasini bosing. Telefonda matchning Video bo‘limidan boshlang. 2–12 ta matchdan jami 12 tagacha raund tanlang. Matchlar tanlangan tartibda, har bir matchning raundlari o‘yin tartibida chiqadi. Mobil ilovada ochilgan match birinchi bo‘ladi.
+3. Klassik, Puls yoki Kino uchun 16:9, 4:3 yoki 9:16 tanlang. Hype doim 9:16. 4:3 formatda 720p uchun 960×720, 1080p uchun 1440×1080, 1440p uchun 1920×1440 kadr kutiladi.
+4. Narxni tekshiring. Vaqt effektlardan oldingi lavhalar uchun hisoblanadi. Tasdiq 15 daqiqa amal qiladi. Tanlov yoki sozlama o‘zgarsa, narxni qayta tekshiring. Bitta montaj tarifi qo‘llanadi. Tayyor yoki navbatdagi aynan bir xil montaj qayta buyurtma qilinsa, kredit yana yechilmaydi.
+5. Yangilangan agent ishlayotganini tekshiring. Video birinchi matchning eksport tarixiga tushadi. Match almashganda ovoz, HUD, o‘yinchi ismi va hisobni tekshiring. Bir raundni turli formatlarda yozib, ikkala nusxani ham ochib ko‘ring.
+
 ## Serverga o‘tishda
 
 API, worker va Beat bir xil sozlamalar bilan ishlashi kerak. Web build faqat shu domendagi `/api/v1` ni qabul qiladi. HTTPS proxy `/api/v1/` va `/media/` so‘rovlarini API’ga yuboradi. Xom fayl papkasini hech qachon ochiq ulashmang.

@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Clapperboard, Gauge, Monitor, Settings2, Smartphone, Sparkles, X, Zap } from "lucide-react";
-import type { ClipOptions } from "@/lib/api";
+import { quoteMontage, type ClipOptions, type MontageQuote, type MontageSource } from "@/lib/api";
 import {
   clipCost, DEFAULT_OPTIONS, FPS_COST, PRIORITY_COST, QUALITY_COST, SLOWMO_COST, type ClipTarget, normalizeClipOptions, withHud, withTemplate,
 } from "@/lib/clipOptions";
-import { useT, type Key } from "@/lib/i18n";
+import { sourceRoundCount } from "@/lib/montageSources";
+import { useI18n, type Key } from "@/lib/i18n";
+import { MontagePicker } from "./MontagePicker";
 
 const Coin = () => <span aria-hidden="true" className="inline-block h-3 w-3 rounded-full bg-warning ring-1 ring-warning/40" />;
 
@@ -81,16 +83,18 @@ export function ClipDialog({ target, credits, onSubmit, onClose, preview = false
   preview?: boolean;
   target: ClipTarget;
   credits: number | null;
-  onSubmit: (options: ClipOptions) => Promise<string | null>;
+  onSubmit: (options: ClipOptions, montage?: { sources: MontageSource[]; quote: string }) => Promise<string | null>;
   onClose: () => void;
 }) {
-  const t = useT();
+  const { t, lang } = useI18n();
   const [o, setO] = useState<ClipOptions>(() => {
     const options = normalizeClipOptions({ ...DEFAULT_OPTIONS, ...target.initialOptions });
     return options.broadcast_hud ? withHud(options, "broadcast") : options;
   });
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
+  const [sources, setSources] = useState<MontageSource[]>([]);
+  const [quoted, setQuoted] = useState<{ options: ClipOptions; sources: MontageSource[]; value: MontageQuote } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const set = <K extends keyof ClipOptions>(k: K, v: ClipOptions[K]) => setO((p) => ({ ...p, [k]: v }));
 
@@ -100,8 +104,10 @@ export function ClipDialog({ target, credits, onSubmit, onClose, preview = false
     return () => node?.close();
   }, []);
 
-  const cost = useMemo(() => clipCost(target.kind, o), [target.kind, o]);
-  const short = credits !== null && cost > credits;
+  const quote = quoted?.options === o && quoted.sources === sources ? quoted.value : null;
+  const estimatedCost = useMemo(() => clipCost(target.kind, o), [target.kind, o]);
+  const cost = target.crossMatch ? quote?.credit_cost : estimatedCost;
+  const short = credits !== null && cost !== undefined && cost > credits;
   const subtitle = target.kind === "montage"
     ? (target.allKills ? t("mont.all") : `${t("mont.title")} · ${target.rounds.map((r) => `R${r}`).join(", ")}`)
     : `${t("clip.round")} ${target.round}`;
@@ -109,8 +115,23 @@ export function ClipDialog({ target, credits, onSubmit, onClose, preview = false
 
   async function start() {
     setBusy(true);
-    setErr(await onSubmit(o));
-    setBusy(false);
+    setErr(null);
+    try {
+      if (target.crossMatch && !quote) {
+        const value = await quoteMontage({ kind: "montage", steamid: target.steamid, options: o, sources });
+        setQuoted({ options: o, sources, value });
+      } else {
+        const error = await onSubmit(o, quote ? { sources, quote: quote.quote } : undefined);
+        setErr(error);
+        if (error) setQuoted(null);
+      }
+    } catch (error) {
+      const failure = error as Error & { code?: string };
+      setErr(failure.code === "demo_expired" ? t("mont.multiExpired") : failure.message);
+      setQuoted(null);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -121,17 +142,21 @@ export function ClipDialog({ target, credits, onSubmit, onClose, preview = false
         <header className="flex items-center gap-3 border-b border-line px-5 py-4">
           <Clapperboard size={22} className="text-primary" aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <h2 id="clip-studio-title" className="text-lg font-bold leading-tight">{t(target.kind === "montage" ? "mont.studio" : "dlg.title")}</h2>
+            <h2 id="clip-studio-title" className="text-lg font-bold leading-tight">{t(target.crossMatch ? "mont.multi" : target.kind === "montage" ? "mont.studio" : "dlg.title")}</h2>
             <p className="text-xs text-muted">{target.kind === "montage" && !target.allKills
-              ? t("studio.roundCount", { n: target.rounds.length }) : subtitle} · {o.quality} · {o.fps} FPS · {o.format}</p>
+              ? t("studio.roundCount", { n: target.crossMatch ? sourceRoundCount(sources) : target.rounds.length }) : subtitle} · {o.quality} · {o.fps} FPS · {o.format}</p>
           </div>
           <button type="button" onClick={onClose} disabled={busy} aria-label={t("clip.close")} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-elevated">
             <X size={18} aria-hidden="true" />
           </button>
         </header>
 
-        <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
-          {target.kind === "montage" && !target.allKills && (
+        <fieldset disabled={busy} className="min-h-0 min-w-0 flex-1 space-y-6 overflow-y-auto px-4 py-4 sm:px-5 sm:py-5">
+          {target.crossMatch && <MontagePicker steamid={target.steamid} sources={sources} onChange={(next) => {
+            setSources(next);
+            setErr(null);
+          }} />}
+          {!target.crossMatch && target.kind === "montage" && !target.allKills && (
             <ul className="flex flex-wrap gap-1.5" aria-label={t("mont.pick")}>
               {target.rounds.map((round) => <li key={round} className="rounded bg-elevated px-2 py-1 font-mono text-xs text-muted">R{round}</li>)}
             </ul>
@@ -216,8 +241,10 @@ export function ClipDialog({ target, credits, onSubmit, onClose, preview = false
 
             <Section icon={Smartphone} title={t("dlg.format")}>
               {o.template === "hype" ? <p className="text-sm text-muted">{t("studio.hypeVertical")}</p> : (
-              <div role="group" aria-label={t("dlg.format")} className="flex gap-2">
-                <Choice selected={!vertical} onClick={() => set("format", "16:9")} title="16:9" sub={t("dlg.h169")}
+              <div role="group" aria-label={t("dlg.format")} className="grid gap-2 sm:grid-cols-3">
+                <Choice selected={o.format === "16:9"} onClick={() => set("format", "16:9")} title="16:9" sub={t("dlg.h169")}
+                  icon={<Monitor size={14} aria-hidden="true" />} />
+                <Choice selected={o.format === "4:3"} onClick={() => set("format", "4:3")} title="4:3" sub={t("dlg.h43")}
                   icon={<Monitor size={14} aria-hidden="true" />} />
                 <Choice selected={vertical} onClick={() => set("format", "9:16")} title="9:16" sub={t("dlg.h916")}
                   icon={<Smartphone size={14} aria-hidden="true" />} />
@@ -241,7 +268,7 @@ export function ClipDialog({ target, credits, onSubmit, onClose, preview = false
               </div>
             </Section>
           </details>
-        </div>
+        </fieldset>
 
         {preview ? (
           <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4">
@@ -253,7 +280,7 @@ export function ClipDialog({ target, credits, onSubmit, onClose, preview = false
             <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-muted"><Zap size={13} aria-hidden="true" /> {t("dlg.speed")}</p>
             <div role="group" aria-label={t("dlg.speed")} className="grid grid-cols-3 gap-1 rounded-xl bg-elevated p-1">
               {([["fast", "dlg.fast", PRIORITY_COST.fast], ["standard", "dlg.std", 0], ["economy", "dlg.eco", 0]] as const).map(([id, label, price]) => (
-                <button key={id} type="button" aria-pressed={o.priority === id} onClick={() => set("priority", id)}
+                <button key={id} type="button" aria-pressed={o.priority === id} disabled={busy} onClick={() => set("priority", id)}
                   className={`flex flex-col items-center rounded-lg py-1.5 text-sm font-semibold transition-colors ${o.priority === id ? "bg-line text-ink" : "text-muted hover:text-ink"}`}>
                   {t(label)}
                   <span className="text-[11px] font-normal">{id === "economy" ? t("dlg.ecoX") : price ? <Price n={price} /> : " "}</span>
@@ -263,19 +290,26 @@ export function ClipDialog({ target, credits, onSubmit, onClose, preview = false
           </div>
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1 text-sm">
-              <p className="flex items-center gap-1.5">
-                <span className="text-muted">{t("dlg.cost")}:</span>
-                <b className="inline-flex items-center gap-1">{cost ? <>{cost} <Coin /></> : t("dlg.free")}</b>
-              </p>
+              <div aria-live="polite">
+                {cost !== undefined && <p className="flex items-center gap-1.5">
+                  <span className="text-muted">{t("dlg.cost")}:</span>
+                  <b className="inline-flex items-center gap-1">{cost ? <>{cost} <Coin /></> : t("dlg.free")}</b>
+                </p>}
+                {quote && <p className="text-xs text-muted">{t("mont.multiDuration", {
+                  s: new Intl.NumberFormat(lang, { maximumFractionDigits: 2 }).format(quote.duration_s),
+                })}</p>}
+              </div>
               {credits !== null && (
                 <p className={`text-xs ${short ? "text-error" : "text-muted"}`}>
                   {short ? t("dlg.noCredits") : t("dlg.balance")}: {credits}
                 </p>
               )}
             </div>
-            <button type="button" onClick={start} disabled={busy || short}
+            <button type="button" onClick={start} disabled={busy || short || (!!target.crossMatch && sources.length < 2)}
               className="rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-primary/30 transition-opacity hover:bg-primary/90 disabled:opacity-50">
-              {t("dlg.start")}
+              {t(busy && target.crossMatch ? "mont.multiWorking" : target.crossMatch
+                ? quote ? "mont.multiConfirm" : "mont.multiQuote"
+                : "dlg.start")}
             </button>
           </div>
           {err && <p role="alert" className="text-sm text-error">{err}</p>}

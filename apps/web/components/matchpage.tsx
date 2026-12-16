@@ -122,7 +122,7 @@ const ACTIONS: { icon: typeof Film; title: Key; text: Key; accent?: boolean }[] 
 
 export function ActionCards({ m, me }: { m: MatchView; me: string }) {
   const t = useT();
-  const { enabled } = useClips();
+  const { enabled, linkedSteamId } = useClips();
   const myMoments = useMemo(() => (me ? bestMoments(m, me, t).filter((x) => x.isMine) : []), [m, me, t]);
   const myRounds = m.rounds.filter((r) => r.t_players.includes(me) || r.ct_players.includes(me)).map((r) => r.number);
   const [round, setRound] = useState<number>(myRounds[0] ?? 1);
@@ -131,6 +131,11 @@ export function ActionCards({ m, me }: { m: MatchView; me: string }) {
     <section aria-label={t("mp.tools")} className={`grid gap-3 ${(enabled || m.isSample) && myMoments.length ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
       {ACTIONS.map(({ icon: Icon, title, text, accent }) => title === "mp.a3t" && (enabled || m.isSample) && myMoments.length > 0 ? (
         <MontageCard key={`${m.id}:${me}`} moments={myMoments} me={me} matchId={m.isSample ? undefined : m.id} />
+      ) : title === "mp.a3t" && enabled && linkedSteamId ? (
+        <article key={title} id="studio" className="flex flex-col items-start gap-3 rounded-2xl border border-cyan/30 bg-surface p-4">
+          <h3 className="font-semibold">{t("mont.studio")}</h3>
+          <CrossMatchButton />
+        </article>
       ) : title === "mp.a2t" && canRecord ? (
         <div key={title} className="flex flex-col gap-3 rounded-2xl border border-primary/50 bg-gradient-to-r from-deep/40 to-surface p-4">
           <div className="flex items-center gap-4">
@@ -166,6 +171,16 @@ export function ActionCards({ m, me }: { m: MatchView; me: string }) {
       ))}
     </section>
   );
+}
+
+function CrossMatchButton() {
+  const t = useT();
+  const { linkedSteamId, openDialog } = useClips();
+  if (!linkedSteamId) return null;
+  return <button type="button" onClick={() => openDialog({ kind: "montage", round: 0, rounds: [], steamid: linkedSteamId, crossMatch: true })}
+    className="inline-flex items-center gap-1.5 rounded-lg bg-elevated px-3 py-2 text-xs font-semibold ring-1 ring-line hover:ring-cyan">
+    <Film size={14} aria-hidden="true" /> {t("mont.multi")}
+  </button>;
 }
 
 /** Pick which of my moments go into one video; the render agent records them back to back. */
@@ -256,6 +271,7 @@ function MontageCard({ moments, me, matchId }: { moments: Moment[]; me: string; 
             <Zap size={14} aria-hidden="true" /> {t("studio.shortForm")}
           </button>
           <MontageButton rounds={rounds} steamid={me} makeLabel="mont.review" />
+          {matchId && <CrossMatchButton />}
         </div>
       </div>
     </article>

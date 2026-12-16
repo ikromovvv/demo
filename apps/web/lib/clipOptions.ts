@@ -32,6 +32,7 @@ export interface ClipTarget {
   rounds: number[]; // montage
   steamid: string;
   initialOptions?: Partial<ClipOptions>;
+  crossMatch?: boolean;
   allKills?: boolean; // montage of every kill, not only the detected highlights
 }
 

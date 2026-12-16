@@ -174,7 +174,7 @@ export interface MyStats {
 }
 export const getMyStats = () => call<MyStats>("/me/stats");
 
-export const listMatches = () => call<{ results: MatchListDto[] }>("/matches");
+export const listMatches = (page = 1) => call<{ results: MatchListDto[]; next: string | null }>(page === 1 ? "/matches" : `/matches?page=${page}`);
 
 export async function getMatch(id: string): Promise<MatchView> {
   const m = await call<MatchDto>(`/matches/${id}`);
@@ -201,7 +201,7 @@ export async function getMatch(id: string): Promise<MatchView> {
 export interface ClipOptions {
   quality: "720p" | "1080p" | "1440p";
   fps: 60 | 120;
-  format: "16:9" | "9:16";
+  format: "16:9" | "4:3" | "9:16";
   hud: boolean;
   broadcast_hud: boolean;
   template: "classic" | "pulse" | "cinema" | "hype";
@@ -213,12 +213,24 @@ export interface ClipOptions {
   priority: "fast" | "standard" | "economy";
 }
 
+export interface MontageSource {
+  match_id: number;
+  rounds: number[];
+}
+
+export interface MontageQuote {
+  duration_s: number;
+  credit_cost: number;
+  quote: string;
+}
+
 export interface Clip {
   id: number;
   kind: "moment" | "round" | "montage";
   round_number: number; // 0 for montages
   rounds: number[];
   all_kills?: boolean;
+  sources: MontageSource[];
   steamid: string;
   player_name: string;
   status: "queued" | "rendering" | "ready" | "failed";
@@ -234,15 +246,19 @@ export interface Clip {
 
 export const listClips = (matchId: string) => call<Clip[]>(`/matches/${matchId}/clips`, { cache: "no-store" });
 
-export const requestClip = (
-  matchId: string,
-  body: { kind: Clip["kind"]; steamid: string; round_number?: number; rounds?: number[]; all_kills?: boolean; options?: ClipOptions },
-) =>
-  call<Clip>(`/matches/${matchId}/clips`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+type ClipRequest = { kind: Clip["kind"]; steamid: string; round_number?: number; rounds?: number[]; all_kills?: boolean; options?: ClipOptions };
+type CrossMatchRequest = {
+  kind: "montage";
+  steamid: string;
+  options: ClipOptions;
+  sources: MontageSource[];
+};
+
+export const requestClip = (matchId: string, body: ClipRequest | (CrossMatchRequest & { quote: string })) =>
+  jpost<Clip>(`/matches/${matchId}/clips`, body);
+
+export const quoteMontage = (body: CrossMatchRequest) =>
+  jpost<MontageQuote>(`/matches/${body.sources[0].match_id}/clips`, { ...body, preview: true });
 
 /* ---------- notifications (spec §5.10) ---------- */
 export type NotifKind = "analysis_done" | "highlight" | "video_ready" | "video_failed" | "team_invite" | "friend_request" | "demo_expiring" | "tournament_start" | "tournament_end" | "appeal_accepted" | "appeal_rejected" | "pro_ended" | "ticket_reply" | "new_login";

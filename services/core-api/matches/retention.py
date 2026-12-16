@@ -62,16 +62,27 @@ def run(*, apply: bool = False, now=None) -> dict:
         Demo.objects.filter(pk__in=[d.pk for d in soon]).update(retention_warned_at=now)
 
     due = stored.filter(raw_retention_until__lte=now, retention_warned_at__lte=now - timedelta(days=WARN_DAYS))
-    busy = set(Clip.objects.filter(status__in=[Clip.Status.QUEUED, Clip.Status.RENDERING]).values_list("match__demo_id", flat=True))
+    active = Clip.objects.filter(status__in=[Clip.Status.QUEUED, Clip.Status.RENDERING])
+    busy = set(active.values_list("match__demo_id", flat=True))
+    multi = active.exclude(sources=[]).values_list("sources", flat=True)
+    secondary = {part["match_id"] for parts in multi for part in parts[1:]}
+    busy.update(Demo.objects.filter(match__id__in=secondary).values_list("id", flat=True))
     for d in due:
         if d.pk in busy:
             continue
-        out["expired"] += 1
-        out["bytes"] += d.size_bytes
         if apply:
             with transaction.atomic():
-                if due.filter(pk=d.pk, file=d.file.name).update(file=None):
-                    enqueue_deletions([d.file.name])
+                # A montage may have been booked while this sweep was in progress.
+                current = due.select_for_update().filter(pk=d.pk, file=d.file.name).first()
+                if not current or active.filter(match__demo_id=d.pk).exists():
+                    continue
+                match = getattr(current, "match", None)
+                if match and any(s["match_id"] == match.pk for parts in multi.iterator() for s in parts):
+                    continue
+                Demo.objects.filter(pk=d.pk).update(file=None)
+                enqueue_deletions([d.file.name])
+        out["expired"] += 1
+        out["bytes"] += d.size_bytes
     if apply:
         log.info("retention applied", extra={"event": "retention", **out})
     return out

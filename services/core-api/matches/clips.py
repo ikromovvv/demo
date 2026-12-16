@@ -21,7 +21,8 @@ from rest_framework.views import APIView
 
 from accounts.models import Device, User
 
-from . import broadcast, pricing
+from . import broadcast, montage, pricing
+from .posters import make_poster, poster_url
 from .models import Clip, Match, PlayerMatchStat
 
 PAD_BEFORE_S, PAD_AFTER_S = 3, 2
@@ -31,7 +32,7 @@ CLAIM_TIMEOUT = timedelta(minutes=15)  # a claimed job with no result and no sig
 # silent for this long, it was restarted or crashed, and the job can go back at once.
 RESTART_GRACE = timedelta(minutes=3)
 MAX_ATTEMPTS = 3
-MAX_MONTAGE_ROUNDS = 12
+MAX_MONTAGE_ROUNDS = montage.MAX_ROUNDS
 KILLS_SUFFIX = ":kills"  # options_key marker of a montage that holds every kill of the player, not just highlights
 
 
@@ -71,14 +72,22 @@ def _notify_clip(clip: Clip, kind: str) -> None:
 class ClipSerializer(serializers.ModelSerializer):
     url = serializers.SerializerMethodField()
     all_kills = serializers.SerializerMethodField()
+    poster = serializers.SerializerMethodField()
+    sources = serializers.SerializerMethodField()
+
+    def get_sources(self, c):
+        return [{"match_id": s["match_id"], "rounds": s["rounds"]} for s in c.sources]
+
+    def get_poster(self, c):
+        return poster_url(c)
 
     def get_all_kills(self, c):
         return c.options_key.endswith(KILLS_SUFFIX)
 
     class Meta:
         model = Clip
-        fields = ["id", "kind", "round_number", "rounds", "steamid", "player_name", "status", "error",
-                  "options", "all_kills", "credit_cost", "duration_s", "size_bytes", "url", "created_at", "finished_at"]
+        fields = ["id", "kind", "round_number", "rounds", "sources", "steamid", "player_name", "status", "error",
+                  "options", "all_kills", "credit_cost", "duration_s", "size_bytes", "url", "poster", "created_at", "finished_at"]
 
     def get_url(self, c):
         return clip_url(c)
@@ -123,7 +132,7 @@ class MatchClipsView(APIView):
     @transaction.atomic
     def post(self, request, match_id):
         # Serialize the duplicate check, queue limit and credit debit for this owner.
-        User.objects.select_for_update().only("pk").get(pk=request.user.pk)
+        owner = User.objects.select_for_update().only("pk", "steam_id").get(pk=request.user.pk)
         match = _visible_match(request, match_id)
         kind = request.data.get("kind")
         if kind not in Clip.Kind.values:
@@ -139,7 +148,26 @@ class MatchClipsView(APIView):
         okey = pricing.key(options)
         all_kills = kind == Clip.Kind.MONTAGE and request.data.get("all_kills") is True
         kill_segments = None
-        if all_kills:
+        sources = []
+        price = pricing.cost(kind, options)
+        if "preview" in request.data and type(request.data["preview"]) is not bool:
+            raise ValidationError({"preview": "Must be a boolean."})
+        if "sources" in request.data:
+            if kind != Clip.Kind.MONTAGE or all_kills or "rounds" in request.data or "round_number" in request.data:
+                raise ValidationError({"sources": "Use only sources for a multi-match montage."})
+            sources = montage.plan(owner, match.pk, steamid, request.data["sources"], _ticks, _merge)
+            rounds, round_number = [], 0
+            kill_segments = sources[0]["segments"]
+            existing = Clip.objects.filter(requested_by=owner, match=match, kind=kind, steamid=steamid,
+                                           options_key=okey, sources=sources).order_by("-created_at").first()
+            duplicate = existing and existing.status != Clip.Status.FAILED
+            if request.data.get("preview") or not duplicate:
+                estimate = montage.quote(request.data, owner.pk, sources, options, 0 if duplicate else price)
+                if estimate:
+                    return Response(estimate)
+        elif "preview" in request.data or "quote" in request.data:
+            raise ValidationError({"sources": "Select multiple matches first."})
+        elif all_kills:
             rounds, kill_segments = _kill_segments(match, steamid)
             if not rounds:
                 raise ValidationError({"rounds": "This player has no kills in the match."})
@@ -174,12 +202,11 @@ class MatchClipsView(APIView):
         span_kind = Clip.Kind.MOMENT if kind == Clip.Kind.MONTAGE else kind
         segments = kill_segments or _merge([_ticks(match, span_kind, r, steamid) for r in rounds])
         start, end = segments[0][0], segments[-1][1]
-        price = pricing.cost(kind, options)
         with transaction.atomic():
             # Charge first, atomically: the UPDATE only matches while the balance covers the price.
             if price and not User.objects.filter(pk=request.user.pk, credits__gte=price).update(credits=F("credits") - price):
                 raise ValidationError({"detail": f"Not enough credits: this clip costs {price}.", "code": "insufficient_credits"})
-            fields = dict(segments=segments, start_tick=start, end_tick=end, options=options, options_key=okey,
+            fields = dict(sources=sources, segments=segments, start_tick=start, end_tick=end, options=options, options_key=okey,
                           priority=pricing.rank(options), credit_cost=price, refunded=False, requested_by=request.user)
             if existing:  # failed before: try again from scratch
                 for k, v in {**fields, "status": Clip.Status.QUEUED, "error": "", "attempts": 0, "finished_at": None, "created_at": timezone.now(), "claimed_at": None}.items():
@@ -243,6 +270,10 @@ class ClaimView(AgentView):
                                 **({"requested_by": device.user} if device else {})).update(status=Clip.Status.QUEUED)
             # Legacy agents would silently export the wrong style and charge the user.
             compatible = Clip.objects.all()
+            if request.data.get("multi_match_v1") is not True:
+                compatible = compatible.filter(sources=[])
+            if request.data.get("format_4_3") is not True:
+                compatible = compatible.filter(Q(options__format__isnull=True) | ~Q(options__format="4:3"))
             if request.data.get("studio_v1") is not True:
                 compatible = compatible.filter(
                     Q(options__template__isnull=True) | Q(options__template="classic"),
@@ -260,23 +291,44 @@ class ClaimView(AgentView):
             clip.status, clip.agent, clip.claimed_at = Clip.Status.RENDERING, agent, timezone.now()
             clip.attempts += 1
             clip.save(update_fields=["status", "agent", "claimed_at", "attempts"])
-        demo = clip.match.demo
-        segments = clip.segments or [[clip.start_tick, clip.end_tick]]
-        kill_ticks = sorted(k["tick"] for k in clip.match.kills
-                            if k.get("attacker") == clip.steamid and k.get("attacker_team") != k.get("victim_team")
-                            and any(s <= k["tick"] <= e for s, e in segments))
-        return Response({"job": {
-            "id": clip.id, "demo_sha256": demo.sha256, "demo_size": demo.size_bytes,
-            "player_name": clip.player_name, "steamid": clip.steamid,
-            "start_tick": clip.start_tick, "end_tick": clip.end_tick, "tickrate": clip.match.tickrate or 64,
-            "hud_timeline": broadcast.timeline(clip.match, clip.steamid) if clip.options.get("broadcast_hud") else [],
-            "segments": segments, "options": {**pricing.DEFAULTS, **clip.options}, "kill_ticks": kill_ticks,
-        }})
+            if clip.sources:
+                try:
+                    matches = montage.authorized_matches(clip)
+                except NotFound:
+                    _fail(clip, "Source no longer available.", terminal=True)
+                    return Response({"job": None})
+                parts = [_capture(clip, matches[s["match_id"]], s["segments"], s["player_name"], s["tickrate"])
+                         for s in clip.sources]
+                job = {"sources": parts}
+            else:
+                job = _capture(clip, clip.match, clip.segments or [[clip.start_tick, clip.end_tick]],
+                               clip.player_name, clip.match.tickrate or 64)
+        return Response({"job": {**job, "id": clip.id, "options": {**pricing.DEFAULTS, **clip.options}}})
+
+
+def _capture(clip, match, segments, name, rate):
+    kills = sorted(k["tick"] for k in match.kills if k.get("attacker") == clip.steamid
+                   and k.get("attacker_team") != k.get("victim_team")
+                   and any(s <= k["tick"] <= e for s, e in segments))
+    return {"demo_sha256": match.demo.sha256, "demo_size": match.demo.size_bytes,
+            "player_name": name, "steamid": clip.steamid, "start_tick": segments[0][0],
+            "end_tick": segments[-1][1], "tickrate": rate, "segments": segments, "kill_ticks": kills,
+            "hud_timeline": broadcast.timeline(match, clip.steamid) if clip.options.get("broadcast_hud") else []}
 
 
 class JobDemoView(AgentView):
     def get(self, request, job_id):
-        demo = self.job(job_id).match.demo
+        clip = self.job(job_id)
+        index = request.query_params.get("source")
+        if clip.sources:
+            if index not in {str(i) for i in range(len(clip.sources))}:
+                raise NotFound("Unknown source.")
+            matches = montage.authorized_matches(clip)
+            demo = matches[clip.sources[int(index)]["match_id"]].demo
+        elif index is not None:
+            raise NotFound("Unknown source.")
+        else:
+            demo = clip.match.demo
         if not demo.file:
             return Response({"detail": "The raw demo was removed after its retention period."}, status=410)
         return FileResponse(demo.file.open("rb"), as_attachment=True, filename=f"{demo.sha256}.dem")
@@ -288,6 +340,12 @@ class JobCompleteView(AgentView):
     @transaction.atomic
     def post(self, request, job_id):
         clip = self.job(job_id, request.data.get("agent"), lock=True)
+        if clip.sources:
+            try:
+                montage.authorized_matches(clip)
+            except NotFound:
+                _fail(clip, "Source no longer available.", terminal=True)
+                return Response({"detail": clip.error}, status=410)
         f = request.FILES.get("file")
         if not f:
             raise ValidationError({"file": "Upload the MP4 as 'file'."})
@@ -301,24 +359,29 @@ class JobCompleteView(AgentView):
             clip.duration_s = None
         clip.status, clip.error, clip.finished_at = Clip.Status.READY, "", timezone.now()
         clip.save()
+        transaction.on_commit(lambda: make_poster(clip), robust=True)
         _notify_clip(clip, "video_ready")
         return Response(ClipSerializer(clip).data)
+
+
+def _fail(clip, reason, *, terminal=False):
+    """Caller holds the clip row lock. Definitive failures refund exactly once."""
+    clip.error = reason[:2000]
+    clip.status = Clip.Status.FAILED if terminal or clip.attempts >= MAX_ATTEMPTS else Clip.Status.QUEUED
+    clip.finished_at = timezone.now() if clip.status == Clip.Status.FAILED else None
+    if clip.status == Clip.Status.FAILED and clip.credit_cost and not clip.refunded and clip.requested_by_id:
+        User.objects.filter(pk=clip.requested_by_id).update(credits=F("credits") + clip.credit_cost)
+        clip.refunded = True
+    clip.save()
+    if clip.status == Clip.Status.FAILED:
+        _notify_clip(clip, "video_failed")
 
 
 class JobFailView(AgentView):
     @transaction.atomic
     def post(self, request, job_id):
         clip = self.job(job_id, request.data.get("agent"), lock=True)
-        clip.error = str(request.data.get("error") or "unknown error")[:2000]
-        clip.status = Clip.Status.QUEUED if clip.attempts < MAX_ATTEMPTS else Clip.Status.FAILED
-        clip.finished_at = timezone.now() if clip.status == Clip.Status.FAILED else None
-        with transaction.atomic():
-            if clip.status == Clip.Status.FAILED and clip.credit_cost and not clip.refunded and clip.requested_by_id:
-                User.objects.filter(pk=clip.requested_by_id).update(credits=F("credits") + clip.credit_cost)
-                clip.refunded = True
-            clip.save()
-        if clip.status == Clip.Status.FAILED:
-            _notify_clip(clip, "video_failed")
+        _fail(clip, str(request.data.get("error") or "unknown error"))
         return Response({"status": clip.status})
 
 

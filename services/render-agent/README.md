@@ -81,3 +81,9 @@ The package is **not code-signed**: Windows SmartScreen will warn. Publish the `
 ## Stopping in the middle of a job
 
 Ctrl+C (outside `--worker` mode) closes the game this agent started and returns the job to the queue; the try is not counted. While a job runs the agent pings the server every minute. If it is killed without a chance to say anything (window closed, power cut), the server takes the job back when the same agent asks for work again and the job has been silent for 3 minutes, or after 15 silent minutes for any agent.
+
+## Multi-match exports
+
+The updated worker advertises `multi_match_v1` and `format_4_3` at claim time, plus `studio_v1` when Pillow is available. A single-match job retains its previous shape. A multi-match job contains ordered `sources` and shared `id` and `options`. For each source the worker uses `GET /api/v1/render/jobs/{id}/demo?source={zero-based index}`, checks size and SHA-256, and captures that source with its own player name, tickrate, kill ticks and HUD timeline. FFmpeg joins the composed takes into one H.264/AAC MP4. Effects and beat start anew for each match. Temporary takes are discarded after success or failure. The usual demo cache policy applies.
+
+Update all API instances and agents before exposing the new client controls. An older API may interpret a multi-match request incorrectly and older workers do not understand multi-source jobs. Drain or refund pending jobs before rolling back. The default API upload limit remains 300 MiB. Budget disk space for the source demos, intermediate recordings and the final encode.

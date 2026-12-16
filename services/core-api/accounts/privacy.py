@@ -87,6 +87,7 @@ def blockers(user) -> list[str]:
 def delete_account(user) -> dict:
     """Delete `user` and what only they own. Returns counts for the response/log. Raises ValidationError on blockers."""
     from matches.models import Clip, Demo
+    from matches.posters import poster_name
 
     problems = blockers(user)
     if problems:
@@ -100,8 +101,12 @@ def delete_account(user) -> dict:
             if d.file:
                 files.append(d.file.name)
         orphan_ids = [d.pk for d in orphans]
-        clips = Clip.objects.filter(Q(match__demo_id__in=orphan_ids) | Q(requested_by=user)).exclude(file="").exclude(file__isnull=True)
-        files += list(clips.values_list("file", flat=True))
+        # Wait for any concurrent completion before collecting MP4s and thumbnails.
+        clips = Clip.objects.select_for_update(of=("self",)).filter(
+            Q(match__demo_id__in=orphan_ids) | Q(requested_by=user)).order_by("pk")
+        for clip in clips.only("id", "file"):
+            if clip.file:
+                files.extend([clip.file.name, poster_name(clip.file.name)])
         Clip.objects.filter(requested_by=user).delete()  # clips I asked for in other people's matches are mine to remove
         Team.objects.filter(created_by=user).delete()  # solo teams only: blockers() refused the rest
         Demo.objects.filter(pk__in=orphan_ids).delete()  # cascades match, rounds, stats, highlights, positions, remaining clips

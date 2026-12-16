@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 
 from accounts.models import User
 
+from .posters import poster_url
 from . import integrity
 from .models import PlayerMatchStat
 
@@ -121,6 +122,18 @@ class LeaderboardView(APIView):
         return Response({"min_matches": MIN_LEADERBOARD_MATCHES, "results": board, "me": mine})
 
 
+def _score(teams, steamid) -> list[int] | None:
+    """[my team's rounds, the other team's]."""
+    if len(teams or []) < 2:
+        return None
+    a, b = teams[0], teams[1]
+    if steamid in b.get("players", []):
+        a, b = b, a
+    if steamid not in a.get("players", []) or not all(type(team.get("score")) is int for team in (a, b)):
+        return None
+    return [a["score"], b["score"]]
+
+
 class HighlightLibraryView(APIView):
     """GET → my highlights across all matches, newest first, with the ready clip (if any) and the evidence kills.
     ?type=ace,3k narrows by type. Capped at 300 rows."""
@@ -146,7 +159,9 @@ class HighlightLibraryView(APIView):
             out.append({"id": h.id, "type": h.type, "label": h.label, "round": h.round_number, "kills": len(h.evidence_ticks),
                         "match_id": h.match_id, "map": h.match.map_name, "at": h.match.played_at or h.match.created_at,
                         "feedback": h.feedback, "clip_url": clip_url(c) if c else None,
-                        "clip_seconds": c.duration_s if c else None})
+                        "clip_seconds": c.duration_s if c else None, "clip_id": c.id if c else None,
+                        "clip_ready_at": c.finished_at if c else None, "poster_url": poster_url(c) if c else None,
+                        "score": _score(h.match.teams, u.steam_id)})
         counts: dict[str, int] = {}
         for h in rows:
             counts[h.type] = counts.get(h.type, 0) + 1

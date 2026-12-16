@@ -61,7 +61,8 @@ class StudioTests(unittest.TestCase):
         for pillow in (None, object()):
             with patch("agent.find_spec", return_value=pillow):
                 self.assertIsNone(Api.claim(api))
-            api.post_json.assert_called_with("/render/claim", {"agent": "local", "studio_v1": pillow is not None})
+            api.post_json.assert_called_with("/render/claim", {"agent": "local", "studio_v1": pillow is not None,
+                                                              "multi_match_v1": True, "format_4_3": True})
 
     def test_long_montage_passes_a_filter_script_in_a_windows_sized_command(self):
         with tempfile.TemporaryDirectory() as temp:

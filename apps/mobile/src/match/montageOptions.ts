@@ -1,4 +1,4 @@
-import type { Clip, MatchDetail, MontageOptions, MontageRequest, MontageTemplate } from "../api.ts";
+import type { Clip, CrossMatchMontageRequest, MatchDetail, MontageOptions, MontageRequest, MontageSource, MontageTemplate } from "../api.ts";
 
 export const MAX_MONTAGE_ROUNDS = 12;
 const AUTO_MONTAGE_ROUNDS = 6;
@@ -43,14 +43,25 @@ export function toggleMontageRound(selected: number[], round: number): number[] 
 }
 
 export function montageRequest(steamId: string | undefined, candidates: MontageRound[], selected: number[],
-  choices: { template: MontageTemplate; broadcast?: boolean; beat?: boolean; shake?: boolean; freeze?: boolean }): MontageRequest | null {
+  choices: { template: MontageTemplate; format?: MontageOptions["format"]; broadcast?: boolean; beat?: boolean; shake?: boolean; freeze?: boolean }): MontageRequest | null {
   const valid = new Set(candidates.map(({ round }) => round));
   const rounds = [...new Set(selected)].sort((a, b) => a - b);
   if (!steamId || !rounds.length || rounds.length > MAX_MONTAGE_ROUNDS || rounds.some((round) => !valid.has(round))) return null;
-  const { template, broadcast = false, beat = template === "hype", shake = false, freeze = false } = choices;
-  const options: MontageOptions = { quality: "1080p", fps: 60, format: template === "hype" ? "9:16" : "16:9", priority: "standard",
+  const { template, format = "16:9", broadcast = false, beat = template === "hype", shake = false, freeze = false } = choices;
+  const options: MontageOptions = { quality: "1080p", fps: 60, format: template === "hype" ? "9:16" : format, priority: "standard",
     xray: false, slowmo: false, template, beat, shake, freeze, broadcast_hud: broadcast, hud: !broadcast };
   return { kind: "montage", steamid: steamId, rounds, options };
+}
+
+export function crossMatchMontageRequest(first: MontageRequest | null, matchId: number, additional: MontageSource[]): CrossMatchMontageRequest | null {
+  if (!first || !additional.length || additional.length >= MAX_MONTAGE_ROUNDS) return null;
+  const sources = [{ match_id: matchId, rounds: first.rounds }, ...additional.map(({ match_id, rounds }) => ({
+    match_id, rounds: [...new Set(rounds)].sort((a, b) => a - b),
+  }))];
+  if (new Set(sources.map(({ match_id }) => match_id)).size !== sources.length
+    || sources.some(({ rounds }) => !rounds.length)
+    || sources.reduce((total, { rounds }) => total + rounds.length, 0) > MAX_MONTAGE_ROUNDS) return null;
+  return { kind: first.kind, steamid: first.steamid, options: first.options, sources };
 }
 
 export function existingMontage(clips: Clip[], request: MontageRequest | null): Clip | undefined {
@@ -58,7 +69,7 @@ export function existingMontage(clips: Clip[], request: MontageRequest | null): 
   const { options, rounds, steamid } = request;
   const keys = Object.keys(options) as (keyof MontageOptions)[];
   return clips.find((clip) => {
-    if (clip.kind !== "montage" || clip.status === "failed" || clip.all_kills || clip.steamid !== steamid) return false;
+    if (clip.kind !== "montage" || clip.status === "failed" || clip.all_kills || clip.sources?.length || clip.steamid !== steamid) return false;
     if (clip.rounds.length !== rounds.length || !clip.rounds.every((round, index) => round === rounds[index])) return false;
     const stored = { template: "classic", broadcast_hud: false, beat: clip.options?.template === "hype", shake: false, freeze: false, ...clip.options };
     return keys.every((key) => stored[key] === options[key]);

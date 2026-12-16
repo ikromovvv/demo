@@ -64,14 +64,17 @@ def clip_url(clip):
         return None
     if settings.S3_BUCKET:
         return clip.file.url
-    name = clip.file.name
+    return signed_media_url(clip.file.name)
+
+
+def signed_media_url(name):
     token = signing.TimestampSigner(salt=SIGNER_SALT).sign(name)
     return f"/media/{name}?" + urlencode({"ticket": token})
 
 
 @require_safe
 def playback(request, path):
-    if settings.S3_BUCKET or not path.startswith("clips/") or not path.endswith(".mp4"):
+    if settings.S3_BUCKET or not path.startswith("clips/") or not path.endswith((".mp4", ".jpg")):
         raise Http404
     try:
         name = signing.TimestampSigner(salt=SIGNER_SALT).unsign(

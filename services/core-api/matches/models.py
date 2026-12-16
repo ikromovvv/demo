@@ -204,6 +204,7 @@ class Clip(models.Model):
     requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="clips")
     kind = models.CharField(max_length=10, choices=Kind.choices)
     round_number = models.PositiveSmallIntegerField()  # 0 for montages
+    sources = models.JSONField(default=list, blank=True)  # ordered multi-match capture plans; empty for single demos
     rounds = models.JSONField(default=list)  # montage: the rounds it covers, ascending
     segments = models.JSONField(default=list)  # [[start_tick, end_tick], ...] the agent records in order
     steamid = models.CharField(max_length=20)

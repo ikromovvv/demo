@@ -1,11 +1,14 @@
 /* The match page's other tabs: coach, economy, utility, videos. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { orEmpty, type BuyType, type Clip, type Economy, type MatchCoach, type MatchDetail, type Utility } from "../api";
 import { Findings } from "../screens/Coach";
 import { Link, useAction } from "../kit";
 import { Button, c, F, Page, s, Tag, useApp } from "../ui";
-import { Watch } from "../video";
+import { day, isNewClip, mapLabel, primaryMomentClips, score } from "../logic";
+import { RecordDialog } from "../recordDialog";
+import { useSeen } from "../seen";
+import { ClipCard } from "../video";
 import { Montage } from "./Montage";
 
 export function CoachTab({ id }: { id: number }) {
@@ -93,8 +96,9 @@ export function VideoTab({ m, openMontage }: { m: MatchDetail; openMontage: bool
 
 function MatchVideos({ m, loaded, openMontage }: { m: MatchDetail; loaded: Clip[]; openMontage: boolean }) {
   const { api, t } = useApp();
-  const act = useAction();
+  const seen = useSeen();
   const me = m.mine?.steamid;
+  const [asking, setAsking] = useState<number | null>(null);
   const [clips, setClips] = useState(loaded);
   const revision = useRef(0);
   const tracking = clips.some((clip) => clip.status === "queued" || clip.status === "rendering");
@@ -123,46 +127,83 @@ function MatchVideos({ m, loaded, openMontage }: { m: MatchDetail; loaded: Clip[
   };
   const rounds = new Map<number, string[]>();
   for (const h of m.highlights) if (h.steamid === me) rounds.set(h.round_number, [...(rounds.get(h.round_number) ?? []), h.label]);
-  const moment = (round: number) => clips.filter((x) => x.kind === "moment" && x.steamid === me && x.round_number === round)
-    .sort((a, b) => Number(b.status === "ready") - Number(a.status === "ready") || b.id - a.id)[0];
+  const primary = primaryMomentClips(clips, me, new Set(rounds.keys()));
+  const primaryIds = new Set([...primary.values()].map(({ id }) => id));
   const montages = clips.filter((clip) => clip.kind === "montage");
-  const others = clips.filter((x) => x.kind !== "montage" && !(x.kind === "moment" && x.steamid === me && rounds.has(x.round_number)));
-  const list = [...rounds].sort((a, b) => Number(!!moment(b[0])?.url) - Number(!!moment(a[0])?.url) || a[0] - b[0]);
+  const others = clips.filter((clip) => clip.kind !== "montage" && !primaryIds.has(clip.id));
+  const fresh = (clip: Clip | undefined) => !!clip?.url && isNewClip(clip.id, clip.finished_at, seen, Date.now());
+  const list = [...rounds].sort(([a], [b]) => {
+    const left = primary.get(a);
+    const right = primary.get(b);
+    return Number(fresh(right)) - Number(fresh(left)) || Number(!!right?.url) - Number(!!left?.url)
+      || (right?.finished_at ?? "").localeCompare(left?.finished_at ?? "") || a - b;
+  });
 
   return (
     <>
       <Montage match={m} clips={clips} onQueued={acceptClip} initiallyOpen={openMontage} />
       {montages.length > 0 && <Text accessibilityRole="header" style={s.h2}>{t("m.videos")}</Text>}
-      {montages.map((clip) => <VideoCard key={clip.id} matchId={m.id} clip={clip} />)}
+      {montages.map((clip) => <VideoCard key={clip.id} match={m} clip={clip} />)}
       {list.length > 0 && <Text style={s.h2}>{t("moments")}</Text>}
       {list.map(([round, labels]) => {
-        const clip = moment(round);
+        const clip = primary.get(round);
+        const waiting = clips.find((x) => x.kind === "moment" && x.steamid === me && x.round_number === round
+          && (x.status === "queued" || x.status === "rendering"));
+        if (clip?.status === "ready" && clip.url) {
+          return (
+            <VideoCard key={round} match={m} clip={clip} tag={labels.join(", ")}>
+              {waiting
+                ? <View style={{ flexDirection: "row" }}><Tag label={`${t(`cl.${waiting.status}`)} · ${waiting.options?.format ?? ""}`} color={c.cyan} /></View>
+                : <Link title={t("again")} onPress={() => setAsking(round)} />}
+            </VideoCard>
+          );
+        }
         return (
           <View key={round} style={s.card}>
             <View style={s.row}>
               <Text style={[s.bold, { flex: 1 }]}>{t("round", { n: round })} · {labels.join(", ")}</Text>
               {clip && clip.status !== "ready" && <Tag label={t(`cl.${clip.status}`)} color={clip.status === "failed" ? c.error : c.cyan} />}
             </View>
-            {clip?.status === "ready" && clip.url ? <Watch url={clip.url} matchId={m.id} clipId={clip.id} portrait={clip.options?.format === "9:16"} />
-              : (!clip || clip.status === "failed") && <Link title={t("record")} onPress={() => act.run(async () => {
-                acceptClip(await api.call<Clip>(`/matches/${m.id}/clips`, { kind: "moment", steamid: me, round_number: round }));
-              })} />}
+            {(!clip || clip.status === "failed") && !waiting && <Link title={t("record")} onPress={() => setAsking(round)} />}
           </View>
         );
       })}
-      {act.note}
+      {asking !== null && (
+        <RecordDialog title={`${m.map_name} · ${t("round", { n: asking })}`} close={() => setAsking(null)} done={() => setAsking(null)}
+          submit={async (options) => acceptClip(await api.call<Clip>(`/matches/${m.id}/clips`, { kind: "moment", steamid: me, round_number: asking, options }))} />
+      )}
       {clips.length === 0 && <Text style={s.muted}>{t("noClips")}</Text>}
       <Text style={s.muted}>{t("recordNote")}</Text>
-      {others.map((clip) => <VideoCard key={clip.id} matchId={m.id} clip={clip} />)}
+      {others.map((clip) => <VideoCard key={clip.id} match={m} clip={clip} />)}
     </>
   );
 }
 
-function VideoCard({ clip, matchId }: { clip: Clip; matchId: number }) {
+function VideoCard({ clip, match, tag, children }: { clip: Clip; match: MatchDetail; tag?: string; children?: ReactNode }) {
   const { t } = useApp();
   const template = clip.options?.template;
   const montage = clip.kind === "montage";
-  const title = montage ? t("m.title") : t("round", { n: clip.round_number });
+  const sources = clip.sources ?? [];
+  const format = clip.options?.format;
+  const title = montage ? t(sources.length ? "m.multiTitle" : "m.title")
+    : [t("round", { n: clip.round_number }), format].filter(Boolean).join(" · ");
+  const count = sources.length ? sources.reduce((total, source) => total + source.rounds.length, 0) : clip.rounds.length;
+  const details = montage
+    ? `${t(`m.template.${template === "pulse" || template === "cinema" || template === "hype" ? template : "classic"}`)} · ${t("m.roundCount", { n: count })}${typeof format === "string" ? ` · ${format}` : ""}`
+    : "";
+  if (clip.status === "ready" && clip.url) {
+    const steamid = match.mine?.steamid;
+    const hasPlayer = !!steamid && match.teams.slice(0, 2).some((team) => team.players.includes(steamid));
+    const result = !sources.length && hasPlayer ? score(match.teams, steamid) : null;
+    return (
+      <ClipCard id={clip.id} url={clip.url} matchId={match.id} format={clip.options?.format} poster={clip.poster}
+        seconds={clip.duration_s} readyAt={clip.finished_at} title={sources.length ? title : `${match.map_name} · ${title}`}
+        tag={tag ?? (details || t("roundTag"))} score={result ? [result.mine, result.theirs] : null}
+        map={sources.length ? undefined : mapLabel(match.map_name)} date={sources.length ? undefined : day(match.played_at ?? match.created_at)}>
+        {children}
+      </ClipCard>
+    );
+  }
   const color = clip.status === "ready" ? c.success : clip.status === "failed" ? c.error : c.cyan;
   return (
     <View style={s.card}>
@@ -170,11 +211,8 @@ function VideoCard({ clip, matchId }: { clip: Clip; matchId: number }) {
         <Text style={[s.bold, { flex: 1 }]}>{title} · {clip.player_name}</Text>
         <View accessibilityLiveRegion="polite"><Tag label={t(`cl.${clip.status}`)} color={color} /></View>
       </View>
-      {montage && (
-        <Text style={s.muted}>{t(`m.template.${template === "pulse" || template === "cinema" || template === "hype" ? template : "classic"}`)} · {t("m.roundCount", { n: clip.rounds.length })}</Text>
-      )}
+      {!!details && <Text style={s.muted}>{details}</Text>}
       {!!clip.error && <Text style={s.error}>{clip.error}</Text>}
-      {clip.status === "ready" && clip.url && <Watch url={clip.url} matchId={matchId} clipId={clip.id} portrait={clip.options?.format === "9:16"} />}
     </View>
   );
 }

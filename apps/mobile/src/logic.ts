@@ -1,3 +1,5 @@
+import type { Clip } from "./api.ts";
+
 /* Pure helpers: no React Native imports, so they run under `node --test`. */
 
 export interface Team { name: string; players: string[]; score: number }
@@ -120,3 +122,35 @@ export function sampleAt(samples: (number[] | null)[], cur: number, step: number
   if (a && b) return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2], f < 0.5 ? a[3] : b[3]];
   return a ?? b ?? null;
 }
+
+export const NEW_HOURS = 48;
+/** A video is "new" until it has been watched, and only for two days after it was recorded. */
+export function isNewClip(id: number, readyAt: string | null, seen: ReadonlySet<number>, now: number): boolean {
+  return !!readyAt && !seen.has(id) && now - Date.parse(readyAt) < NEW_HOURS * 3600_000;
+}
+
+export function primaryMomentClips(clips: Clip[], steamid: string | undefined, rounds: ReadonlySet<number>): Map<number, Clip> {
+  const primary = new Map<number, Clip>();
+  for (const clip of clips) {
+    if (clip.kind !== "moment" || clip.steamid !== steamid || !rounds.has(clip.round_number)) continue;
+    const previous = primary.get(clip.round_number);
+    const ready = clip.status === "ready";
+    const previousReady = previous?.status === "ready";
+    if (!previous || (ready && !previousReady) || (ready === previousReady && clip.id > previous.id)) {
+      primary.set(clip.round_number, clip);
+    }
+  }
+  return primary;
+}
+
+export function duration(seconds: number | null | undefined): string {
+  if (!seconds) return "";
+  const rounded = Math.round(seconds);
+  return `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, "0")}`;
+}
+
+export interface ClipOptions { quality: "720p" | "1080p" | "1440p"; fps: 60 | 120; format: "16:9" | "4:3" | "9:16"; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy" }
+export const CLIP_DEFAULTS: ClipOptions = { quality: "1080p", fps: 60, format: "16:9", hud: true, xray: false, slowmo: false, priority: "standard" };
+export const EXTRA_COST = { quality: { "720p": 0, "1080p": 1, "1440p": 3 }, fps: { 60: 0, 120: 4 }, slowmo: 1, priority: { fast: 3, standard: 0, economy: 0 } } as const;
+/** Credits for a moment clip; the server's table (core-api matches/pricing.py) is the one that charges. */
+export const momentCost = (o: ClipOptions): number => 2 + EXTRA_COST.quality[o.quality] + EXTRA_COST.fps[o.fps] + (o.slowmo ? EXTRA_COST.slowmo : 0) + EXTRA_COST.priority[o.priority];

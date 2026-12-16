@@ -1,9 +1,11 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Clapperboard, Download, Loader2, Play, RotateCcw, SlidersHorizontal, X } from "lucide-react";
-import { getMe, listClips, requestClip, type Clip, type ClipOptions } from "@/lib/api";
+import { getMe, listClips, requestClip, type Clip, type ClipOptions, type MontageSource } from "@/lib/api";
 import { DEFAULT_OPTIONS, clipCost, type ClipTarget } from "@/lib/clipOptions";
+import { sourceRoundCount } from "@/lib/montageSources";
 import { useI18n, useT, type Key } from "@/lib/i18n";
 import { ClipDialog } from "./ClipDialog";
 
@@ -17,6 +19,8 @@ interface ClipsCtx {
   openDialog: (target: ClipTarget) => void;
   recordAll: (rounds: number[], steamid: string) => Promise<void>;
   credits: number | null;
+  linkedSteamId: string | null;
+  lastMontage: Clip | null;
   play: (clip: Clip) => void;
   error: string | null;
 }
@@ -29,6 +33,8 @@ const Ctx = createContext<ClipsCtx>({
   openDialog: () => {},
   recordAll: async () => {},
   credits: null,
+  linkedSteamId: null,
+  lastMontage: null,
   play: () => {},
   error: null,
 });
@@ -36,14 +42,21 @@ export const useClips = () => useContext(Ctx);
 
 /** Loads a match's clips, polls while any is being rendered, and hosts the video player. */
 export function ClipsProvider({ matchId, enabled, children }: { matchId: string; enabled: boolean; children: ReactNode }) {
+  const router = useRouter();
+  const t = useT();
   const [clips, setClips] = useState<Clip[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [playing, setPlaying] = useState<Clip | null>(null);
   const [dialog, setDialog] = useState<ClipTarget | null>(null);
   const [credits, setCredits] = useState<number | null>(null);
+  const [linkedSteamId, setLinkedSteamId] = useState<string | null>(null);
+  const [lastMontage, setLastMontage] = useState<Clip | null>(null);
 
   useEffect(() => {
-    if (enabled) getMe().then((me) => setCredits(me.credits)).catch(() => {});
+    if (enabled) getMe().then((me) => {
+      setCredits(me.credits);
+      setLinkedSteamId(me.steam_id);
+    }).catch(() => {});
   }, [enabled]);
 
   const refresh = useCallback(() => listClips(matchId).then(setClips).catch(() => {}), [matchId]);
@@ -71,31 +84,42 @@ export function ClipsProvider({ matchId, enabled, children }: { matchId: string;
 
   const findMontage = useCallback(
     (rounds: number[], steamid: string, allKills = false) => {
-      if (allKills) return [...clips].reverse().find((c) => c.kind === "montage" && c.steamid === steamid && c.all_kills);
+      if (allKills) return [...clips].reverse().find((c) => c.kind === "montage" && !c.sources?.length && c.steamid === steamid && c.all_kills);
       const key = [...rounds].sort((a, b) => a - b).join(",");
       // Newest first, so a retried montage replaces the failed one.
-      return [...clips].reverse().find((c) => c.kind === "montage" && c.steamid === steamid && !c.all_kills && c.rounds.join(",") === key);
+      return [...clips].reverse().find((c) => c.kind === "montage" && !c.sources?.length && c.steamid === steamid && !c.all_kills && c.rounds.join(",") === key);
     },
     [clips],
   );
 
   /** Returns an error message, or null once the clip is queued (and the price is taken from the balance). */
   const submit = useCallback(
-    async (target: ClipTarget, options: ClipOptions): Promise<string | null> => {
+    async (target: ClipTarget, options: ClipOptions, montage?: { sources: MontageSource[]; quote: string }): Promise<string | null> => {
       setError(null);
       try {
-        const body = target.kind === "montage"
+        const body = montage
+          ? { kind: "montage" as const, steamid: target.steamid, options, ...montage }
+          : target.kind === "montage"
           ? { kind: target.kind, ...(target.allKills ? { all_kills: true } : { rounds: target.rounds }), steamid: target.steamid, options }
           : { kind: target.kind, round_number: target.round, steamid: target.steamid, options };
-        const c = await requestClip(matchId, body);
-        setClips((cs) => [...cs.filter((x) => x.id !== c.id), c]);
+        const anchor = montage ? String(montage.sources[0].match_id) : matchId;
+        const c = await requestClip(anchor, body);
+        if (anchor === matchId) {
+          setClips((cs) => [...cs.filter((x) => x.id !== c.id), c]);
+          if (montage) setLastMontage(c);
+        } else {
+          router.push(`/matches/${anchor}#clip-versions`);
+        }
         getMe().then((me) => setCredits(me.credits)).catch(() => {});
         return null;
       } catch (e) {
-        return (e as Error).message;
+        const failure = e as Error & { code?: string };
+        if (montage && failure.code === "quote_required") return t("mont.multiQuoteChanged");
+        if (montage && failure.code === "demo_expired") return t("mont.multiExpired");
+        return failure.message;
       }
     },
-    [matchId],
+    [matchId, router, t],
   );
 
   /** Queue a default-options moment clip for each round that has none yet; stops at the first refusal (balance, queue limit). */
@@ -112,12 +136,12 @@ export function ClipsProvider({ matchId, enabled, children }: { matchId: string;
   );
 
   return (
-    <Ctx.Provider value={{ enabled, clips, find, findMontage, openDialog: setDialog, recordAll, credits, play: setPlaying, error }}>
+    <Ctx.Provider value={{ enabled, clips, find, findMontage, openDialog: setDialog, recordAll, credits, linkedSteamId, lastMontage, play: setPlaying, error }}>
       {children}
       {dialog && (
         <ClipDialog preview={!enabled} target={dialog} credits={credits} onClose={() => setDialog(null)}
-          onSubmit={async (options) => {
-            const err = await submit(dialog, options);
+          onSubmit={async (options, montage) => {
+            const err = await submit(dialog, options, montage);
             if (!err) setDialog(null);
             return err;
           }} />
@@ -211,17 +235,27 @@ const templateLabels: Record<ClipOptions["template"], Key> = {
 
 export function ClipVersions() {
   const { t, lang } = useI18n();
-  const { clips, play } = useClips();
-  if (!clips.length) return null;
+  const { clips, play, lastMontage } = useClips();
+  const versions = useRef<HTMLDetailsElement>(null);
+  const hasClips = clips.length > 0;
+  useEffect(() => {
+    const panel = versions.current;
+    if (!panel || (!lastMontage && window.location.hash !== "#clip-versions")) return;
+    panel.open = true;
+    panel.scrollIntoView();
+  }, [hasClips, lastMontage]);
+  if (!hasClips) return null;
 
-  const date = new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" });
+  const date = new Intl.DateTimeFormat(lang, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
   return (
-    <details className="card p-4">
+    <details ref={versions} id="clip-versions" className="card scroll-mt-32 sm:scroll-mt-24 p-4">
       <summary className="cursor-pointer text-sm font-semibold">{t("studio.versions", { n: clips.length })}</summary>
       <ul className="mt-3 max-h-72 divide-y divide-line overflow-y-auto">
         {[...clips].sort((a, b) => b.id - a.id).map((clip) => {
           const source = clip.kind === "montage"
-            ? clip.all_kills ? t("mont.all") : clip.rounds.map((round) => `R${round}`).join(", ")
+            ? clip.sources?.length
+              ? t("mont.multiCount", { m: clip.sources.length, n: sourceRoundCount(clip.sources) })
+              : clip.all_kills ? t("mont.all") : clip.rounds.map((round) => `R${round}`).join(", ")
             : `${t("clip.round")} ${clip.round_number}`;
           return (
             <li key={clip.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
@@ -274,7 +308,7 @@ function ClipPlayer({ clip, refreshPlayback, onClose }: {
     return () => node?.close();
   }, []);
   const title = clip.kind === "montage"
-    ? `${clip.player_name} · ${clip.all_kills ? t("mont.all") : t("mont.title")}`
+    ? `${clip.player_name} · ${clip.all_kills ? t("mont.all") : t(clip.sources?.length ? "mont.multi" : "mont.title")}`
     : `${clip.player_name} · ${t("clip.round")} ${clip.round_number}`;
   return (
     <dialog ref={dialog} aria-label={title} onCancel={(event) => { event.preventDefault(); onClose(); }}
