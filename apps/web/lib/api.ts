@@ -204,6 +204,7 @@ export interface ClipOptions {
   xray: boolean;
   slowmo: boolean;
   victim_pov: boolean;
+  weapon?: string;
   priority: "fast" | "standard" | "economy";
 }
 
@@ -230,7 +231,7 @@ export const listClips = (matchId: string) => call<Clip[]>(`/matches/${matchId}/
 
 export const requestClip = (
   matchId: string,
-  body: { kind: Clip["kind"]; steamid: string; round_number?: number; rounds?: number[]; all_kills?: boolean; options?: ClipOptions },
+  body: { kind: Clip["kind"]; steamid: string; round_number?: number; rounds?: number[]; all_kills?: boolean; weapon?: string; options?: ClipOptions },
 ) =>
   call<Clip>(`/matches/${matchId}/clips`, {
     method: "POST",
@@ -521,3 +522,9 @@ export const createApp = (name: string, redirect_uris: string[], confidential: b
 export const deleteApp = (id: number) => call<null>(`/auth/apps/${id}`, { method: "DELETE" });
 export const listConnectedApps = () => call<{ results: ConnectedApp[] }>("/auth/connected-apps");
 export const disconnectApp = (appId: number) => call<null>(`/auth/connected-apps/${appId}`, { method: "DELETE" });
+
+export interface WeaponVideo { id: number; status: "queued" | "rendering" | "ready"; url: string | null }
+export interface WeaponMatch { match_id: number; map: string; at: string; kills: number; can_record: boolean; video: WeaponVideo | null;
+  rounds: { round: number; kills: number; headshots: number; video: WeaponVideo | null }[] }
+export const getWeaponKills = (weapon: string) =>
+  call<{ weapons: Record<string, number>; steamid: string; matches: WeaponMatch[] }>(`/weapon-kills?weapon=${encodeURIComponent(weapon)}`);

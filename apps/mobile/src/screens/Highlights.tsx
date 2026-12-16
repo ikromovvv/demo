@@ -4,10 +4,11 @@ import { Pressable, Text, View } from "react-native";
 import type { Clip, Highlight } from "../api";
 import { Link } from "../kit";
 import { RecordDialog } from "../recordDialog";
-import { day, isNewClip, mapLabel } from "../logic";
+import { day, isNewClip, mapLabel, weaponName } from "../logic";
 import { c, Page, Pills, s, Tag, useApp } from "../ui";
 import { useSeen } from "../seen";
 import { ClipCard } from "../video";
+import { WeaponList } from "../weapons";
 
 // Entry frags and round-winning kills happen every round: "notable" leaves them out, as on the website.
 const ROUTINE = ["entry_frag", "round_winner"];
@@ -16,6 +17,7 @@ const ORDER = ["ace", "4k", "clutch", "3k", "multi_kill", "wallbang", "noscope",
 export function Highlights() {
   const { api, t, openMatch } = useApp();
   const [type, setType] = useState("");
+  const [weapon, setWeapon] = useState("");
   const [editing, setEditing] = useState<Highlight | null>(null);
   const seen = useSeen();
   const [marks, setMarks] = useState<Record<number, string>>({});
@@ -26,8 +28,8 @@ export function Highlights() {
     api.rate(h.id, next).catch(() => setMarks((m) => ({ ...m, [h.id]: before })));
   };
   return (
-    <Page get={api.highlights} deps={[api]} every={() => 10000}>
-      {({ results, counts }, reload) => {
+    <Page get={() => Promise.all([api.highlights(), api.weaponKills(weapon)])} deps={[api, weapon]} every={() => 10000}>
+      {([{ results, counts }, guns], reload) => {
         const notable = results.filter((h) => !ROUTINE.includes(h.type));
         // one card per video (several highlights of a round share it): new ones first, then the most recently recorded
         const byClip = new Map<number, Highlight[]>();
@@ -43,6 +45,11 @@ export function Highlights() {
               <RecordDialog initial={editing.clip_options} title={`${editing.map} · ${t("round", { n: editing.round })}`} close={() => setEditing(null)} done={() => { setEditing(null); reload(); }}
                 submit={(options) => api.call<Clip>(`/matches/${editing.match_id}/clips`, { kind: "moment", steamid: editing.steamid, round_number: editing.round, options })} />
             )}
+            {Object.keys(guns.weapons).length > 0 && (
+              <Pills value={weapon} onChange={setWeapon} items={[{ id: "", label: t("wpMoments") },
+                ...Object.entries(guns.weapons).map(([w, n]) => ({ id: w, label: `${weaponName(w)} ${n}` }))]} />
+            )}
+            {weapon ? <WeaponList weapon={weapon} data={guns} reload={reload} /> : <>
             <Pills value={chosen} onChange={setType} items={[...(videos.length ? [{ id: "video", label: t("withVideo", { n: videos.length }) }] : []), { id: "all", label: t("notable", { n: notable.length }) },
               ...ORDER.filter((k) => counts[k]).map((k) => ({ id: k, label: `${k.replace("_", " ").toUpperCase()} ${counts[k]}` }))]} />
             {chosen !== "video" && list.length === 0 && <Text style={s.muted}>{t("noHl")}</Text>}
@@ -83,6 +90,7 @@ export function Highlights() {
                 </View>
               );
             })}
+            </>}
           </>
         );
       }}

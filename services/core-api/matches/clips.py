@@ -43,13 +43,22 @@ def _round_end(match: Match, rnd, rate: float) -> int:
     return rnd.end_tick + int((1 if last else PAD_AFTER_S) * rate)
 
 
-def _kill_segments(match: Match, steamid: str) -> tuple[list[int], list[list[int]]]:
-    """Every enemy kill of the player, padded and clamped to its round: (rounds with kills, merged spans)."""
+def weapon_of(kill: dict) -> str:
+    """The weapon as a player would name it: silencer on or off is one gun, every knife skin is "knife"."""
+    w = str(kill.get("weapon") or "")
+    return "knife" if w.startswith(("knife", "bayonet")) else w.removesuffix("_off")
+
+
+def _kill_segments(match: Match, steamid: str, weapon: str = "", only_round: int | None = None) -> tuple[list[int], list[list[int]]]:
+    """Every enemy kill of the player, padded and clamped to its round: (rounds with kills, merged spans).
+    With a weapon only the kills made with it; with a round only that round's."""
     rate = match.tickrate or 64
     bounds = {r.number: (r.start_tick, _round_end(match, r, rate)) for r in match.rounds.all()}
     spans, rounds = [], set()
     for k in match.kills:
         if k.get("attacker") != steamid or k.get("attacker_team") == k.get("victim_team") or k["round"] not in bounds:
+            continue
+        if (weapon and weapon_of(k) != weapon) or (only_round is not None and k["round"] != only_round):
             continue
         lo, hi = bounds[k["round"]]
         spans.append((max(lo, k["tick"] - int(PAD_BEFORE_S * rate)), min(hi, k["tick"] + int(PAD_AFTER_S * rate))))
@@ -152,11 +161,34 @@ class MatchClipsView(APIView):
 
         if not match.demo.file:
             raise ValidationError({"detail": "The raw demo file was removed after its retention period, so new clips cannot be rendered. Upload the same demo again to restore it.", "code": "demo_expired"})
-        options = pricing.normalize(request.data.get("options"))
+        raw = request.data.get("options")
+        weapon = str(request.data.get("weapon") or "")
+        if isinstance(raw, dict) and "weapon" in raw:  # an existing clip's options, sent back to record it differently
+            raw = dict(raw)
+            weapon = weapon or str(raw.pop("weapon") or "")
+            raw.pop("weapon", None)
+        options = pricing.normalize(raw)
+        if weapon:
+            if kind == Clip.Kind.ROUND:
+                raise ValidationError({"weapon": "Choose a moment or a montage for one weapon's kills."})
+            options = {**options, "weapon": weapon}
         okey = pricing.key(options)
         all_kills = kind == Clip.Kind.MONTAGE and request.data.get("all_kills") is True
         kill_segments = None
-        if all_kills:
+        if weapon:
+            if kind == Clip.Kind.MONTAGE:
+                only, round_number = None, 0
+            else:
+                try:
+                    only = round_number = int(request.data.get("round_number"))
+                except (TypeError, ValueError):
+                    raise ValidationError({"round_number": "A round number is required."})
+            rounds, kill_segments = _kill_segments(match, steamid, weapon, only)
+            if not rounds:
+                raise ValidationError({"weapon": "This player has no kills with that weapon there."})
+            existing = (Clip.objects.filter(match=match, kind=kind, round_number=round_number, steamid=steamid, options_key=okey)
+                        .order_by("-created_at").first())
+        elif all_kills:
             rounds, kill_segments = _kill_segments(match, steamid)
             if not rounds:
                 raise ValidationError({"rounds": "This player has no kills in the match."})

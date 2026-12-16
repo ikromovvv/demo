@@ -19,6 +19,11 @@ export type Analytics = { available: false; reason: string } | { available: true
 export interface MyStats { available: boolean; kd?: number; adr?: number | null; avg_rating?: number | null; kast_pct?: number | null }
 export interface Highlight { id: number; type: string; label: string; round: number; kills: number; match_id: number; map: string; at: string; feedback: string; clip_url: string | null; clip_id: number | null; clip_ready_at: string | null; clip_seconds: number | null;
   poster_url: string | null; score: [number, number] | null; steamid: string; clip_options: Partial<ClipOptions> | null }
+export interface Video { id: number; status: "queued" | "rendering" | "ready"; url: string | null; seconds: number | null; ready_at: string | null;
+  poster_url: string | null; options: Partial<ClipOptions> }
+export interface WeaponMatch { match_id: number; map: string; at: string; score: [number, number] | null; kills: number; can_record: boolean; video: Video | null;
+  rounds: { round: number; kills: number; headshots: number; video: Video | null }[] }
+export interface WeaponKills { weapons: Record<string, number>; steamid: string; matches: WeaponMatch[] }
 export interface BoardRow { rank?: number; user: string; matches: number; kd: number | null; adr: number | null; rating: number | null; me: boolean }
 export interface Leaderboard { min_matches: number; results: BoardRow[]; me: (BoardRow & { needs: number }) | null }
 export interface Notif { id: number; kind: string; url: string; data: Record<string, string | number>; read: boolean; created_at: string }
@@ -54,6 +59,7 @@ export class Api {
   analytics = () => this.call<Analytics>("/analytics");
   myStats = () => this.call<MyStats>("/me/stats");
   highlights = () => this.call<{ results: Highlight[]; counts: Record<string, number> }>("/highlight-library");
+  weaponKills = (weapon: string) => this.call<WeaponKills>(`/weapon-kills?weapon=${encodeURIComponent(weapon)}`);
   rate = (id: number, feedback: "correct" | "wrong" | "") => this.call<unknown>(`/highlights/${id}`, { feedback }, "PATCH");
   leaderboard = () => this.call<Leaderboard>("/leaderboard");
   notifications = () => this.call<{ results: Notif[]; unread: number }>("/auth/notifications");

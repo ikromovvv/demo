@@ -5,7 +5,7 @@ import { orEmpty, type BuyType, type Clip, type Economy, type MatchCoach, type M
 import { Findings } from "../screens/Coach";
 import { Link, useAction } from "../kit";
 import { Button, c, F, Page, s, Tag, useApp } from "../ui";
-import { day, mapLabel, score } from "../logic";
+import { day, mapLabel, score, weaponName } from "../logic";
 import { RecordDialog } from "../recordDialog";
 import { ClipCard } from "../video";
 
@@ -102,7 +102,7 @@ export function VideoTab({ m }: { m: MatchDetail }) {
         const list = [...rounds].sort((a, b) => Number(!!moment(b[0])?.url) - Number(!!moment(a[0])?.url)
           || (moment(b[0])?.finished_at ?? "").localeCompare(moment(a[0])?.finished_at ?? "") || a[0] - b[0]);
         const result = score(m.teams, me);
-        const version = (clip: Clip) => [clip.options.format, clip.options.quality, clip.options.victim_pov ? t("povTag") : ""].filter(Boolean).join(" · ");
+        const version = (clip: Clip) => [clip.options.weapon ? weaponName(clip.options.weapon) : "", clip.options.format, clip.options.quality, clip.options.victim_pov ? t("povTag") : ""].filter(Boolean).join(" · ");
         const edit = (clip: Clip) => <Link title={t("again")} onPress={() => setAsking({ kind: clip.kind, round: clip.round_number, clip })} />;
         const card = (clip: Clip, title: string, tag: string, children?: ReactNode) => (
           <ClipCard key={`clip-${clip.id}`} id={clip.id} url={clip.url!} poster={clip.poster} seconds={clip.duration_s} readyAt={clip.finished_at} title={title} tag={tag}
