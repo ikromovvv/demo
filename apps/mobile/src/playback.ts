@@ -1,17 +1,18 @@
 import type { Api } from "./api.ts";
 
-export type Playback = { url: string; format?: unknown; poster?: string | null; matchId?: number; clipId?: number };
+export type Playback = { url: string; format?: unknown; matchId?: number; clipId?: number };
 
-export async function resolvePlayback(api: Pick<Api, "base" | "clips">, clip: Playback, signal: AbortSignal) {
-  const hasIdentity = clip.matchId !== undefined && clip.clipId !== undefined;
-  const latest = hasIdentity
-    ? (await api.clips(clip.matchId!, signal)).find(({ id }) => id === clip.clipId)
-    : undefined;
-  const path = hasIdentity ? latest?.url : clip.url;
-  const poster = hasIdentity ? latest?.poster : clip.poster;
-  return {
-    uri: path ? new URL(path, api.base).toString() : "",
-    format: latest?.options?.format ?? clip.format,
-    poster: poster ? new URL(poster, api.base).toString() : null,
+export function createPlaybackSession(
+  api: Pick<Api, "base" | "clips">,
+  { url, format, matchId, clipId }: Playback,
+) {
+  return async (signal: AbortSignal) => {
+    if (matchId === undefined || clipId === undefined) return { uri: new URL(url, api.base).toString(), format };
+
+    const clip = (await api.clips(matchId, signal)).find(({ id }) => id === clipId);
+    return {
+      uri: clip?.url ? new URL(clip.url, api.base).toString() : "",
+      format: clip?.options?.format ?? format,
+    };
   };
 }

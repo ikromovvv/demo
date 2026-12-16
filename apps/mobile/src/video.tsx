@@ -8,36 +8,37 @@ import { Download, Play } from "lucide-react-native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Image, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { duration, isNewClip } from "./logic";
-import { resolvePlayback, type Playback } from "./playback";
+import { createPlaybackSession, type Playback } from "./playback";
 import { markSeen, useSeen } from "./seen";
 import { Button, c, F, s, Tag, useApp } from "./ui";
 
 const native = Platform.OS !== "web";
-const { LANDSCAPE, PORTRAIT_UP } = ScreenOrientation.OrientationLock;
+const { PORTRAIT_UP } = ScreenOrientation.OrientationLock;
 let orientation = Promise.resolve();
 let downloadNumber = 0;
 
-function turn(lock: ScreenOrientation.OrientationLock, active: () => boolean = () => true) {
+function turn(apply: () => Promise<void>, active: () => boolean = () => true) {
   if (!native) return;
-  // Serialize native calls so closing the player restores portrait after a pending landscape lock.
+  // Serialize native calls so closing the player restores portrait after a pending unlock.
   orientation = orientation.then(async () => {
-    if (active()) await ScreenOrientation.lockAsync(lock);
+    if (active()) await apply();
   }).catch(() => {});
 }
 
-turn(PORTRAIT_UP);
+const portrait = () => ScreenOrientation.lockAsync(PORTRAIT_UP);
+turn(portrait);
 
 function aspect(format: unknown): number {
   return format === "9:16" ? 9 / 16 : format === "4:3" ? 4 / 3 : 16 / 9;
 }
 
 type PlayerProps = {
-  uri: string; format: unknown; poster: string | null; clipId?: number;
+  uri: string; format: unknown; clipId?: number;
   refresh: (signal: AbortSignal) => Promise<string>; retry: () => void; close: () => void;
 };
 type SaveStatus = "" | "saving" | "saved" | "noGallery" | "saveFailed";
 
-function Player({ uri, format, poster, clipId, refresh, retry, close }: PlayerProps) {
+function Player({ uri, format, clipId, refresh, retry, close }: PlayerProps) {
   const { t } = useApp();
   const { width, height } = useWindowDimensions();
   const player = useVideoPlayer(uri, (p) => { p.play(); });
@@ -49,14 +50,12 @@ function Player({ uri, format, poster, clipId, refresh, retry, close }: PlayerPr
 
   useEffect(() => {
     let active = true;
-    const wide = () => { if (active) turn(LANDSCAPE, () => active); };
-    if (format == null && poster) Image.getSize(poster, (w, h) => { if (w >= h) wide(); }, wide);
-    else if (aspect(format) > 1) wide();
+    turn(() => ScreenOrientation.unlockAsync(), () => active);
     return () => {
       active = false;
-      turn(PORTRAIT_UP);
+      turn(portrait);
     };
-  }, [format, poster]);
+  }, []);
 
   useEffect(() => () => saving.current?.abort(), []);
 
@@ -110,28 +109,29 @@ function Player({ uri, format, poster, clipId, refresh, retry, close }: PlayerPr
   );
 }
 
-function PlaybackModal({ url, format, poster, matchId, clipId, close }: Playback & { close: () => void }) {
+function PlaybackModal({ url, format, matchId, clipId, close }: Playback & { close: () => void }) {
   const { api, t } = useApp();
-  const [source, setSource] = useState<Awaited<ReturnType<typeof resolvePlayback>> | null>(null);
+  // A live list poll can change the ticket on the card while this player is open.
+  const [refresh] = useState(() => createPlaybackSession(api, { url, format, matchId, clipId }));
+  const [source, setSource] = useState<Awaited<ReturnType<typeof refresh>> | null>(null);
   const [attempt, setAttempt] = useState(0);
   const retry = () => { setSource(null); setAttempt((number) => number + 1); };
 
   useEffect(() => {
     const controller = new AbortController();
-    resolvePlayback(api, { url, format, poster, matchId, clipId }, controller.signal).then((latest) => {
+    refresh(controller.signal).then((latest) => {
       if (!controller.signal.aborted) setSource(latest);
     }).catch(() => {
-      if (!controller.signal.aborted) setSource({ uri: "", format, poster: null });
+      if (!controller.signal.aborted) setSource({ uri: "", format: undefined });
     });
     return () => controller.abort();
-  }, [api, attempt, url, poster, matchId, clipId, format]);
+  }, [attempt, refresh]);
 
-  const refresh = async (signal: AbortSignal) =>
-    (await resolvePlayback(api, { url, format, poster, matchId, clipId }, signal)).uri;
+  const refreshForSave = async (signal: AbortSignal) => (await refresh(signal)).uri;
 
   return (
     <Modal visible animationType="fade" supportedOrientations={["portrait", "landscape"]} onRequestClose={close}>
-      {source?.uri ? <Player {...source} clipId={clipId} refresh={refresh} retry={retry} close={close} />
+      {source?.uri ? <Player {...source} clipId={clipId} refresh={refreshForSave} retry={retry} close={close} />
         : <View style={v.screen}>
           <View style={v.picture}>
             {source === null ? <Text style={s.muted}>{t("loadingVideo")}</Text> : <Button title={t("retry")} onPress={retry} />}
@@ -186,7 +186,7 @@ export function ClipCard({ id, url, poster, seconds, readyAt, title, tag, score,
         )}
         {children}
       </View>
-      {open && <PlaybackModal url={url} matchId={matchId} clipId={id} format={format} poster={poster} close={() => setOpen(false)} />}
+      {open && <PlaybackModal url={url} matchId={matchId} clipId={id} format={format} close={() => setOpen(false)} />}
     </View>
   );
 }

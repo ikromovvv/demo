@@ -6,8 +6,8 @@
 
 ## 2026-12-16 · main bilan integratsiya
 
-- 3105df4 gacha bo‘lgan mobil pleyer, galereya, highlight filtri va raqib rakursi Studio, HUD va ko‘p matchli montaj bilan birlashtirildi. Asl 4:3 va 16:9 gacha cho‘zilgan 4:3 alohida. Hype 9:16 qoladi.
-- Lokal PostgreSQL 18 + Redis va SQLite sinovlarida 358 tadan test, mos ravishda 1 va 2 tasi o‘tkazib yuborildi. Parser 22, render 35, SDK 4+4, ishga tushirish va tiklash 12, web 20 test va 28 sahifali build o‘tdi. Playwright 390 px da cho‘zilgan format va raqib rakursi tanlandi. CI PostgreSQL 16 va Redis’ni bevosita runnerda ishga tushiradi. CI natijasini PR tekshiruvlaridan tekshiring.
+- 1dde592 gacha bo‘lgan mobil pleyer, galereya, highlight filtri va raqib rakursi Studio, HUD va ko‘p matchli montaj bilan birlashtirildi. Asl 4:3 va 16:9 gacha cho‘zilgan 4:3 alohida. Hype 9:16 qoladi.
+- Lokal PostgreSQL 18 + Redis va SQLite sinovlarida 358 tadan test, mos ravishda 1 va 2 tasi o‘tkazib yuborildi. Parser 22, render 35, SDK 4+4, mobil 22 va typecheck, ishga tushirish va tiklash 12, web 20 test va 28 sahifali build o‘tdi. Playwright 390 px da cho‘zilgan format va raqib rakursi tanlandi. CI PostgreSQL 16 va Redis’ni bevosita runnerda ishga tushiradi. CI natijasini PR tekshiruvlaridan tekshiring.
 - Reliz oldidan yozishni to‘xtating, zaxira oling va eski agentlarni o‘chiring. 0016 faqat Studio’dan oldingi victim_pov maydoni bor 4:3 yozuvlarni cho‘zilgan deb belgilaydi. template va victim_pov yo‘q eski 4:3 yozuvlarda fayl DAR qiymatini FFprobe bilan, navbatdagilarni agent tarixi bilan tekshiring. Audit tugamaguncha bunday bazada eksportni yoqmang.
 - Ortga qaytishda navbatni to‘xtating va yangi yozuvlarni saqlab oling. Oldingi API, agent va bazani bitta tekshirilgan zaxiradan tiklang. Windows CS2, HLAE, GPU, telefon aylanishi va galereya ruxsatlari, staging va jonli provayderlar alohida tekshiriladi.
 
