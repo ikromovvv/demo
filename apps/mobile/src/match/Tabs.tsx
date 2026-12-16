@@ -103,7 +103,7 @@ export function VideoTab({ m }: { m: MatchDetail }) {
           || (moment(b[0])?.finished_at ?? "").localeCompare(moment(a[0])?.finished_at ?? "") || a[0] - b[0]);
         const result = score(m.teams, me);
         const card = (clip: Clip, title: string, tag: string, children?: ReactNode) => (
-          <ClipCard key={clip.id} id={clip.id} url={clip.url!} poster={clip.poster} seconds={clip.duration_s} readyAt={clip.finished_at} title={title} tag={tag}
+          <ClipCard key={`clip-${clip.id}`} id={clip.id} url={clip.url!} poster={clip.poster} seconds={clip.duration_s} readyAt={clip.finished_at} title={title} tag={tag}
             score={result ? [result.mine, result.theirs] : null} map={mapLabel(m.map_name)} date={day(m.played_at ?? m.created_at)}>{children}</ClipCard>
         );
         return (
@@ -116,7 +116,7 @@ export function VideoTab({ m }: { m: MatchDetail }) {
               ? <View style={{ flexDirection: "row" }}><Tag label={`${t(`cl.${waiting.status}`)} · ${waiting.options?.format ?? ""}`} color={c.cyan} /></View>
               : <Link title={t("again")} onPress={() => setAsking(round)} />);
             return (
-              <View key={round} style={s.card}>
+              <View key={`round-${round}`} style={s.card}>
                 <View style={s.row}>
                   <Text style={[s.bold, { flex: 1 }]}>{t("round", { n: round })} · {labels.join(", ")}</Text>
                   {clip && clip.status !== "ready" && <Tag label={t(`cl.${clip.status}`)} color={clip.status === "failed" ? c.error : c.cyan} />}
