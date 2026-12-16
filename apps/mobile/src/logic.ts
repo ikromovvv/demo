@@ -65,3 +65,47 @@ export function trend(values: number[], w: number, h: number, p: number): { x: n
   const lo = Math.min(...values), span = Math.max(...values) - lo || 1;
   return values.map((v, i) => ({ x: values.length < 2 ? w / 2 : p + (i * (w - 2 * p)) / (values.length - 1), y: h - p - ((v - lo) / span) * (h - 2 * p) }));
 }
+
+export interface PlayerNumbers { kills: number; rounds: number; adr: number | null; kast_pct: number | null; hs_pct: number | null; entry_success_pct: number | null;
+  opening_kills: number; opening_deaths: number; utility_damage: number }
+export type Takeaway = { tone: "good" | "warn"; key: "adr" | "kast" | "entryGood" | "entryBad" | "hs" | "util"; vars: Record<string, string | number> };
+
+/** The website's rule-based takeaways (apps/web/lib/data.ts `insights`), same thresholds. */
+export function takeaways(p: PlayerNumbers, lobby: PlayerNumbers[]): Takeaway[] {
+  const out: Takeaway[] = [];
+  const adrs = lobby.map((x) => x.adr).filter((v): v is number => typeof v === "number");
+  const avg = adrs.reduce((a, b) => a + b, 0) / Math.max(adrs.length, 1);
+  if (p.adr !== null && p.adr >= avg * 1.2) out.push({ tone: "good", key: "adr", vars: { v: p.adr.toFixed(1), avg: avg.toFixed(1) } });
+  if (p.kast_pct !== null && p.kast_pct >= 75) out.push({ tone: "good", key: "kast", vars: { v: p.kast_pct.toFixed(1) } });
+  if (p.entry_success_pct !== null && p.opening_kills + p.opening_deaths >= 3)
+    out.push(p.entry_success_pct >= 50 ? { tone: "good", key: "entryGood", vars: { k: p.opening_kills, d: p.opening_deaths } } : { tone: "warn", key: "entryBad", vars: { k: p.opening_kills, d: p.opening_deaths } });
+  if (p.hs_pct !== null && p.kills >= 5 && p.hs_pct < 30) out.push({ tone: "warn", key: "hs", vars: { v: p.hs_pct.toFixed(1), k: p.kills } });
+  if (p.utility_damage < 50 * (p.rounds / 12)) out.push({ tone: "warn", key: "util", vars: { hp: p.utility_damage, r: p.rounds } });
+  return out.slice(0, 3);
+}
+
+/** The five radar axes of the website, each as a share 0..1 of its scale. */
+export function radar(p: PlayerNumbers): { key: "firepower" | "consistency" | "entry" | "precision" | "utility"; share: number }[] {
+  const share = (v: number | null, max: number) => Math.max(0, Math.min((v ?? 0) / max, 1));
+  return [
+    { key: "firepower", share: share(p.adr, 120) }, { key: "consistency", share: share(p.kast_pct, 100) }, { key: "entry", share: share(p.entry_success_pct, 100) },
+    { key: "precision", share: share(p.hs_pct, 70) }, { key: "utility", share: share(p.rounds ? p.utility_damage / p.rounds : 0, 15) },
+  ];
+}
+
+/** World position -> square picture of side `size`, keeping the aspect ratio; world Y grows up, screen Y grows down. */
+export function projector(b: [number, number, number, number], size: number, pad: number): (x: number, y: number) => [number, number] {
+  const [x0, y0, x1, y1] = b;
+  const k = (size - 2 * pad) / Math.max(x1 - x0, y1 - y0, 1);
+  const ox = (size - (x1 - x0) * k) / 2, oy = (size - (y1 - y0) * k) / 2;
+  return (x, y) => [ox + (x - x0) * k, size - (oy + (y - y0) * k)];
+}
+
+/** A player's position `cur` ticks into the round (samples every `step` ticks), blended between two samples; null if not sampled. */
+export function sampleAt(samples: (number[] | null)[], cur: number, step: number): number[] | null {
+  const i = Math.max(0, Math.min(samples.length - 1, Math.floor(cur / step)));
+  const f = Math.max(0, Math.min(1, cur / step - i));
+  const a = samples[i], b = samples[i + 1];
+  if (a && b) return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2], f < 0.5 ? a[3] : b[3]];
+  return a ?? b ?? null;
+}

@@ -3,17 +3,19 @@ import { Text, View } from "react-native";
 import { byDay } from "../logic";
 import { MatchRow, p } from "../parts";
 import { c, Page, Pills, s, useApp } from "../ui";
+import { UploadDemo } from "../upload";
 
 export function Matches() {
   const { api, t, openMatch } = useApp();
   const [source, setSource] = useState<"all" | "faceit" | "other">("all");
   return (
     <Page get={api.matches} deps={[api]}>
-      {({ results }) => {
+      {({ results }, reload) => {
         const shown = results.filter((m) => source === "all" || (source === "faceit") === (m.demo?.source === "faceit"));
         return (
           <>
             <Text style={s.h1}>{t("matches")}</Text>
+            <UploadDemo done={reload} />
             <Pills value={source} onChange={setSource} items={[{ id: "all", label: `${t("all")} ${results.length}` }, { id: "faceit", label: "FACEIT" }, { id: "other", label: t("other") }]} />
             {shown.length === 0 && <Text style={s.muted}>{t(results.length ? "noneHere" : "noMatches")}</Text>}
             {byDay(shown).map((g) => (

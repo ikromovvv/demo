@@ -1,11 +1,15 @@
 import { ArrowLeft } from "lucide-react-native";
+import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { adr, board, show } from "../logic";
+import { Replay } from "../match/Replay";
+import { CoachTab, EconomyTab, UtilityTab, VideoTab } from "../match/Tabs";
 import { Hero, teamName } from "../parts";
-import { Button, c, F, Page, s, useApp } from "../ui";
+import { Button, c, F, Page, Pills, s, useApp } from "../ui";
 
 export function Match({ id, back }: { id: number; back: () => void }) {
   const { api, t } = useApp();
+  const [tab, setTab] = useState<"board" | "replay" | "coach" | "economy" | "utility" | "video">("board");
   return (
     <Page get={() => api.match(id)} deps={[api, id]}>
       {(m) => {
@@ -15,6 +19,13 @@ export function Match({ id, back }: { id: number; back: () => void }) {
           <>
             <Button quiet title={t("back")} onPress={back} icon={<ArrowLeft size={16} color={c.ink} />} />
             <Hero m={m} />
+            <Pills value={tab} onChange={setTab} items={(["board", "replay", "coach", "economy", "utility", "video"] as const).map((k) => ({ id: k, label: t(`t.${k}`) }))} />
+            {tab === "replay" && <Replay matchId={id} rounds={m.rounds_played} me={mine} />}
+            {tab === "coach" && <CoachTab id={id} />}
+            {tab === "economy" && <EconomyTab id={id} />}
+            {tab === "utility" && <UtilityTab id={id} />}
+            {tab === "video" && <VideoTab m={m} />}
+            {tab === "board" && (<>
             {board(m.teams, m.players).map(({ team, rows }) => (
               <View key={team.name} style={s.card}>
                 <View style={s.row}>
@@ -38,6 +49,7 @@ export function Match({ id, back }: { id: number; back: () => void }) {
                 </View>
               ))}
             </View>
+            </>)}
           </>
         );
       }}

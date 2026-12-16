@@ -17,10 +17,13 @@ export interface Point { match_id: number; map: string; at: string; result: "win
 export type Analytics = { available: false; reason: string } | { available: true; career: Career; series: Point[]; form: { last5: Agg; previous5: Agg | null };
   maps: (Agg & { map: string; win_rate: number | null })[] };
 export interface MyStats { available: boolean; kd?: number; adr?: number | null; avg_rating?: number | null; kast_pct?: number | null }
-export interface Highlight { id: number; type: string; label: string; round: number; kills: number; match_id: number; map: string; at: string; feedback: string }
+export interface Highlight { id: number; type: string; label: string; round: number; kills: number; match_id: number; map: string; at: string; feedback: string; clip_url: string | null }
 export interface BoardRow { rank?: number; user: string; matches: number; kd: number | null; adr: number | null; rating: number | null; me: boolean }
 export interface Leaderboard { min_matches: number; results: BoardRow[]; me: (BoardRow & { needs: number }) | null }
 export interface Notif { id: number; kind: string; url: string; data: Record<string, string | number>; read: boolean; created_at: string }
+
+/** A 404 here means "nothing was recorded for this match": show our own empty text, not an error. */
+export const orEmpty = <T>(empty: T) => (e: unknown): T => { if (e instanceof ApiError && e.status === 404) return empty; throw e; };
 
 export class Api {
   base: string;
@@ -28,7 +31,7 @@ export class Api {
   onExpired: () => void = () => {};
   constructor(base: string, token: string | null = null) { this.base = base; this.token = token; }
 
-  private async call<T>(path: string, body?: unknown, method?: string): Promise<T> {
+  async call<T>(path: string, body?: unknown, method?: string): Promise<T> {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (this.token) headers.Authorization = `Token ${this.token}`;
     if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -55,3 +58,40 @@ export class Api {
   notifications = () => this.call<{ results: Notif[]; unread: number }>("/auth/notifications");
   readAll = () => this.call<{ unread: number }>("/auth/notifications", { all: true });
 }
+
+export interface Clip { id: number; kind: "moment" | "round" | "montage"; round_number: number; player_name: string; status: "queued" | "rendering" | "ready" | "failed"; error: string; duration_s: number | null; url: string | null }
+export interface Demo { id: number; original_name: string; status: string; error: string; match_id: number | null }
+export interface Positions { step: number; tickrate: number; bounds: [number, number, number, number] | null; t_players: string[]; ct_players: string[]; names: Record<string, string>; t: number[];
+  p: Record<string, (number[] | null)[]>; kills: { tick: number; attacker: string | null; victim: string; weapon: string; headshot: boolean }[];
+  events: { tick: number; end: number | null; kind: "smoke" | "fire" | "flash" | "he" | "plant" | "defuse" | "explode"; x: number; y: number }[] }
+export interface Finding { id: string; kind: "issue" | "strength"; severity: number; confidence: "high" | "medium" | "low"; rounds: number[]; params: Record<string, number | string> }
+export interface MatchCoach { findings: Finding[] }
+export interface CareerCoach { analysed: number; enough_data: boolean; plan: { id: string; matches: number; of: number }[];
+  issues: { id: string; matches: number; of: number }[]; strengths: { id: string; matches: number; of: number }[] }
+export interface Utility { players: { steamid: string; name: string; smokes: number; flashes: number; hes: number; fires: number; enemies_blinded: number; team_blinded: number; utility_damage: number }[] }
+export interface Economy { rounds: { round: number; winner: string; T: { equip: number; type: BuyType }; CT: { equip: number; type: BuyType } }[];
+  record: Record<"T" | "CT", Record<BuyType, { rounds: number; won: number }>> }
+export type BuyType = "pistol" | "eco" | "force" | "full";
+
+export interface Friends { friends: { user_id: number; username: string; name: string }[]; incoming: { id: number; username: string; name: string }[]; outgoing: { id: number; user_id: number; username: string }[] }
+export type TeamRole = "owner" | "member" | "coach";
+export interface TeamRow { id: number; name: string; tag: string; role: TeamRole; members: number }
+export interface TeamDetail { id: number; name: string; tag: string; my_role: TeamRole; my_user_id: number; my_share_stats: boolean;
+  roster: { user_id: number; name: string; role: TeamRole; share_stats: boolean }[]; invites?: { id: number; username: string; role: TeamRole }[] }
+export interface TeamAnalytics { team: Agg | null; members: { user_id: number; name: string; shared: boolean; attention?: boolean; career?: Agg | null }[] }
+export interface Invite { id: number; team: string; role: TeamRole; from: string }
+
+export type TFormat = "single" | "double" | "groups";
+export interface TBrief { id: number; name: string; format: TFormat; status: "open" | "running" | "finished" | "cancelled"; max_players: number; owner: string; players: number; champion: string | null }
+export interface TFixture { id: number; bye: boolean; void: boolean; a: { id: number; name: string } | null; b: { id: number; name: string } | null; winner: number | null }
+export interface TDetail extends TBrief { description: string; is_owner: boolean; joined: boolean; entries: { id: number; name: string }[];
+  stages: { stage: "group" | "playoff" | "main" | "winners" | "losers" | "final"; group: number; rounds: { round: number; fixtures: TFixture[] }[] }[];
+  standings: { group: number; rows: { id: number; name: string; wins: number; losses: number }[] }[] }
+
+export interface Profile { username: string; has_password: boolean; profile_visibility: string; stats_visibility: string; match_visibility: string; highlight_visibility: string;
+  email_notifications: boolean; weekly_digest: boolean; email_verified: boolean; totp_enabled: boolean }
+export interface Session { id: number; browser: string; os: string; ip: string | null; last_seen: string | null; current: boolean }
+export interface ConnectedApp { app_id: number; name: string; developer: string }
+export interface Ticket { id: number; subject: string; status: "open" | "answered" | "closed"; updated_at: string }
+export interface TicketDetail extends Ticket { messages: { id: number; from_staff: boolean; body: string; at: string }[] }
+export interface Billing { plan: "free" | "pro"; subscription: { active: boolean; period_end: string; cancel_at_period_end: boolean } | null }

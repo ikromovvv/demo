@@ -1,7 +1,8 @@
 import { Crosshair, Flame, Layers, Trophy } from "lucide-react-native";
 import { Text, View } from "react-native";
-import { show } from "../logic";
+import { show, type PlayerNumbers } from "../logic";
 import { Hero } from "../parts";
+import { Profile } from "../radar";
 import { Button, c, Glow, LogoMark, Page, s, Stat, useApp } from "../ui";
 
 export function Dashboard() {
@@ -33,6 +34,11 @@ export function Dashboard() {
                 <Text style={s.h2}>{t("latest")}</Text>
                 <Hero m={latest} />
                 <Button title={t("full")} onPress={() => openMatch(latest.id)} />
+                {(() => {
+                  const numbers = latest.players as unknown as (PlayerNumbers & { steamid: string })[];
+                  const player = numbers.find((x) => x.steamid === latest.mine?.steamid);
+                  return player ? <Profile player={player} lobby={numbers} /> : null;
+                })()}
                 {own.length > 0 && (
                   <View style={s.card}>
                     <Text style={s.bold}>{t("yourHl")}</Text>

@@ -1,4 +1,8 @@
+import { coach_en, coach_uz } from "./coachStrings.ts";
+import { more_en, more_uz } from "./more.ts";
+
 const uz = {
+  ...coach_uz, ...more_uz,
   server: "Server manzili", login: "Login", password: "Parol", code: "Autentifikator kodi", signIn: "Kirish", signOut: "Chiqish",
   loginLead: "CS2 demolaringiz tahlili, lavhalar va statistika.",
   badServer: "Server manzili notoʻgʻri.", insecure: "Diqqat: bu manzil shifrlanmagan (http). Parol ochiq holda yuboriladi.",
@@ -23,6 +27,7 @@ const uz = {
   "n.ticket_reply": "Yordam xizmati javob berdi", "n.new_login": "Yangi qurilmadan kirildi", "n.other": "Yangi xabar",
 };
 const en: typeof uz = {
+  ...coach_en, ...more_en,
   server: "Server address", login: "User name", password: "Password", code: "Authenticator code", signIn: "Sign in", signOut: "Sign out",
   loginLead: "CS2 demo analysis, highlights and stats.",
   badServer: "That server address is not valid.", insecure: "Careful: this address is not encrypted (http). Your password would be sent in the clear.",

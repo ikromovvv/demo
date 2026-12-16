@@ -3,13 +3,18 @@ import { JetBrainsMono_500Medium, JetBrainsMono_700Bold } from "@expo-google-fon
 import { useFonts } from "expo-font";
 import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
-import { BarChart3, Bell, Clapperboard, LayoutDashboard, LogOut, Swords, Trophy } from "lucide-react-native";
+import { BarChart3, Bell, Clapperboard, LayoutDashboard, Swords, Trophy } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, BackHandler, Modal, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Platform, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { Api, ApiError, type Me } from "./src/api";
 import { translate, type Lang } from "./src/i18n";
+import { Nav, type Route } from "./src/nav";
+import { More, Pro, Settings, Support, TicketPage } from "./src/screens/Account";
 import { Alerts } from "./src/screens/Alerts";
+import { Coach } from "./src/screens/Coach";
+import { Friends, Team, Teams } from "./src/screens/Social";
+import { Tournament, Tournaments } from "./src/screens/Tournaments";
 import { Analytics } from "./src/screens/Analytics";
 import { Dashboard } from "./src/screens/Dashboard";
 import { Highlights } from "./src/screens/Highlights";
@@ -21,12 +26,29 @@ import { drop, load, save } from "./src/store";
 import { Button, c, Ctx, F, LogoMark, s } from "./src/ui";
 
 const DEFAULT_SERVER = process.env.EXPO_PUBLIC_API_URL ?? "";
-type Tab = "dashboard" | "matches" | "highlights" | "analytics" | "leaderboard" | "alerts";
+type Tab = "dashboard" | "matches" | "highlights" | "analytics" | "leaderboard";
 const TABS = [["dashboard", LayoutDashboard], ["matches", Swords], ["highlights", Clapperboard], ["analytics", BarChart3], ["leaderboard", Trophy]] as const;
+
+function Screen({ route, back, signOut }: { route: Route; back: () => void; signOut: () => void }) {
+  switch (route.name) {
+    case "match": return <Match id={route.id} back={back} />;
+    case "alerts": return <Alerts />;
+    case "more": return <More signOut={signOut} />;
+    case "coach": return <Coach />;
+    case "friends": return <Friends />;
+    case "teams": return <Teams />;
+    case "team": return <Team id={route.id} />;
+    case "tournaments": return <Tournaments />;
+    case "tournament": return <Tournament id={route.id} />;
+    case "settings": return <Settings />;
+    case "support": return <Support />;
+    case "ticket": return <TicketPage id={route.id} />;
+    case "pro": return <Pro />;
+  }
+}
 
 export default function App() {
   const [fonts, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold, JetBrainsMono_500Medium, JetBrainsMono_700Bold });
-  const [menu, setMenu] = useState(false);
   const [unread, setUnread] = useState(0);
   const [ready, setReady] = useState(false);
   const [lang, setLangState] = useState<Lang>("uz");
@@ -35,11 +57,11 @@ export default function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [offline, setOffline] = useState(false);
   const [tab, setTab] = useState<Tab>("dashboard");
-  const [matchId, setMatchId] = useState<number | null>(null);
+  const [stack, setStack] = useState<Route[]>([]); // screens opened on top of the current tab
   const t = useMemo(() => translate(lang), [lang]);
   const setLang = (l: Lang) => { setLangState(l); void save("lang", l); };
 
-  const forget = useCallback(() => { void drop("token"); setApi(null); setMe(null); setMatchId(null); setTab("dashboard"); setOffline(false); setMenu(false); setUnread(0); }, []);
+  const forget = useCallback(() => { void drop("token"); setApi(null); setMe(null); setStack([]); setTab("dashboard"); setOffline(false); setUnread(0); }, []);
 
   const start = useCallback((base: string, token: string) => {
     const next = new Api(base, token);
@@ -59,17 +81,21 @@ export default function App() {
     })().catch(() => setReady(true));
   }, [start]);
 
-  useEffect(() => { // Android back button: leave the match before leaving the app
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => (matchId !== null ? (setMatchId(null), true) : false));
-    return () => sub.remove();
-  }, [matchId]);
+  const nav = useMemo(() => ({ push: (r: Route) => setStack((x) => [...x, r]), back: () => setStack((x) => x.slice(0, -1)) }), []);
+  const top = stack[stack.length - 1];
 
-  useEffect(() => { // the bell badge; refreshed whenever the person moves between screens
-    api?.notifications().then((r) => setUnread(r.unread)).catch(() => {});
-  }, [api, tab, matchId]);
+  useEffect(() => { // Android back button: close the open screen before leaving the app
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => (stack.length ? (nav.back(), true) : false));
+    return () => sub.remove();
+  }, [stack, nav]);
 
   const signedIn = (base: string, token: string) => { setServer(base); void save("server", base); void save("token", token); start(base, token); };
   const signOut = () => { api?.logout().catch(() => {}); forget(); }; // forget locally even if the server cannot be told
+  const setToken = (token: string) => { if (api) { api.token = token; void save("token", token); } };
+
+  useEffect(() => { // the bell badge; refreshed whenever the person moves between screens
+    api?.notifications().then((r) => setUnread(r.unread)).catch(() => {});
+  }, [api, tab, stack]);
 
   let body;
   if (!ready || (!fonts && !fontError)) body = <View style={s.center}><ActivityIndicator color={c.primary} /></View>;
@@ -84,49 +110,42 @@ export default function App() {
   } else {
     const name = me.faceit_nickname || me.username;
     body = (
-      <Ctx.Provider value={{ api, me, t, openMatch: setMatchId }}>
+      <Ctx.Provider value={{ api, me, t, lang, setToken, openMatch: (id) => nav.push({ name: "match", id }) }}>
+      <Nav.Provider value={nav}>
         <View style={[s.row, { paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 1, borderColor: c.line }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="DemoLens" onPress={() => { setTab("dashboard"); setMatchId(null); }} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="DemoLens" onPress={() => { setTab("dashboard"); setStack([]); }} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <LogoMark size={28} /><Text style={{ color: c.ink, fontFamily: F.b, fontSize: 18 }}>DemoLens</Text>
           </Pressable>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             <Pressable accessibilityRole="button" onPress={() => setLang(lang === "uz" ? "en" : "uz")} style={{ borderWidth: 1, borderColor: c.line, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 }}>
               <Text style={{ color: c.muted, fontFamily: F.s, fontSize: 12 }}>{lang === "uz" ? "EN" : "UZ"}</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={t("alerts")} onPress={() => { setTab("alerts"); setMatchId(null); }} hitSlop={8}>
-              <Bell size={22} color={tab === "alerts" ? c.primary : c.ink} />
+            <Pressable accessibilityRole="button" accessibilityLabel={t("alerts")} onPress={() => setStack([{ name: "alerts" }])} hitSlop={8}>
+              <Bell size={22} color={top?.name === "alerts" ? c.primary : c.ink} />
               {unread > 0 && <View style={{ position: "absolute", right: -5, top: -5, backgroundColor: c.error, borderRadius: 8, minWidth: 16, alignItems: "center" }}><Text style={{ color: "#fff", fontFamily: F.b, fontSize: 10 }}>{unread > 9 ? "9+" : unread}</Text></View>}
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={name} onPress={() => setMenu(true)}>
+            <Pressable accessibilityRole="button" accessibilityLabel={name} onPress={() => setStack([{ name: "more" }])}>
               <LinearGradient colors={[c.cyan, c.primary]} style={{ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" }}>
                 <Text style={{ color: c.bg, fontFamily: F.b, fontSize: 12 }}>{name.slice(0, 2).toUpperCase()}</Text>
               </LinearGradient>
             </Pressable>
           </View>
         </View>
-        <View style={{ flex: 1 }}>
-          {matchId !== null ? <Match id={matchId} back={() => setMatchId(null)} />
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          {top ? <Screen key={`${top.name}-${"id" in top ? top.id : ""}`} route={top} back={nav.back} signOut={signOut} />
             : tab === "dashboard" ? <Dashboard /> : tab === "matches" ? <Matches /> : tab === "highlights" ? <Highlights />
-            : tab === "analytics" ? <Analytics /> : tab === "leaderboard" ? <Leaderboard /> : <Alerts />}
-        </View>
+            : tab === "analytics" ? <Analytics /> : <Leaderboard />}
+        </KeyboardAvoidingView>
         <View accessibilityRole="tablist" style={{ flexDirection: "row", borderTopWidth: 1, borderColor: c.line, backgroundColor: c.bar }}>
           {TABS.map(([k, Icon]) => (
-            <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: tab === k }} onPress={() => { setTab(k); setMatchId(null); }}
+            <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: tab === k }} onPress={() => { setTab(k); setStack([]); }}
               style={{ flex: 1, alignItems: "center", paddingVertical: 9, gap: 3 }}>
               <Icon size={20} color={tab === k ? c.primary : c.muted} />
               <Text numberOfLines={1} style={{ color: tab === k ? c.primary : c.muted, fontFamily: tab === k ? F.s : F.r, fontSize: 10 }}>{t(k)}</Text>
             </Pressable>
           ))}
         </View>
-        <Modal visible={menu} transparent animationType="fade" onRequestClose={() => setMenu(false)}>
-          <Pressable accessibilityLabel={t("close")} onPress={() => setMenu(false)} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" }}>
-            <View style={[s.card, { margin: 12, gap: 12, marginBottom: 32 }]}>
-              <Text style={s.h2}>{name}</Text>
-              <Button quiet title={t("signOut")} onPress={signOut} icon={<LogOut size={16} color={c.ink} />} />
-              <Button title={t("close")} onPress={() => setMenu(false)} />
-            </View>
-          </Pressable>
-        </Modal>
+      </Nav.Provider>
       </Ctx.Provider>
     );
   }

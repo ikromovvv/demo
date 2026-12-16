@@ -7,11 +7,12 @@ import type { Key } from "./i18n";
 import { c, F, s } from "./theme";
 
 export { c, F, s };
-export const Ctx = createContext<{ api: Api; me: Me; t: (k: Key, v?: Record<string, string | number>) => string; openMatch: (id: number) => void } | null>(null);
+export const Ctx = createContext<{ api: Api; me: Me; t: (k: Key, v?: Record<string, string | number>) => string; openMatch: (id: number) => void;
+  lang: "uz" | "en"; setToken: (token: string) => void } | null>(null);
 export const useApp = () => useContext(Ctx)!;
 
 /** Load once (and again on pull or retry), showing a spinner, the error with a retry, or a scrolling page of the data. */
-export function Page<T>({ get, deps, children }: { get: () => Promise<T>; deps: unknown[]; children: (data: T, reload: () => void) => ReactNode }) {
+export function Page<T>({ get, deps, children, inline }: { get: () => Promise<T>; deps: unknown[]; children: (data: T, reload: () => void) => ReactNode; inline?: boolean }) {
   const { t } = useApp();
   const [data, setData] = useState<T | null>(null);
   const [err, setErr] = useState("");
@@ -19,7 +20,8 @@ export function Page<T>({ get, deps, children }: { get: () => Promise<T>; deps: 
   useEffect(() => { run(); }, [run]);
   if (err) return <View style={s.center}><Text style={s.error}>{err}</Text><Button title={t("retry")} onPress={run} quiet /></View>;
   if (data === null) return <View style={s.center}><ActivityIndicator color={c.primary} /></View>;
-  return <ScrollView contentContainerStyle={s.pad} refreshControl={<RefreshControl refreshing={false} onRefresh={run} tintColor={c.primary} />}>{children(data, run)}</ScrollView>;
+  if (inline) return <>{children(data, run)}</>;
+  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.pad} refreshControl={<RefreshControl refreshing={false} onRefresh={run} tintColor={c.primary} />}>{children(data, run)}</ScrollView>;
 }
 
 export function Button({ title, onPress, quiet, disabled, icon }: { title: string; onPress: () => void; quiet?: boolean; disabled?: boolean; icon?: ReactNode }) {

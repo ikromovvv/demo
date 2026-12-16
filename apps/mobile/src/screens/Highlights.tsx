@@ -4,6 +4,7 @@ import { Pressable, Text, View } from "react-native";
 import type { Highlight } from "../api";
 import { day, mapLabel } from "../logic";
 import { c, Page, Pills, s, Tag, useApp } from "../ui";
+import { Watch } from "../video";
 
 // Entry frags and round-winning kills happen every round: "notable" leaves them out, as on the website.
 const ROUTINE = ["entry_frag", "round_winner"];
@@ -36,6 +37,7 @@ export function Highlights() {
                 <View key={h.id} style={s.card}>
                   <View style={s.row}><Text style={[s.bold, { flex: 1 }]}>{h.label}</Text><Tag label={`R${h.round}`} color={c.muted} /></View>
                   <Text style={s.muted}>{mapLabel(h.map)} · {day(h.at)} · {t("kills", { n: h.kills })}</Text>
+                  {h.clip_url && <Watch url={h.clip_url} name={`highlight-${h.id}.mp4`} />}
                   <View style={[s.row, { marginTop: 4 }]}>
                     <Pressable accessibilityRole="button" onPress={() => openMatch(h.match_id)} style={{ borderWidth: 1, borderColor: c.line, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
                       <Text style={[s.text, { fontSize: 12 }]}>{t("open")}</Text>

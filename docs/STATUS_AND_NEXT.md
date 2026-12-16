@@ -30,6 +30,7 @@ Holat sanasi: 2026-12-16. Talablar: [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMEN
 
 ### Mobil, jamiyat, dasturchilar (6-bosqich)
 - [x] Mobil ilova (Expo, `apps/mobile`): sayt dizaynida, Panel, Matchlar, Lavhalar, Tahlil, Reyting, xabarlar, 2FA bilan kirish
+- [x] Mobil ilova, ikkinchi qism: radar va xulosalar, demo yuklash, video ko'rish, 2D replay, AI murabbiy, iqtisod, granatalar, do'stlar, jamoalar, turnirlar, sozlamalar, yordam tiketlari, Pro
 - [x] Turnirlar: bir va ikki marta yutqazguncha, guruh + pley-off, noto'g'ri natijani qaytarish
 - [x] API kalitlari va sarf statistikasi, webhooklar, Python va JavaScript SDK, OpenAPI, dasturchilar portali (`/developers`)
 - [x] OAuth 2.0: uchinchi tomon ilovalari, rozilik sahifasi, ulangan ilovalarni uzish
@@ -45,10 +46,9 @@ Holat sanasi: 2026-12-16. Talablar: [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMEN
 - [ ] Payme, Click yoki Stripe ulash, checkout, hisob-fakturalar, sinov muddati
 
 ### Mobil ilova
-- [ ] Lavha videolarini ko'rish, demo yuklash, replay
-- [ ] Panelda radar diagramma va xulosalar
-- [ ] AI murabbiy, do'stlar, jamoalar, turnirlar, sozlamalar
+- [ ] Replay'da xarita rasmi va issiqlik xaritasi
 - [ ] Push bildirishnomalar, Steam/FACEIT/Google/Discord orqali kirish
+- [ ] Saytda qolgan sozlamalar: 2FA yoqish, API kalitlari, webhooklar, ma'lumotni yuklab olish, akkauntni o'chirish, FACEIT import, Telegram
 - [ ] App Store va Google Play'ga chiqarish (dasturchi akkauntlari kerak)
 
 ### Sayt va platforma
@@ -76,7 +76,8 @@ Holat sanasi: 2026-12-16. Talablar: [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMEN
 - AI hech qachon haqiqiy Anthropic API'ni chaqirmagan (kalit yo'q, pullik)
 - Google va Discord kirishi (OAuth ilovalari ochilmagan)
 - Telegram bot, Web Push va haqiqiy email serveri
-- Mobil ilovaning yangi dizayni telefonda tasdiqlanmagan (birinchi versiyasi iPhone'da ochilgan), Android'da sinalmagan
+- Mobil ilovaning yangi dizayni va yangi bo'limlari telefonda tasdiqlanmagan (faqat brauzerda sinov ma'lumoti bilan), Android'da sinalmagan
+- Telefonda video ko'rish va .dem yuklash haqiqiy qurilmada sinalmagan (brauzerda bu ikkisi ishlamaydi)
 - Agentning Windows'ga kirishda avtomatik ishga tushishi, klip yozish paytida `Ctrl+C`
 - Parserdagi "sheriklarni ko'r qilish" soni yuqori ko'rinadi, etalon bilan solishtirilmagan
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adr, apiBase, board, byDay, insecureRemote, mapLabel, score, show, trend } from "./logic.ts";
+import { adr, apiBase, board, byDay, insecureRemote, mapLabel, projector, radar, sampleAt, takeaways, score, show, trend } from "./logic.ts";
 
 const teams = [{ name: "A", players: ["1", "2"], score: 13 }, { name: "B", players: ["3"], score: 8 }];
 
@@ -41,4 +41,13 @@ test("map names, day groups and trend points", () => {
   assert.deepEqual(groups.map((g) => [g.day, g.items.map((x) => x.id)]), [["02.01.2026", [3, 2]], ["01.01.2026", [1]]]);
   assert.deepEqual(trend([1, 3], 100, 50, 10), [{ x: 10, y: 40 }, { x: 90, y: 10 }]);
   assert.deepEqual(trend([2], 100, 50, 10), [{ x: 50, y: 40 }]);
+});
+
+test("takeaways, radar and replay maths", () => {
+  const p = { kills: 20, rounds: 24, adr: 100, kast_pct: 80, hs_pct: 20, entry_success_pct: 25, opening_kills: 1, opening_deaths: 3, utility_damage: 0 };
+  assert.deepEqual(takeaways(p, [p, { ...p, adr: 40 }]).map((x) => x.key), ["adr", "kast", "entryBad"]);
+  assert.deepEqual(radar({ ...p, adr: 240, hs_pct: null }).map((a) => a.share), [1, 0.8, 0.25, 0, 0]);
+  assert.deepEqual(projector([0, 0, 100, 100], 120, 10)(0, 0), [10, 110]);
+  assert.deepEqual(sampleAt([[0, 0, 0, 100], [10, 20, 0, 0]], 16, 32), [5, 10, 0, 0]);
+  assert.equal(sampleAt([null, null], 0, 32), null);
 });
