@@ -14,6 +14,17 @@ The same `services/render-agent` code, started with `--worker`:
 The server already requeues a clip whose claim timed out, retries up to 3 times, refunds credits when it finally fails and records
 a heartbeat for `/api/v1/metrics`.
 
+## Verify operator activity
+
+Scrape `/api/v1/metrics` over HTTPS with the configured bearer token. Use shared Redis for all API processes. The gauge `demolens_render_operator_last_seen_seconds` reports seconds since any operator worker polled for work or renewed an active job. A value of `-1` means the cache has no observation, including after a cache reset. The existing `demolens_render_agent_last_seen_seconds` also counts polls from player devices.
+
+1. In staging, start a single idle operator worker. Confirm the operator age resets on an empty poll.
+2. Run a long export. Confirm the age resets during the job as the worker renews its claim.
+3. Stop the worker after it finishes. Leave a linked player device polling. The operator age should rise while the general poll age resets.
+4. Restart the worker and confirm the age resets. Measure poll and renewal intervals, then choose an alert threshold and test delivery to the on-call contact.
+
+One active worker can mask another worker's outage. Compare this gauge with queue age and stuck jobs to assess capacity. Remove dependent alert rules before rolling back the API. The cache key needs no migration.
+
 ## Open questions the owner must settle first (not technical)
 1. **Steam account.** CS2 must be installed and Steam signed in on the worker. Use a dedicated Steam account created for this
    purpose; never share a personal account. Check the Steam Subscriber Agreement and Valve's rules for automated/server-side use

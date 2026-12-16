@@ -1,6 +1,7 @@
 """Clip requests from users, and the job API render agents poll (spec §5.7)."""
 
 import hmac
+import logging
 import time
 from datetime import timedelta
 
@@ -25,9 +26,12 @@ from . import broadcast, montage, pricing
 from .posters import make_poster, poster_url
 from .models import Clip, Match, PlayerMatchStat
 
+logger = logging.getLogger(__name__)
+
 PAD_BEFORE_S, PAD_AFTER_S = 3, 2
 MAX_ACTIVE_PER_USER = 5
 CLAIM_TIMEOUT = timedelta(minutes=15)  # a claimed job with no result and no sign of life after this is handed out again
+RENDER_OPERATOR_LAST_SEEN_KEY = "render-operator-last-seen"
 # An agent renders one job at a time and pings it every minute. So if the same agent asks for work while a job of its own has been
 # silent for this long, it was restarted or crashed, and the job can go back at once.
 RESTART_GRACE = timedelta(minutes=3)
@@ -275,6 +279,13 @@ class MatchClipsView(APIView):
 
 # --- render agent API ---------------------------------------------------------------------
 
+def _record_render_heartbeat(key):
+    try:
+        cache.set(key, time.time(), None)
+    except Exception:
+        logger.warning("Could not record render heartbeat in cache.")
+
+
 class IsRenderAgent(BasePermission):
     """Two ways in. `Authorization: Device <access token>` is a user's own desktop agent (spec §4.2): it only ever sees
     that user's jobs. `Authorization: Agent <RENDER_AGENT_TOKEN>` is the operator's shared render farm token, disabled
@@ -313,10 +324,16 @@ class ClaimView(AgentView):
 
     def post(self, request):
         agent = str(request.data.get("agent") or "agent")[:64]
-        cache.set("render-agent-last-seen", time.time(), None)  # heartbeat for /metrics and offline alerts
+        _record_render_heartbeat("render-agent-last-seen")
         device = request.device
         if device:
             Device.objects.filter(pk=device.pk).update(last_seen=timezone.now())
+        job = self.claim_job(request, agent, device)
+        if device is None:
+            _record_render_heartbeat(RENDER_OPERATOR_LAST_SEEN_KEY)
+        return Response({"job": job})
+
+    def claim_job(self, request, agent, device):
         with transaction.atomic():
             stale = timezone.now() - CLAIM_TIMEOUT
             Clip.objects.filter(status=Clip.Status.RENDERING, claimed_at__lt=stale).update(status=Clip.Status.QUEUED)
@@ -345,7 +362,7 @@ class ClaimView(AgentView):
                     .filter(**({"requested_by": device.user} if device else {}))  # a user's agent never sees others' jobs
                     .order_by("-priority", "created_at").first())
             if not clip:
-                return Response({"job": None})
+                return None
             clip.status, clip.agent, clip.claimed_at = Clip.Status.RENDERING, agent, timezone.now()
             clip.attempts += 1
             clip.save(update_fields=["status", "agent", "claimed_at", "attempts"])
@@ -354,7 +371,7 @@ class ClaimView(AgentView):
                     matches = montage.authorized_matches(clip)
                 except NotFound:
                     _fail(clip, "Source no longer available.", terminal=True)
-                    return Response({"job": None})
+                    return None
                 parts = [_capture(clip, matches[s["match_id"]], s["segments"], s["player_name"], s["tickrate"],
                                   s.get("victim_views", []))
                          for s in clip.sources]
@@ -362,7 +379,7 @@ class ClaimView(AgentView):
             else:
                 job = _capture(clip, clip.match, clip.segments or [[clip.start_tick, clip.end_tick]],
                                clip.player_name, clip.match.tickrate or 64)
-        return Response({"job": {**job, "id": clip.id, "options": {**pricing.DEFAULTS, **clip.options}}})
+        return {**job, "id": clip.id, "options": {**pricing.DEFAULTS, **clip.options}}
 
 
 def _capture(clip, match, segments, name, rate, views=None):
@@ -452,8 +469,15 @@ class JobAliveView(AgentView):
     """POST {agent}: "still working on it". Moves claimed_at forward so a long render is not handed out twice."""
 
     def post(self, request, job_id):
-        clip = self.job(job_id, request.data.get("agent"))
-        Clip.objects.filter(pk=clip.pk, status=Clip.Status.RENDERING).update(claimed_at=timezone.now())
+        agent = request.data.get("agent")
+        if not isinstance(agent, str) or not agent.strip():
+            raise ValidationError({"agent": "Provide the agent that claimed this job."})
+        with transaction.atomic():
+            clip = self.job(job_id, agent, lock=True)
+            clip.claimed_at = timezone.now()
+            clip.save(update_fields=["claimed_at"])
+        if request.device is None:
+            _record_render_heartbeat(RENDER_OPERATOR_LAST_SEEN_KEY)
         return Response({"ok": True})
 
 
