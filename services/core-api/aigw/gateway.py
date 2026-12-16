@@ -5,7 +5,7 @@ Rules it enforces for every caller:
   * a per-user monthly budget is checked BEFORE a call and every call is recorded with its cost;
   * a missing/invalid credential, an exhausted budget, a refusal and a busy provider each become a distinct error the
     API turns into a clear message, never a silent empty answer.
-Anthropic is the first provider; another one is a class with the same `complete()` plus an entry in PROVIDERS."""
+Provider selection belongs to server configuration."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -57,6 +57,7 @@ class Completion:
     request_id: str = ""
     refused: bool = False
     raw: object = field(default=None, repr=False)
+    invalid_response: bool = False
 
 
 def cost_usd(model: str, c: Completion) -> Decimal:
@@ -117,7 +118,14 @@ PROVIDERS = {"anthropic": AnthropicProvider}
 
 
 def make_provider():
-    return PROVIDERS[settings.AI_PROVIDER]()
+    if settings.AI_PROVIDER == "openai_compatible":
+        from .openai_compatible import OpenAICompatibleProvider
+
+        return OpenAICompatibleProvider.from_settings()
+    factory = PROVIDERS.get(settings.AI_PROVIDER)
+    if factory is None:
+        raise AiUnavailable("The configured AI provider is unsupported.")
+    return factory()
 
 
 def month_spend(user) -> Decimal:
@@ -144,9 +152,12 @@ def complete(user, kind: str, system: str, messages: list[dict], *, max_tokens: 
     provider = provider or make_provider()
     model = settings.AI_MODEL
     c = provider.complete(model=model, system=system, messages=messages, max_tokens=max_tokens, effort=effort)
+    price = provider.price(c) if provider.name == "openai_compat" else cost_usd(c.model, c)
     AiUsage.objects.create(user=user, kind=kind, provider=provider.name, model=c.model[:48], input_tokens=c.input_tokens,
                            output_tokens=c.output_tokens, cache_read_tokens=c.cache_read_tokens, cache_write_tokens=c.cache_write_tokens,
-                           cost_usd=cost_usd(c.model, c), request_id=c.request_id[:64], refused=c.refused)
+                           cost_usd=price, request_id=c.request_id[:64], refused=c.refused or c.invalid_response)
+    if c.invalid_response:
+        raise AiError("The AI provider returned an invalid response.")
     if c.refused or not c.text:
         raise AiRefused("The AI could not answer this request.")
     return c

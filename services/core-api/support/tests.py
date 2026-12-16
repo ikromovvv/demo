@@ -1,10 +1,17 @@
+from base64 import b64decode
+from unittest.mock import patch
+
 from django.core import mail
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from rest_framework.test import APIClient
 
 from accounts.models import Notification, User
 from matches.models import AuditLog, Demo, DemoUpload, Match
+
+from .attachments import MAX_FILE_SIZE
+from .models import Ticket, TicketAttachment, TicketMessage
 
 PW = "Chk-pass-12345!"
 U = "/api/v1/support/tickets"
@@ -111,3 +118,82 @@ class SupportTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             self.as_(self.agent).post(f"{S}/{tid}", {"body": "On it."}, format="json")
         self.assertTrue(any("Demo stuck" in m.body for m in mail.outbox))
+
+    def test_private_downloads_and_internal_note_isolation(self):
+        screenshot = b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aSs0AAAAASUVORK5CYII="
+        )
+        upload = SimpleUploadedFile("screenshot.png", screenshot, content_type="image/png")
+        result = self.as_(self.u).post(U, {"subject": "Screenshot", "body": "Stuck", "attachments": [upload]}, format="multipart")
+        self.assertEqual(result.status_code, 201, result.data)
+        detail = result.json()
+        tid = detail["id"]
+        visible = detail["messages"][0]["attachments"][0]
+        self.assertEqual(visible, {"id": str(TicketAttachment.objects.get().pk), "filename": "screenshot.png", "size": len(screenshot)})
+        public_path = f"{U}/{tid}/attachments/{visible['id']}"
+        owner_download = self.c.get(public_path)
+        self.assertEqual(owner_download.status_code, 200)
+        self.assertEqual(owner_download.content, screenshot)
+        self.assertEqual(owner_download["Content-Type"], "application/octet-stream")
+        self.assertEqual(owner_download["Content-Disposition"], 'attachment; filename="screenshot.png"')
+        self.assertEqual(owner_download["Cache-Control"], "private, no-store")
+        self.assertEqual(owner_download["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(self.as_(self.other).get(public_path).status_code, 404)
+        self.assertEqual(APIClient().get(public_path).status_code, 401)
+        self.assertEqual(self.as_(self.u).get(f"{U}/{tid + 1}/attachments/{visible['id']}").status_code, 404)
+
+        secret = b"internal diagnostic"
+        note = {"body": "A staff diagnostic", "internal": "true", "attachments": [SimpleUploadedFile("trace.log", secret)]}
+        result = self.as_(self.agent).post(f"{S}/{tid}", note, format="multipart")
+        self.assertEqual(result.status_code, 200, result.data)
+        private = result.json()["messages"][-1]["attachments"][0]
+        staff_path = f"{S}/{tid}/attachments/{private['id']}"
+        self.assertEqual(self.c.get(staff_path).content, secret)
+        self.assertEqual(self.c.get(f"{S}/{tid}/attachments/{visible['id']}").content, screenshot)
+        self.assertEqual(self.as_(self.blind).get(staff_path).status_code, 403)
+        self.assertEqual(self.as_(self.u).get(staff_path).status_code, 403)
+        self.assertEqual(self.c.get(f"{U}/{tid}/attachments/{private['id']}").status_code, 404)
+        owner_messages = self.c.get(f"{U}/{tid}").json()["messages"]
+        self.assertEqual(len(owner_messages), 1)
+        self.assertEqual(owner_messages[0]["attachments"], [visible])
+
+        self.u.delete()
+        self.assertFalse(TicketAttachment.objects.exists())
+        self.assertFalse(Ticket.objects.filter(pk=tid).exists())
+
+    def test_attachment_validation_rejects_entire_write(self):
+        def create(files):
+            return self.as_(self.u).post(
+                U, {"subject": "Bug report", "body": "Steps to reproduce", "attachments": files}, format="multipart",
+            )
+
+        examples = (
+            [SimpleUploadedFile("page.html", b"<script>")],
+            [SimpleUploadedFile("bad.png", b"<svg/>", content_type="image/png")],
+            [SimpleUploadedFile("bad.log", b"bad\x00text")],
+            [SimpleUploadedFile("big.log", b"x" * (MAX_FILE_SIZE + 1))],
+            [SimpleUploadedFile(f"{i}.log", b"message") for i in range(4)],
+            [SimpleUploadedFile("valid.log", b"message"), SimpleUploadedFile("empty.log", b"")],
+        )
+        for files in examples:
+            result = create(files)
+            self.assertEqual(result.status_code, 400, result.data)
+            self.assertFalse(Ticket.objects.exists())
+            self.assertFalse(TicketMessage.objects.exists())
+            self.assertFalse(TicketAttachment.objects.exists())
+
+    def test_thread_and_account_quotas_and_atomic_rollback(self):
+        first, second = self.new().json()["id"], self.new().json()["id"]
+
+        def attach(tid, actor, staff=False):
+            path = S if staff else U
+            payload = {"body": "A log", "attachments": [SimpleUploadedFile("trace.log", b"data")]}
+            return self.as_(actor).post(f"{path}/{tid}", payload, format="multipart")
+
+        with patch("support.attachments.MAX_THREAD_FILES", 1), patch("support.attachments.MAX_UPLOADER_BYTES", 7):
+            self.assertEqual(attach(first, self.u).status_code, 200)
+            self.assertEqual(attach(first, self.agent, staff=True).status_code, 400)
+            self.assertEqual(attach(second, self.u).status_code, 400)
+            self.assertEqual(attach(second, self.agent, staff=True).status_code, 200)
+        self.assertEqual(TicketAttachment.objects.count(), 2)
+        self.assertEqual(TicketMessage.objects.count(), 4)

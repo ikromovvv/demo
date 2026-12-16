@@ -24,6 +24,7 @@ export async function call<T>(path: string, init: RequestInit = {}): Promise<T> 
       : res.status === 429 ? "Too many attempts. Please wait a minute." : res.statusText;
     throw Object.assign(new Error(msg || `HTTP ${res.status}`), {
       status: res.status,
+      retryAfter: Number(res.headers?.get("Retry-After") ?? 0),
       // Machine-readable reason (e.g. the AI budget), for localized UI text.
       ...(rec && typeof rec.code === "string" ? { code: rec.code } : {}),
     });
@@ -119,6 +120,9 @@ export const uploadDemo = (file: File) => {
   return call<DemoDto>("/demos/upload", { method: "POST", body: fd });
 };
 
+export const demoProgress = (ids: number[], signal: AbortSignal) =>
+  call<{ results: Pick<DemoDto, "id" | "status" | "error" | "match_id">[] }>(`/demos/progress?ids=${ids.join(",")}`, { signal, cache: "no-store" });
+
 export const listDemos = () => call<{ results: DemoDto[] }>("/demos");
 export const getDemo = (id: number) => call<DemoDto>(`/demos/${id}`);
 
@@ -161,7 +165,7 @@ export interface FaceitMatchDto {
   import_error: string;
 }
 export const importFaceitMatch = (id: string) => call<{ state: string }>(`/faceit/matches/${id}/import`, { method: "POST" });
-export const listFaceitMatches = () => call<{ results: FaceitMatchDto[]; linked: boolean }>("/faceit/matches");
+export const listFaceitMatches = () => call<{ results: FaceitMatchDto[]; linked: boolean; error?: string }>("/faceit/matches");
 
 export interface MyStats {
   available: boolean;

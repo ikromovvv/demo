@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from django.conf import settings
 from django.db import models
 
@@ -41,3 +43,13 @@ class TicketMessage(models.Model):
 
     class Meta:
         ordering = ["created_at", "id"]
+
+
+class TicketAttachment(models.Model):
+    """Small private support files. Message and account deletion cascade to the payload."""
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    message = models.ForeignKey(TicketMessage, on_delete=models.CASCADE, related_name="attachments")
+    filename = models.CharField(max_length=120)
+    size = models.PositiveIntegerField()
+    data = models.BinaryField()

@@ -41,7 +41,7 @@ function Screen({ route, back, signOut }: { route: Route; back: () => void; sign
     case "team": return <Team id={route.id} />;
     case "tournaments": return <Tournaments />;
     case "tournament": return <Tournament id={route.id} />;
-    case "settings": return <Settings />;
+    case "settings": return <Settings signOut={signOut} />;
     case "support": return <Support />;
     case "ticket": return <TicketPage id={route.id} />;
     case "pro": return <Pro />;
