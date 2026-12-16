@@ -150,7 +150,7 @@ def join_takes(takes: list[tuple[Path, Path | None]], out: Path, fade: float = 0
                            f"[bg{n}]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},boxblur=30:6[b{n}];"
                            f"[fg{n}]scale={out_w}:-2[f{n}];[b{n}][f{n}]overlay=(W-w)/2:(H-h)/2[s{n}]")
         else:
-            filters.append(f"[{2 * n}:v]scale={out_w}:{out_h}[s{n}]")
+            filters.append(f"[{2 * n}:v]scale={out_w}:{out_h},setsar=1[s{n}]")  # setsar: really stretch, no side bars
         if len(takes) == 1:
             filters.append(f"[s{n}]null[v{n}]")
             filters.append(f"[{2 * n + 1}:a]atrim=0:{d:.3f}[a{n}]")
@@ -174,7 +174,8 @@ QUALITY = {"720p": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440)}
 
 
 def frame_size(quality: str, format: str) -> tuple[int, int]:
-    """The resolution the game is started at. 4:3 keeps the quality's height (1080p -> 1440x1080); 9:16 is cut from 16:9."""
+    """The resolution the game is started at. 4:3 keeps the quality's height (1080p -> 1440x1080) and the finished video is then
+    stretched to the full 16:9 picture, as players see it on a stretched monitor; 9:16 is cut from 16:9."""
     width, height = QUALITY[quality]
     return (height * 4 // 3, height) if format == "4:3" else (width, height)
 
@@ -314,7 +315,7 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
             slowed.append(slow_take(video, wav, wins, fps, video.parent) if wins else (video, wav))
         takes = slowed
     out.parent.mkdir(parents=True, exist_ok=True)
-    total = join_takes(takes, out, size=(width, height), vertical=o["format"] == "9:16", fps=fps)
+    total = join_takes(takes, out, size=QUALITY[o["quality"]], vertical=o["format"] == "9:16", fps=fps)
     shutil.rmtree(job, ignore_errors=True)
     log(f"done: {out} ({out.stat().st_size / 1e6:.1f} MB, {total:.1f}s) in {time.time() - t0:.0f}s")
     return total
