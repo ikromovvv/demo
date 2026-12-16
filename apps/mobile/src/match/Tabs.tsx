@@ -133,7 +133,7 @@ function MatchVideos({ m, loaded, openMontage }: { m: MatchDetail; loaded: Clip[
     <>
       <Montage match={m} clips={clips} onQueued={acceptClip} initiallyOpen={openMontage} />
       {montages.length > 0 && <Text accessibilityRole="header" style={s.h2}>{t("m.videos")}</Text>}
-      {montages.map((clip) => <VideoCard key={clip.id} clip={clip} />)}
+      {montages.map((clip) => <VideoCard key={clip.id} matchId={m.id} clip={clip} />)}
       {list.length > 0 && <Text style={s.h2}>{t("moments")}</Text>}
       {list.map(([round, labels]) => {
         const clip = moment(round);
@@ -143,7 +143,7 @@ function MatchVideos({ m, loaded, openMontage }: { m: MatchDetail; loaded: Clip[
               <Text style={[s.bold, { flex: 1 }]}>{t("round", { n: round })} · {labels.join(", ")}</Text>
               {clip && clip.status !== "ready" && <Tag label={t(`cl.${clip.status}`)} color={clip.status === "failed" ? c.error : c.cyan} />}
             </View>
-            {clip?.status === "ready" && clip.url ? <Watch url={clip.url} />
+            {clip?.status === "ready" && clip.url ? <Watch url={clip.url} matchId={m.id} clipId={clip.id} portrait={clip.options?.format === "9:16"} />
               : (!clip || clip.status === "failed") && <Link title={t("record")} onPress={() => act.run(async () => {
                 acceptClip(await api.call<Clip>(`/matches/${m.id}/clips`, { kind: "moment", steamid: me, round_number: round }));
               })} />}
@@ -153,12 +153,12 @@ function MatchVideos({ m, loaded, openMontage }: { m: MatchDetail; loaded: Clip[
       {act.note}
       {clips.length === 0 && <Text style={s.muted}>{t("noClips")}</Text>}
       <Text style={s.muted}>{t("recordNote")}</Text>
-      {others.map((clip) => <VideoCard key={clip.id} clip={clip} />)}
+      {others.map((clip) => <VideoCard key={clip.id} matchId={m.id} clip={clip} />)}
     </>
   );
 }
 
-function VideoCard({ clip }: { clip: Clip }) {
+function VideoCard({ clip, matchId }: { clip: Clip; matchId: number }) {
   const { t } = useApp();
   const template = clip.options?.template;
   const montage = clip.kind === "montage";
@@ -174,7 +174,7 @@ function VideoCard({ clip }: { clip: Clip }) {
         <Text style={s.muted}>{t(`m.template.${template === "pulse" || template === "cinema" || template === "hype" ? template : "classic"}`)} · {t("m.roundCount", { n: clip.rounds.length })}</Text>
       )}
       {!!clip.error && <Text style={s.error}>{clip.error}</Text>}
-      {clip.status === "ready" && clip.url && <Watch url={clip.url} portrait={clip.options?.format === "9:16"} />}
+      {clip.status === "ready" && clip.url && <Watch url={clip.url} matchId={matchId} clipId={clip.id} portrait={clip.options?.format === "9:16"} />}
     </View>
   );
 }
