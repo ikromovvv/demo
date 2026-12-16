@@ -10,7 +10,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from matches.analytics import _mine, _visible
-from matches.coach import CareerCoachView, _match_findings
+from matches.coach import _match_findings, career_recommendations
 
 from . import gateway, grounding, prompts
 from .models import AiReport
@@ -110,7 +110,7 @@ class ChatView(AiBase):
             raise ValidationError({"message": "Write a question first."})
         if len(message) > MAX_MESSAGE:
             raise ValidationError({"message": f"Keep the question under {MAX_MESSAGE} characters."})
-        career = CareerCoachView().get(request).data
+        career = career_recommendations(request.user)
         if not career["enough_data"]:
             raise ValidationError({"detail": "The coach needs at least 3 analysed matches before it can chat."})
         context = {"matches_analysed": career["analysed"], "recurring_issues": career["issues"], "recurring_strengths": career["strengths"],

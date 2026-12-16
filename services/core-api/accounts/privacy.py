@@ -60,6 +60,8 @@ def build_export(user) -> dict:
         "api_keys": [{"name": k.name, "prefix": k.prefix, "scopes": k.scopes, "created_at": k.created_at.isoformat(), "revoked": k.revoked_at is not None}
                      for k in user.api_keys.all()],
         "webhooks": [{"url": w.url, "events": w.events, "active": w.active} for w in user.webhooks.all()],
+        "coach_drills": [{"id": row.drill, "completed_at": row.completed_at.isoformat()}
+                         for row in user.coach_drills.order_by("drill")],
         "ai_usage": [{"kind": a.kind, "model": a.model, "cost_usd": str(a.cost_usd), "at": a.created_at.isoformat()} for a in user.ai_usage.all()],
         "ai_reports": [{"match_id": r.match_id, "lang": r.lang, "text": r.text, "at": r.created_at.isoformat()} for r in user.ai_reports.all()],
     }

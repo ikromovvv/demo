@@ -16,7 +16,7 @@ from rest_framework.test import APIClient
 from accounts.models import User
 from matches import coach
 from matches.coach import findings_for
-from matches.models import MatchPositions, PlayerMatchStat
+from matches.models import CoachDrillCompletion, MatchPositions, PlayerMatchStat
 from matches.test_analytics import STEAM, make_match
 
 from . import grounding, prompts
@@ -41,6 +41,11 @@ class PromptContract(SimpleTestCase):
         self.assertGreaterEqual(len(ids), 12)
         self.assertEqual(ids - set(prompts.MEANING), set(), "a new rule needs a MEANING line in aigw/prompts.py")
         self.assertEqual(set(prompts.MEANING) - ids, set(), "MEANING mentions a rule that no longer exists")
+
+    def test_trackable_drill_ids_match_the_rules_that_can_assign_an_issue(self):
+        source = Path(coach.__file__).read_text(encoding="utf-8")
+        issue_ids = set(re.findall(r'add\("([a-z_]+)", "issue"', source))
+        self.assertEqual(issue_ids, set(CoachDrillCompletion.Drill.values))
 
     def test_hard_rules_stay_in_the_system_prompt(self):
         for lang, label in (("uz", "Uzbek"), ("en", "English")):

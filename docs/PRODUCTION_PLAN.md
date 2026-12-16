@@ -223,3 +223,20 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 
 - Lokal SQLite 49/49. PostgreSQL sinovida avval AI_ENABLED=0 sozlamasi provayder o‘rniga test javoblarini ishlatuvchi gateway sinovlariga to‘sqinlik qildi. Test rejimida AI_ENABLED=1 bilan 62/62, Django va migratsiya tekshiruvlari o‘tdi. Jonli provayder chaqirilmadi. Web 60/60, mobil 69/69 va ikkala typecheck o‘tdi.
 - Avval API, keyin mijozlarni yangilang. Eski API bilan raund tanlovi yashiriladi. Migratsiya yo‘q, mijozlarni mustaqil qaytarish mumkin. Staging, haqiqiy demo etaloni, kichik serverda HTTP yuklamasi va qurilmada ekran o‘quvchi sinovi ochiq.
+
+### 2026-12-16 · Mashq rejasini kuzatish (19)
+
+- [Raund tahlili](https://github.com/ikromovvv/demo/pull/12) main dagi a7de122 commitiga qo‘shildi. [Besh tekshiruv o‘tdi](https://github.com/ikromovvv/demo/actions/runs/49866519024).
+- Web va mobil ilova mashq holatini server tasdiqlaganidan keyin ko‘rsatadi. Bajarilgan mashqlar soni foydalanuvchi belgilagan holatni aks ettiradi. Bu belgidan mahorat oshgani haqida xulosa chiqarilmaydi. Belgi foydalanuvchi uni olib tashlaguncha saqlanadi. Rejaga qaytgan mashqning oldingi holati ham qaytadi.
+- POST /coach/progress faqat tizimdagi yetti mashq turidan biri va mantiqiy qiymat qabul qiladi. Qayta yuborish natijani takrorlamaydi. Yozish vaqtida matchlar qayta hisoblanmaydi. GET /coach joriy reja bo‘yicha belgilarni ko‘rsatadi. Akkaunt eksporti barcha saqlangan belgilar va vaqtlarni qamrab oladi. AI provayderiga belgilash tarixi yuborilmaydi.
+- Lokal PostgreSQL 18 va Redis, Django APIRequestFactory, 20 ta sintetik match, har birida 24 raund va 548 976 baytlik replay JSON. a7de122 va yangi javobning avvalgi maydonlari teng. Har bir variant alohida Python jarayonida 5 ta qizdirish va 30 ketma-ket chaqiruv bilan tekshirildi. CPU va maksimal RSS faqat Python uchun.
+
+| Variant | SQL | Javob bayt | CPU ms/so‘rov | p50 ms | p95 ms | So‘rov/s | RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| a7de122 | 61 | 223 | 475.78 | 588.59 | 1549.91 | 1.32 | 603.9 |
+| Mashq holati bilan | 5 | 245 | 7.79 | 13.60 | 17.10 | 73.61 | 84.3 |
+
+- Avvalgi o‘lchovda kompyuter yuklamasi yuqoriroq bo‘lib, p95 mos ravishda 5532.59 va 193.88 ms bo‘ldi. API endi barcha matchlarga tegishli raund va o‘yinchilarni guruhlab oladi, replay JSON ichidan faqat utility ma’lumotini oladi. Kichik serverdagi HTTP yuklamasi alohida tekshiriladi.
+- Django va migratsiya tekshiruvlari, PostgreSQL 77/77, SQLite 62/62, web 63/63, mobil 72/72 va ikkala typecheck o‘tdi. Staging, real qurilmada ekran o‘quvchi va qurilmalararo tekshiruv ochiq. Jonli AI chaqiruvi bajarilmadi.
+- Joriy etishda avval matches.0017 migratsiyasi, keyin barcha API jarayonlari, so‘ng mijozlar yangilanadi. Eski API bilan belgilash tugmasi yashiriladi. Saqlangan yozuvlar bo‘lsa orqaga qaytishda mijozlar va coach ko‘rinishlarini qaytaring. Jadval, Django modeli va akkaunt eksportini saqlang. Modelni olib tashlash akkaunt o‘chirilishiga to‘sqinlik qilishi mumkin.
+- Vaqtinchalik PostgreSQL bazasida eski CareerCoachView va yangi model bilan sinov o‘tdi. Test akkauntining mashq belgisi eksportga kirdi va akkaunt bilan birga o‘chirildi.

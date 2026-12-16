@@ -254,3 +254,25 @@ class Appeal(models.Model):
     class Meta:
         ordering = ["-created_at", "-id"]
         constraints = [models.UniqueConstraint(fields=["match", "user"], condition=models.Q(status="open"), name="one_open_appeal")]
+
+
+class CoachDrillCompletion(models.Model):
+    """A user's completed practice checklist item."""
+
+    class Drill(models.TextChoices):
+        TEAM_FLASH = "team_flash"
+        FLASH_WASTE = "flash_waste"
+        LOW_UTIL_DAMAGE = "low_util_damage"
+        OPENING_LOSSES = "opening_losses"
+        EARLY_DEATHS = "early_deaths"
+        LOW_KAST = "low_kast"
+        TEAM_KILLS = "team_kills"
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="coach_drills")
+    drill = models.CharField(max_length=24, choices=Drill.choices)
+    completed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("user", "drill"), name="uniq_coach_user_drill"),
+        ]

@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from .coach import CareerCoachView, MatchCoachView
+from .coach import CareerCoachView, CoachProgressView, MatchCoachView
 from .analytics import AnalyticsView, HeatmapView, HighlightLibraryView, LeaderboardView, PositionsView, PublicProfileView, UtilityView, WeaponKillsView
 from .faceit_history import AgentDemoView, FaceitImportView, FaceitMatchesView
 from .clips import ClaimView, JobCompleteView, JobDemoView, JobAliveView, JobFailView, JobReleaseView, MatchClipsView, AgentHeartbeatView
@@ -29,6 +29,7 @@ urlpatterns = [
     path("matches/<int:match_id>/utility", UtilityView.as_view()),
     path("matches/<int:match_id>/coach", MatchCoachView.as_view()),
     path("coach", CareerCoachView.as_view()),
+    path("coach/progress", CoachProgressView.as_view()),
     path("matches/<int:match_id>/economy", EconomyView.as_view()),
     path("matches/<int:match_id>/integrity", IntegrityView.as_view()),
     path("matches/<int:match_id>/appeal", AppealView.as_view()),
