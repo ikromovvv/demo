@@ -4,11 +4,11 @@ import { useFonts } from "expo-font";
 import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
 import { BarChart3, Bell, Clapperboard, LayoutDashboard, Swords, Trophy } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, BackHandler, KeyboardAvoidingView, PanResponder, Platform, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { Api, ApiError, type Me } from "./src/api";
-import { translate, type Lang } from "./src/i18n";
+import { translate, type Key, type Lang } from "./src/i18n";
 import { serverAddress } from "./src/logic";
 import { Nav, type Route } from "./src/nav";
 import { More, Pro, Settings, Support, TicketPage } from "./src/screens/Account";
@@ -23,10 +23,14 @@ import { Leaderboard } from "./src/screens/Leaderboard";
 import { Login } from "./src/screens/Login";
 import { Match } from "./src/screens/Match";
 import { Matches } from "./src/screens/Matches";
+import { createSessionGuard, isSessionToken } from "./src/sessionGuard";
+import { createSessionStore } from "./src/sessionStore";
 import { drop, load, save } from "./src/store";
 import { Button, c, Ctx, F, LogoMark, s } from "./src/ui";
 
 const DEFAULT_SERVER = process.env.EXPO_PUBLIC_API_URL ?? "";
+const SERVER_PREFERENCE = "serverPreference";
+const sessions = createSessionStore({ load, save, drop });
 type Tab = "dashboard" | "matches" | "highlights" | "analytics" | "leaderboard";
 const TABS = [["dashboard", LayoutDashboard], ["matches", Swords], ["highlights", Clapperboard], ["analytics", BarChart3], ["leaderboard", Trophy]] as const;
 
@@ -54,37 +58,78 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [lang, setLangState] = useState<Lang>("uz");
   const [server, setServer] = useState(DEFAULT_SERVER);
-  const [api, setApi] = useState<Api | null>(null);
+  const [guard] = useState(() => createSessionGuard<Api>());
+  const [session, setSession] = useState<{ api: Api; token: string } | null>(null);
+  const api = session?.api;
+  const token = session?.token ?? null;
   const [me, setMe] = useState<Me | null>(null);
+  const [storeWarning, setStoreWarning] = useState<Key | null>(null);
+  const storeOperation = useRef(0);
   const [offline, setOffline] = useState(false);
   const [tab, setTab] = useState<Tab>("dashboard");
   const [stack, setStack] = useState<Route[]>([]); // screens opened on top of the current tab
   const t = useMemo(() => translate(lang), [lang]);
-  const setLang = (l: Lang) => { setLangState(l); void save("lang", l); };
+  const setLang = (l: Lang) => { setLangState(l); void save("lang", l).catch(() => {}); };
 
-  const forget = useCallback(() => { void drop("token"); setApi(null); setMe(null); setStack([]); setTab("dashboard"); setOffline(false); setUnread(0); }, []);
-
-  const start = useCallback((base: string, token: string) => {
-    const next = new Api(base, token);
-    next.onExpired = forget;
-    setApi(next);
+  const forget = useCallback((client: Api, credential: string | null) => {
+    if (!guard.isCurrent(client, credential)) return;
+    guard.replace(null);
+    setSession(null);
+    setMe(null);
+    setStack([]);
+    setTab("dashboard");
     setOffline(false);
-    next.me().then(setMe).catch((e) => { if (!(e instanceof ApiError && e.status === 401)) setOffline(true); });
-  }, [forget]);
+    setUnread(0);
+    setStoreWarning(null);
+    const operation = ++storeOperation.current;
+    void sessions.clear().catch(() => {
+      if (operation === storeOperation.current) setStoreWarning("sessionClearFailed");
+    });
+  }, [guard]);
+
+  const start = useCallback((base: string, credential: string) => {
+    const next = new Api(base, credential);
+    next.onExpired = () => forget(next, next.token);
+    guard.replace(next);
+    setMe(null);
+    setUnread(0);
+    setOffline(false);
+    setSession({ api: next, token: credential });
+    return next;
+  }, [forget, guard]);
 
   useEffect(() => {
-    (async () => {
-      const [token, base, l] = await Promise.all([load("token"), load("server"), load("lang")]);
-      if (l === "uz" || l === "en") setLangState(l);
-      if (base) setServer(base);
-      if (token) {
-        const stored = base ? serverAddress(base) : null;
-        if (stored?.base) start(stored.base, token);
-        else await drop("token");
+    let cancelled = false;
+    const preference = load(SERVER_PREFERENCE).then((value) => value ?? load("server"));
+    void Promise.allSettled([sessions.restore(), preference, load("lang")]).then(([saved, address, language]) => {
+      if (cancelled) return;
+      if (language.status === "fulfilled" && (language.value === "uz" || language.value === "en")) {
+        setLangState(language.value);
+      }
+      if (address.status === "fulfilled" && address.value && serverAddress(address.value).base) setServer(address.value);
+      if (saved.status === "rejected") setStoreWarning("sessionRestoreFailed");
+      else if (saved.value) {
+        setServer(saved.value.base);
+        start(saved.value.base, saved.value.token);
       }
       setReady(true);
-    })().catch(() => setReady(true));
-  }, [start]);
+    });
+    return () => { cancelled = true; ++storeOperation.current; guard.replace(null); };
+  }, [guard, start]);
+
+  const [profileAttempt, setProfileAttempt] = useState(0);
+  const needsProfile = !me;
+  useEffect(() => {
+    if (!api || !token || !needsProfile) return;
+    let cancelled = false;
+    setOffline(false);
+    api.me().then((profile) => {
+      if (!cancelled && guard.isCurrent(api, token)) setMe(profile);
+    }).catch((e) => {
+      if (!cancelled && guard.isCurrent(api, token) && !(e instanceof ApiError && e.status === 401)) setOffline(true);
+    });
+    return () => { cancelled = true; };
+  }, [api, guard, needsProfile, profileAttempt, token]);
 
   const nav = useMemo(() => ({ push: (r: Route) => setStack((x) => [...x, r]), back: () => setStack((x) => x.slice(0, -1)) }), []);
   const top = stack[stack.length - 1];
@@ -101,19 +146,41 @@ export default function App() {
     onPanResponderRelease: (_, g) => { if (g.dx > 70 || g.vx > 0.5) nav.back(); },
   }), [stack.length, nav]);
 
-  const signedIn = (base: string, token: string) => { setServer(base); void save("server", base); void save("token", token); start(base, token); };
-  const signOut = () => {
-    if (api) {
-      void api.logout().catch(() => {});
-      api.token = null;
-    }
-    forget();
+  const persistSession = (client: Api, credential: string) => {
+    setStoreWarning(null);
+    const operation = ++storeOperation.current;
+    void sessions.write(client.base, credential).catch(() => {
+      if (operation === storeOperation.current && guard.isCurrent(client, credential)) setStoreWarning("sessionSaveFailed");
+    });
   };
-  const setToken = (token: string) => { if (api) { api.token = token; void save("token", token); } };
+  const signedIn = (base: string, credential: unknown) => {
+    if (guard.hasSession()) return;
+    if (!isSessionToken(credential)) throw new ApiError(t("sessionInvalid"), 0);
+    setServer(base);
+    void save(SERVER_PREFERENCE, base).catch(() => {});
+    persistSession(start(base, credential), credential);
+  };
+  const signOut = () => {
+    if (!api || !guard.isCurrent(api, token)) return;
+    void api.logout().catch(() => {});
+    forget(api, token);
+  };
+  const setToken = (credential: unknown) => {
+    if (!api || !guard.isCurrent(api, token)) return;
+    if (!isSessionToken(credential)) throw new ApiError(t("sessionInvalid"), 0);
+    api.token = credential;
+    setSession({ api, token: credential });
+    persistSession(api, credential);
+  };
 
   useEffect(() => { // the bell badge; refreshed whenever the person moves between screens
-    api?.notifications().then((r) => setUnread(r.unread)).catch(() => {});
-  }, [api, tab, stack]);
+    if (!api || !token) return;
+    let cancelled = false;
+    api.notifications().then((r) => {
+      if (!cancelled && guard.isCurrent(api, token)) setUnread(r.unread);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [api, guard, tab, stack, token]);
 
   let body;
   if (!ready || (!fonts && !fontError)) body = <View style={s.center}><ActivityIndicator color={c.primary} /></View>;
@@ -121,7 +188,9 @@ export default function App() {
   else if (!me) {
     body = (
       <View style={s.center}>
-        {offline ? <><Text style={s.error}>{t("offline")}</Text><Button title={t("retry")} onPress={() => start(api.base, api.token!)} /><Button quiet title={t("signOut")} onPress={signOut} /></>
+        {offline ? <><Text style={s.error}>{t("offline")}</Text><Button title={t("retry")} onPress={() => {
+          if (guard.isCurrent(api, token)) setProfileAttempt((attempt) => attempt + 1);
+        }} /><Button quiet title={t("signOut")} onPress={signOut} /></>
           : <ActivityIndicator color={c.primary} />}
       </View>
     );
@@ -171,6 +240,7 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={s.screen}>
         <StatusBar style="light" />
+        {storeWarning && <Text accessibilityRole="alert" style={[s.error, { padding: 12 }]}>{t(storeWarning)}</Text>}
         {body}
       </SafeAreaView>
     </SafeAreaProvider>

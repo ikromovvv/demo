@@ -62,3 +62,46 @@ test("native support uploads preserve filename and pass file bytes to Expo FormD
   assert.deepEqual(await part.bytes(), bytes);
   assert.equal("uri" in part, false);
 });
+
+test("expired responses from old support requests preserve rotated or cleared sessions", async (t) => {
+  const api = new Api("https://demo.example.com", "old-token");
+  let expirations = 0;
+  api.onExpired = () => { expirations++; };
+  const log = { name: "trace.log", uri: "file:///trace.log", size: 3, file: new Blob(["log"]) };
+  const attachment = { id: "file-id", filename: "trace.log", size: 3 };
+  let reply!: (response: Response) => void;
+  const fetch = t.mock.method(globalThis, "fetch", () => new Promise<Response>((resolve) => { reply = resolve; }));
+
+  const upload = submitSupportMessage(api, { body: "Context" }, [log]);
+  api.token = "rotated-token";
+  reply(new Response(null, { status: 401 }));
+  await assert.rejects(upload, { status: 401 });
+  assert.equal(expirations, 0);
+  assert.deepEqual(fetch.mock.calls[0].arguments[1].headers, { Authorization: "Token old-token" });
+
+  const download = getSupportAttachment(api, 8, attachment);
+  api.token = null;
+  reply(new Response(null, { status: 401 }));
+  await assert.rejects(download, { status: 401 });
+  assert.equal(expirations, 0);
+
+  await assert.rejects(getSupportAttachment(api, 8, attachment), { status: 401 });
+  await assert.rejects(submitSupportMessage(api, { body: "Context" }, []), { status: 401 });
+  assert.equal(fetch.mock.callCount(), 2);
+
+  api.token = "current-token";
+  const current = getSupportAttachment(api, 8, attachment);
+  reply(new Response(null, { status: 401 }));
+  await assert.rejects(current, { status: 401 });
+  assert.equal(expirations, 1);
+});
+
+test("a successful attachment download is discarded after sign-out", async (t) => {
+  const api = new Api("https://demo.example.com", "current-token");
+  let reply!: (response: Response) => void;
+  t.mock.method(globalThis, "fetch", () => new Promise<Response>((resolve) => { reply = resolve; }));
+  const download = getSupportAttachment(api, 8, { id: "file-id", filename: "trace.log", size: 3 });
+  api.token = null;
+  reply(new Response("log"));
+  await assert.rejects(download, { status: 401 });
+});

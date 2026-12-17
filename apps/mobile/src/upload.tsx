@@ -2,56 +2,48 @@
 import * as DocumentPicker from "expo-document-picker";
 import { File, UploadType } from "expo-file-system";
 import { Upload } from "lucide-react-native";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Platform, Text, View } from "react-native";
-import { ApiError, type Demo } from "./api";
-import { demoState, waitForDemo } from "./demoStatus";
-import type { Key } from "./i18n";
+import { uploadDemoForSession, type UploadStatus } from "./uploadFlow";
 import { Button, s, useApp } from "./ui";
 
 export function UploadDemo({ done }: { done: () => void }) {
   const { api, t } = useApp();
-  const [status, setStatus] = useState<{ key: Key; detail?: string } | null>(null);
+  const [status, setStatus] = useState<UploadStatus | null>(null);
   const [busy, setBusy] = useState(false);
-  const running = useRef(false);
+  const running = useRef<AbortController | null>(null);
+  useEffect(() => () => running.current?.abort(), []);
   if (Platform.OS === "web") return null; // the website has its own drop zone
   const pick = async () => {
     if (running.current) return;
-    running.current = true;
+    const token = api.token;
+    if (!token) return setStatus({ key: "upSignIn" });
+    const controller = new AbortController();
+    const { signal } = controller;
+    running.current = controller;
     setBusy(true);
+    setStatus(null);
     try {
       const picked = await DocumentPicker.getDocumentAsync({ type: "*/*", copyToCacheDirectory: true });
+      if (!api.isCurrentToken(token, signal)) return;
       const asset = picked.assets?.[0];
       if (picked.canceled || !asset) return;
       if (!asset.name.toLowerCase().endsWith(".dem")) return setStatus({ key: "notDem" });
-      if (!api.token) return setStatus({ key: "upSignIn" });
-      setStatus({ key: "uploading" });
-      const res = await new File(asset.uri).upload(`${api.base}/demos/upload`, {
-        uploadType: UploadType.MULTIPART,
-        fieldName: "file",
-        headers: { Authorization: `Token ${api.token}` },
-      });
-      if (res.status === 401) {
-        api.onExpired();
-        return;
-      }
-      if (res.status < 200 || res.status >= 300) {
-        const body = parseResponse(res.body);
-        return setStatus({ key: "upError", detail: body?.detail ?? body?.file });
-      }
-      const demo = await waitForDemo(
-        JSON.parse(res.body) as Demo,
-        (id, signal) => api.call<Demo>(`/demos/${id}`, undefined, undefined, signal),
-        (current) => setStatus({ key: demoState(current).key }),
+      const complete = await uploadDemoForSession(
+        api, token, signal,
+        (authorization) => new File(asset.uri).upload(`${api.base}/demos/upload`, {
+          uploadType: UploadType.MULTIPART,
+          fieldName: "file",
+          headers: { Authorization: authorization },
+        }),
+        setStatus,
       );
-      if (!demo) return setStatus({ key: "upTimeout" });
-      setStatus({ key: demoState(demo).key, detail: demo.status === "failed" ? demo.error : undefined });
-      if (demo.match_id && (demo.status === "analyzed" || demo.status === "ready")) done();
-    } catch (e) {
-      setStatus({ key: "upError", detail: e instanceof ApiError ? e.message : undefined });
+      if (complete && api.isCurrentToken(token, signal)) done();
+    } catch {
+      if (api.isCurrentToken(token, signal)) setStatus({ key: "upError" });
     } finally {
-      running.current = false;
-      setBusy(false);
+      running.current = null;
+      if (!signal.aborted) setBusy(false);
     }
   };
   return (
@@ -60,16 +52,4 @@ export function UploadDemo({ done }: { done: () => void }) {
       {status && <Text accessibilityLiveRegion="polite" style={s.muted}>{t(status.key)}{status.detail ? ` ${status.detail}` : ""}</Text>}
     </View>
   );
-}
-
-function parseResponse(body: string): { detail?: string; file?: string } | null {
-  try {
-    const data = JSON.parse(body);
-    return {
-      detail: typeof data?.detail === "string" ? data.detail : undefined,
-      file: typeof data?.file?.[0] === "string" && Array.isArray(data.file) ? data.file[0] : undefined,
-    };
-  } catch {
-    return null;
-  }
 }

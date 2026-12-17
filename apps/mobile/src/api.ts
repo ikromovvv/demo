@@ -43,6 +43,14 @@ export class Api {
     this.token = token;
   }
 
+  isCurrentToken(token: string | null, signal?: AbortSignal): boolean {
+    return !!token && this.token === token && !signal?.aborted;
+  }
+
+  expireIfCurrent(token: string | null, signal?: AbortSignal): void {
+    if (this.isCurrentToken(token, signal)) this.onExpired();
+  }
+
   async call<T>(path: string, body?: unknown, method?: string, signal?: AbortSignal): Promise<T> {
     const headers: Record<string, string> = { Accept: "application/json" };
     const token = this.token;
@@ -57,7 +65,7 @@ export class Api {
     });
     const data = res.status === 204 ? null : await res.json().catch(() => null);
     if (!res.ok) {
-      if (res.status === 401 && token && this.token === token && !signal?.aborted) this.onExpired();
+      if (res.status === 401) this.expireIfCurrent(token, signal);
       const first = data && typeof data === "object" ? Object.values(data)[0] : null;
       throw new ApiError(data?.detail ?? (Array.isArray(first) ? String(first[0]) : `HTTP ${res.status}`), res.status, data?.code);
     }
