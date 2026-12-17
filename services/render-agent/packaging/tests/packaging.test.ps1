@@ -130,17 +130,18 @@ try {
     Assert-PackageFailure { & $uninstall -InstallDir $target } 'Invalid package path'
     Set-Content -LiteralPath $ownedManifest -Value $savedManifest
 
+    $second = Join-Path $root 'second-install'
+    & $install -InstallDir $second -NoAutostart -NoShortcut
     $link = Join-Path $root 'linked'
     $linkType = if ([Environment]::OSVersion.Platform -eq 'Win32NT') { 'Junction' } else { 'SymbolicLink' }
-    $null = New-Item -ItemType $linkType -Path $link -Target $target
+    # Windows PowerShell 5.1 interprets junction targets as wildcard paths.
+    $null = New-Item -ItemType $linkType -Path $link -Target $second
     Assert-PackageFailure { & $uninstall -InstallDir $link } 'link or junction'
     Assert-PackageFailure { & $install -InstallDir (Join-Path $link 'child') -NoAutostart -NoShortcut } 'link or junction'
     [IO.Directory]::Delete($link)
 
     $modified = Join-Path $target 'README.md'
     Set-Content -LiteralPath $modified -Value 'my personal notes'
-    $second = Join-Path $root 'second-install'
-    & $install -InstallDir $second -NoAutostart -NoShortcut
     $installedUninstaller = Join-Path $target 'uninstall.ps1'
     & $installedUninstaller
     Assert-PackageTest (Test-Path -LiteralPath (Join-Path $second 'DemoLensAgent.exe')) 'Removing first installation removed second one'
