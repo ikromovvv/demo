@@ -484,6 +484,7 @@ export const tr = {
   "m.freeze": "Öldürmelerde kare dondurma",
   "hud.language": "HUD dili",
   "hud.agent": "Diğer diller için güncel görüntü işleme aracısını bağlayın.",
+  "clip.capacityUnavailable": "Bilgisayarınızda uyumlu bir render aracısı bağlayın veya daha sonra tekrar deneyin. Bu dışa aktarma için kredi düşülmedi.",
   "m.broadcast": "Yayın HUD'u",
   "m.broadcastHelp": "Oyun içi HUD'u yayın arayüzüyle değiştirir.",
   "m.balance": "Kullanılabilir bakiye: {n} kredi",

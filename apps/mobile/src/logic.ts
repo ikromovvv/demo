@@ -219,3 +219,10 @@ const WEAPONS: Record<string, string> = {
   sawedoff: "Sawed-Off", m249: "M249", negev: "Negev", hegrenade: "HE", inferno: "Molotov", knife: "Pichoq", taser: "Zeus",
 };
 export const weaponName = (w: string): string => WEAPONS[w] ?? w.toUpperCase();
+
+export function renderRequestErrorKey(error: unknown) {
+  if (!(error instanceof Error) || !("code" in error)) return undefined;
+  if (error.code === "operator_capacity_unavailable") return "clip.capacityUnavailable";
+  if (error.code === "hud_lang_unavailable") return "hud.agent";
+  return undefined;
+}

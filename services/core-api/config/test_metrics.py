@@ -3,7 +3,10 @@ from unittest.mock import patch
 from django.core.cache import cache
 from django.test import TestCase, override_settings
 
+from accounts.models import User
 from matches.clips import RENDER_OPERATOR_LAST_SEEN_KEY
+from matches.models import Clip
+from matches.test_crosscheck import STEAM, make_match
 
 
 class MetricsTests(TestCase):
@@ -40,3 +43,54 @@ class MetricsTests(TestCase):
                 body = r.content.decode()
                 self.assertIn(f"demolens_render_operator_last_seen_seconds {operator_age}\n", body)
                 self.assertIn(f"demolens_render_agent_last_seen_seconds {agent_age}\n", body)
+
+    def assert_operator_gauges(self, **expected):
+        response = self.client.get("/api/v1/metrics", HTTP_AUTHORIZATION="Bearer m-token")
+        self.assertEqual(response.status_code, 200)
+        samples = response.content.decode().splitlines()
+        for name, value in expected.items():
+            self.assertIn(f"demolens_render_operator_{name} {value}", samples)
+        return response
+
+    @override_settings(METRICS_TOKEN="m-token", RENDER_OPERATOR_MAX_ACTIVE="2", RENDER_OPERATOR_MAX_ACTIVE_CREDITS="9")
+    def test_operator_capacity_counts_operator_and_legacy_claims(self):
+        owner = User.objects.create_user("metrics-user", email="metrics-user@example.test")
+        match = make_match(owner, "private.dem", (10, 8, 2))
+        for status, operator, cost in (
+            (Clip.Status.RENDERING, True, 5),
+            (Clip.Status.RENDERING, None, 3),
+            (Clip.Status.RENDERING, False, 6),
+            (Clip.Status.QUEUED, None, 8),
+            (Clip.Status.QUEUED, True, 9),
+            (Clip.Status.QUEUED, False, 10),
+            (Clip.Status.FAILED, True, 15),
+        ):
+            Clip.objects.create(
+                match=match, requested_by=owner, kind=Clip.Kind.ROUND, round_number=1,
+                steamid=STEAM, player_name="private-player", start_tick=100, end_tick=900,
+                status=status, operator_claim=operator, credit_cost=cost,
+            )
+        response = self.assert_operator_gauges(
+            active_jobs=2, active_credits=8, capacity_enabled=1, capacity_valid=1,
+            max_active_jobs=2, max_active_credits=9, queued_above_credit_limit=1,
+        )
+        for sensitive in ("metrics-user", "private.dem", "private-player", STEAM):
+            self.assertNotContains(response, sensitive)
+
+    @override_settings(METRICS_TOKEN="m-token")
+    def test_operator_capacity_config_states(self):
+        for active, credits, enabled, valid, max_jobs, max_credits, above in (
+            (None, None, 0, 1, -1, -1, -1),
+            ("2", None, 1, 0, -1, -1, -1),
+            ("2", "invalid-private-value", 1, 0, -1, -1, -1),
+            ("0", "0", 1, 1, 0, 0, 0),
+        ):
+            with self.subTest(active=active, credits=credits), override_settings(
+                RENDER_OPERATOR_MAX_ACTIVE=active,
+                RENDER_OPERATOR_MAX_ACTIVE_CREDITS=credits,
+            ):
+                response = self.assert_operator_gauges(
+                    active_jobs=0, active_credits=0, capacity_enabled=enabled, capacity_valid=valid,
+                    max_active_jobs=max_jobs, max_active_credits=max_credits, queued_above_credit_limit=above,
+                )
+                self.assertNotContains(response, "invalid-private-value")

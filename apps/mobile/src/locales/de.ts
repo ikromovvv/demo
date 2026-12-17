@@ -484,6 +484,7 @@ export const de = {
   "m.freeze": "Standbild bei Kills",
   "hud.language": "HUD-Sprache",
   "hud.agent": "Verbinde einen aktuellen Render-Agenten, um weitere Sprachen zu nutzen.",
+  "clip.capacityUnavailable": "Verbinde einen kompatiblen Render-Agenten auf deinem PC oder versuche es später erneut. Für diesen Export wurden keine Credits abgezogen.",
   "m.broadcast": "Übertragungs-HUD",
   "m.broadcastHelp": "Ersetzt das Spiel-HUD durch eine Übertragungsanzeige.",
   "m.balance": "Verfügbare Credits: {n}",

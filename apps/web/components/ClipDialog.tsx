@@ -7,6 +7,7 @@ import { API_URL, getToken, quoteMontage, renderCapabilities, type ClipOptions, 
 import {
   availableUhdSurcharge, localizedHudAvailable, withHudLanguage, effectiveUhdSurcharge, withUhdSurcharge, clipCost, DEFAULT_OPTIONS, FPS_COST, PRIORITY_COST, QUALITY_COST, SLOWMO_COST, VICTIM_POV_COST, type ClipTarget, normalizeClipOptions, withHud, withTemplate,
 } from "@/lib/clipOptions";
+import { renderRequestErrorKey } from "@/lib/clipQueue";
 import { presetStorageKey } from "@/lib/montagePresets";
 import { sourceRoundCount } from "@/lib/montageSources";
 import { LANGS, useI18n, type Key, type Lang } from "@/lib/i18n";
@@ -157,7 +158,8 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
       }
     } catch (error) {
       const failure = error as Error & { code?: string };
-      setErr(failure.code === "hud_lang_unavailable" ? t("hud.agent")
+      const key = renderRequestErrorKey(failure);
+      setErr(key ? t(key)
         : failure.code === "demo_expired" ? t("mont.multiExpired") : failure.message);
       setQuoted(null);
     } finally {

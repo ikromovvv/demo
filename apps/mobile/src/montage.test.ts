@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Api, type Clip, type MatchDetail } from "./api.ts";
-import { CLIP_DEFAULTS, CLIP_FORMATS, clipCost, clipHudMode, localizedHudAvailable, withHudLanguage, normalizeClipOptions, withClipHud, availableUhdSurcharge, effectiveUhdSurcharge, withUhdSurcharge } from "./logic.ts";
+import { Api, ApiError, type Clip, type MatchDetail } from "./api.ts";
+import { CLIP_DEFAULTS, CLIP_FORMATS, clipCost, clipHudMode, localizedHudAvailable, withHudLanguage, normalizeClipOptions, withClipHud, availableUhdSurcharge, effectiveUhdSurcharge, withUhdSurcharge, renderRequestErrorKey } from "./logic.ts";
 import { autoMontageRounds, crossMatchMontageRequest, existingMontage, MAX_MONTAGE_ROUNDS, MONTAGE_CREDITS, montageRequest, montageRounds, repeatCrossMatchMontage, toggleMontageRound } from "./match/montageOptions.ts";
+
+import { translate } from "./i18n.ts";
+import { enabledLanguages } from "./locale.ts";
 
 const player = { steamid: "me", kills: 20, deaths: 12, assists: 5, rating: 1.2 };
 const rounds = Array.from({ length: 14 }, (_, index) => ({ number: index + 1 }));
@@ -241,4 +244,23 @@ test("language is part of the montage identity for both single and cross-match e
   assert.deepEqual(restored.options, english.options);
   assert.equal(withHudLanguage(withClipHud(localized.options, "none"), "ru").hud_lang, undefined);
   assert.equal(montageRequest("me", eligible, [1], { ...base, broadcast: false, hudLanguage: "ru" })!.options.hud_lang, undefined);
+});
+
+test("render capacity refusals retain the API code and use translated copy", async (t) => {
+  const eligible = montageRounds({ mine: player, rounds, highlights: [highlight(2, "ace")] });
+  const request = montageRequest("me", eligible, [2], { template: "classic" })!;
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    code: "operator_capacity_unavailable",
+    detail: "Server fallback",
+  }, { status: 400 }));
+  const api = new Api("https://demo.example", "token");
+  await assert.rejects(api.createMontage(19, request), (error) => {
+    assert.ok(error instanceof ApiError);
+    const key = renderRequestErrorKey(error);
+    assert.equal(key, "clip.capacityUnavailable");
+    const messages = enabledLanguages.map((language) => translate(language)(key));
+    assert.equal(new Set(messages).size, enabledLanguages.length);
+    assert.ok(messages.every((message) => message.length > 0 && message !== key));
+    return true;
+  });
 });

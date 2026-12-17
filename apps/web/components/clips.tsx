@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Clapperboard, Download, Loader2, Play, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { getMe, getToken, listClips, requestClip, type Clip, type ClipOptions, type MontageSource } from "@/lib/api";
 import { DEFAULT_OPTIONS, clipCost, type ClipTarget } from "@/lib/clipOptions";
-import { isClipSessionCurrent, queueMissingClips, type ClipSession } from "@/lib/clipQueue";
+import { isClipSessionCurrent, queueMissingClips, renderRequestErrorKey, type ClipSession } from "@/lib/clipQueue";
 import { sourceRoundCount } from "@/lib/montageSources";
 import { weaponName } from "@/lib/weapons";
 import { LANGS, useI18n, useT, type Key } from "@/lib/i18n";
@@ -156,7 +156,8 @@ function MatchClips({ matchId, enabled, children }: ClipsProviderProps) {
       } catch (e) {
         if (!current()) return null;
         const failure = e as Error & { code?: string };
-        if (failure.code === "hud_lang_unavailable") return t("hud.agent");
+        const key = renderRequestErrorKey(failure);
+        if (key) return t(key);
         if (montage && failure.code === "quote_required") return t("mont.multiQuoteChanged");
         if (montage && failure.code === "demo_expired") return t("mont.multiExpired");
         return failure.message;

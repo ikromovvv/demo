@@ -47,3 +47,5 @@ Hot path o‘zgarishlarida bir xil kirish va bir xil javob bilan vaqt va xotira 
 2026-12-17 · 15 va 32 bilan bog‘liq [desktop navbati](../apps/desktop/README.md) sakkiz tilda ishlaydi. Lokal ruxsat va interfeys sinovlari ishlatildi. Windows oynasini haqiqiy fayllar bilan tekshirish kerak.
 
 2026-12-17 · 21, 33 va 34 uchun [GPU navbati](GPU_WORKER_RUNBOOK.md#recovering-disconnected-workers) uchta uzilishdan so‘ng ishni yakunlaydi. Parallel qaytarish va xabarnoma, shuningdek bo‘sh navbat uchun bitta SQL so‘rovi PostgreSQL’da tekshirildi. Haqiqiy GPU va jonli xabarnoma alohida qoladi.
+
+2026-12-17 · 21, 32, 33 va 34 uchun [operator GPU limitlari](GPU_WORKER_RUNBOOK.md#limit-concurrent-operator-work) qo‘shildi. Shaxsiy qurilma alohida ishlaydi. Haqiqiy GPU budjeti, narx va operator limitlari egasi tomonidan belgilanadi.

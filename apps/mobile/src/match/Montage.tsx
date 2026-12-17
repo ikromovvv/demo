@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ApiError, type Clip, type MatchDetail, type MontageOptions, type MontageQuote, type MontageTemplate } from "../api";
 import type { Key } from "../i18n";
-import { CLIP_FORMATS, CLIP_TEMPLATES, clipCost, EXTRA_COST, lockedClipFormat, mapLabel } from "../logic";
+import { CLIP_FORMATS, CLIP_TEMPLATES, clipCost, EXTRA_COST, lockedClipFormat, mapLabel, renderRequestErrorKey } from "../logic";
 import { Link, Toggle } from "../kit";
 import { Button, c, F, Glow, Page, Pills, s, Tag, useApp } from "../ui";
 import { HudLanguage } from "../HudLanguage";
@@ -126,8 +126,9 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
       await action();
     } catch (failure) {
       setQuote(null);
-      if (failure instanceof ApiError && failure.code === "hud_lang_unavailable") {
-        setError(t("hud.agent"));
+      const key = renderRequestErrorKey(failure);
+      if (key) {
+        setError(t(key));
       } else if (failure instanceof ApiError && failure.code === "demo_expired") {
         if (multi) setError(failure.message);
         else setExpired(true);

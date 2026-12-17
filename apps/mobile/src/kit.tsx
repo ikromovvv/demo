@@ -2,6 +2,7 @@
 import { ArrowLeft, ChevronRight } from "lucide-react-native";
 import { useState, type ReactNode } from "react";
 import { Alert, Platform, Pressable, Switch, Text, TextInput, View, type TextInputProps } from "react-native";
+import { renderRequestErrorKey } from "./logic";
 import { useNav } from "./nav";
 import { c, s, useApp } from "./ui";
 
@@ -60,9 +61,10 @@ export function useAction() {
   const [busy, setBusy] = useState(false);
   const run = (action: () => Promise<unknown>, then?: () => void) => {
     setBusy(true); setError("");
-    action().then(() => then?.()).catch((e: Error) => setError(
-      "code" in e && e.code === "hud_lang_unavailable" ? t("hud.agent") : "status" in e ? e.message : t("offline"),
-    )).finally(() => setBusy(false));
+    action().then(() => then?.()).catch((e: Error) => {
+      const key = renderRequestErrorKey(e);
+      setError(key ? t(key) : "status" in e ? e.message : t("offline"));
+    }).finally(() => setBusy(false));
   };
   return { run, busy, note: error ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null };
 }

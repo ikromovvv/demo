@@ -126,6 +126,16 @@ class RenderHintTests(TestCase):
         linked = APIClient()
         linked.credentials(HTTP_AUTHORIZATION="Device live-owner")
         with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(linked.post(f"/api/v1/render/jobs/{clip_id}/alive", {"agent": "other"}, format="json").status_code, 404)
+            device.refresh_from_db()
+            self.assertEqual(device.last_seen, aged)
+            self.assertEqual(job("release", "other").status_code, 200)
+            own = linked.post("/api/v1/render/claim", {"agent": "other"}, format="json")
+            self.assertEqual(own.json()["job"]["id"], clip_id)
+        self.assertHints((owner.pk, "clips"), (owner.pk, "devices"), (owner.pk, "clips"))
+        self.pipeline.reset_mock()
+        Device.objects.filter(pk=device.pk).update(last_seen=aged)
+        with self.captureOnCommitCallbacks(execute=True):
             self.assertEqual(linked.post(f"/api/v1/render/jobs/{clip_id + 1}/alive", {"agent": "other"}, format="json").status_code, 404)
             self.assertEqual(linked.post(f"/api/v1/render/jobs/{clip_id}/alive", {"agent": "pc"}, format="json").status_code, 404)
             device.refresh_from_db()

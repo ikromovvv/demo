@@ -1105,6 +1105,7 @@ export const tr = {
   "studio.broadcast": "Turnuva HUD'u",
   "hud.language": "HUD dili",
   "hud.agent": "Diğer diller için güncel görüntü işleme aracısını bağlayın.",
+  "clip.capacityUnavailable": "Bilgisayarınızda uyumlu bir render aracısı bağlayın veya daha sonra tekrar deneyin. Bu dışa aktarma için kredi düşülmedi.",
   "studio.broadcastHint": "Sizin bakış açınız üzerinde maç skoru ve oyuncu bilgileri.",
   "studio.clean": "HUD kapalı",
   "studio.cleanHint": "Kendi montajınız için sade görüntü.",

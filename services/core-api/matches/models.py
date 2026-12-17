@@ -220,6 +220,7 @@ class Clip(models.Model):
     error = models.TextField(blank=True)
     attempts = models.PositiveSmallIntegerField(default=0)
     agent = models.CharField(max_length=64, blank=True)
+    operator_claim = models.BooleanField(null=True)  # legacy claims have no recorded source
     claimed_at = models.DateTimeField(null=True, blank=True)
     file = models.FileField(upload_to=_clip_path, null=True, blank=True)
     size_bytes = models.BigIntegerField(null=True, blank=True)

@@ -26,3 +26,10 @@ export async function queueMissingClips(
   }
   return null;
 }
+
+export function renderRequestErrorKey(error: unknown) {
+  if (!(error instanceof Error) || !("code" in error)) return undefined;
+  if (error.code === "operator_capacity_unavailable") return "clip.capacityUnavailable";
+  if (error.code === "hud_lang_unavailable") return "hud.agent";
+  return undefined;
+}

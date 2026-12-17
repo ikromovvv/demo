@@ -106,12 +106,13 @@ def metrics(request):
     import hmac
 
     from django.conf import settings
-    from django.db.models import Count, Min
+    from django.db.models import Count, Min, Q, Sum
     from django.http import HttpResponse
     from django.utils import timezone
 
     from matches.clips import CLAIM_TIMEOUT, RENDER_OPERATOR_LAST_SEEN_KEY
     from matches.models import Clip, Demo
+    from matches.render_capacity import configuration, operator_jobs
 
     expected = getattr(settings, "METRICS_TOKEN", "")
     given = request.headers.get("Authorization", "")
@@ -132,7 +133,12 @@ def metrics(request):
     gauge("demolens_demos", "Demos by processing status", [({"status": s}, demos.get(s, 0)) for s in Demo.Status.values])
     clips = dict(Clip.objects.values_list("status").annotate(n=Count("id")))
     gauge("demolens_clips", "Clips by status", [({"status": s}, clips.get(s, 0)) for s in Clip.Status.values])
-    oldest = Clip.objects.filter(status=Clip.Status.QUEUED).aggregate(m=Min("created_at"))["m"]
+    capacity = configuration()
+    queue_fields = {"oldest": Min("created_at")}
+    if capacity.max_active_credits is not None:
+        queue_fields["above_credit_limit"] = Count("id", filter=Q(credit_cost__gt=capacity.max_active_credits))
+    queue = Clip.objects.filter(status=Clip.Status.QUEUED).aggregate(**queue_fields)
+    oldest = queue["oldest"]
     gauge("demolens_render_queue_oldest_seconds", "Age of the oldest queued clip (queue stall signal)",
           [({}, round((now - oldest).total_seconds()) if oldest else 0)])
     stuck = Clip.objects.filter(status=Clip.Status.RENDERING, claimed_at__lt=now - CLAIM_TIMEOUT).count()
@@ -144,6 +150,20 @@ def metrics(request):
     gauge("demolens_render_operator_last_seen_seconds",
           "Seconds since an operator render agent last polled or renewed a job (-1 = no recorded heartbeat)",
           [({}, max(0, round(time.time() - operator_seen)) if operator_seen is not None else -1)])
+    active = operator_jobs(Clip.objects.all()).aggregate(jobs=Count("id"), credits=Sum("credit_cost", default=0))
+    gauge("demolens_render_operator_active_jobs", "Rendering operator jobs including legacy claims", [({}, active["jobs"])])
+    gauge("demolens_render_operator_active_credits", "Credits associated with active operator jobs", [({}, active["credits"])])
+    gauge("demolens_render_operator_capacity_enabled", "Whether operator capacity controls are configured",
+          [({}, int(capacity.state != "unlimited"))])
+    gauge("demolens_render_operator_capacity_valid", "Whether the operator capacity configuration is valid",
+          [({}, int(capacity.state != "invalid"))])
+    gauge("demolens_render_operator_max_active_jobs", "Configured active operator job limit (-1 = unavailable)",
+          [({}, capacity.max_active if capacity.max_active is not None else -1)])
+    gauge("demolens_render_operator_max_active_credits", "Configured active operator credit limit (-1 = unavailable)",
+          [({}, capacity.max_active_credits if capacity.max_active_credits is not None else -1)])
+    gauge("demolens_render_operator_queued_above_credit_limit",
+          "Queued clips above the total operator credit limit (-1 = unavailable)",
+          [({}, queue.get("above_credit_limit", -1))])
     return HttpResponse("\n".join(lines) + "\n", content_type="text/plain; version=0.0.4")
 
 

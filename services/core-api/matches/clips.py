@@ -26,7 +26,7 @@ from rest_framework.views import APIView
 
 from accounts.models import Device, User
 
-from . import broadcast, montage, pricing
+from . import broadcast, montage, pricing, render_capacity
 from .posters import make_poster, poster_url
 from .models import Clip, Match, PlayerMatchStat
 
@@ -36,6 +36,7 @@ PAD_BEFORE_S, PAD_AFTER_S = 3, 2
 MAX_ACTIVE_PER_USER = 5
 DEVICE_ONLINE_WINDOW = timedelta(seconds=90)
 UHD_CAPABILITY_TTL = 90
+DEVICE_CLAIM_FLAGS_TTL = 90
 OPERATOR_UHD_KEY = "render-uhd:operators:v1"
 OPERATOR_HUD_KEY = "render-hud-lang:operators:v1"
 RENDER_CAPABILITY_FLAGS = ("studio_v1", "hud_i18n_v1", "uhd_v1", "multi_match_v1", "format_4_3",
@@ -207,6 +208,37 @@ def _record_operator_capability(bucket: str, agent: str, enabled: bool) -> None:
             cache.set(bucket, agents, UHD_CAPABILITY_TTL)
 
 
+def _operator_can_serve(price: int) -> bool:
+    config = render_capacity.configuration()
+    return config.state == "unlimited" or (
+        config.state == "capped" and bool(settings.RENDER_AGENT_TOKEN) and config.max_active_credits >= price
+    )
+
+
+def _device_claim_flags_key(device_id: int) -> str:
+    return f"render-claim-flags:device:{device_id}:v1"
+
+
+def _record_device_claim_flags(device, flags: frozenset) -> None:
+    try:
+        cache.set(_device_claim_flags_key(device.pk), flags, DEVICE_CLAIM_FLAGS_TTL)
+    except Exception:
+        logger.warning("Could not update personal render claim capabilities.")
+
+
+def _personal_claim_available(user, required: frozenset) -> bool:
+    now = timezone.now()
+    ids = Device.objects.filter(
+        user=user, revoked_at__isnull=True, access_expires__gt=now,
+    ).values_list("pk", flat=True)
+    try:
+        profiles = cache.get_many([_device_claim_flags_key(pk) for pk in ids])
+    except Exception:
+        logger.warning("Could not read personal render claim capabilities.")
+        return False
+    return any(isinstance(flags, frozenset) and required <= flags for flags in profiles.values())
+
+
 def _operator_uhd_available() -> bool:
     if not settings.RENDER_AGENT_TOKEN:
         return False
@@ -237,6 +269,8 @@ def _available_uhd_surcharge(user) -> int | None:
     surcharge = pricing.uhd_surcharge(user)
     if surcharge is None:
         return None
+    if not _operator_can_serve(min(pricing.BASE_COST.values()) + surcharge):
+        return surcharge if _personal_claim_available(user, frozenset({"uhd_v1"})) else None
     try:
         if _operator_uhd_available():
             return surcharge
@@ -248,10 +282,10 @@ def _available_uhd_surcharge(user) -> int | None:
     return None
 
 
-def _require_uhd_available(user, options: dict) -> None:
+def _require_uhd_available(user, options: dict, *, personal_only: bool) -> None:
     if options["quality"] != pricing.UHD:
         return
-    surcharge = _available_uhd_surcharge(user)
+    surcharge = pricing.uhd_surcharge(user) if personal_only else _available_uhd_surcharge(user)
     if surcharge is None:
         raise ValidationError({"code": "uhd_unavailable", "detail": "4K rendering is unavailable on this account."})
     if options["uhd_surcharge"] != surcharge:
@@ -299,6 +333,8 @@ def _hud_capable_operators() -> list[str]:
 
 
 def _localized_hud_available(user, required=LOCALIZED_HUD_FLAGS) -> bool:
+    if not _operator_can_serve(min(pricing.BASE_COST.values())):
+        return _personal_claim_available(user, required)
     try:
         profiles = cache.get_many([_hud_operator_profile_key(agent) for agent in _hud_capable_operators()])
         if any(isinstance(flags, frozenset) and required <= flags for flags in profiles.values()):
@@ -311,10 +347,8 @@ def _localized_hud_available(user, required=LOCALIZED_HUD_FLAGS) -> bool:
         return False
 
 
-def _require_localized_hud_available(user, options: dict, *, multi_match: bool) -> None:
-    if not options.get("hud_lang"):
-        return
-    required = set(LOCALIZED_HUD_FLAGS)
+def _required_claim_flags(options: dict, *, multi_match: bool) -> frozenset:
+    required = set(LOCALIZED_HUD_FLAGS) if options.get("hud_lang") else set()
     format_flag = {"4:3": "format_4_3", "4:3-stretched": "stretched_v1", "1:1": "square_v1"}.get(options["format"])
     if format_flag:
         required.add(format_flag)
@@ -324,6 +358,26 @@ def _require_localized_hud_available(user, options: dict, *, multi_match: bool) 
         required.add("uhd_v1")
     if options["victim_pov"]:
         required.add("victim_pov_v1")
+    if options["template"] != "classic" or any(options[key] for key in ("broadcast_hud", "beat", "shake", "freeze")):
+        required.add("studio_v1")
+    return frozenset(required)
+
+
+def _require_export_capacity(user, options: dict, *, price: int, multi_match: bool) -> bool:
+    if _operator_can_serve(price):
+        return False
+    if not _personal_claim_available(user, _required_claim_flags(options, multi_match=multi_match)):
+        raise ValidationError({
+            "code": "operator_capacity_unavailable",
+            "detail": "This export needs a compatible personal render agent that is polling for work.",
+        })
+    return True
+
+
+def _require_localized_hud_available(user, options: dict, *, multi_match: bool) -> None:
+    if not options.get("hud_lang"):
+        return
+    required = _required_claim_flags(options, multi_match=multi_match)
     if not _localized_hud_available(user, required):
         raise ValidationError({"code": "hud_lang_unavailable", "detail": "No recent render agent supports this HUD language and export configuration."})
 
@@ -391,8 +445,9 @@ class MatchClipsView(APIView):
             duplicate = existing and existing.status != Clip.Status.FAILED
             if request.data.get("preview") or not duplicate:
                 if not duplicate:
-                    _require_uhd_available(owner, options)
-                    if request.data.get("preview"):
+                    personal_only = _require_export_capacity(owner, options, price=price, multi_match=True)
+                    _require_uhd_available(owner, options, personal_only=personal_only)
+                    if request.data.get("preview") and not personal_only:
                         _require_localized_hud_available(owner, options, multi_match=True)
                 estimate = montage.quote(request.data, owner.pk, sources, options, 0 if duplicate else price)
                 if estimate:
@@ -442,7 +497,8 @@ class MatchClipsView(APIView):
         if existing and existing.status != Clip.Status.FAILED:
             return Response(ClipSerializer(existing).data)
         if not sources:  # multi-match already validated before quote handling
-            _require_uhd_available(owner, options)
+            personal_only = _require_export_capacity(owner, options, price=price, multi_match=False)
+            _require_uhd_available(owner, options, personal_only=personal_only)
         active = Clip.objects.filter(requested_by=request.user, status__in=[Clip.Status.QUEUED, Clip.Status.RENDERING]).count()
         if active >= MAX_ACTIVE_PER_USER:
             raise ValidationError({"detail": f"At most {MAX_ACTIVE_PER_USER} clips can be in the queue at once."})
@@ -453,7 +509,8 @@ class MatchClipsView(APIView):
             raise ValidationError({"options": "No eligible opponent replays in the selected rounds."})
         start, end = segments[0][0], segments[-1][1]
         with transaction.atomic():
-            _require_localized_hud_available(owner, options, multi_match=bool(sources))
+            if not personal_only:
+                _require_localized_hud_available(owner, options, multi_match=bool(sources))
             # Charge first, atomically: the UPDATE only matches while the balance covers the price.
             if price and not User.objects.filter(pk=request.user.pk, credits__gte=price).update(credits=F("credits") - price):
                 raise ValidationError({"detail": f"Not enough credits: this clip costs {price}.", "code": "insufficient_credits"})
@@ -506,7 +563,8 @@ class AgentView(APIView):
         if lock:
             qs = qs.select_for_update(of=("self",))
         if self.request.device:
-            qs = qs.filter(requested_by=self.request.device.user)
+            qs = qs.filter(requested_by_id=self.request.device.user_id)
+        qs = qs.filter(Q(operator_claim__isnull=True) | Q(operator_claim=self.request.device is None))
         clip = qs.select_related("match__demo").first()
         if not clip or (agent and clip.agent != agent):
             raise NotFound("No such job in progress for this agent.")
@@ -522,15 +580,18 @@ class ClaimView(AgentView):
         device = request.device
         if device:
             _touch_device(device, timezone.now())
-        _record_uhd_capability(device, request.data.get("uhd_v1") is True, agent=agent)
-        _record_hud_capability(device, _render_flags(request.data), agent=agent)
+        flags = _render_flags(request.data)
+        _record_uhd_capability(device, "uhd_v1" in flags, agent=agent)
+        _record_hud_capability(device, flags, agent=agent)
         job = self.claim_job(request, agent, device)
         if device is None:
             _record_render_heartbeat(RENDER_OPERATOR_LAST_SEEN_KEY)
+        else:
+            _record_device_claim_flags(device, flags)
         return Response({"job": job})
 
     def claim_job(self, request, agent, device):
-        from .render_recovery import recover_exhausted
+        from .render_recovery import recover_exhausted, stale_claim
 
         owner_id = device.user_id if device else None
         jobs = Clip.objects.filter(status__in=(Clip.Status.QUEUED, Clip.Status.RENDERING))
@@ -541,13 +602,13 @@ class ClaimView(AgentView):
         if not jobs.exists():
             return None
         # Recovery locks the owner before the clip to refund credits safely.
+        operator = device is None
         recover_exhausted(agent=agent, owner_id=owner_id)
         with transaction.atomic():
             available = jobs.filter(attempts__lt=MAX_ATTEMPTS)
             now = timezone.now()
             available.filter(status=Clip.Status.RENDERING).filter(
-                Q(claimed_at__lt=now - CLAIM_TIMEOUT)
-                | Q(agent=agent, claimed_at__lt=now - RESTART_GRACE)
+                stale_claim(now, agent=agent, operator=operator)
             ).update(status=Clip.Status.QUEUED)
             # Legacy agents would silently export the wrong style and charge the user.
             compatible = available
@@ -576,14 +637,17 @@ class ClaimView(AgentView):
                     Q(options__shake__isnull=True) | Q(options__shake=False),
                     Q(options__freeze__isnull=True) | Q(options__freeze=False),
                 )
-            clip = (compatible.select_for_update(skip_locked=True).select_related("match__demo")
-                    .filter(status=Clip.Status.QUEUED, match__demo__file__gt="")
-                    .order_by("-priority", "created_at").first())
+            compatible = compatible.filter(status=Clip.Status.QUEUED, match__demo__file__gt="")
+            if operator:
+                compatible = render_capacity.eligible_jobs(compatible)
+            clip = (compatible.select_for_update(of=("self",), skip_locked=True).select_related("match__demo")
+                    .order_by("-priority", "created_at", "pk").first())
             if not clip:
                 return None
             clip.status, clip.agent, clip.claimed_at = Clip.Status.RENDERING, agent, timezone.now()
             clip.attempts += 1
-            clip.save(update_fields=["status", "agent", "claimed_at", "attempts"])
+            clip.operator_claim = operator
+            clip.save(update_fields=["status", "agent", "claimed_at", "attempts", "operator_claim"])
             if clip.sources:
                 try:
                     matches = montage.authorized_matches(clip)

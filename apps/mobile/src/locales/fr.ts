@@ -484,6 +484,7 @@ export const fr = {
   "m.freeze": "Arrêt sur image sur les frags",
   "hud.language": "Langue du HUD",
   "hud.agent": "Connectez un agent de rendu à jour pour utiliser d’autres langues.",
+  "clip.capacityUnavailable": "Connectez un agent de rendu compatible sur votre PC ou réessayez plus tard. Aucun crédit n’a été débité pour cet export.",
   "m.broadcast": "HUD de diffusion",
   "m.broadcastHelp": "Remplace le HUD du jeu par un habillage de diffusion.",
   "m.balance": "Crédits disponibles : {n}",
