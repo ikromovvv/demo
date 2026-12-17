@@ -1,7 +1,7 @@
 //! One explicit, offline transfer to an operator-selected Python environment.
-use crate::scratch;
 #[cfg(windows)]
 use command_group::{CommandGroup, GroupChild as Child};
+use demolens_core::scratch;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
@@ -28,23 +28,6 @@ pub fn install_interrupt() -> Result<()> {
     Ok(())
 }
 
-fn lock_file(state: &Path) -> Result<File> {
-    Ok(File::options()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(state.join("parser.lock"))?)
-}
-
-pub fn recover_idle(state: &Path) -> Result<()> {
-    let lock = lock_file(state)?;
-    match lock.try_lock() {
-        Ok(()) => scratch::recover(state),
-        Err(std::fs::TryLockError::WouldBlock) => Ok(()),
-        Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
-    }
-}
 #[derive(Debug)]
 pub enum Failure {
     Busy,
@@ -188,7 +171,7 @@ pub fn parse_one(
     }
     // The OS releases this lock even after a crash. Do not unlink the lock file.
     let permission = queue.permission().map_err(|_| Failure::Processing)?;
-    let lock = lock_file(state).map_err(|_| Failure::Processing)?;
+    let lock = scratch::lock_file(state).map_err(|_| Failure::Processing)?;
     lock.try_lock().map_err(|_| Failure::Busy)?;
     scratch::recover(state).map_err(|_| Failure::Processing)?;
     let scratch = scratch::create(state).map_err(|_| Failure::Processing)?;

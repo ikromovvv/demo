@@ -1,0 +1,198 @@
+//! Shared local queue operations for the desktop window and command line.
+use std::fs::{self, DirBuilder};
+use std::path::{Path, PathBuf};
+
+use anyhow::{Result, bail, ensure};
+use serde::Serialize;
+
+use crate::discovery::{ScanEvent, approved_folder, scan_granted_cancellable};
+use crate::queue::{Queue, Status};
+use crate::scratch;
+
+#[derive(Debug)]
+pub enum LocalError {
+    MissingPermission,
+    Paused,
+    RevokeFirst,
+}
+
+impl std::fmt::Display for LocalError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{self:?}")
+    }
+}
+
+impl std::error::Error for LocalError {}
+
+pub fn private_subdirectory(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    let created = {
+        use std::os::unix::fs::DirBuilderExt;
+        DirBuilder::new().mode(0o700).create(path)
+    };
+    #[cfg(not(unix))]
+    let created = DirBuilder::new().create(path);
+    match created {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error.into()),
+    }
+    let metadata = fs::symlink_metadata(path)?;
+    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        bail!("invalid state directory");
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x400 != 0 {
+            bail!("redirected state directory");
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if metadata.mode() & 0o077 != 0 || metadata.uid() != unsafe { libc::geteuid() } {
+            bail!("state directory must be private");
+        }
+    }
+    Ok(())
+}
+
+pub fn default_state_directory() -> Result<PathBuf> {
+    let base =
+        dirs::data_local_dir().ok_or_else(|| anyhow::anyhow!("missing user data directory"))?;
+    fs::create_dir_all(&base)?;
+    let root = base.join("DemoLens");
+    private_subdirectory(&root)?;
+    let state = root.join("LocalQueue");
+    private_subdirectory(&state)?;
+    Ok(state.canonicalize()?)
+}
+
+fn overlaps(left: &Path, right: &Path) -> bool {
+    // Both paths are canonical. Windows folders can be addressed with case variants.
+    #[cfg(windows)]
+    let left_lower = PathBuf::from(left.to_string_lossy().to_lowercase());
+    #[cfg(windows)]
+    let right_lower = PathBuf::from(right.to_string_lossy().to_lowercase());
+    #[cfg(windows)]
+    let (left, right) = (left_lower.as_path(), right_lower.as_path());
+    left.starts_with(right) || right.starts_with(left)
+}
+
+pub fn require_grant(status: &Status) -> Result<()> {
+    if status.folder.is_none() {
+        return Err(LocalError::MissingPermission.into());
+    }
+    if status.paused {
+        return Err(LocalError::Paused.into());
+    }
+    Ok(())
+}
+
+pub fn open_queue(state: &Path) -> Result<Queue> {
+    let database = state.join("queue.sqlite3");
+    match fs::symlink_metadata(&database) {
+        Ok(metadata) if !metadata.file_type().is_file() => bail!("invalid queue database"),
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+        _ => {}
+    }
+    Queue::open(&database)
+}
+
+pub enum Action {
+    Status,
+    Allow(PathBuf),
+    Scan,
+    Pause,
+    Resume,
+    Revoke,
+    RevokeIf(String),
+}
+
+#[derive(Debug, Serialize)]
+pub struct Counts {
+    pub rounds: u64,
+    pub highlights: u64,
+}
+
+/// A view of the queue with no file paths, file hashes, or credentials.
+#[derive(Debug, Serialize)]
+pub struct Snapshot {
+    pub granted: bool,
+    pub grant: Option<String>,
+    pub paused: bool,
+    pub pending: u64,
+    pub failed: u64,
+    pub latest: Option<Counts>,
+    pub added: Option<u64>,
+    pub cancelled: bool,
+}
+
+pub fn run(action: Action) -> Result<Snapshot> {
+    run_in(action, &default_state_directory()?)
+}
+
+/// Run against an already prepared private state directory.
+pub fn run_in(action: Action, state: &Path) -> Result<Snapshot> {
+    let mut queue = open_queue(state)?;
+    let mut added = None;
+    let mut scan_permission = None;
+    match action {
+        Action::Status => {}
+        Action::Allow(folder) => {
+            let folder = approved_folder(&folder)?;
+            let resolved = folder.canonicalize()?;
+            if overlaps(&resolved, &state.canonicalize()?) {
+                bail!("discovery folder overlaps queue storage");
+            }
+            if queue
+                .status()?
+                .folder
+                .is_some_and(|previous| previous != folder)
+            {
+                return Err(LocalError::RevokeFirst.into());
+            }
+            queue.allow(&folder)?;
+        }
+        Action::Pause => queue.pause()?,
+        Action::Resume => queue.resume()?,
+        Action::Revoke => queue.revoke()?,
+        Action::RevokeIf(generation) => queue.revoke_if(&generation)?,
+        Action::Scan => {
+            scratch::recover_idle(state)?;
+            require_grant(&queue.status()?)?;
+            let permission = queue.permission()?;
+            let mut count = 0;
+            scan_granted_cancellable(&permission, |event| {
+                match event {
+                    ScanEvent::CheckPermission => ensure!(
+                        queue.permission_current(&permission)?,
+                        "scan permission changed"
+                    ),
+                    ScanEvent::Demo(demo) => count += u64::from(queue.enqueue(&permission, &demo)?),
+                }
+                Ok(())
+            })?;
+            added = Some(count);
+            scan_permission = Some(permission);
+        }
+    }
+    if scan_permission.is_none() {
+        scratch::recover_idle(state)?;
+    }
+    let (status, summary, grant) = queue.snapshot(scan_permission.as_ref())?;
+    Ok(Snapshot {
+        granted: status.folder.is_some(),
+        grant,
+        paused: status.paused,
+        pending: status.pending,
+        failed: status.failed,
+        latest: summary.map(|summary| Counts {
+            rounds: summary.rounds,
+            highlights: summary.highlights,
+        }),
+        added,
+        cancelled: false,
+    })
+}

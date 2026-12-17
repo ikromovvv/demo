@@ -1,0 +1,153 @@
+:root {
+  color: var(--dl-text);
+  color-scheme: dark;
+  background: var(--dl-bg);
+  font: 15px/1.55 var(--dl-font-ui);
+  font-synthesis: none;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, select { font: inherit; }
+
+.shell {
+  min-height: 100vh;
+  background: radial-gradient(ellipse 580px 440px at 86% 4%, #20173a 0%, transparent 100%), var(--dl-bg);
+}
+
+.topbar {
+  padding: 16px max(22px, calc((100% - 900px) / 2));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--dl-border);
+  background: #0b0f1ad9;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.1rem;
+  font-weight: 760;
+  letter-spacing: -.025em;
+}
+
+.logo {
+  display: grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: var(--dl-radius-sm);
+  background: var(--dl-gradient-brand);
+  color: #090919;
+  font-weight: 900;
+}
+
+.toolbar, .actions, .dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+main {
+  width: min(100% - 44px, 900px);
+  margin-inline: auto;
+  padding-block: clamp(26px, 6vw, 56px) 32px;
+}
+
+.intro { margin-bottom: 22px; }
+.scope, .badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--dl-border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  color: #d1d5e0;
+  font-size: .82rem;
+  font-weight: 650;
+}
+.dot {
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: var(--dl-cyan);
+}
+h1 {
+  margin: 10px 0 6px;
+  font-size: clamp(2rem, 6vw, 3rem);
+  letter-spacing: -.045em;
+  line-height: 1.12;
+}
+h2 { margin: 0; font-size: 1.03rem; line-height: 1.4; }
+p { margin: 8px 0 0; color: #b9bdcb; overflow-wrap: anywhere; }
+.intro p { max-inline-size: 56ch; }
+
+.panel {
+  border: 1px solid var(--dl-border);
+  border-radius: var(--dl-radius-lg);
+  background: var(--dl-surface);
+  padding: clamp(15px, 3vw, 22px);
+  box-shadow: var(--dl-shadow-card);
+  min-inline-size: 0;
+}
+.folder { border-color: #483968; }
+.folder-info { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.badge[data-state="ready"] { color: #92f0cf; background: #132e29; border-color: #2a5a4a; }
+.badge[data-state="paused"] { color: #ffce7c; background: #342919; border-color: #6e532e; }
+.actions { margin-top: 16px; }
+.feedback { margin: 8px 1px; min-height: 1.55em; font-size: .9rem; }
+.error { color: #ffb4ae; }
+
+.details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 14px 0 0;
+  gap: 10px;
+}
+.stats > div { min-inline-size: 0; }
+.stats dt { color: #b9bdcb; overflow-wrap: anywhere; font-size: .88rem; }
+.stats dd { margin: 2px 0 0; font: 700 1.55rem/1.2 var(--dl-font-mono); overflow-wrap: anywhere; }
+.stats .failed-count { color: #ffb4ae; }
+
+button, select {
+  min-height: 40px;
+  padding: 7px 13px;
+  border-radius: var(--dl-radius-sm);
+  border: 1px solid var(--dl-border);
+  color: var(--dl-text);
+  background: var(--dl-surface-elevated);
+  font-size: .9rem;
+}
+button { font-weight: 670; cursor: pointer; }
+.primary { background: #6942c9; border-color: #946cf5; }
+.danger { background: transparent; border-color: #70434c; color: #ffb4ae; }
+.danger.filled { background: #713344; border-color: #bf7285; color: #fff; }
+button:hover:not(:disabled) { filter: brightness(1.15); }
+button:disabled { opacity: .54; cursor: default; }
+:focus-visible { outline: 2px solid var(--dl-cyan); outline-offset: 3px; }
+
+dialog {
+  max-inline-size: min(440px, calc(100% - 30px));
+  border: 1px solid var(--dl-border);
+  border-radius: var(--dl-radius-lg);
+  padding: 20px;
+  color: var(--dl-text);
+  background: var(--dl-surface);
+  box-shadow: var(--dl-shadow-card);
+}
+dialog::backdrop { background: #070910c9; }
+.dialog-actions { justify-content: end; margin-top: 18px; }
+@media (max-width: 540px) {
+  .topbar { padding: 12px 16px; flex-wrap: wrap; gap: 10px; }
+  main { width: calc(100% - 32px); }
+  .details { grid-template-columns: 1fr; }
+}

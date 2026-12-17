@@ -1,0 +1,24 @@
+# DemoLens desktop queue
+
+This development build shares the local SQLite queue with [demolens-local](../../agent/rust-core/README.md). It does not start a background watcher. Stop the previous Downloads importer before trying it. The window can grant access to one folder, scan, pause, resume, refresh and revoke. Use the CLI for local parsing and any separately approved account operations.
+
+## Run locally
+
+Use Node 24, stable Rust and your platform's Tauri 2 build prerequisites. On Windows use the MSVC Rust toolchain, Visual Studio C++ build tools and WebView2. On macOS install Xcode build tools. Linux requires WebKitGTK 4.1 and GTK development packages.
+
+From this directory, build a local binary with bundled UI assets.
+
+```sh
+npm ci
+npm test
+npm run build
+cargo build --release --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
+```
+
+Launch `src-tauri/target/release/demolens-desktop.exe` on Windows or `src-tauri/target/release/demolens-desktop` on macOS/Linux. This path assumes Cargo's default target directory. For development only, use `npm run tauri dev` on a trusted machine with port 1420 free. A browser tab alone cannot operate the queue.
+
+## Privacy and recovery
+
+The native folder picker grants local access. The webview receives counts and a random grant identifier used to reject stale confirmations. It receives no paths, file digests, tokens or command strings. A scan rechecks the grant before opening a demo and after 1 MiB or 50 ms of read progress. An OS read already in progress can finish first. Pausing keeps the queue. Revoking removes the queue and local summaries. Original demos and previously sent summaries stay where they are.
+
+To roll back, close the window and use the CLI. Keep the existing private application data directory. This release does not install a startup task, updater or system service.

@@ -1,0 +1,16 @@
+[package]
+name = "demolens-desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+demolens-core = { path = "../../../agent/rust-core" }
+rfd = "0.17"
+tauri = "2"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
