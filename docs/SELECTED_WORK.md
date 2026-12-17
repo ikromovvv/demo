@@ -75,3 +75,8 @@ Modeli yashirilgan AI baholashi va demo natijalarini manba bo‘yicha umumlashti
 ## 2026-12-17 · 32-band · Obuna ruxsatlari
 
 Bloklangan akkaunt va faqat ko‘rish huquqi bor admin orqali obunani o‘zgartirish rad etildi. Parallel uzaytirish va takroriy hodisalar PostgreSQL’da sinaldi. To‘lov provayderi o‘chiq.
+
+## 2026-12-17 · 23 va 33-bandlar
+
+Demo mavjudligini alohida qayd etish va PostgreSQL bilan aralash yuklama tekshiruvi qo‘shildi. 1 280 ta lokal so‘rovda xato aniqlanmadi. Haqiqiy demo oynalari va resurslari cheklangan serverdagi tarmoq sinovi ochiq.
+Tarif API so‘rovlari 6 tadan 2 taga tushdi. [O‘lchovlar va qaytarish tartibi](PRODUCTION_PLAN.md) qayd etildi.
