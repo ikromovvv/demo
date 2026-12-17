@@ -84,3 +84,7 @@ Tarif API so‘rovlari 6 tadan 2 taga tushdi. [O‘lchovlar va qaytarish tartibi
 ## 2026-12-17 · 4, 15 va 32-bandlar
 
 Mobil akkaunt nusxasi sakkiz tilda tushuntirilgan. Sessiya almashsa eksport to‘xtaydi. Android va iOS paketlari lokal yig‘ildi. Webda Free uchun ixtiyoriy homiy xabari tekshirildi. Jonli reklama o‘chiq. Telefon va staging sinovlari ochiq.
+
+## 2026-12-18 · 5, 23 va 32-bandlar
+
+Render agenti 0.8.2 brauzer orqali olingan FACEIT demolarini yonidagi fayllarga tegmasdan yuboradi. Vaqtinchalik xatolardan keyin qayta urinish va buzilgan tarixni saqlash sinovdan o‘tdi. Windows va jonli manba tekshiruvlari ochiq.

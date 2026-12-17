@@ -121,3 +121,24 @@ Agent v0.8.0 advertises `logo_mark_v1` with Pillow. A logo mark is a single colo
 ## MP4 quota support
 
 Drain old render agents and upgrade to v0.8.1 or newer before enabling API enforcement. The server may refuse a completed upload with HTTP 409 and code `mp4_storage_full` or `mp4_storage_unknown`. The job is already final and any charge has been refunded. The agent stops heartbeats and records the result before cleaning up its temporary files. It must never call fail or release again for that refusal. If temporary files are locked, check local cleanup logs. Disable enforcement before rolling back to older agents.
+
+## FACEIT browser imports from 0.8.2
+
+The non-worker scanner watches DEMO_WATCH_DIR (Downloads by default) for
+FACEIT match files saved by the user. It streams .dem and .dem.zst data from
+the open file in chunks up to 256 KiB. It leaves matching .upload siblings
+alone. It skips links, reparse points, nonregular files and recently modified
+files. The server must still check match participation, quota and content.
+
+Quota failures, rate limits, temporary provider errors and missing upload
+acknowledgements are retried after 5 minutes with exponential backoff. A
+longer Retry-After can extend the delay up to 24 hours. Keep the local
+imported-demos.json history and its separate .quota-retry.json state private.
+Successful and terminal records still use filenames. Replacing a previously
+completed file under the same name does not automatically import it again.
+
+If history cannot be read, stop the agent and recover a valid copy before
+resuming. Clearing history can cause old downloads to be submitted again.
+When rolling back, stop folder scanning or point DEMO_WATCH_DIR to a dedicated
+empty directory before starting older builds. Older versions may overwrite
+.upload siblings. Do not remove user files to make room for the old behavior.
