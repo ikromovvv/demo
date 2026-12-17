@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Clapperboard, Gauge, Monitor, Settings2, Smartphone, Sparkles, Square, X, Zap } from "lucide-react";
-import { API_URL, quoteMontage, type ClipOptions, type MontageQuote, type MontageSource } from "@/lib/api";
+import { API_URL, getToken, quoteMontage, renderCapabilities, type ClipOptions, type MontageQuote, type MontageSource } from "@/lib/api";
 import {
-  clipCost, DEFAULT_OPTIONS, FPS_COST, PRIORITY_COST, QUALITY_COST, SLOWMO_COST, VICTIM_POV_COST, type ClipTarget, normalizeClipOptions, withHud, withTemplate,
+  availableUhdSurcharge, effectiveUhdSurcharge, withUhdSurcharge, clipCost, DEFAULT_OPTIONS, FPS_COST, PRIORITY_COST, QUALITY_COST, SLOWMO_COST, VICTIM_POV_COST, type ClipTarget, normalizeClipOptions, withHud, withTemplate,
 } from "@/lib/clipOptions";
 import { presetStorageKey } from "@/lib/montagePresets";
 import { sourceRoundCount } from "@/lib/montageSources";
@@ -71,7 +71,7 @@ function Toggle({ on, onChange, label, hint, price, disabled, soon }: {
   );
 }
 
-const QUALITIES: { id: ClipOptions["quality"]; sub: Key }[] = [
+const QUALITIES: { id: keyof typeof QUALITY_COST; sub: Key }[] = [
   { id: "720p", sub: "dlg.q720" }, { id: "1080p", sub: "dlg.q1080" }, { id: "1440p", sub: "dlg.q1440" },
 ];
 
@@ -99,10 +99,14 @@ export function ClipDialog(props: ClipDialogProps) {
 
 function ClipStudio({ target, credits, onSubmit, onClose, preview = false, storageKey }: ClipDialogProps & { storageKey: string | null }) {
   const { t, lang } = useI18n();
-  const [o, setO] = useState<ClipOptions>(() => {
-    const options = normalizeClipOptions({ ...DEFAULT_OPTIONS, ...target.initialOptions });
+  const [draft, setO] = useState<ClipOptions>(() => {
+    const options = normalizeClipOptions(withUhdSurcharge({ ...DEFAULT_OPTIONS, ...target.initialOptions }, null));
     return options.broadcast_hud ? withHud(options, "broadcast") : options;
   });
+  const [token] = useState(getToken);
+  const [uhdSurcharge, setUhdSurcharge] = useState<number | null>(null);
+  const effectiveSurcharge = effectiveUhdSurcharge(draft.quality, uhdSurcharge);
+  const o = useMemo(() => withUhdSurcharge(draft, effectiveSurcharge), [draft, effectiveSurcharge]);
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [sources, setSources] = useState<MontageSource[]>([]);
@@ -116,6 +120,15 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
     return () => node?.close();
   }, []);
 
+  useEffect(() => {
+    if (preview || !token) return;
+    const controller = new AbortController();
+    renderCapabilities(token, controller.signal).then(availableUhdSurcharge, () => null).then((surcharge) => {
+      if (!controller.signal.aborted && getToken() === token) setUhdSurcharge(surcharge);
+    });
+    return () => controller.abort();
+  }, [preview, token]);
+
   const quote = quoted?.options === o && quoted.sources === sources ? quoted.value : null;
   const estimatedCost = useMemo(() => clipCost(target.kind, o), [target.kind, o]);
   const cost = target.crossMatch ? quote?.credit_cost : estimatedCost;
@@ -126,6 +139,7 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
   const vertical = o.format === "9:16";
 
   async function start() {
+    if (busy || !token || getToken() !== token) return;
     setBusy(true);
     setErr(null);
     try {
@@ -174,7 +188,7 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
             </ul>
           )}
           {storageKey && <MontagePresets key={storageKey} storageKey={storageKey} options={o} onApply={(options) => {
-            setO(options);
+            setO(withUhdSurcharge(options, uhdSurcharge));
             setQuoted(null);
             setErr(null);
           }} />}
@@ -242,11 +256,13 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
           <details className="space-y-5 rounded-xl border border-line p-3">
             <summary className="cursor-pointer text-sm font-semibold">{t("studio.advanced")}</summary>
             <Section icon={Monitor} title={t("dlg.quality")}>
-              <div role="group" aria-label={t("dlg.quality")} className="flex gap-2">
+              <div role="group" aria-label={t("dlg.quality")} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {QUALITIES.map(({ id, sub }) => (
                   <Choice key={id} selected={o.quality === id} onClick={() => set("quality", id)} title={id === "1440p" ? "2K" : id}
                     sub={t(sub)} extra={<Price n={QUALITY_COST[id]} />} />
                 ))}
+                {uhdSurcharge !== null && <Choice selected={o.quality === "2160p"} onClick={() => set("quality", "2160p")}
+                  title="4K" sub="2160p" extra={<Price n={uhdSurcharge} />} />}
               </div>
             </Section>
 

@@ -52,7 +52,7 @@ test("malformed, legacy and oversized payloads are ignored, with version one row
     assert.deepEqual(readPresets(raw), []);
   }
   const older = { name: "Older", options: { ...options, template: undefined } };
-  const invalid = { name: "4K", options: { ...options, quality: "2160p" } };
+  const invalid = { name: "8K", options: { ...options, quality: "4320p" } };
   const names = ["good", "Two", "Three", "Four", "Five", "Six"];
   const stored = JSON.stringify({ version: 1, presets: [null, 1, older, invalid, entry, ...names.map((name) => ({ name, options }))] });
   const results = readPresets(stored);

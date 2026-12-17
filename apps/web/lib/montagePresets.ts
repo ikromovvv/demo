@@ -4,7 +4,7 @@ export const MAX_PRESETS = 5;
 export const MAX_PRESET_NAME = 24;
 const MAX_STORAGE_LENGTH = 8192;
 
-type PresetOptions = Omit<ClipOptions, "priority" | "weapon" | "victim_pov" | "slowmo">;
+type PresetOptions = Omit<ClipOptions, "priority" | "weapon" | "victim_pov" | "slowmo" | "uhd_surcharge">;
 export type MontagePreset = { name: string; options: PresetOptions };
 
 export function presetStorageKey(accountId: number | null, apiRoot: string): string | null {
@@ -30,7 +30,7 @@ function readOptions(input: unknown): PresetOptions | null {
   if (!options) return null;
   const { quality, fps, format, template, hud, broadcast_hud, beat, shake, freeze, xray } = options;
   if (
-    (quality !== "720p" && quality !== "1080p" && quality !== "1440p") ||
+    (quality !== "720p" && quality !== "1080p" && quality !== "1440p" && quality !== "2160p") ||
     (fps !== 60 && fps !== 120) ||
     (format !== "16:9" && format !== "4:3" && format !== "4:3-stretched" && format !== "9:16" && format !== "1:1") ||
     (template !== "classic" && template !== "pulse" && template !== "cinema" && template !== "hype" && template !== "square") ||
@@ -78,5 +78,6 @@ export function writePresets(presets: MontagePreset[]): string {
 
 export function applyPreset(options: ClipOptions, preset: MontagePreset): ClipOptions {
   // Preserve the current request's priority and scope. Presets only carry presentation settings.
-  return { ...options, ...preset.options };
+  const { uhd_surcharge: _stored, ...current } = options;
+  return { ...current, ...preset.options };
 }

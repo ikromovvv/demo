@@ -1,10 +1,12 @@
 /* How should this video be recorded? The same choices as the website's dialog; also used to record an existing one differently. */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import type { Clip, MontageQuote } from "./api";
 import { Toggle, useAction } from "./kit";
-import { CLIP_DEFAULTS, CLIP_FORMATS, CLIP_HUD_MODES, CLIP_TEMPLATES, clipCost, clipHudMode, EXTRA_COST, lockedClipFormat, normalizeClipOptions, withClipHud, type ClipHudMode, type ClipKind, type ClipOptions, type ClipTemplate } from "./logic";
+import { CLIP_DEFAULTS, CLIP_FORMATS, CLIP_HUD_MODES, CLIP_TEMPLATES, clipCost, clipHudMode, effectiveUhdSurcharge, EXTRA_COST, lockedClipFormat, normalizeClipOptions, withClipHud, withUhdSurcharge, type ClipHudMode, type ClipKind, type ClipOptions, type ClipTemplate } from "./logic";
 import { Button, c, Pills, s, useApp } from "./ui";
+
+import { useRenderCapabilities } from "./useRenderCapabilities";
 
 const plus = (n: number) => (n ? ` +${n}` : "");
 
@@ -14,11 +16,16 @@ export function RecordDialog({ title, kind = "moment", initial, preview, submit,
   submit: (options: ClipOptions, quote?: string) => Promise<Clip>; done: () => void; close: () => void;
 }) {
   const { api, t } = useApp();
-  const [draft, setO] = useState<ClipOptions>({ ...CLIP_DEFAULTS, ...initial });
-  const o = normalizeClipOptions(draft);
+  const [draft, setO] = useState(() => withUhdSurcharge({ ...CLIP_DEFAULTS, ...initial }, null));
+  const [session] = useState(() => ({ api, token: api.token }));
+  const current = () => session.api === api && api.isCurrentToken(session.token);
+  const surcharge = useRenderCapabilities(api);
+  const effectiveSurcharge = effectiveUhdSurcharge(draft.quality, surcharge);
+  const o = useMemo(() => normalizeClipOptions(withUhdSurcharge(draft, effectiveSurcharge)), [draft, effectiveSurcharge]);
   const template = o.template ?? "classic";
   const [exists, setExists] = useState(false);
-  const [quote, setQuote] = useState<MontageQuote | null>(null);
+  const [estimate, setQuote] = useState<{ options: ClipOptions; quote: MontageQuote } | null>(null);
+  const quote = estimate?.options === o ? estimate.quote : null;
   const [balance, setBalance] = useState<number>();
   const act = useAction();
   useEffect(() => {
@@ -47,12 +54,15 @@ export function RecordDialog({ title, kind = "moment", initial, preview, submit,
   const cost = quote?.credit_cost ?? clipCost(kind, o);
   // The server answers an identical request with the video that is already there.
   const send = () => act.run(async () => {
+    if (!current()) return;
     if (preview && !quote) {
-      setQuote(await preview(o));
+      const value = await preview(o);
+      if (current()) setQuote({ options: o, quote: value });
       return;
     }
     setQuote(null);
     const clip = await submit(o, quote?.quote);
+    if (!current()) return;
     if (clip.status === "ready") setExists(true);
     else done();
   });
@@ -72,7 +82,10 @@ export function RecordDialog({ title, kind = "moment", initial, preview, submit,
             {!lockedClipFormat(template) && <Pills value={o.format} onChange={(v) => set("format", v)} items={CLIP_FORMATS.map((v) => ({ id: v, label: v === "4:3-stretched" ? t("format.stretched") : v }))} />}
             <Text style={s.muted}>{t(`fmt.${o.format}`)}</Text>
             <Text style={s.muted}>{t("dlgQuality")}</Text>
-            <Pills value={o.quality} onChange={(v) => set("quality", v)} items={(["720p", "1080p", "1440p"] as const).map((v) => ({ id: v, label: (v === "1440p" ? "2K" : v) + plus(EXTRA_COST.quality[v]) }))} />
+            <Pills value={o.quality} onChange={(v) => set("quality", v)} items={[
+              ...(["720p", "1080p", "1440p"] as const).map((id) => ({ id, label: (id === "1440p" ? "2K" : id) + plus(EXTRA_COST.quality[id]) })),
+              ...(surcharge === null ? [] : [{ id: "2160p" as const, label: "4K" + plus(surcharge) }]),
+            ]} />
             <Text style={s.muted}>{t("dlgFps")}</Text>
             <Pills value={String(o.fps)} onChange={(v) => set("fps", Number(v) as 60 | 120)} items={[{ id: "60", label: "60 FPS" }, { id: "120", label: "120 FPS" + plus(EXTRA_COST.fps[120]) }]} />
             <Text style={s.muted}>{t("dlgOverlay")}</Text>
@@ -89,7 +102,7 @@ export function RecordDialog({ title, kind = "moment", initial, preview, submit,
             {act.note}
             {quote && <Text accessibilityLiveRegion="polite" style={s.text}>{t("m.estimate", { n: quote.duration_s })}</Text>}
             {exists && <Text accessibilityRole="alert" style={[s.muted, { color: c.warning }]}>{t("exists")}</Text>}
-            <Button title={t(preview && !quote ? "m.preview" : "dlgStart")} disabled={act.busy || exists} onPress={send} />
+            <Button title={t(preview && !quote ? "m.preview" : "dlgStart")} disabled={act.busy || exists || !current()} onPress={send} />
           </View>
         </View>
       </View>

@@ -1,7 +1,10 @@
 from django.utils import timezone
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from unittest import mock
+from uuid import uuid4
 
+from django.conf import settings
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
@@ -315,6 +318,114 @@ class ClipTests(TestCase):
         self.assertIsNone(claim(square_v1=True))
         self.assertIsNone(claim(studio_v1=True))
         self.assertEqual(claim(square_v1=True, studio_v1=True)["id"], marked["id"])
+
+    @override_settings(REDIS_URL=None)
+    def test_uhd_admission_and_retry_require_current_operator_price_and_capability(self):
+        from .clips import OPERATOR_UHD_KEY
+
+        def claim(flag):
+            return self.agent().post("/api/v1/render/claim", {"agent": "pc", "uhd_v1": flag},
+                                     format="json", **AGENT).json()["job"]
+
+        def queue(surcharge):
+            return self.queue(options={"quality": "2160p", "uhd_surcharge": surcharge})
+
+        def balance():
+            return User.objects.get(username="owner").credits
+
+        initial = balance()
+        self.assertEqual(queue(7).json()["code"], "uhd_unavailable")
+        with override_settings(RENDER_UHD_PLANS=("free",), RENDER_UHD_SURCHARGE="7"):
+            self.assertIsNone(claim("true"))
+            self.assertEqual(queue(7).json()["code"], "uhd_unavailable")
+            self.assertIsNone(claim(True))
+            self.assertEqual(queue(6).json()["code"], "uhd_price_changed")
+            self.assertEqual(queue(True).json()["code"], "uhd_price_changed")
+            self.assertFalse(Clip.objects.exists())
+            self.assertEqual(balance(), initial)
+            created = queue(7)
+            self.assertEqual(created.status_code, 201, created.content)
+            clip_id = created.json()["id"]
+            self.assertEqual(created.json()["credit_cost"], 9)
+            for flag in ("true", 1, False):
+                self.assertIsNone(claim(flag))
+            job = claim(True)
+            self.assertEqual(job["id"], clip_id)
+            self.assertEqual(job["max_output_bytes"], settings.CLIP_MAX_BYTES)
+            cache.delete(OPERATOR_UHD_KEY)
+            # An existing order remains readable without a new debit.
+            self.assertEqual(queue(7).json()["id"], clip_id)
+            with override_settings(RENDER_UHD_SURCHARGE="8"):
+                self.assertEqual(queue(8).json()["id"], clip_id)
+            Clip.objects.filter(pk=clip_id).update(status=Clip.Status.FAILED)
+            self.assertEqual(queue(7).json()["code"], "uhd_unavailable")
+            self.assertEqual(balance(), initial - 9)
+
+    @override_settings(RENDER_UHD_PLANS=("free",), RENDER_UHD_SURCHARGE="7", REDIS_URL=None)
+    def test_uhd_operator_withdrawal_keeps_other_capable_agents(self):
+        def claim(agent, flag):
+            return self.agent().post("/api/v1/render/claim", {"agent": agent, "uhd_v1": flag},
+                                     format="json", **AGENT)
+
+        url = "/api/v1/render/capabilities"
+        initial = User.objects.get(username="owner").credits
+        self.assertEqual(claim("first", True).status_code, 200)
+        self.assertTrue(self.c.get(url).json()["uhd_available"])
+        self.assertEqual(claim("first", False).status_code, 200)
+        denied = self.queue(options={"quality": "2160p", "uhd_surcharge": 7})
+        self.assertEqual(denied.json()["code"], "uhd_unavailable")
+        self.assertEqual(User.objects.get(username="owner").credits, initial)
+        self.assertFalse(Clip.objects.exists())
+
+        claim("first", True)
+        claim("second", True)
+        claim("first", False)
+        self.assertTrue(self.c.get(url).json()["uhd_available"])
+        claim("second", False)
+        self.assertFalse(self.c.get(url).json()["uhd_available"])
+
+    def test_shared_uhd_cache_serializes_updates_and_limits_fleet_size(self):
+        if not settings.REDIS_URL:
+            self.skipTest("Requires the shared Redis cache.")
+        from config.realtime import redis_client
+        from .clips import _operator_uhd_available, _record_operator_uhd
+
+        name = f"test-render-uhd:{uuid4()}"
+        redis = redis_client(settings.REDIS_URL)
+        key = cache.make_key(name)
+        self.addCleanup(redis.delete, key)
+        with mock.patch("matches.clips.OPERATOR_UHD_KEY", name), mock.patch("matches.clips.MAX_OPERATOR_UHD_AGENTS", 3):
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                list(pool.map(lambda index: _record_operator_uhd(f"test-{index}", True), range(12)))
+            self.assertEqual(redis.zcard(key), 3)
+            _record_operator_uhd("first", True)
+            _record_operator_uhd("second", True)
+            _record_operator_uhd("first", False)
+            self.assertIsNone(redis.zscore(key, "first"))
+            self.assertIsNotNone(redis.zscore(key, "second"))
+            self.assertTrue(_operator_uhd_available())
+            latest = redis.zrange(key, -1, -1, withscores=True)[0][1]
+            with mock.patch("matches.clips.time.time", return_value=latest + 1):
+                self.assertFalse(_operator_uhd_available())
+
+    @override_settings(RENDER_UHD_PLANS=("free",), RENDER_UHD_SURCHARGE="0")
+    def test_uhd_capabilities_are_private_device_scoped_and_revocable(self):
+        owner = User.objects.get(username="owner")
+        device = Device.objects.create(user=owner, name="desktop", access_hash=digest("uhd-access"),
+                                       refresh_hash=digest("uhd-refresh"),
+                                       access_expires=timezone.now() + timedelta(minutes=5))
+        a = self.agent()
+        a.credentials(HTTP_AUTHORIZATION="Device uhd-access")
+        url = "/api/v1/render/capabilities"
+        self.assertIn(APIClient().get(url).status_code, (401, 403))
+        self.assertEqual(a.post("/api/v1/render/heartbeat", {"uhd_v1": True}, format="json").status_code, 200)
+        self.assertEqual(self.c.get(url).json(), {"uhd_available": True, "uhd_surcharge": 0})
+        other = self.client_for("other")
+        self.assertEqual(other.get(url).json(), {"uhd_available": False, "uhd_surcharge": None})
+        with override_settings(RENDER_UHD_PLANS=("pro",)):
+            self.assertFalse(self.c.get(url).json()["uhd_available"])
+        Device.objects.filter(pk=device.pk).update(revoked_at=timezone.now())
+        self.assertFalse(self.c.get(url).json()["uhd_available"])
 
     def test_full_render_cycle(self):
         clip_id = self.queue().json()["id"]

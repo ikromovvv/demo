@@ -23,19 +23,37 @@ def _run(cmd: list[str], timeout: int = 20) -> tuple[int, str]:
         return 1, ""
 
 
-def _check_nvenc(ffmpeg: str | None, run: Callable[[list[str]], tuple[int, str]]) -> Check:
+def _check_nvenc(ffmpeg: str | None, run: Callable[[list[str]], tuple[int, str]],
+                 width: int = 128, height: int = 128, fps: int = 30) -> Check:
     name = "ffmpeg with NVENC"
     if not ffmpeg:
         return name, False, "ffmpeg not found (winget install Gyan.FFmpeg)"
     code, _ = run([
         ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-xerror",
-        "-f", "lavfi", "-i", "color=c=black:s=128x128:r=30",
+        "-f", "lavfi", "-i", f"color=c=black:s={width}x{height}:r={fps}",
         "-frames:v", "1", "-an", "-c:v", "h264_nvenc", "-preset", "p5",
         "-abort_on", "empty_output", "-f", "null", "-",
     ])
     if code == 0:
         return name, True, "Encoded one test frame with h264_nvenc"
     return name, False, "NVENC test encode failed. Check FFmpeg, the NVIDIA driver and GPU availability."
+
+
+def uhd_ready(work_dir: Path, ffmpeg: str | None, ffprobe: str | None, *,
+              run: Callable[[list[str]], tuple[int, str]] = _run) -> bool:
+    if not ffmpeg or not ffprobe or not uhd_disk_available(work_dir):
+        return False
+    if run([ffprobe, "-version"])[0] != 0:
+        return False
+    return all(_check_nvenc(ffmpeg, run, width, height, 120)[1]
+               for width, height in ((3840, 2160), (2160, 3840)))
+
+
+def uhd_disk_available(work_dir: Path) -> bool:
+    try:
+        return shutil.disk_usage(work_dir).free >= MIN_FREE_GB * 1024 ** 3
+    except OSError:
+        return False
 
 
 def preflight(*, cs2_exe: Path, hlae_dir: Path, work_dir: Path, ffmpeg: str | None, ffprobe: str | None = None,
