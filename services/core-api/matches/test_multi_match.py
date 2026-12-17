@@ -10,7 +10,7 @@ from rest_framework.test import APIClient
 from accounts.models import User
 from . import retention, tests
 from .models import Clip, Demo, DemoUpload, Match
-from .test_clips import AGENT
+from .test_clips import AGENT, LOGO_MARK
 
 
 @override_settings(RENDER_AGENT_TOKEN="test-agent-token", DEMO_RETENTION_DAYS=1)
@@ -77,6 +77,29 @@ class MultiMatchTests(TestCase):
         self.assertIsNone(self.claim(uhd_v1="true"))
         self.assertIsNone(self.claim(uhd_v1=True, multi_match_v1=False))
         self.assertEqual(self.claim(uhd_v1=True)["id"], booked["id"])
+
+    @override_settings(REDIS_URL=None)
+    def test_logo_mark_is_signed_and_requires_one_capable_agent(self):
+        self.body["options"].update(logo_mark=LOGO_MARK, hud_palette="mint")
+        self.assertIsNone(self.claim(branding_v1=True, logo_mark_v1=True))
+        self.assertIsNone(self.claim(agent="palette", hud_palette_v1=True))
+        self.assertIsNone(self.claim(agent="no-multi", branding_v1=True, logo_mark_v1=True,
+                                     hud_palette_v1=True, multi_match_v1=False))
+        self.assertEqual(self.request(preview=True).json()["code"], "logo_mark_unavailable")
+        flags = {"branding_v1": True, "logo_mark_v1": True, "hud_palette_v1": True}
+        self.assertIsNone(self.claim(**flags))
+        quote = self.request(preview=True).json()["quote"]
+        self.body["options"]["logo_mark"] = "FF00FF" + LOGO_MARK[6:]
+        self.assertEqual(self.request(quote=quote).json()["code"], "quote_required")
+        self.assertEqual(self.balance(), self.initial)
+        self.assertFalse(Clip.objects.exists())
+        self.body["options"]["logo_mark"] = LOGO_MARK
+        booked = self.request(quote=quote)
+        self.assertEqual(booked.status_code, 201, booked.content)
+        self.assertIsNone(self.claim(branding_v1=True, hud_palette_v1=True))
+        assigned = self.claim(**flags)
+        self.assertEqual(assigned["id"], booked.json()["id"])
+        self.assertEqual(assigned["options"]["logo_mark"], LOGO_MARK)
 
     @override_settings(REDIS_URL=None)
     def test_branding_is_bound_to_quote_and_one_agent_must_support_every_option(self):

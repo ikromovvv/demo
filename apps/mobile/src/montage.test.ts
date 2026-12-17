@@ -338,3 +338,30 @@ test("single and cross-match branding survives the quote payload without merging
     template: "classic", branding: { logo_text: "INVALID" },
   }), null);
 });
+
+test("drawn logos identify separate exports and travel with cross-match quotes", async (t) => {
+  const logo_mark = "67E8F9:" + "+" + "A".repeat(383);
+  const available = [{ round: 1, types: ["ace"], score: 10 }];
+  const plain = montageRequest("me", available, [1], { template: "classic", format: "4:3" })!;
+  const drawn = montageRequest("me", available, [1], { template: "classic", format: "4:3", branding: { logo_mark } })!;
+  assert.equal(drawn.options.logo_mark, logo_mark);
+  const clip = { ...drawn, status: "ready", all_kills: false } as Clip;
+  assert.equal(existingMontage([clip], plain), undefined);
+  assert.equal(existingMontage([clip], drawn), clip);
+  const cross = crossMatchMontageRequest(drawn, 1, [{ match_id: 2, rounds: [3] }])!;
+  const saved = { ...clip, sources: cross.sources };
+  assert.equal(repeatCrossMatchMontage(saved, plain.options).options.logo_mark, undefined);
+  assert.equal(repeatCrossMatchMontage(saved, drawn.options).options.logo_mark, logo_mark);
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    assert.equal(JSON.parse(String(init.body)).options.logo_mark, logo_mark);
+    return Response.json({ code: "logo_mark_unavailable", detail: "Server fallback" }, { status: 400 });
+  });
+  const api = new Api("https://demo.example", "token");
+  await assert.rejects(api.previewCrossMatchMontage(cross), (error) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(renderRequestErrorKey(error), "logo.agent");
+    const messages = enabledLanguages.map((language) => translate(language)("logo.agent"));
+    assert.equal(new Set(messages).size, enabledLanguages.length);
+    return true;
+  });
+});

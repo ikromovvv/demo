@@ -1,3 +1,4 @@
+import { validMark } from "./logoMark.ts";
 import type { ClipOptions } from "./api";
 
 export const MAX_PRESETS = 5;
@@ -26,7 +27,7 @@ const record = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 
 export const BRAND_FIELDS = ["intro_text", "outro_text", "logo_text"] as const;
-type Branding = Pick<ClipOptions, typeof BRAND_FIELDS[number]>;
+type Branding = Pick<ClipOptions, typeof BRAND_FIELDS[number] | "logo_mark">;
 
 export function brandingAvailable(response: unknown): boolean {
   return record(response)?.branding_available === true;
@@ -48,11 +49,16 @@ export function readBranding(input: Partial<Record<keyof Branding, unknown>>): B
       result[key] = value;
     }
   }
+  const mark = input.logo_mark;
+  if (mark !== undefined && mark !== "") {
+    if (!validMark(mark) || result.logo_text) return null;
+    result.logo_mark = mark;
+  }
   return result;
 }
 
 export function withoutBranding<T extends Branding>(options: T) {
-  const { intro_text, outro_text, logo_text, ...rest } = options;
+  const { intro_text, outro_text, logo_text, logo_mark, ...rest } = options;
   return rest;
 }
 

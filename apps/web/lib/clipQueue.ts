@@ -30,6 +30,7 @@ export async function queueMissingClips(
 export function renderRequestErrorKey(error: unknown) {
   if (!(error instanceof Error) || !("code" in error)) return undefined;
   if (error.code === "operator_capacity_unavailable") return "clip.capacityUnavailable";
+  if (error.code === "logo_mark_unavailable") return "mark.agent";
   if (error.code === "branding_unavailable") return "brand.agent";
   if (error.code === "hud_palette_unavailable") return "hud.paletteAgent";
   if (error.code === "hud_lang_unavailable") return "hud.agent";

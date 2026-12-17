@@ -10,8 +10,9 @@ import {
 const control = "min-h-10 rounded-lg border border-line bg-surface px-2.5 text-sm";
 const button = `${control} enabled:hover:border-primary disabled:opacity-50`;
 
-export function MontagePresets({ storageKey, options, onApply }: {
+export function MontagePresets({ storageKey, options, disableSave, onApply }: {
   storageKey: string;
+  disableSave?: boolean;
   options: ClipOptions;
   onApply: (options: ClipOptions) => void;
 }) {
@@ -47,6 +48,7 @@ export function MontagePresets({ storageKey, options, onApply }: {
   const chosen = presets.find((preset) => preset.name === selected);
 
   function save() {
+    if (disableSave) return;
     const preset = makePreset(name, options);
     if (!preset) {
       setStatus("preset.invalid");
@@ -121,7 +123,7 @@ export function MontagePresets({ storageKey, options, onApply }: {
               save();
             }} className={`${control} w-full text-ink`} />
         </label>
-        <button type="button" className={button} disabled={!ready || !name.trim()} onClick={save}>{t("preset.save")}</button>
+        <button type="button" className={button} disabled={disableSave || !ready || !name.trim()} onClick={save}>{t("preset.save")}</button>
       </div>
       <p role="status" className="text-xs text-muted">{status && t(status)}</p>
     </details>

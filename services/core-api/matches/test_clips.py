@@ -15,10 +15,11 @@ from accounts.devices import digest
 from accounts.models import Device, User
 
 from .clips import RENDER_OPERATOR_LAST_SEEN_KEY
-from .models import Clip, Highlight, Match, Round
+from .models import Clip, DemoUpload, Highlight, Match, Round
 from .tests import TMP_MEDIA, DemoFlowTests, fake_result
 
 AGENT = {"HTTP_AUTHORIZATION": "Agent test-agent-token"}
+LOGO_MARK = "6BD6AC:gAA" + "A" * 381
 
 
 @override_settings(RENDER_AGENT_TOKEN="test-agent-token", MEDIA_ROOT=TMP_MEDIA)
@@ -463,6 +464,66 @@ class ClipTests(TestCase):
         self.assertFalse(assigned["options"]["broadcast_hud"])
         self.assertEqual(User.objects.get(username="owner").credits, before - branded.json()["credit_cost"])
 
+    def test_logo_mark_normalization_and_legacy_keys(self):
+        from . import pricing
+
+        bare = pricing.normalize({})
+        self.assertEqual(pricing.normalize({"logo_mark": ""}), bare)
+        normalized = pricing.normalize({"logo_mark": LOGO_MARK, "logo_text": " "})
+        self.assertEqual(normalized, {**bare, "logo_mark": LOGO_MARK})
+        self.assertEqual(pricing.cost("moment", normalized), pricing.cost("moment", bare))
+        self.assertNotEqual(pricing.key(normalized), pricing.key(bare))
+        for mark in (None, [], " " + LOGO_MARK, LOGO_MARK.lower(), LOGO_MARK[:-1],
+                     LOGO_MARK[:-1] + "=", "ABCDEF:" + "A" * 384):
+            with self.subTest(mark=mark), self.assertRaises(ValidationError):
+                pricing.normalize({"logo_mark": mark})
+        with self.assertRaises(ValidationError):
+            pricing.normalize({"logo_mark": LOGO_MARK, "logo_text": "DS"})
+
+    @override_settings(REDIS_URL=None)
+    def test_shared_match_never_exposes_other_accounts_logo_mark(self):
+        def claim(**flags):
+            return self.agent().post("/api/v1/render/claim", {"agent": "logo-pc", **flags},
+                                     format="json", **AGENT).json()["job"]
+
+        owner = User.objects.get(username="owner")
+        credits = owner.credits
+        capabilities = "/api/v1/render/capabilities"
+        self.assertIsNone(claim(studio_v1=True, logo_mark_v1=True))
+        self.assertIsNone(claim(studio_v1=True, branding_v1=True, logo_mark_v1="true"))
+        self.assertFalse(self.c.get(capabilities).json()["logo_mark_available"])
+        self.assertEqual(self.queue(options={"logo_mark": LOGO_MARK}).json()["code"], "logo_mark_unavailable")
+        owner.refresh_from_db()
+        self.assertEqual(owner.credits, credits)
+        self.assertFalse(Clip.objects.exists())
+        flags = {"studio_v1": True, "branding_v1": True, "logo_mark_v1": True}
+        self.assertIsNone(claim(**flags))
+        self.assertTrue(self.c.get(capabilities).json()["logo_mark_available"])
+        booked = self.queue(options={"logo_mark": LOGO_MARK})
+        self.assertEqual(booked.status_code, 201, booked.content)
+        self.assertIsNone(claim(studio_v1=True, branding_v1=True))
+        assigned = claim(**flags)
+        self.assertEqual(assigned["id"], booked.json()["id"])
+        self.assertEqual(assigned["options"]["logo_mark"], LOGO_MARK)
+        owner.refresh_from_db()
+        self.assertEqual(owner.credits, credits - booked.json()["credit_cost"])
+
+        Clip.objects.filter(pk=assigned["id"]).update(status="ready", file="logo-test.mp4")
+        owner.steam_id = self.h.steamid
+        owner.save(update_fields=["steam_id"])
+        library = "/api/v1/highlight-library"
+        owner_library = self.c.get(library)
+        self.assertEqual(owner_library.status_code, 200)
+        self.assertContains(owner_library, LOGO_MARK)
+        owner.steam_id = None
+        owner.save(update_fields=["steam_id"])
+        other = self.client_for("shared-match", self.h.steamid)
+        DemoUpload.objects.create(user=User.objects.get(username="shared-match"), demo=self.match.demo)
+        self.assertEqual(other.get(f"/api/v1/matches/{self.match.id}/clips").json(), [])
+        other_library = other.get(library)
+        self.assertEqual(other_library.status_code, 200)
+        self.assertNotContains(other_library, LOGO_MARK)
+
     def test_personal_hud_capabilities_are_private_and_revocable(self):
         owner = User.objects.get(username="owner")
         device = Device.objects.create(user=owner, name="desktop", access_hash=digest("hud-access"),
@@ -611,11 +672,11 @@ class ClipTests(TestCase):
         self.assertEqual(a.post("/api/v1/render/heartbeat", {"uhd_v1": True}, format="json").status_code, 200)
         self.assertEqual(self.c.get(url).json(),
                          {"uhd_available": True, "uhd_surcharge": 0, "localized_hud_available": False,
-                          "hud_palette_available": False, "branding_available": False})
+                          "hud_palette_available": False, "branding_available": False, "logo_mark_available": False})
         other = self.client_for("other")
         self.assertEqual(other.get(url).json(),
                          {"uhd_available": False, "uhd_surcharge": None, "localized_hud_available": False,
-                          "hud_palette_available": False, "branding_available": False})
+                          "hud_palette_available": False, "branding_available": False, "logo_mark_available": False})
         with override_settings(RENDER_UHD_PLANS=("pro",)):
             self.assertFalse(self.c.get(url).json()["uhd_available"])
         Device.objects.filter(pk=device.pk).update(revoked_at=timezone.now())

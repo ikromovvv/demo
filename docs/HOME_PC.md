@@ -103,3 +103,9 @@ S3 uchun private bucket, `S3_BUCKET`, `S3_ENDPOINT_URL`, `AWS_DEFAULT_REGION` va
 [Windows uchun build va ishga tushirish](../apps/desktop/README.md#run-locally). Eski Downloads kuzatuvchisini o‘chiring. Sinov uchun alohida papka tanlang. Avval tanlovni bekor qilib ruxsat berilmaganini tekshiring. So‘ng papkani tanlab ikki marta skan qiling. Takroriy demolar sonni oshirmasligi kerak. Katta faylda pauza qiling, davom ettiring, oynani qayta oching. CLI orqali parse-one ishlagach Yangilash tugmasini bosing. Raund va lavhalar sonini solishtiring.
 
 Ruxsatni bekor qilish oynasida Escape bilan qayting. Navbat saqlanishi kerak. Faqat sinov navbatida tasdiqlang. Lokal navbat va xulosalar o‘chadi, asl demolar va oldin serverga yuborilgan xulosalar qoladi.
+
+## Rasmli logoni tekshirish
+
+0.8.0 agent bilan web’da o‘zingizga tegishli, foni shaffof PNG tanlang. Chegara 2 MiB va har tomoni 2048 piksel. Rangni belgilang, bir rangli natijani tasdiqlang va shablonni saqlang. Telefonda kataklarga logo chizib ko‘ring. Matnli logo va rasm bir vaqtda ishlatilmaydi.
+
+Ikki matchli videoda logoning ikkala qismda ham ko‘rinishini, HUD va nishonni to‘smasligini tekshiring. Shablonni qayta ochib, logoni almashtiring. Narx qayta tasdiqlansin. Eski agent logoli ishni olmasligi kerak.
