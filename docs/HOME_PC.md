@@ -109,3 +109,7 @@ Ruxsatni bekor qilish oynasida Escape bilan qayting. Navbat saqlanishi kerak. Fa
 0.8.0 agent bilan web’da o‘zingizga tegishli, foni shaffof PNG tanlang. Chegara 2 MiB va har tomoni 2048 piksel. Rangni belgilang, bir rangli natijani tasdiqlang va shablonni saqlang. Telefonda kataklarga logo chizib ko‘ring. Matnli logo va rasm bir vaqtda ishlatilmaydi.
 
 Ikki matchli videoda logoning ikkala qismda ham ko‘rinishini, HUD va nishonni to‘smasligini tekshiring. Shablonni qayta ochib, logoni almashtiring. Narx qayta tasdiqlansin. Eski agent logoli ishni olmasligi kerak.
+
+## 3D replay
+
+Haqiqiy demoda 2D va 3D replayda bir xil raundni oching. Kill, granata va bomba belgilaridan vaqtga o‘ting. Ikki qavatli joylarda balandliklarni yoqib va o‘chirib solishtiring. Kataklar o‘yinchi kuzatilgan maydonni bildiradi. Devorlar va asl o‘yin kamerasi qayta yaratilmaydi. Erkin kamera va o‘yinchini kuzatishda pauza, zoom va oynani toraytirishni sinang. WebGL mavjud bo‘lmasa, 2D replaydan foydalanish mumkin.
