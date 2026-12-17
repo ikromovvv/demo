@@ -19,6 +19,12 @@ Clips stream through the native `expo-video` player. The server must support HTT
 
 Remaining work includes live push delivery checks, live Steam / FACEIT / Google / Discord sign-in tests and store builds (needs Apple and Google developer accounts). Settings includes 2FA setup, API keys, webhooks and account deletion. OAuth application registration and data export are available on the website. Open the FACEIT filter under Matches to import a linked match. Open Settings to connect or disconnect Telegram.
 
+### Coach chat
+
+With AI enabled, open Coach after at least three analyzed matches. The app asks for [chat progress](../../services/core-api/aigw/README.md#chat-progress-on-wsgi) and accepts ordinary JSON when the server has streaming turned off. The generated character count reflects progress. The answer appears once the server has checked the entire response. Check any flagged numbers against the underlying matches.
+
+Stop keeps the question in the editor. A request already sent to the provider may still count toward the monthly allowance. The app does not automatically submit a second request. On Android and iOS staging builds, check that progress arrives before the final answer, that a network drop preserves the question and that leaving the screen prevents late updates. Check the provider ledger separately for each submitted question.
+
 ### Session upgrade and recovery
 
 The upgrade requires one fresh sign-in for anyone with an older, separately saved token. Check the displayed server before signing in. The previous server preference can prefill the field, but it cannot select the destination for a restored token. Removing the old local token does not revoke the session on the server. Review active sessions and revoke unused ones from a trusted device.
