@@ -103,3 +103,22 @@ test("delayed startup profile keeps the open draft while a real session change r
   assert.match(source, /<ClipStudio key=\{sessionEpoch\}/);
   assert.match(source, /<MontagePresets key=\{storageKey\}/);
 });
+
+test("broadcast palettes round trip and legacy presets clear prior colors", () => {
+  const { withHudLanguage, hudPaletteAvailable } = require("../lib/clipOptions.ts");
+  const { renderRequestErrorKey } = require("../lib/clipQueue.ts");
+  const base = { ...options, broadcast_hud: true, hud: false };
+  const legacy = makePreset("Classic", base);
+  for (const hud_palette of ["mint", "sunset"]) {
+    const draft = { ...base, hud_palette };
+    const [preset] = readPresets(writePresets([makePreset("Custom", draft)]));
+    assert.equal(applyPreset(base, preset).hud_palette, hud_palette);
+    assert.equal("hud_palette" in applyPreset(draft, legacy), false);
+    assert.equal(withHudLanguage(draft, "uz").hud_palette, hud_palette);
+    assert.equal("hud_palette" in withHudLanguage({ ...draft, broadcast_hud: false }, "en"), false);
+  }
+  assert.equal(makePreset("Unknown", { ...base, hud_palette: "blue" }), null);
+  assert.equal(hudPaletteAvailable({ hud_palette_available: "true" }), false);
+  assert.equal(hudPaletteAvailable({ hud_palette_available: true }), true);
+  assert.equal(renderRequestErrorKey(Object.assign(new Error(), { code: "hud_palette_unavailable" })), "hud.paletteAgent");
+});

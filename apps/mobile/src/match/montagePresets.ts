@@ -1,10 +1,10 @@
 import type { MontageOptions } from "../api.ts";
-import { CLIP_FORMATS, CLIP_TEMPLATES, lockedClipFormat } from "../logic.ts";
+import { CLIP_FORMATS, CLIP_TEMPLATES, customHudPalette, lockedClipFormat } from "../logic.ts";
 
 export const MAX_MONTAGE_PRESETS = 5;
 export const MAX_MONTAGE_PRESET_NAME = 24;
 
-export type MontagePresetSettings = Pick<MontageOptions, "template" | "format" | "broadcast_hud" | "beat" | "shake" | "freeze">;
+export type MontagePresetSettings = Pick<MontageOptions, "template" | "format" | "broadcast_hud" | "hud_palette" | "beat" | "shake" | "freeze">;
 export type MontagePreset = { name: string; settings: MontagePresetSettings };
 
 export function montagePresetKey(server: string, accountId: number): string {
@@ -20,10 +20,13 @@ function presetName(value: unknown): string | null {
 
 function presetSettings(value: unknown): MontagePresetSettings | null {
   if (!value || typeof value !== "object") return null;
-  const { template, format, broadcast_hud, beat, shake, freeze } = value as Partial<MontagePresetSettings>;
+  const { template, format, broadcast_hud, hud_palette, beat, shake, freeze } = value as Partial<MontagePresetSettings>;
   if (!template || !CLIP_TEMPLATES.includes(template) || !format || !CLIP_FORMATS.includes(format)
     || typeof broadcast_hud !== "boolean" || typeof beat !== "boolean" || typeof shake !== "boolean" || typeof freeze !== "boolean") return null;
-  return { template, format: lockedClipFormat(template) ?? format, broadcast_hud, beat, shake, freeze };
+  const palette = customHudPalette(broadcast_hud, hud_palette);
+  if (broadcast_hud && hud_palette !== undefined && !palette) return null;
+  return { template, format: lockedClipFormat(template) ?? format, broadcast_hud, beat, shake, freeze,
+    ...(palette ? { hud_palette: palette } : {}) };
 }
 
 export function readMontagePresets(raw: string | null): MontagePreset[] {

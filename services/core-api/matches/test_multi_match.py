@@ -137,6 +137,33 @@ class MultiMatchTests(TestCase):
         self.assertIsNone(self.claim(hud_i18n_v1=False))
         self.assertEqual(self.claim(hud_i18n_v1=True)["options"]["hud_lang"], "fr")
 
+    @override_settings(REDIS_URL=None)
+    def test_hud_palette_quote_binds_color_and_requires_one_fully_capable_agent(self):
+        default = self.request(preview=True).json()
+        self.body["options"]["hud_palette"] = "default"
+        self.assertEqual(self.request(preview=True).json()["credit_cost"], default["credit_cost"])
+        self.body["options"].update(hud_palette="mint", hud_lang="fr")
+        self.claim(hud_palette_v1=True)
+        self.claim(agent="language", hud_i18n_v1=True)
+        self.claim(agent="no-4-3", format_4_3=False, hud_palette_v1=True, hud_i18n_v1=True)
+        self.assertEqual(self.request(preview=True).json()["code"], "hud_palette_unavailable")
+        self.claim(hud_palette_v1=True, hud_i18n_v1=True)
+        quote = self.request(preview=True).json()
+        self.assertEqual(quote["credit_cost"], default["credit_cost"])
+        self.body["options"]["hud_palette"] = "sunset"
+        self.assertEqual(self.request(quote=quote["quote"]).json()["code"], "quote_required")
+        self.body["options"]["hud_palette"] = "mint"
+        self.claim(hud_palette_v1=True, hud_i18n_v1=True, multi_match_v1=False)
+        self.assertEqual(self.request(quote=quote["quote"]).json()["code"], "hud_palette_unavailable")
+        self.assertFalse(Clip.objects.exists())
+        self.assertEqual(self.balance(), self.initial)
+        self.claim(hud_palette_v1=True, hud_i18n_v1=True)
+        booking = self.request(quote=quote["quote"])
+        self.assertEqual(booking.status_code, 201, booking.content)
+        self.assertIsNone(self.claim(hud_i18n_v1=True))
+        self.assertEqual(self.claim(hud_palette_v1=True, hud_i18n_v1=True)["options"]["hud_palette"], "mint")
+        self.assertEqual(self.balance(), self.initial - quote["credit_cost"])
+
     def test_square_multi_match_quote_and_claim_capabilities(self):
         baseline = self.request(preview=True).json()
         self.body["options"] = {"template": "square", "format": "4:3", "broadcast_hud": True}

@@ -3,10 +3,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ApiError, type Clip, type MatchDetail, type MontageOptions, type MontageQuote, type MontageTemplate } from "../api";
 import type { Key } from "../i18n";
-import { CLIP_FORMATS, CLIP_TEMPLATES, clipCost, EXTRA_COST, lockedClipFormat, mapLabel, renderRequestErrorKey } from "../logic";
+import { CLIP_FORMATS, CLIP_TEMPLATES, clipCost, EXTRA_COST, lockedClipFormat, mapLabel, renderRequestErrorKey, customHudPalette, type HudPalette } from "../logic";
 import { Link, Toggle } from "../kit";
 import { Button, c, F, Glow, Page, Pills, s, Tag, useApp } from "../ui";
 import { HudLanguage } from "../HudLanguage";
+import { HudPalettePicker } from "../HudPalettePicker";
 import { useRenderCapabilities } from "../useRenderCapabilities";
 import { Watch } from "../video";
 import { MontagePresets } from "./SavedMontageStyles";
@@ -59,7 +60,7 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   const token = api.token;
   const [selection, setSelection] = useState<{ api: typeof api; token: typeof token; quality: MontageOptions["quality"] }>();
   const quality = selection?.api === api && selection.token === token ? selection.quality : "1080p";
-  const { surcharge, localizedHud } = useRenderCapabilities(api, open);
+  const { surcharge, localizedHud, hudPalette: paletteAvailable } = useRenderCapabilities(api, open);
   const uhdSurcharge = quality === "2160p" ? surcharge : null;
   const [singleRounds, setSingleRounds] = useState(suggested);
   const [multiRounds, setMultiRounds] = useState(suggested);
@@ -67,7 +68,8 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   const [format, setFormat] = useState<MontageOptions["format"]>("16:9");
   const [broadcast, setBroadcast] = useState(false);
   const [hudLanguage, setHudLanguage] = useState<MontageOptions["hud_lang"]>("en");
-  const hudBlocked = broadcast && hudLanguage !== "en" && !localizedHud;
+  const [hudPalette, setHudPalette] = useState<HudPalette>("default");
+  const hudBlocked = broadcast && ((hudLanguage !== "en" && !localizedHud) || (hudPalette !== "default" && !paletteAvailable));
   const [beatOverrides, setBeatOverrides] = useState<Partial<Record<MontageTemplate, boolean>>>({});
   const [shake, setShake] = useState(false);
   const [freeze, setFreeze] = useState(false);
@@ -104,7 +106,7 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   const beat = beatOverrides[template] ?? template === "hype";
   const lockedFormat = lockedClipFormat(template);
   const exportFormat = lockedFormat ?? format;
-  const request = montageRequest(match.mine.steamid, candidates, choices, { template, format, broadcast, hudLanguage, beat, shake, freeze, victim_pov: victimPov, uhdSurcharge });
+  const request = montageRequest(match.mine.steamid, candidates, choices, { template, format, broadcast, hudLanguage, hudPalette, beat, shake, freeze, victim_pov: victimPov, uhdSurcharge });
   const sources = additional.map(({ match, rounds }) => ({ match_id: match.id, rounds }));
   const linkedPlayer = linkedSteamId === match.mine.steamid;
   const cross = multi && linkedPlayer ? crossMatchMontageRequest(request, match.id, sources) : null;
@@ -296,17 +298,24 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
               resetQuote();
               setHudLanguage(language);
             }} />}
+            {broadcast && <HudPalettePicker value={hudPalette} available={paletteAvailable} disabled={busy} onChange={(palette) => {
+              if (submitting.current || palette === hudPalette) return;
+              resetQuote();
+              setHudPalette(palette);
+            }} />}
             <Text style={s.muted}>{t("m.broadcastHelp")}</Text>
             <Toggle label={`${t("dlgVictim")} +${EXTRA_COST.victim_pov}`} value={victimPov} onChange={(value) => { resetQuote(); setVictimPov(value); }} />
           </View>
           <MontagePresets key={presetStorageKey} storageKey={presetStorageKey}
-            disabled={busy} options={{ template, format: exportFormat, broadcast_hud: broadcast, beat, shake, freeze }}
+            disabled={busy} options={{ template, format: exportFormat, broadcast_hud: broadcast,
+              hud_palette: customHudPalette(broadcast, hudPalette), beat, shake, freeze }}
             onApply={(settings) => {
               if (submitting.current) return;
               resetQuote();
               setTemplate(settings.template);
               if (!lockedClipFormat(settings.template)) setFormat(settings.format);
               setBroadcast(settings.broadcast_hud);
+              setHudPalette(settings.hud_palette ?? "default");
               setBeatOverrides((overrides) => ({ ...overrides, [settings.template]: settings.beat }));
               setShake(settings.shake);
               setFreeze(settings.freeze);

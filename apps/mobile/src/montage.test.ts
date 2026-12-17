@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Api, ApiError, type Clip, type MatchDetail } from "./api.ts";
-import { CLIP_DEFAULTS, CLIP_FORMATS, clipCost, clipHudMode, localizedHudAvailable, withHudLanguage, normalizeClipOptions, withClipHud, availableUhdSurcharge, effectiveUhdSurcharge, withUhdSurcharge, renderRequestErrorKey } from "./logic.ts";
+import { CLIP_DEFAULTS, CLIP_FORMATS, clipCost, clipHudMode, hudPaletteAvailable, localizedHudAvailable, withHudLanguage, withHudPalette, normalizeClipOptions, withClipHud, availableUhdSurcharge, effectiveUhdSurcharge, withUhdSurcharge, renderRequestErrorKey } from "./logic.ts";
 import { autoMontageRounds, crossMatchMontageRequest, existingMontage, MAX_MONTAGE_ROUNDS, MONTAGE_CREDITS, montageRequest, montageRounds, repeatCrossMatchMontage, toggleMontageRound } from "./match/montageOptions.ts";
 
 import { translate } from "./i18n.ts";
@@ -261,6 +261,56 @@ test("render capacity refusals retain the API code and use translated copy", asy
     const messages = enabledLanguages.map((language) => translate(language)(key));
     assert.equal(new Set(messages).size, enabledLanguages.length);
     assert.ok(messages.every((message) => message.length > 0 && message !== key));
+    return true;
+  });
+});
+
+test("custom HUD palettes preserve cost and distinguish montage exports", () => {
+  for (const value of [undefined, null, false, 1, "true"]) {
+    assert.equal(hudPaletteAvailable({ hud_palette_available: value }), false);
+  }
+  assert.equal(hudPaletteAvailable({ hud_palette_available: true }), true);
+
+  const eligible = [{ round: 1, types: ["ace"], score: 1 }];
+  const base = { template: "classic", format: "4:3", broadcast: true } as const;
+  const standard = montageRequest("me", eligible, [1], base)!;
+  const mint = montageRequest("me", eligible, [1], { ...base, hudPalette: "mint" })!;
+  const sunset = montageRequest("me", eligible, [1], { ...base, hudPalette: "sunset" })!;
+  const off = montageRequest("me", eligible, [1], { ...base, broadcast: false, hudPalette: "mint" })!;
+  assert.deepEqual(montageRequest("me", eligible, [1], { ...base, hudPalette: "default" }), standard);
+  assert.equal(mint.options.hud_palette, "mint");
+  assert.equal(sunset.options.hud_palette, "sunset");
+  assert.equal(Object.hasOwn(off.options, "hud_palette"), false);
+  assert.equal(clipCost("montage", mint.options), clipCost("montage", standard.options));
+
+  const stored = { ...mint, status: "ready", all_kills: false } as Clip;
+  assert.equal(existingMontage([stored], standard), undefined);
+  assert.equal(existingMontage([stored], sunset), undefined);
+  assert.equal(existingMontage([stored], mint), stored);
+
+  const cross = crossMatchMontageRequest(mint, 1, [{ match_id: 2, rounds: [1] }])!;
+  assert.equal(cross.options.hud_palette, "mint");
+  const repeat = { ...stored, sources: cross.sources };
+  assert.deepEqual(repeatCrossMatchMontage(repeat, withHudPalette(mint.options, "default")).options, standard.options);
+  assert.equal(repeatCrossMatchMontage(repeat, sunset.options).options.hud_palette, "sunset");
+  assert.equal(Object.hasOwn(withHudPalette(withClipHud(mint.options, "none"), "mint"), "hud_palette"), false);
+});
+
+test("unavailable HUD palettes use the mobile locale for render errors", async (t) => {
+  const eligible = [{ round: 1, types: ["ace"], score: 1 }];
+  const first = montageRequest("me", eligible, [1], { template: "classic", broadcast: true, hudPalette: "mint" })!;
+  const cross = crossMatchMontageRequest(first, 1, [{ match_id: 2, rounds: [1] }])!;
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    assert.equal(JSON.parse(String(init.body)).options.hud_palette, "mint");
+    return Response.json({ code: "hud_palette_unavailable", detail: "Server fallback" }, { status: 400 });
+  });
+
+  const api = new Api("https://demo.example", "token");
+  await assert.rejects(api.previewCrossMatchMontage(cross), (error) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(renderRequestErrorKey(error), "hud.paletteAgent");
+    const messages = enabledLanguages.map((language) => translate(language)("hud.paletteAgent"));
+    assert.equal(new Set(messages).size, enabledLanguages.length);
     return true;
   });
 });

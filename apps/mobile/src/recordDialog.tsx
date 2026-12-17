@@ -3,10 +3,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import type { Clip, MontageQuote } from "./api";
 import { Toggle, useAction } from "./kit";
-import { CLIP_DEFAULTS, CLIP_FORMATS, CLIP_HUD_MODES, CLIP_TEMPLATES, clipCost, clipHudMode, effectiveUhdSurcharge, EXTRA_COST, lockedClipFormat, normalizeClipOptions, withClipHud, withHudLanguage, withUhdSurcharge, type ClipHudMode, type ClipKind, type ClipOptions, type ClipTemplate } from "./logic";
+import { CLIP_DEFAULTS, CLIP_FORMATS, CLIP_HUD_MODES, CLIP_TEMPLATES, clipCost, clipHudMode, effectiveUhdSurcharge, EXTRA_COST, lockedClipFormat, normalizeClipOptions, withClipHud, withHudLanguage, withHudPalette, withUhdSurcharge, type ClipHudMode, type ClipKind, type ClipOptions, type ClipTemplate } from "./logic";
 import { Button, c, Pills, s, useApp } from "./ui";
 
 import { HudLanguage } from "./HudLanguage";
+import { HudPalettePicker } from "./HudPalettePicker";
 import { useRenderCapabilities } from "./useRenderCapabilities";
 
 const plus = (n: number) => (n ? ` +${n}` : "");
@@ -20,10 +21,13 @@ export function RecordDialog({ title, kind = "moment", initial, preview, submit,
   const [draft, setO] = useState(() => withUhdSurcharge({ ...CLIP_DEFAULTS, ...initial }, null));
   const [session] = useState(() => ({ api, token: api.token }));
   const current = () => session.api === api && api.isCurrentToken(session.token);
-  const { surcharge, localizedHud } = useRenderCapabilities(api);
+  const { surcharge, localizedHud, hudPalette } = useRenderCapabilities(api);
   const effectiveSurcharge = effectiveUhdSurcharge(draft.quality, surcharge);
-  const o = useMemo(() => normalizeClipOptions(withHudLanguage(withUhdSurcharge(draft, effectiveSurcharge), draft.hud_lang)), [draft, effectiveSurcharge]);
-  const hudBlocked = !!o.hud_lang && !localizedHud;
+  const o = useMemo(() => {
+    const localized = withHudLanguage(withUhdSurcharge(draft, effectiveSurcharge), draft.hud_lang);
+    return normalizeClipOptions(withHudPalette(localized, draft.hud_palette));
+  }, [draft, effectiveSurcharge]);
+  const hudBlocked = (!!o.hud_lang && !localizedHud) || (!!o.hud_palette && !hudPalette);
   const template = o.template ?? "classic";
   const [exists, setExists] = useState(false);
   const [estimate, setQuote] = useState<{ options: ClipOptions; quote: MontageQuote } | null>(null);
@@ -94,6 +98,8 @@ export function RecordDialog({ title, kind = "moment", initial, preview, submit,
             <Pills value={clipHudMode(o)} onChange={chooseHud} items={CLIP_HUD_MODES.map((id) => ({ id, label: t(`dlgHud.${id}`) }))} />
             {o.broadcast_hud && <HudLanguage available={localizedHud} value={o.hud_lang}
               onChange={(language) => set("hud_lang", language)} />}
+            {o.broadcast_hud && <HudPalettePicker available={hudPalette} value={o.hud_palette} disabled={act.busy}
+              onChange={(palette) => set("hud_palette", palette === "default" ? undefined : palette)} />}
             <Toggle label={t("dlgXray")} value={o.xray} onChange={(v) => set("xray", v)} />
             <Toggle label={t("dlgVictim") + plus(EXTRA_COST.victim_pov)} value={o.victim_pov} onChange={(v) => set("victim_pov", v)} />
             <Toggle label={t("dlgSlowmo") + plus(EXTRA_COST.slowmo)} value={o.slowmo} onChange={(v) => set("slowmo", v)} />

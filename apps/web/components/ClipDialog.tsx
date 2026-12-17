@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Clapperboard, Gauge, Monitor, Settings2, Smartphone, Sparkles, Square, X, Zap } from "lucide-react";
 import { API_URL, getToken, quoteMontage, renderCapabilities, type ClipOptions, type MontageQuote, type MontageSource } from "@/lib/api";
 import {
-  availableUhdSurcharge, localizedHudAvailable, withHudLanguage, effectiveUhdSurcharge, withUhdSurcharge, clipCost, DEFAULT_OPTIONS, FPS_COST, PRIORITY_COST, QUALITY_COST, SLOWMO_COST, VICTIM_POV_COST, type ClipTarget, normalizeClipOptions, withHud, withTemplate,
+  HUD_COLORS, hudPaletteAvailable, availableUhdSurcharge, localizedHudAvailable, withHudLanguage, effectiveUhdSurcharge, withUhdSurcharge, clipCost, DEFAULT_OPTIONS, FPS_COST, PRIORITY_COST, QUALITY_COST, SLOWMO_COST, VICTIM_POV_COST, type ClipTarget, normalizeClipOptions, withHud, withTemplate,
 } from "@/lib/clipOptions";
 import { renderRequestErrorKey } from "@/lib/clipQueue";
 import { presetStorageKey } from "@/lib/montagePresets";
@@ -109,7 +109,10 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
   const [localizedHud, setLocalizedHud] = useState(false);
   const effectiveSurcharge = effectiveUhdSurcharge(draft.quality, uhdSurcharge);
   const o = useMemo(() => withHudLanguage(withUhdSurcharge(draft, effectiveSurcharge), draft.hud_lang), [draft, effectiveSurcharge]);
-  const hudBlocked = !!o.hud_lang && !localizedHud;
+  const [paletteAvailable, setPaletteAvailable] = useState(false);
+  const palette = o.hud_palette ?? "default";
+  const colors = HUD_COLORS[palette] ?? HUD_COLORS.default;
+  const hudBlocked = (!!o.hud_lang && !localizedHud) || (!!o.hud_palette && !paletteAvailable);
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [sources, setSources] = useState<MontageSource[]>([]);
@@ -129,6 +132,7 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
     renderCapabilities(token, controller.signal).catch(() => null).then((response) => {
       if (controller.signal.aborted || getToken() !== token) return;
       setUhdSurcharge(availableUhdSurcharge(response));
+      setPaletteAvailable(hudPaletteAvailable(response));
       setLocalizedHud(localizedHudAvailable(response));
     });
     return () => controller.abort();
@@ -255,12 +259,29 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
                   </select>
                   {!localizedHud && !preview && <span className="block">{t("hud.agent")}</span>}
                 </label>}
+                {o.broadcast_hud && <fieldset className="space-y-2 text-xs">
+                  <legend className="text-muted">{t("hud.palette")}</legend>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(["default", "mint", "sunset"] as const).map((id) => (
+                      <button type="button" key={id} aria-pressed={id === palette}
+                        disabled={id !== "default" && !paletteAvailable && !preview}
+                        onClick={() => set("hud_palette", id === "default" ? undefined : id)}
+                        className="flex min-h-10 items-center gap-1.5 rounded-lg border border-line px-2 aria-pressed:border-cyan aria-pressed:bg-cyan/10 disabled:opacity-60">
+                        <span aria-hidden="true" className="flex overflow-hidden rounded-full">
+                          {HUD_COLORS[id].map((color) => <span key={color} className="h-3 w-1.5" style={{ backgroundColor: color }} />)}
+                        </span>
+                        {t(`hud.${id}`)}
+                      </button>
+                    ))}
+                  </div>
+                  {!paletteAvailable && !preview && <p role="status" className="text-muted">{t("hud.paletteAgent")}</p>}
+                </fieldset>}
               </div>
               <div className="space-y-1">
                 <div aria-hidden="true" className="relative h-24 overflow-hidden rounded-lg bg-gradient-to-br from-[#25344e] via-[#151e31] to-[#34444b]">
                   <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 font-mono text-sm text-white/60">+</span>
                   {o.broadcast_hud && <>
-                    <span className="absolute inset-x-3 top-2 flex justify-center gap-2 rounded bg-black/80 px-2 py-1 font-mono text-[10px] font-bold text-white"><span className="text-cyan">T1 · 8</span><span>0:42</span><span className="text-warning">7 · T2</span></span>
+                    <span className="absolute inset-x-3 top-2 flex justify-center gap-2 rounded bg-black/80 px-2 py-1 font-mono text-[10px] font-bold text-white"><span style={{ color: colors[0] }}>T1 · 8</span><span>0:42</span><span style={{ color: colors[1] }}>7 · T2</span></span>
                     <span className="absolute inset-x-3 bottom-2 rounded bg-black/75 p-1 text-center font-mono text-[10px]">Player1 · K/D/A 12 / 6 / 3</span>
                   </>}
                   {o.hud && <span className="absolute inset-x-3 bottom-2 flex justify-between font-mono text-[10px] text-white"><span>100 HP</span><span>24 / 90</span></span>}

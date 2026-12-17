@@ -52,3 +52,20 @@ test("read ignores malformed, unknown, oversized and duplicate entries and keeps
   assert.ok("presets" in addMontagePreset(remaining, "New style", settings));
   assert.equal(parsed.length, MAX_MONTAGE_PRESETS);
 });
+
+test("saved palettes round trip and legacy styles restore the default", () => {
+  const palette = { ...settings, hud_palette: "sunset" } as const;
+  const normalized = { ...palette, format: "1:1" };
+  const colored = addMontagePreset([], "Sunset", palette);
+  assert.deepEqual(colored, { presets: [{ name: "Sunset", settings: normalized }] });
+  assert.deepEqual(readMontagePresets(JSON.stringify([
+    { name: "Legacy", settings },
+    { name: "Sunset", settings: palette },
+    { name: "Unknown palette", settings: { ...settings, hud_palette: "unknown" } },
+  ])), [
+    { name: "Legacy", settings: { ...settings, format: "1:1" } },
+    { name: "Sunset", settings: normalized },
+  ]);
+  const off = addMontagePreset([], "Game HUD", { ...palette, broadcast_hud: false });
+  assert.deepEqual(off, { presets: [{ name: "Game HUD", settings: { ...settings, format: "1:1", broadcast_hud: false } }] });
+});

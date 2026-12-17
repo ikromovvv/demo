@@ -64,6 +64,7 @@ class AgentLanguageTests(unittest.TestCase):
             api.claim()
         heartbeat, claim = (call.args[1] for call in api.post_json.call_args_list)
         self.assertTrue(claim["studio_v1"])
+        self.assertTrue(claim["hud_palette_v1"])
         self.assertFalse(claim["hud_i18n_v1"])
         for key, value in claim.items():
             if key != "agent":

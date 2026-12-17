@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageColor, ImageDraw, ImageFont
 
 from record_clip import RenderError, compose_takes, render_clip
 from studio import BroadcastHud, HUD_LABELS, localized_hud_font, supports_hud_labels, supports_localized_hud
@@ -72,10 +72,13 @@ class LocalizedHudTests(unittest.TestCase):
              patch("record_clip.ffprobe_duration", return_value=1), \
              patch("record_clip.join_takes"):
             options = dict(size=(1280, 720), vertical=True, fps=30, slowmo=False, template="hype", broadcast_hud=True)
-            for language_args, expected in (({}, "en"), ({"hud_lang": "fr"}, "fr")):
+            for hud_args, expected_lang, expected_palette in (
+                ({}, "en", "default"),
+                ({"hud_lang": "fr", "hud_palette": "sunset"}, "fr", "sunset"),
+            ):
                 compose_takes([(Path("take.mp4"), None)], Path(directory) / "clip.mp4", [64], 64,
-                              [], "Player", [], **options, **language_args)
-                hud.assert_called_with((720, 1280), True, True, lang=expected)
+                              [], "Player", [], **options, **hud_args)
+                hud.assert_called_with((720, 1280), True, True, lang=expected_lang, palette=expected_palette)
 
     def test_job_option_reaches_composition(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -88,6 +91,7 @@ class LocalizedHudTests(unittest.TestCase):
 
             def compose(_takes, out, *_args, **kwargs):
                 self.assertEqual(kwargs["hud_lang"], "es")
+                self.assertEqual(kwargs["hud_palette"], "mint")
                 self.assertTrue(kwargs["broadcast_hud"])
                 out.touch()
                 return 1.0
@@ -96,7 +100,8 @@ class LocalizedHudTests(unittest.TestCase):
                  patch("record_clip.subprocess.Popen", side_effect=capture), \
                  patch("record_clip.compose_takes", side_effect=compose):
                 duration = render_clip(root / "demo.dem", "Player", [[64, 128]], root / "clip.mp4",
-                                       options={"broadcast_hud": True, "hud_lang": "es"}, capture_root=root)
+                                       options={"broadcast_hud": True, "hud_lang": "es", "hud_palette": "mint"},
+                                       capture_root=root)
             self.assertEqual(duration, 1.0)
 
     def test_missing_fonts_fail_before_capture(self):
@@ -107,3 +112,39 @@ class LocalizedHudTests(unittest.TestCase):
                 render_clip(Path("demo.dem"), "Player", [[64, 128]], Path("clip.mp4"),
                             options={"broadcast_hud": True, "hud_lang": "ru"})
             running.assert_not_called()
+
+    def test_unknown_palette_fails_before_capture(self):
+        with patch("record_clip.cs2_running") as running:
+            for palette in ("unrecognized", "#ff0000", ["mint"], None):
+                with self.subTest(palette=palette), self.assertRaisesRegex(RenderError, "unknown broadcast HUD palette"):
+                    render_clip(Path("demo.dem"), "Player", [[64, 128]], Path("clip.mp4"),
+                                options={"broadcast_hud": True, "hud_palette": palette})
+            running.assert_not_called()
+
+    def test_palette_colors_paint_stripes_team_labels_and_kill_badge(self):
+        state = {"score": [9, 7], "round": 16, "k": 20, "d": 11, "a": 4}
+        layouts = [((960, 720), False, False), ((720, 720), False, False), ((720, 1280), True, True)]
+        palettes = [
+            ({}, "#ffc667", "#64ddff"),
+            ({"palette": "mint"}, "#4de3b1", "#f9a8d4"),
+            ({"palette": "sunset"}, "#7dd3fc", "#ff9966"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "hud.png"
+            for (size, vertical, social) in layouts:
+                for options, first, second in palettes:
+                    with self.subTest(size=size, **options):
+                        team_1, team_2 = [ImageColor.getcolor(color, "RGBA") for color in (first, second)]
+                        hud = BroadcastHud(size, vertical, social, **options)
+                        hud.save(path, "Player", state, 75, True)
+                        left, top, width = int(hud.left), hud.top, hud.width
+                        badge_top = int(size[1] * .81 if size[0] == size[1] else top + 122)
+                        with Image.open(path) as image:
+                            self.assertEqual(image.size, size)
+                            self.assertEqual(image.getpixel((left + int(width * .21), top + 3)), team_1)
+                            self.assertEqual(image.getpixel((left + int(width * .79), top + 3)), team_2)
+                            self.assertEqual(image.getpixel((left + 10, badge_top + 12)), team_1)
+                            for center, color in ((.21, team_1), (.79, team_2)):
+                                x = left + int(width * center)
+                                label = image.crop((x - 50, top + 10, x + 50, top + 32))
+                                self.assertIn(color, [pixel for _, pixel in label.getcolors(maxcolors=2200)])
