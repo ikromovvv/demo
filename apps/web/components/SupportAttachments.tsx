@@ -29,6 +29,12 @@ const strings = {
     download: "İndir",
     error: "Dosya indirilemedi.",
   },
+  es: {
+    label: "Archivos adjuntos",
+    help: "Adjunta hasta 3 archivos PNG, JPEG, TXT o LOG. El límite es de 2 MiB por archivo.",
+    download: "Descargar",
+    error: "No se pudo descargar el archivo.",
+  },
 };
 
 export function SupportFilePicker({ disabled }: { disabled?: boolean }) {

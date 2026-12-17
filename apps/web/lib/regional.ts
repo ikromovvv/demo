@@ -48,6 +48,7 @@ export function regionalFormats(language: string, preferences: RegionalPreferenc
   const requestedZone = preferences.timezone_auto ? systemZone : preferences.timezone;
   const timeZone = validTimeZone(requestedZone) ? requestedZone : "UTC";
   const dates = new Map<string, Intl.DateTimeFormat>();
+  const numbers = new Map<string, Intl.NumberFormat>();
   return {
     locale,
     date(value: string | number | Date, options: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" }) {
@@ -71,7 +72,14 @@ export function regionalFormats(language: string, preferences: RegionalPreferenc
     },
     number(value: number, options?: Intl.NumberFormatOptions) {
       try {
-        return new Intl.NumberFormat(locale, options).format(value);
+        const key = JSON.stringify(options ?? {});
+        let formatter = numbers.get(key);
+        if (!formatter) {
+          formatter = new Intl.NumberFormat(locale, options);
+          // Keep only common formats for this locale, even if callers vary precision or currency.
+          if (numbers.size < 8) numbers.set(key, formatter);
+        }
+        return formatter.format(value);
       } catch {
         return options?.currency ? `${options.currency} ${value}` : String(value);
       }

@@ -24,7 +24,7 @@ class TurkishMessageCatalogTests(SimpleTestCase):
         for code, expected in (
             ("ru-RU", "ru"), ("uz-UZ", "uz"), ("uz-Latn-UZ", "uz"), ("en-US", "en"),
             ("tr-TR", "tr"), ("tr-CY", "tr"), ("TR-tr", "tr"), ("tr", "tr"),
-            (None, "en"), ("", "en"), (["tr"], "en"), ("tr-!", "en"), ("tr--TR", "en"), ("es-ES", "en"),
+            (None, "en"), ("", "en"), (["tr"], "en"), ("tr-!", "en"), ("tr--TR", "en"), ("ja-JP", "en"),
         ):
             with self.subTest(code=code):
                 self.assertEqual(emails.notification_language(code), expected)
@@ -122,7 +122,7 @@ class TurkishMessageDeliveryTests(TestCase):
         with patch.object(telegram, "api") as api:
             update("/start", "tr-TR")
             self.assertEqual(api.call_args.args[1]["text"], telegram.REPLY["tr"]["hello"])
-            update("/start", "es-ES")
+            update("/start", "ja-JP")
             self.assertEqual(api.call_args.args[1]["text"], telegram.REPLY["en"]["hello"])
             url = self.client.post("/api/v1/auth/telegram/link").json()["url"]
             update(f"/start {url.split('start=')[1]}", "en")
@@ -135,7 +135,7 @@ class TurkishMessageDeliveryTests(TestCase):
             self.assertIn("https://app.example.com/matches/7", api.call_args.args[1]["text"])
 
     def test_unknown_account_language_falls_back_to_english(self):
-        self.user.language = "es-ES"
+        self.user.language = "ja-JP"
         self.assertEqual(
             emails.text_for(self.user, "analysis_done", {"map": "de_mirage"}),
             "Your mirage match has been analysed.",

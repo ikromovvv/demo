@@ -1,3 +1,4 @@
+import { es } from "./locales/es.ts";
 import { coach_en, coach_uz } from "./coachStrings.ts";
 import { ru } from "./locales/ru.ts";
 import { tr } from "./locales/tr.ts";
@@ -212,8 +213,8 @@ const en: typeof uz = {
   "n.ticket_reply": "Support replied", "n.new_login": "New sign-in to your account", "n.other": "New notification",
 };
 
-export type Lang = "en" | "uz" | "ru" | "tr";
-const catalogs = { en, uz, ru, tr };
+export type Lang = "en" | "uz" | "ru" | "tr" | "es";
+const catalogs = { en, uz, ru, tr, es };
 export type Key = keyof typeof uz;
 export const translate = (lang: Lang) => (key: Key, vars: Record<string, string | number> = {}): string =>
   catalogs[lang][key].replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));

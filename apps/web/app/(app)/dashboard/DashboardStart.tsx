@@ -68,6 +68,21 @@ const COPY = {
     },
     checkSteam: "Steam hesabını kontrol et",
   },
+  es: {
+    signedOut: {
+      title: "Análisis de tus partidas de CS2",
+      description: "Inicia sesión para subir demos, encontrar rondas clave y crear clips de tus mejores jugadas.",
+    },
+    empty: {
+      title: "Analiza tu primera partida",
+      description: "Sube el archivo .dem de una partida Premier, Competitiva o de FACEIT para ver el marcador, el análisis de rondas y las mejores jugadas.",
+    },
+    needsPlayer: {
+      title: "Comprueba tu perfil de jugador",
+      description: "No te encontramos en la última partida. Comprueba en Ajustes que esté vinculada la cuenta de Steam con la que jugaste.",
+    },
+    checkSteam: "Comprobar cuenta de Steam",
+  },
 };
 
 export function DashboardStart({ state }: { state: StartState }) {

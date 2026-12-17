@@ -47,6 +47,10 @@ TEXT = {
         "DemoLens: parolanızı sıfırlayın",
         "DemoLens hesabınız için parola sıfırlama isteği alındı. Yeni parola belirlemek için bağlantıyı bir saat içinde açın:\n\n{link}\n\nBu isteği siz göndermediyseniz e-postayı yok sayın. Parolanız değişmez.",
     ),
+    "es": (
+        "DemoLens: restablece tu contraseña",
+        "Recibimos una solicitud para restablecer la contraseña de tu cuenta de DemoLens. Abre este enlace en el plazo de una hora para elegir una contraseña nueva.\n\n{link}\n\nSi no lo solicitaste, ignora este mensaje. Tu contraseña seguirá igual.",
+    ),
 }
 
 

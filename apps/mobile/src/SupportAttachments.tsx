@@ -14,6 +14,10 @@ const strings = {
     pick: "Biriktirma tanlash", clear: "Biriktirmalarni olib tashlash", help: "3 tagacha PNG, JPEG, TXT yoki LOG fayl. Har biri 2 MiB gacha.",
     pickError: "Fayllarni tanlab boʻlmadi.", download: "Saqlash", saved: "Fayl saqlandi.", downloadError: "Faylni saqlab boʻlmadi.",
   },
+  es: {
+    pick: "Elegir archivos adjuntos", clear: "Quitar adjuntos", help: "Hasta 3 archivos PNG, JPEG, TXT o LOG de hasta 2 MiB cada uno.",
+    pickError: "No se pudieron elegir los archivos.", download: "Guardar", saved: "Archivo guardado.", downloadError: "No se pudo guardar el archivo."
+  },
   tr: {
     pick: "Ek dosya seçin", clear: "Ekleri kaldır", help: "En fazla 3 PNG, JPEG, TXT veya LOG dosyası. Dosya başına en fazla 2 MiB.",
     pickError: "Dosyalar seçilemedi.", download: "Kaydet", saved: "Dosya kaydedildi.", downloadError: "Dosya kaydedilemedi."

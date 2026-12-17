@@ -6,6 +6,7 @@ import { Play } from "lucide-react";
 import { getWeaponKills, requestClip, type WeaponMatch, type WeaponVideo } from "@/lib/api";
 import { mapLabel } from "@/lib/data";
 import { useT } from "@/lib/i18n";
+import { useRegionalFormats } from "@/lib/RegionalContext";
 import { weaponName } from "@/lib/weapons";
 import { ClipDialog } from "./ClipDialog";
 import { ClipPlayer } from "./clips";
@@ -13,6 +14,7 @@ import { ClipPlayer } from "./clips";
 /** Weapon chips and, for the chosen weapon, every match and round with its kills. Renders `children` while no weapon is chosen. */
 export function WeaponKills({ children, onlyClips }: { children: React.ReactNode; onlyClips: boolean }) {
   const t = useT();
+  const format = useRegionalFormats();
   const [weapon, setWeapon] = useState("");
   const [result, setResult] = useState<{ weapon: string; data: Awaited<ReturnType<typeof getWeaponKills>> } | null>(null);
   const [asking, setAsking] = useState<{ match: WeaponMatch; round: number | null; video: WeaponVideo | null; weapon: string; steamid: string } | null>(null);
@@ -66,7 +68,7 @@ export function WeaponKills({ children, onlyClips }: { children: React.ReactNode
           {[["", 0] as const, ...chips].map(([w, n]) => (
             <button key={w} role="tab" aria-selected={weapon === w} onClick={() => setWeapon(w)}
               className={`rounded-full border px-3 py-1 ${weapon === w ? "border-primary bg-primary font-semibold text-white" : "border-line text-muted hover:text-ink"}`}>
-              {w ? `${weaponName(w)} (${n})` : t("wp.moments")}
+              {w ? `${weaponName(w)} (${format.number(n)})` : t("wp.moments")}
             </button>
           ))}
         </div>
@@ -75,7 +77,7 @@ export function WeaponKills({ children, onlyClips }: { children: React.ReactNode
         <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {data.matches.filter((m) => !onlyClips || m.video?.status === "ready" || m.rounds.some((r) => r.video?.status === "ready")).map((m) => (
             <li key={m.match_id} className="card space-y-2 p-4">
-              <Link href={`/matches/${m.match_id}`} className="block font-semibold hover:text-primary">{mapLabel(m.map)} · {new Date(m.at).toLocaleDateString()}</Link>
+              <Link href={`/matches/${m.match_id}`} className="block font-semibold hover:text-primary">{mapLabel(m.map)} · {format.date(m.at, { dateStyle: "medium" })}</Link>
               <div className="flex items-center justify-between gap-2"><span className="text-sm text-muted">{weaponName(weapon)}: {t("hl.kills", { n: m.kills })}</span>{(!onlyClips || m.video?.status === "ready") && action(m, null, m.video)}</div>
               {m.rounds.filter((r) => !onlyClips || r.video?.status === "ready").map((r) => (
                 <div key={r.round} className="flex items-center justify-between gap-2 border-t border-line pt-2 text-sm">

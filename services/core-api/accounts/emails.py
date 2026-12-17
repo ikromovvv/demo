@@ -88,6 +88,25 @@ TEXT = {
         "_off": "E-posta bildirimleri açık olduğu için bu mesajı alıyorsunuz. Bildirimleri kapatmak veya olayları seçmek için Ayarlar'ı açın:",
         "_subject": "DemoLens: {text}",
     },
+    "es": {
+        "analysis_done": "Se completó el análisis de tu partida en {map}.",
+        "highlight": "Se detectó «{label}» en la ronda {round} de tu partida en {map}.",
+        "video_ready": "Tu clip de {map} está listo.",
+        "video_failed": "No se pudo renderizar tu clip de {map}. Se devolvieron tus créditos.",
+        "team_invite": "Te invitaron al equipo {team} con el rol {role}.",
+        "friend_request": "{who} te envió una solicitud de amistad.",
+        "demo_expiring": "Se eliminarán {n} de tus archivos originales de demo después del {date}. Se conservarán el análisis, las estadísticas y las repeticiones. Vuelve a subir el archivo para analizar la partida otra vez o crear clips nuevos.",
+        "tournament_start": "El torneo {name} ya empezó. Tu cuadro del torneo está listo.",
+        "tournament_end": "Terminó el torneo {name}. Ganador: {winner}.",
+        "pro_ended": "Tu suscripción Pro terminó. Tus datos se conservan. Las nuevas cargas se ajustan a los límites del plan gratuito. Puedes renovar tu suscripción desde la página de Pro.",
+        "ticket_reply": "El equipo de soporte respondió a tu solicitud «{subject}». Ábrela para leer la respuesta.",
+        "new_login": "Se inició sesión en tu cuenta desde {device} (IP: {ip}). Si no fuiste tú, cierra las demás sesiones y cambia tu contraseña desde Ajustes.",
+        "appeal_accepted": "Se aceptó tu apelación sobre la partida en {map}. Se retiró la marca de la partida.",
+        "appeal_rejected": "Se revisó y se rechazó tu apelación sobre la partida en {map}. Abre la partida para leer la nota de revisión.",
+        "_open": "Abrir en DemoLens",
+        "_off": "Recibes este mensaje porque activaste las notificaciones por correo. Puedes desactivarlas o elegir qué eventos te interesa recibir en Ajustes:",
+        "_subject": "DemoLens: {text}",
+    },
 }
 
 
