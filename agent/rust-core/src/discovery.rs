@@ -2,12 +2,14 @@
 
 use std::ffi::OsStr;
 use std::fs::{File, Metadata};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
+
+use crate::queue::{Lease, Permission};
 
 pub const MIN_DEMO_AGE: Duration = Duration::from_secs(3);
 pub const MAX_DEMO_BYTES: u64 = 600 * 1024 * 1024;
@@ -79,15 +81,16 @@ fn scan_internal(
     let now = SystemTime::now();
     folder.for_each_name(|name| {
         let file_path = path.join(name);
-        if !file_path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("dem"))
-        {
+        if !is_demo(&file_path) {
             return Ok(());
         }
 
-        match read_demo(&folder, name, &file_path, now, &mut buffer) {
-            Ok(Some(demo)) => visit(demo),
+        match read_demo(&folder, name, now, &mut buffer, None, |_| Ok(())) {
+            Ok(Some((size, sha256))) => visit(Demo {
+                path: file_path,
+                size,
+                sha256,
+            }),
             Ok(None) => Ok(()),
             // An individual file may disappear, be in use, or be inaccessible.
             // A directory listing failure or callback error is returned to the caller.
@@ -96,18 +99,72 @@ fn scan_internal(
     })
 }
 
+fn is_demo(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("dem"))
+}
+
+/// Copy a leased demo into caller-owned private scratch.
+/// The caller must discard the output if any check fails.
+pub fn copy_verified(
+    permission: &Permission,
+    lease: &Lease,
+    writer: &mut impl Write,
+    mut check_cancel: impl FnMut() -> Result<()>,
+) -> Result<()> {
+    check_cancel()?;
+    let name = lease.path.file_name().context("Missing demo file name")?;
+    ensure!(
+        lease.path.parent() == Some(permission.folder.as_path()) && is_demo(&lease.path),
+        "Demo is outside the approved folder or has the wrong extension"
+    );
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        ensure!(
+            !name.encode_wide().any(|unit| unit == u16::from(b':')),
+            "Alternate data streams are unsupported"
+        );
+    }
+    let path = absolute_folder_path(&permission.folder)?;
+    let folder = platform::open_folder(&path).context("Open approved folder")?;
+    ensure!(
+        folder.id()? == permission.folder_id,
+        "Approved folder changed"
+    );
+
+    let mut buffer = vec![0; BUFFER_BYTES];
+    let (_, sha256) = read_demo(
+        &folder,
+        name,
+        SystemTime::now(),
+        &mut buffer,
+        Some(lease.size),
+        |block| {
+            check_cancel()?;
+            writer.write_all(block)?;
+            Ok(())
+        },
+    )?
+    .context("Demo changed or is incomplete")?;
+    ensure!(sha256 == lease.sha256, "Demo digest changed");
+    check_cancel()
+}
+
 fn read_demo(
     folder: &platform::Folder,
     name: &OsStr,
-    path: &Path,
     now: SystemTime,
     buffer: &mut [u8],
-) -> io::Result<Option<Demo>> {
+    expected_size: Option<u64>,
+    mut consume: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<Option<(u64, String)>> {
     let mut file = folder.open_file(name)?;
     let before = file.metadata()?;
     let size = before.len();
     if !before.is_file()
         || !(MAGIC.len() as u64 + 1..=MAX_DEMO_BYTES).contains(&size)
+        || expected_size.is_some_and(|expected| expected != size)
         || now.duration_since(before.modified()?).unwrap_or_default() < MIN_DEMO_AGE
     {
         return Ok(None);
@@ -118,14 +175,17 @@ fn read_demo(
     if &header != MAGIC {
         return Ok(None);
     }
+    consume(&header)?;
 
     let mut digest = Sha256::new();
     digest.update(header);
     let mut remaining = size - MAGIC.len() as u64;
     while remaining > 0 {
         let length = remaining.min(buffer.len() as u64) as usize;
-        file.read_exact(&mut buffer[..length])?;
-        digest.update(&buffer[..length]);
+        let block = &mut buffer[..length];
+        file.read_exact(block)?;
+        consume(block)?;
+        digest.update(block);
         remaining -= length as u64;
     }
 
@@ -136,11 +196,7 @@ fn read_demo(
         return Ok(None);
     }
 
-    Ok(Some(Demo {
-        path: path.to_path_buf(),
-        sha256: hex::encode(digest.finalize()),
-        size,
-    }))
+    Ok(Some((size, hex::encode(digest.finalize()))))
 }
 
 fn same_snapshot(before: &Metadata, after: &Metadata) -> io::Result<bool> {

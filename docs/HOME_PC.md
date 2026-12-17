@@ -83,7 +83,7 @@ Docker Desktop profili uchun `API_URL` portini `18080` ga o‘zgartiring va agen
 
 ## Lokal demolar uchun Rust navbati
 
-[Windows buyruqlari](../agent/rust-core/README.md) alohida sinov uchun. Avval eski Downloads kuzatuvchisini to‘xtating. `allow` bilan faqat o‘zingiz tanlagan papkaga ruxsat bering. `scan` bir marta tekshiradi. Bir xil fayllarni qayta tekshirganda yangi vazifa qo‘shilmasligi kerak. `pause` navbatni saqlaydi, `resume` ruxsatni faollashtiradi. `revoke` papka ruxsati va navbat yozuvlarini o‘chiradi. Demo fayllari saqlanadi. Ushbu buyruqlar serverga ma’lumot yubormaydi. Parser bilan ulanish va avtomatik sinxronlash keyingi bosqichda.
+[Windows buyruqlari](../agent/rust-core/README.md) alohida sinov uchun. Avval eski Downloads kuzatuvchisini to‘xtating. `allow` bilan faqat o‘zingiz tanlagan papkaga ruxsat bering. `scan` bir marta tekshiradi. Bir xil fayllarni qayta tekshirganda yangi vazifa qo‘shilmasligi kerak. `pause` navbatni saqlaydi, `resume` ruxsatni faollashtiradi. `revoke` papka ruxsati va navbat yozuvlarini o‘chiradi. Demo fayllari saqlanadi. Ushbu buyruqlar serverga ma’lumot yubormaydi. [Lokal parserni o‘rnating](../agent/rust-core/README.md#parse-one-file-offline). `parse-one` uchun faqat ishonchli Python muhitining to‘liq yo‘lini ko‘rsating. Buyruq navbatdagi bitta demoni tekshiradi va xususiy nusxani Python’ga uzatadi. `status` oxirgi tahlildagi raund va muhim lavhalar sonini ko‘rsatadi. Keskin uzilishdan keyin vaqtinchalik nusxani tozalash uchun agent to‘xtagach `status` buyrug‘ini bajaring. Avtomatik sinxronlash hali ochiq.
 
 ## Serverga o‘tishda
 

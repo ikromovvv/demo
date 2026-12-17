@@ -8,7 +8,7 @@ fn help_does_not_need_a_queue() {
     assert!(result.status.success());
     let text = String::from_utf8(result.stdout).unwrap();
     assert!(text.contains("allow FOLDER"));
-    assert!(text.contains("scan|status|pause|resume|revoke"));
+    assert!(text.contains("scan|status|pause|resume|revoke|parse-one PYTHON"));
     assert!(result.stderr.is_empty());
 }
 
@@ -25,4 +25,17 @@ fn rejected_arguments_do_not_echo_a_path() {
             .unwrap()
             .contains("private match")
     );
+}
+
+#[test]
+fn parse_one_rejects_relative_python_without_echoing_it() {
+    let result = Command::new(CLIENT)
+        .args(["--lang", "fr", "parse-one", "private Python path"])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(2));
+    assert!(result.stdout.is_empty());
+    let text = String::from_utf8(result.stderr).unwrap();
+    assert!(text.contains("chemin absolu"));
+    assert!(!text.contains("private Python path"));
 }
