@@ -9,17 +9,28 @@ class SubscriptionAdmin(admin.ModelAdmin):
     list_display = ("user", "period_end", "source", "cancel_at_period_end")
     search_fields = ("user__username", "user__email")
     actions = ["add_30_days", "add_365_days"]
+    readonly_fields = ("user", "period_end", "source", "cancel_at_period_end", "created_at")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        # Keep the changelist grant actions available to authorized operators.
+        return obj is None and super().has_change_permission(request, obj)
 
     def _add(self, request, queryset, days):
         for s in queryset:
             service.grant(s.user, days, s.Source.ADMIN, LedgerEntry.Kind.ADMIN, note=f"Granted by {request.user.username}")
         self.message_user(request, f"Added {days} days to {queryset.count()} subscription(s).", messages.SUCCESS)
 
-    @admin.action(description="Add 30 days of Pro")
+    @admin.action(permissions=["change"], description="Add 30 days of Pro")
     def add_30_days(self, request, queryset):
         self._add(request, queryset, 30)
 
-    @admin.action(description="Add 365 days of Pro")
+    @admin.action(permissions=["change"], description="Add 365 days of Pro")
     def add_365_days(self, request, queryset):
         self._add(request, queryset, 365)
 
@@ -31,7 +42,11 @@ class PromoCodeAdmin(admin.ModelAdmin):
 
     def save_model(self, request, obj, form, change):
         obj.code = obj.code.strip().upper()
-        super().save_model(request, obj, form, change)
+        if change:
+            # A redemption can increment used between form loading and saving.
+            obj.save(update_fields=form.changed_data)
+        else:
+            super().save_model(request, obj, form, change)
 
 
 @admin.register(LedgerEntry)
