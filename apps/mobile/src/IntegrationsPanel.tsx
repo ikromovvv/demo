@@ -10,7 +10,6 @@ const MANUAL: Record<string, string> = {
   en: "FACEIT has not enabled automatic downloads for this server yet. On your computer, open the match on FACEIT and download its demo: the DemoLens agent sends it from the Downloads folder by itself.",
   uz: "FACEIT bu server uchun avtomatik yuklashni hali yoqmagan. Kompyuteringizda FACEIT'dagi oʻyin sahifasidan demoni yuklab oling: DemoLens agenti uni Downloads papkasidan oʻzi yuboradi.",
 };
-const OPEN_ON_FACEIT: Record<string, string> = { en: "Open on FACEIT", uz: "FACEIT'da ochish" };
 
 const strings = {
   en: {
@@ -166,7 +165,6 @@ export function FaceitImports({ onRefresh }: { onRefresh: () => void }) {
   const copy = strings[lang];
   const [revision, refresh] = useState(0);
   const [notice, setNotice] = useState<"started" | "existing" | "manual" | null>(null);
-  const [room, setRoom] = useState("");
   const reload = () => { refresh(n => n + 1); onRefresh(); };
   return <View style={s.card}>
     <Text style={s.bold}>{copy.heading}</Text>
@@ -192,7 +190,6 @@ export function FaceitImports({ onRefresh }: { onRefresh: () => void }) {
                     setNotice(result.state === "importing" ? "started" : "existing");
                   } catch (e) {
                     if (!(e instanceof ApiError && e.code === "downloads_scope")) throw e;
-                    setRoom(m.faceit_match_id);
                     setNotice("manual");
                   }
                 }, reload)} />
@@ -201,10 +198,7 @@ export function FaceitImports({ onRefresh }: { onRefresh: () => void }) {
         </>;
       }}
     </Page>
-    {notice === "manual" ? <>
-      <Text style={s.muted}>{MANUAL[lang] ?? MANUAL.en}</Text>
-      <Button quiet title={OPEN_ON_FACEIT[lang] ?? OPEN_ON_FACEIT.en} onPress={() => { void Linking.openURL(`https://www.faceit.com/en/cs2/room/${room}/scoreboard`); }} />
-    </> : !!notice && <Text style={s.muted}>{copy[notice]}</Text>}
+    {notice === "manual" ? <Text style={s.muted}>{MANUAL[lang] ?? MANUAL.en}</Text> : !!notice && <Text style={s.muted}>{copy[notice]}</Text>}
     {act.note}
   </View>;
 }
