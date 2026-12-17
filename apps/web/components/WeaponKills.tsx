@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Play } from "lucide-react";
 import { getWeaponKills, requestClip, type WeaponMatch, type WeaponVideo } from "@/lib/api";
+import { renderRequestErrorKey } from "@/lib/clipQueue";
 import { mapLabel } from "@/lib/data";
 import { useT } from "@/lib/i18n";
 import { useRegionalFormats } from "@/lib/RegionalContext";
@@ -99,7 +100,8 @@ export function WeaponKills({ children, onlyClips }: { children: React.ReactNode
               setReload((previous) => previous + 1);
               return null;
             } catch (e) {
-              return e instanceof Error ? e.message : "Error";
+              const key = renderRequestErrorKey(e);
+              return key ? t(key) : e instanceof Error ? e.message : "Error";
             }
           }} />
       )}

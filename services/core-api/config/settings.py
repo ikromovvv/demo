@@ -171,6 +171,8 @@ DISCORD_REDIRECT_URI = os.environ.get("DISCORD_REDIRECT_URI", "")
 
 # Shared secret render agents send as "Authorization: Agent <token>". Empty disables the agent API.
 RENDER_AGENT_TOKEN = os.environ.get("RENDER_AGENT_TOKEN", "")
+RENDER_OPERATOR_MAX_ACTIVE = os.environ.get("RENDER_OPERATOR_MAX_ACTIVE")
+RENDER_OPERATOR_MAX_ACTIVE_CREDITS = os.environ.get("RENDER_OPERATOR_MAX_ACTIVE_CREDITS")
 # UHD is opt-in. Both eligible plan names and a surcharge must be supplied.
 RENDER_UHD_PLANS = tuple(plan.strip() for plan in os.environ.get("RENDER_UHD_PLANS", "").split(",") if plan.strip())
 RENDER_UHD_SURCHARGE = os.environ.get("RENDER_UHD_SURCHARGE", "")

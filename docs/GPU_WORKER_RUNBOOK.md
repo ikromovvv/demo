@@ -107,3 +107,16 @@ A charged export has three claim attempts in total. A matching agent can recover
 Check the job state, refunded flag, credit balance and in-app notice before requesting another export. A fresh request starts a new budget. Each failed export gets its own notification. The refund and in-app notification commit together. Provider delivery for recovery runs via a Celery worker after commit and is best effort. Eager mode skips external delivery. Check the broker and worker if the in-app notice exists without provider delivery.
 
 Update workers before API instances. To roll back, pause claims and restore the previous API and Celery versions together. Keep recorded refunds and notifications. Do not manually refund the same export. Earlier versions can exceed the attempt limit when an agent disconnects.
+
+## Limit concurrent operator work
+
+Run the additive matches migration 0018 before updating the API and workers. Upgrade every API instance before enabling limits. Older instances can admit jobs outside the new controls. PostgreSQL serializes operator admission with a transaction advisory lock. An agent that loses the lock can poll again. SQLite is for local testing.
+
+- Leave both `RENDER_OPERATOR_MAX_ACTIVE` and `RENDER_OPERATOR_MAX_ACTIVE_CREDITS` unset to preserve the previous behavior.
+- Set both to approved nonnegative integers. The first limits the number of active operator renders. The second limits the sum of credits assigned to those active renders. Neither estimates monthly GPU spend.
+- A zero in either field pauses new operator claims. Partial or malformed configuration blocks new operator claims. A private device can still render for its owner. Existing jobs can finish.
+- Legacy active claims count toward both totals until completion or release. New private claims are excluded. Jobs that fit the total budget can queue while capacity is temporarily occupied. When the operator cannot serve a new request under the configured policy, submission requires recent evidence of a compatible personal renderer before charging the account.
+
+Check the protected metrics endpoint. Under `demolens_render_operator_`, inspect `capacity_enabled`, `capacity_valid`, `active_jobs`, `active_credits`, `max_active_jobs`, `max_active_credits` and `queued_above_credit_limit`. A limit of -1 is unavailable. Investigate queued jobs above the credit ceiling and check whether a personal device can serve them. The count includes privately serviceable jobs.
+
+In staging, run competing operator claims against one available slot. Confirm only one succeeds, release it and check capacity recovers. Poll a private agent with the same name and verify it cannot complete an operator claim. To return to the previous policy remove both variables from all API instances and restart them. Retain the nullable column. Pause operator polling first if unlimited admission would be unsafe.

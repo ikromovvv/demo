@@ -1105,6 +1105,7 @@ export const de = {
   "studio.broadcast": "Turnier-HUD",
   "hud.language": "HUD-Sprache",
   "hud.agent": "Verbinde einen aktuellen Render-Agenten, um weitere Sprachen zu nutzen.",
+  "clip.capacityUnavailable": "Verbinde einen kompatiblen Render-Agenten auf deinem PC oder versuche es später erneut. Für diesen Export wurden keine Credits abgezogen.",
   "studio.broadcastHint": "Matchergebnis und Spielerinfos über deinem Spielbild.",
   "studio.clean": "Kein HUD",
   "studio.cleanHint": "Unverdecktes Material für deinen Schnitt.",

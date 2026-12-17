@@ -46,13 +46,18 @@ def _recover(candidates, *, now, limit, max_attempts):
     return count
 
 
-def _abandoned(now, *, agent=None):
+def stale_claim(now, *, agent=None, operator=None):
     from .clips import CLAIM_TIMEOUT, RESTART_GRACE
 
     stale = Q(claimed_at__lt=now - CLAIM_TIMEOUT)
     if agent is not None:
-        stale |= Q(agent=agent, claimed_at__lt=now - RESTART_GRACE)
-    return Q(status=Clip.Status.QUEUED) | (Q(status=Clip.Status.RENDERING) & stale)
+        claim_type = Q(operator_claim=operator) | Q(operator_claim__isnull=True)
+        stale |= Q(agent=agent, claimed_at__lt=now - RESTART_GRACE) & claim_type
+    return stale
+
+
+def _abandoned(now, **restart):
+    return Q(status=Clip.Status.QUEUED) | (Q(status=Clip.Status.RENDERING) & stale_claim(now, **restart))
 
 
 def recover_exhausted(*, agent: str, owner_id: int | None) -> int:
@@ -60,7 +65,9 @@ def recover_exhausted(*, agent: str, owner_id: int | None) -> int:
     from .clips import MAX_ATTEMPTS
 
     now = timezone.now()
-    candidates = Clip.objects.filter(_abandoned(now, agent=agent), attempts__gte=MAX_ATTEMPTS)
+    candidates = Clip.objects.filter(
+        _abandoned(now, agent=agent, operator=owner_id is None), attempts__gte=MAX_ATTEMPTS,
+    )
     if owner_id is not None:
         candidates = candidates.filter(requested_by_id=owner_id)
     return _recover(candidates, now=now, limit=1, max_attempts=MAX_ATTEMPTS)

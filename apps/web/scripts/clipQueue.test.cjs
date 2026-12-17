@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { isClipSessionCurrent, queueMissingClips } = require("../lib/clipQueue.ts");
+const { isClipSessionCurrent, queueMissingClips, renderRequestErrorKey } = require("../lib/clipQueue.ts");
 
 test("a token change stops paid clip creation before the tab receives its storage event", async () => {
   const session = { token: "previous", wake() {} };
@@ -42,4 +42,17 @@ test("the current clip batch reports the first refusal and skips already queued 
   });
   assert.equal(result, "Queue full");
   assert.deepEqual(calls, [2]);
+});
+
+test("a refused clip renders the translated capacity message through the API error code", async (t) => {
+  const { requestClip } = require("../lib/api.ts");
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    code: "operator_capacity_unavailable",
+    detail: "Server fallback",
+  }, { status: 400 }));
+  await assert.rejects(requestClip("42", { kind: "round" }), (error) => {
+    assert.equal(renderRequestErrorKey(error), "clip.capacityUnavailable");
+    return true;
+  });
+  assert.equal(renderRequestErrorKey(new Error("Unrelated network error")), undefined);
 });

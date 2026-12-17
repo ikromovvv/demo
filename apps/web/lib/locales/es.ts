@@ -1105,6 +1105,7 @@ export const es = {
   "studio.broadcast": "HUD de torneo",
   "hud.language": "Idioma del HUD",
   "hud.agent": "Conecta un agente de renderizado actualizado para usar otros idiomas.",
+  "clip.capacityUnavailable": "Conecta un agente de renderizado compatible en tu PC o inténtalo más tarde. No se descontaron créditos por esta exportación.",
   "studio.broadcastHint": "Marcador e información del jugador sobre su perspectiva.",
   "studio.clean": "Sin HUD",
   "studio.cleanHint": "Material limpio para que lo edites a tu gusto.",

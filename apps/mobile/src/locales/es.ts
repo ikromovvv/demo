@@ -484,6 +484,7 @@ export const es = {
   "m.freeze": "Congelar la imagen con cada baja",
   "hud.language": "Idioma del HUD",
   "hud.agent": "Conecta un agente de renderizado actualizado para usar otros idiomas.",
+  "clip.capacityUnavailable": "Conecta un agente de renderizado compatible en tu PC o inténtalo más tarde. No se descontaron créditos por esta exportación.",
   "m.broadcast": "HUD de transmisión",
   "m.broadcastHelp": "Reemplaza el HUD del juego con los gráficos de una transmisión.",
   "m.balance": "{n} créditos disponibles",
