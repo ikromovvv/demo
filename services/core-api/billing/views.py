@@ -2,15 +2,23 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotAuthenticated, ValidationError
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from accounts.entitlements import PLANS, plan_of
+from accounts.models import User
 
 from . import service
 from .models import LedgerEntry, PromoCode, PromoRedemption, Subscription, TeamRenderGrant
+
+
+def _lock_owner(user):
+    owner = User.objects.select_for_update().filter(pk=user.pk, is_active=True).first()
+    if owner is None:
+        raise NotAuthenticated()
+    return owner
 
 
 def _state(user) -> dict:
@@ -49,16 +57,18 @@ class RedeemView(APIView):
         if not 3 <= len(code) <= 32:
             raise ValidationError({"detail": "Enter a promo code.", "code": "promo_invalid"})
         with transaction.atomic():
+            owner = _lock_owner(request.user)
             p = PromoCode.objects.select_for_update().filter(code=code).first()
-            bad = (p is None or not p.active or p.used >= p.max_uses or (p.expires_at and p.expires_at <= timezone.now()))
+            bad = (p is None or not p.active or p.used >= p.max_uses or not 0 < p.days <= service.MAX_DAYS
+                   or (p.expires_at and p.expires_at <= timezone.now()))
             if bad:  # one message for every reason, so codes cannot be probed
                 raise ValidationError({"detail": "This code is not valid.", "code": "promo_invalid"})
-            if PromoRedemption.objects.filter(code=p, user=request.user).exists():
+            if PromoRedemption.objects.filter(code=p, user=owner).exists():
                 raise ValidationError({"detail": "You already used this code.", "code": "promo_used"})
-            PromoRedemption.objects.create(code=p, user=request.user)
+            PromoRedemption.objects.create(code=p, user=owner)
             PromoCode.objects.filter(pk=p.pk).update(used=F("used") + 1)
-            service.grant(request.user, p.days, Subscription.Source.PROMO, LedgerEntry.Kind.PROMO, note=f"Promo {p.code}")
-        return Response(_state(request.user))
+            service.grant(owner, p.days, Subscription.Source.PROMO, LedgerEntry.Kind.PROMO, note=f"Promo {p.code}")
+        return Response(_state(owner))
 
 
 class CancelView(APIView):
@@ -66,8 +76,11 @@ class CancelView(APIView):
     resume = False
 
     def post(self, request):
-        sub = Subscription.objects.filter(user=request.user).first()
-        if not service.active(sub):
-            raise ValidationError({"detail": "You have no active Pro period.", "code": "no_subscription"})
-        Subscription.objects.filter(pk=sub.pk).update(cancel_at_period_end=not self.resume)
-        return Response(_state(request.user))
+        with transaction.atomic():
+            owner = _lock_owner(request.user)
+            sub = Subscription.objects.select_for_update().filter(user=owner).first()
+            if not service.active(sub):
+                raise ValidationError({"detail": "You have no active Pro period.", "code": "no_subscription"})
+            sub.cancel_at_period_end = not self.resume
+            sub.save(update_fields=["cancel_at_period_end"])
+        return Response(_state(owner))

@@ -652,3 +652,12 @@ Bu katta bazada yozuvlarni qulflaydi va WAL yukini oshiradi. Texnik xizmat vaqti
 - 11-band uchun Rust yordamchi dasturi ishonchli kalit bilan imzolangan Windows manifesti, versiya, arxitektura, amal muddati va paket xeshini tekshiradi. Paket yuklanmaydi va o‘rnatilmaydi. Sinov kaliti vaqtinchalik. Avtomatik yangilash o‘chiq. Ortga qaytishda ushbu ixtiyoriy buyruqlarni ishlatishni to‘xtating. Migratsiya yo‘q.
 - Lokal Rust 73, parser 66, AI SQLite 85 va desktop JS 7 ta testdan o‘tdi. Rust format, Clippy va desktop frontend build o‘tdi. [#49 CI](https://github.com/ikromovvv/demo/actions/runs/50125658199) da 9 ta ish o‘tdi, macOS navbatda. Windows Tauri build CI’da tekshiriladi. Staging, GPU, real demo, sakkiz tildagi ekspert baholari va ishonchli tarqatish ochiq.
 - Uchta kamchilik tuzatildi. Mustaqil qayta ko‘rikda 41 ta test o‘tdi.
+
+## 2026-12-17 · §7.2 va §14 · Pro obunasi
+
+- Obuna muddatini uzaytirish, bekor qilish va tugatish avval akkauntni, so‘ng obunani qulflaydi. Takroriy to‘lov hodisasi ikkinchi marta muddat qo‘shmaydi. Boshqa akkaunt yoki summa bilan kelgan takroriy hodisa rad etiladi. Yangi refund hodisasi ham Pro bermaydi.
+- Promo kodi va admin amallari tekshirildi. Ma’murdagi bevosita obuna tahriri yopildi. Muddat qo‘shish uchun o‘zgartirish huquqi kerak. Akkaunt bloklangan bo‘lsa, avvalgi sessiya orqali promo va bekor qilish amallari bajarilmaydi.
+- Mustaqil qayta ko‘rik o‘tdi. PostgreSQL 18 va Redis bilan 37/37, SQLite bilan 32/37 test o‘tdi. Beshta parallel yozuv sinovi PostgreSQL talab qiladi. Django check va migratsiya tekshiruvi o‘tdi.
+- Migratsiya yo‘q. Chiqarishda avval eski API va muddat tekshiruvchi workerlarni to‘xtating. Ortga qaytishda yangi yozuvlarni vaqtincha to‘xtatib, obuna muddatlarini tarix bilan solishtiring. Tasdiqlangan operatsiyalar tarixini saqlang.
+- Provayder ulanmagan. Akkaunt o‘chirilganda to‘lov identifikatori ham o‘chadi. Jonli integratsiyadan oldin saqlash qoidasi, pul qaytarish, webhook imzosi va staging sinovi kerak.
+- [#50](https://github.com/ikromovvv/demo/pull/50) d9e0959 bilan main’ga qo‘shildi. PR uchun 10/10 tekshiruv o‘tdi. #49 main tekshiruvida macOS ARM uchun GitHub runner ajratilmadi. Yangi main tekshiruvi alohida kuzatiladi.

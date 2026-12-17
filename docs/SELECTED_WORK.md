@@ -71,3 +71,7 @@ Hot path o‘zgarishlarida bir xil kirish va bir xil javob bilan vaqt va xotira 
 ## 2026-12-17 · 20, 22 va 23-bandlar
 
 Modeli yashirilgan AI baholashi va demo natijalarini manba bo‘yicha umumlashtirish lokal sinovdan o‘tdi. Haqiqiy natijalar uchun mustaqil baholar va foydalanishga ruxsat berilgan demolar kerak. [TZ bo‘yicha 19 ochiq band](OPEN_REQUIREMENTS.md) alohida raqamlangan.
+
+## 2026-12-17 · 32-band · Obuna ruxsatlari
+
+Bloklangan akkaunt va faqat ko‘rish huquqi bor admin orqali obunani o‘zgartirish rad etildi. Parallel uzaytirish va takroriy hodisalar PostgreSQL’da sinaldi. To‘lov provayderi o‘chiq.
