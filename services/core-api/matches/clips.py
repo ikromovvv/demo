@@ -100,15 +100,18 @@ def _victim_views(match: Match, steamid: str, segments: list, weapon: str = "") 
     return views[:MAX_VICTIM_VIEWS]
 
 
-def _notify_clip(clip: Clip, kind: str) -> None:
+def _notify_clip(clip: Clip, kind: str, *, enqueue_delivery: bool = False) -> None:
     from accounts.notifications import notify
     from accounts.webhooks import emit
 
     if clip.requested_by_id and kind == "video_ready":
         emit(clip.requested_by, "clip.ready", f"clip.ready:{clip.id}", {"match_id": clip.match_id, "round": clip.round_number, "kind": clip.kind})
     if clip.requested_by_id:
-        notify(clip.requested_by, kind, url=f"/matches/{clip.match_id}", dedupe_key=f"{kind}:{clip.id}:{clip.attempts}",
-               map=clip.match.map_name, round=clip.round_number, clip_kind=clip.kind)
+        # A fresh export resets attempts and updates created_at on the same row.
+        generation = clip.created_at.isoformat(timespec="microseconds") if kind == "video_failed" else clip.attempts
+        delivery = {"enqueue_delivery": True} if enqueue_delivery else {}
+        notify(clip.requested_by, kind, url=f"/matches/{clip.match_id}", dedupe_key=f"{kind}:{clip.id}:{generation}",
+               map=clip.match.map_name, round=clip.round_number, clip_kind=clip.kind, **delivery)
 
 
 class ClipSerializer(serializers.ModelSerializer):
@@ -527,13 +530,27 @@ class ClaimView(AgentView):
         return Response({"job": job})
 
     def claim_job(self, request, agent, device):
+        from .render_recovery import recover_exhausted
+
+        owner_id = device.user_id if device else None
+        jobs = Clip.objects.filter(status__in=(Clip.Status.QUEUED, Clip.Status.RENDERING))
+        if owner_id is not None:
+            jobs = jobs.filter(requested_by_id=owner_id)
+        # An idle poll needs only a read. Pending or rendering work still takes
+        # the locking path, including exhausted jobs that need a refund.
+        if not jobs.exists():
+            return None
+        # Recovery locks the owner before the clip to refund credits safely.
+        recover_exhausted(agent=agent, owner_id=owner_id)
         with transaction.atomic():
-            stale = timezone.now() - CLAIM_TIMEOUT
-            Clip.objects.filter(status=Clip.Status.RENDERING, claimed_at__lt=stale).update(status=Clip.Status.QUEUED)
-            Clip.objects.filter(status=Clip.Status.RENDERING, agent=agent, claimed_at__lt=timezone.now() - RESTART_GRACE,
-                                **({"requested_by": device.user} if device else {})).update(status=Clip.Status.QUEUED)
+            available = jobs.filter(attempts__lt=MAX_ATTEMPTS)
+            now = timezone.now()
+            available.filter(status=Clip.Status.RENDERING).filter(
+                Q(claimed_at__lt=now - CLAIM_TIMEOUT)
+                | Q(agent=agent, claimed_at__lt=now - RESTART_GRACE)
+            ).update(status=Clip.Status.QUEUED)
             # Legacy agents would silently export the wrong style and charge the user.
-            compatible = Clip.objects.all()
+            compatible = available
             if not LOCALIZED_HUD_FLAGS <= _render_flags(request.data):
                 compatible = compatible.filter(Q(options__hud_lang__isnull=True) | Q(options__hud_lang="en"))
             if request.data.get("uhd_v1") is not True:
@@ -561,7 +578,6 @@ class ClaimView(AgentView):
                 )
             clip = (compatible.select_for_update(skip_locked=True).select_related("match__demo")
                     .filter(status=Clip.Status.QUEUED, match__demo__file__gt="")
-                    .filter(**({"requested_by": device.user} if device else {}))  # a user's agent never sees others' jobs
                     .order_by("-priority", "created_at").first())
             if not clip:
                 return None
