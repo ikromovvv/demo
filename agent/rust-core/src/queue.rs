@@ -337,10 +337,8 @@ fn encode_path(path: &Path) -> Vec<u8> {
 #[cfg(windows)]
 fn decode_path(bytes: Vec<u8>) -> Result<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
-    let words = bytes.chunks_exact(2);
-    ensure!(words.remainder().is_empty(), "invalid UTF-16 path data");
-    let wide: Vec<_> = words
-        .map(|word| u16::from_le_bytes([word[0], word[1]]))
-        .collect();
+    let (words, remainder) = bytes.as_chunks::<2>();
+    ensure!(remainder.is_empty(), "invalid UTF-16 path data");
+    let wide: Vec<_> = words.iter().copied().map(u16::from_le_bytes).collect();
     Ok(OsString::from_wide(&wide).into())
 }

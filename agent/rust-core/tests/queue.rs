@@ -242,3 +242,23 @@ fn a_replacement_directory_at_the_same_path_requires_a_fresh_grant() -> Result<(
     );
     Ok(())
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_queue_round_trips_unicode_folder_and_demo_paths() -> Result<()> {
+    let directory = TempDir::new()?;
+    let root = directory.path().canonicalize()?;
+    let folder = root.join("Видеозаписи-é");
+    std::fs::create_dir(&folder)?;
+    let database = root.join("queue.sqlite3");
+    let entry = demo(&folder, "Матч-🎮.dem", 'a');
+    let mut queue = Queue::open(&database)?;
+    queue.allow(&folder)?;
+    assert!(queue.enqueue(&queue.permission()?, &entry)?);
+    drop(queue);
+
+    let mut queue = Queue::open(&database)?;
+    assert_eq!(queue.permission()?.folder, folder);
+    assert_eq!(queue.claim(100)?.expect("stored demo").path, entry.path);
+    Ok(())
+}
