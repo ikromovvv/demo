@@ -1,6 +1,8 @@
 import type { Key } from "../i18n";
 
 export const tr = {
+  "replayStorage.full": "Tekrar için yeterli depolama alanı yok. Ayarlar’da depolama kullanımını kontrol et, ardından aynı demoyu yeniden yükle. Maç istatistikleri hâlâ kullanılabilir.",
+  "replayStorage.unknown": "Bazı tekrarların boyutu bilinmiyor. Depolama kullanımını kontrol etmek için destek ekibiyle iletişime geç, ardından aynı demoyu yeniden yükle. Maç istatistikleri hâlâ kullanılabilir.",
   "storage.title": "Depolama kullanımı",
   "storage.raw": "Demo dosyaları",
   "storage.replay": "Tekrar verileri",

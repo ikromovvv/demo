@@ -52,8 +52,14 @@ class Demo(models.Model):
 
 
 class DemoUpload(models.Model):
+    class ReplayDenial(models.TextChoices):
+        FULL = "replay_storage_full", "Replay storage limit exceeded"
+        UNKNOWN = "replay_storage_unknown", "Replay storage usage is unknown"
+
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="demo_uploads")
     demo = models.ForeignKey(Demo, on_delete=models.CASCADE, related_name="uploads")
+    replay_pending = models.BooleanField(default=False, db_default=False)
+    replay_denial = models.CharField(max_length=32, blank=True, default="", db_default="", choices=ReplayDenial.choices)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

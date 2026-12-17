@@ -80,9 +80,15 @@ def findings_for(match: Match, stat: PlayerMatchStat, rounds_list: list, util_al
     return out
 
 
+def _visible_utility(match: Match) -> dict | None:
+    if match.replay_denial or match.replay_pending:
+        return None
+    utility = MatchPositions.objects.filter(match=match).values_list("data__utility", flat=True).first()
+    return utility if isinstance(utility, dict) else None
+
+
 def _match_findings(match: Match, stat: PlayerMatchStat) -> list[dict]:
-    pos = getattr(match, "positions", None)
-    util_all = pos.data["utility"] if pos and "utility" in pos.data else None  # absent = recorded before utility existed
+    util_all = _visible_utility(match)
     return findings_for(match, stat, list(match.rounds.all()), util_all, list(match.players.all()))
 
 
@@ -94,8 +100,7 @@ class MatchCoachView(APIView):
         stat = _mine(request.user).select_related(None).filter(match=match).first()
         if stat is None:
             raise NotFound("You are not in this match (link your Steam account to get coaching).")
-        utility = MatchPositions.objects.filter(match=match).values_list("data__utility", flat=True).first()
-        util_all = utility if isinstance(utility, dict) else None
+        util_all = _visible_utility(match)
         rounds = list(match.rounds.all())
         analysis, early = round_evidence(match, stat.steamid, rounds)
         findings = findings_for(match, stat, rounds, util_all, list(match.players.all()), early_rounds=early)
@@ -121,7 +126,10 @@ def career_recommendations(user) -> dict:
 
     utility_by_match = {
         match_id: utility for match_id, utility in
-        MatchPositions.objects.filter(match_id__in=match_ids).values_list("match_id", "data__utility")
+        MatchPositions.objects.filter(
+            match_id__in=match_ids, match__demo__uploads__user=user,
+            match__demo__uploads__replay_denial="", match__demo__uploads__replay_pending=False,
+        ).values_list("match_id", "data__utility")
         if isinstance(utility, dict)
     }
     stats_by_match = defaultdict(list)

@@ -467,10 +467,10 @@ export const getPositions = (matchId: string, round: number, signal?: AbortSigna
 export interface UtilityPlayer { steamid: string; name: string; smokes: number; flashes: number; hes: number; fires: number; enemies_blinded: number | null;
   enemy_blind_s: number | null; team_blinded: number | null; team_blind_s: number | null; utility_damage: number; rounds: number; damage_per_round: number }
 export interface UtilityData { players: UtilityPlayer[]; throws: { round: number; kind: "smoke" | "flash" | "he" | "fire"; x: number; y: number; steamid: string | null; tick: number }[]; map: string }
-export const getUtility = (matchId: string) => call<UtilityData>(`/matches/${matchId}/utility`);
+export const getUtility = (matchId: string, signal?: AbortSignal) => call<UtilityData>(`/matches/${matchId}/utility`, { signal });
 export interface Heatmap { grid: number[][]; bounds: [number, number, number, number]; samples: number; map: string }
-export const getHeatmap = (matchId: string, steamid: string, side: string) =>
-  call<Heatmap>(`/matches/${matchId}/heatmap?side=${side}${steamid ? `&steamid=${steamid}` : ""}`);
+export const getHeatmap = (matchId: string, steamid: string, side: string, signal?: AbortSignal) =>
+  call<Heatmap>(`/matches/${matchId}/heatmap?side=${side}${steamid ? `&steamid=${steamid}` : ""}`, { signal });
 
 /* ---------- AI gateway: explanations and chat over the coach findings ---------- */
 export interface AiMoney { spent_usd: number; budget_usd: number }

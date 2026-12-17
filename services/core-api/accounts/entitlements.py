@@ -112,7 +112,9 @@ def storage_by_type(user) -> dict:
     from matches.models import DemoUpload, MatchPositions
 
     raw = DemoUpload.objects.filter(user=user, demo__file__isnull=False).exclude(demo__file="")
-    replays = MatchPositions.objects.filter(match__demo__uploads__user=user)
+    replays = MatchPositions.objects.filter(
+        match__demo__uploads__user=user, match__demo__uploads__replay_denial="", match__demo__uploads__replay_pending=False,
+    )
     return {
         "raw": _storage_totals(raw, "demo__size_bytes", limit(user, "storage_bytes")),
         "replay": _storage_totals(replays, "size_bytes", _configured_storage_limit(user, "replay")),

@@ -7,6 +7,7 @@ import { projector, sampleAt } from "../logic";
 import { heatmapCells, heatmapPath, radarDirectory, radarFor, radarProjection, type Bounds, type Heatmap, type HeatSide, type Projection, type Radar } from "../replayData";
 import { Button, c, Pills, s, useApp } from "../ui";
 import { replayStrings } from "./replayStrings";
+import { replayStorageErrorKey, type ReplayStorageErrorKey } from "../replayStorage";
 
 const SIDE = { T: "#f59e0b", CT: "#22d3ee" };
 
@@ -68,7 +69,7 @@ function MatchHeatmap({ matchId, me }: Pick<ReplayProps, "matchId" | "me">) {
   const [side, setSide] = useState<HeatSide>("all");
   const [attempt, setAttempt] = useState(0);
   const path = heatmapPath(matchId, side, player === "mine" ? me : undefined);
-  const [result, setResult] = useState<{ path: string; attempt: number; data?: Heatmap; error?: "missing" | "failed" } | null>(null);
+  const [result, setResult] = useState<{ path: string; attempt: number; data?: Heatmap; error?: "missing" | "failed" | ReplayStorageErrorKey } | null>(null);
   const current = result?.path === path && result.attempt === attempt ? result : null;
   useEffect(() => {
     const controller = new AbortController();
@@ -76,7 +77,7 @@ function MatchHeatmap({ matchId, me }: Pick<ReplayProps, "matchId" | "me">) {
       .then((data) => { if (!controller.signal.aborted) setResult({ path, attempt, data }); })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
-          setResult({ path, attempt, error: error instanceof ApiError && error.status === 404 ? "missing" : "failed" });
+          setResult({ path, attempt, error: replayStorageErrorKey(error) ?? (error instanceof ApiError && error.status === 404 ? "missing" : "failed") });
         }
       });
     return () => controller.abort();
@@ -88,6 +89,8 @@ function MatchHeatmap({ matchId, me }: Pick<ReplayProps, "matchId" | "me">) {
       {me && <Pills value={player} onChange={setPlayer} items={[{ id: "all", label: strings.all }, { id: "mine", label: strings.mine }]} />}
       <Pills value={side} onChange={setSide} items={[{ id: "all", label: strings.both }, { id: "T", label: "T" }, { id: "CT", label: "CT" }]} />
       {!current && <Text style={s.muted}>{strings.loading}</Text>}
+      {(current?.error === "replayStorage.full" || current?.error === "replayStorage.unknown") &&
+        <Text accessibilityRole="alert" style={s.error}>{t(current.error)}</Text>}
       {current?.error === "missing" && <Text style={s.muted}>{strings.missing}</Text>}
       {current?.error === "failed" && <>
         <Text accessibilityRole="alert" style={s.error}>{strings.error}</Text>
@@ -123,6 +126,7 @@ function RoundReplay({ matchId, rounds, me }: ReplayProps) {
   const { api, lang, t } = useApp();
   const [round, setRound] = useState("1");
   const [data, setData] = useState<RoundData | null>(null);
+  const [storageError, setStorageError] = useState<ReplayStorageErrorKey>();
   const [missing, setMissing] = useState(false);
   const [cur, setCur] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -130,10 +134,15 @@ function RoundReplay({ matchId, rounds, me }: ReplayProps) {
 
   useEffect(() => {
     const controller = new AbortController();
-    setData(null); setMissing(false); setCur(0); setPlaying(false);
+    setData(null); setMissing(false); setStorageError(undefined); setCur(0); setPlaying(false);
     api.call<RoundData>(`/matches/${matchId}/positions?round=${round}`, undefined, undefined, controller.signal)
       .then((d) => { if (!controller.signal.aborted) setData(d); })
-      .catch(() => { if (!controller.signal.aborted) setMissing(true); });
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        const key = replayStorageErrorKey(error);
+        setStorageError(key);
+        setMissing(!key);
+      });
     return () => controller.abort();
   }, [api, matchId, round]);
 
@@ -146,6 +155,7 @@ function RoundReplay({ matchId, rounds, me }: ReplayProps) {
   useEffect(() => { if (cur >= total) setPlaying(false); }, [cur, total]);
 
   const picker = <Pills value={round} onChange={setRound} items={Array.from({ length: rounds }, (_, i) => ({ id: String(i + 1), label: String(i + 1) }))} />;
+  if (storageError) return <>{picker}<Text accessibilityRole="alert" style={s.error}>{t(storageError)}</Text></>;
   if (missing || (data && (!data.bounds || !data.t.length))) return <>{picker}<Text style={s.muted}>{t("noReplay")}</Text></>;
   if (!data) return <>{picker}<Text style={s.muted}>…</Text></>;
 

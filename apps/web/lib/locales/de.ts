@@ -1,6 +1,8 @@
 import type { Key } from "../i18n";
 
 export const de = {
+  "replayStorage.full": "Für das Replay fehlt Speicherplatz. Prüfe den Speicher in den Einstellungen und lade dieselbe Demo erneut hoch. Die Matchstatistik bleibt verfügbar.",
+  "replayStorage.unknown": "Einige Replay-Größen sind unbekannt. Wende dich zur Speicherprüfung an den Support und lade dieselbe Demo erneut hoch. Die Matchstatistik bleibt verfügbar.",
   "nav.dashboard": "Dashboard",
   "nav.shortDashboard": "Start",
   "nav.shortMatches": "Matches",
