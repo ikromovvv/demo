@@ -3,6 +3,7 @@
 import { readChatReply } from "./chatStream.ts";
 import { getToken, TOKEN_KEY } from "./sessionToken.ts";
 import type { RegionalPreferences } from "./regional";
+import type { BillingSponsor } from "./billingSponsor";
 import type { HighlightInfo, KillEvent, MatchView, PlayerStat, RoundInfo, Side, TeamInfo } from "./types";
 
 export { getToken, TOKEN_KEY } from "./sessionToken.ts";
@@ -607,11 +608,12 @@ export interface BillingState {
   plan: "free" | "pro"; provider: string | null; plans: { free: PlanLimits; pro: PlanLimits };
   subscription: { active: boolean; period_end: string; source: string; cancel_at_period_end: boolean } | null;
   history: { id: number; kind: string; days: number; amount_minor: number; currency: string; note: string; created_at: string }[];
+  sponsor?: BillingSponsor;
 }
-export const getBilling = () => call<BillingState>("/billing");
-export const redeemPromo = (code: string) => call<BillingState>("/billing/promo", json("POST", { code }));
-export const cancelPro = () => call<BillingState>("/billing/cancel", { method: "POST" });
-export const resumePro = () => call<BillingState>("/billing/resume", { method: "POST" });
+export const getBilling = (signal?: AbortSignal) => call<BillingState>("/billing", { signal });
+export const redeemPromo = (code: string, signal?: AbortSignal) => call<BillingState>("/billing/promo", { ...json("POST", { code }), signal });
+export const cancelPro = (signal?: AbortSignal) => call<BillingState>("/billing/cancel", { method: "POST", signal });
+export const resumePro = (signal?: AbortSignal) => call<BillingState>("/billing/resume", { method: "POST", signal });
 
 // ---- admin panel (staff only; each area needs its own scope)
 export interface AdminUser { id: number; username: string; email: string; role: string; is_active: boolean; is_staff: boolean; date_joined: string; last_login: string | null; credits: number; steam_id: string | null; faceit: string | null; totp: boolean }

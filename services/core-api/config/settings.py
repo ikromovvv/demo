@@ -186,6 +186,10 @@ def _render_queue_aging_seconds(raw: str) -> int:
 
 RENDER_QUEUE_AGING_SECONDS = _render_queue_aging_seconds(os.environ.get("RENDER_QUEUE_AGING_SECONDS", "0"))
 
+# Optional public sponsor copy for the Free billing page.
+BILLING_SPONSOR_ENABLED = os.environ.get("BILLING_SPONSOR_ENABLED", "0") == "1"
+BILLING_SPONSOR_JSON = os.environ.get("BILLING_SPONSOR_JSON", "")
+
 # UHD is opt-in. Both eligible plan names and a surcharge must be supplied.
 # Optional per-plan derived media limits in bytes. Enforcement is separately opt-in.
 STORAGE_REPLAY_FREE_BYTES = os.environ.get("STORAGE_REPLAY_FREE_BYTES")
