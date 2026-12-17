@@ -89,7 +89,14 @@ export function regionalFormats(lang: Lang, profile: Partial<RegionalPreferences
       if (!Number.isFinite(when.getTime())) return "—";
       return time?.format(when) ?? when.toISOString().slice(11, 16);
     },
-    number: (value: number) => numbers?.format(value) ?? String(value),
+    number(value: number, options?: Intl.NumberFormatOptions) {
+      if (!options) return numbers?.format(value) ?? String(value);
+      try {
+        return new Intl.NumberFormat(locale, options).format(value);
+      } catch {
+        return options.minimumFractionDigits === undefined ? String(value) : value.toFixed(options.minimumFractionDigits);
+      }
+    },
   };
 }
 

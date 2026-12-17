@@ -52,6 +52,15 @@ function Chat() {
   }, [api, request, requests, token]);
   useEffect(() => () => requests.cancelActive(), [requests]);
 
+  const previousLanguage = useRef(lang);
+  useEffect(() => {
+    if (previousLanguage.current === lang) return;
+    previousLanguage.current = lang;
+    requests.cancelActive();
+    setRequest(null);
+    setError(null);
+  }, [lang, requests]);
+
   const stop = () => {
     if (request) requests.cancel(request);
     setRequest(null);
@@ -107,7 +116,7 @@ function Chat() {
       ) : <Button title={t("send")} disabled={!message.trim() || !token} onPress={() => void send()} />}
       {error && <Text accessibilityRole="alert" style={s.error}>{t(error)}</Text>}
       {usage && <Text style={s.muted}>{t("chatUsage", {
-        spent: usage.spent_usd.toFixed(3), budget: usage.budget_usd.toFixed(2),
+        spent: regional.number(usage.spent_usd, { minimumFractionDigits: 3, maximumFractionDigits: 3 }), budget: regional.number(usage.budget_usd, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
       })}</Text>}
       <Text style={s.muted}>{t("aiNote")}</Text>
     </View>

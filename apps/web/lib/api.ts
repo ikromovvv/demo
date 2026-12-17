@@ -460,8 +460,8 @@ export const getHeatmap = (matchId: string, steamid: string, side: string) =>
 /* ---------- AI gateway: explanations and chat over the coach findings ---------- */
 export interface AiMoney { spent_usd: number; budget_usd: number }
 export const getAiUsage = () => call<AiMoney & { enabled: boolean; model: string }>("/ai/usage");
-export const explainMatch = (matchId: string, lang: string) =>
-  call<{ text: string; cached: boolean; ungrounded?: string[] } & AiMoney>(`/ai/matches/${matchId}/explain`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang }) });
+export const explainMatch = (matchId: string, lang: string, signal?: AbortSignal) =>
+  call<{ text: string; cached: boolean; ungrounded?: string[] } & AiMoney>(`/ai/matches/${matchId}/explain`, { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang }) });
 export interface ChatTurn { role: "user" | "assistant"; content: string }
 export async function chatCoach(
   message: string, history: ChatTurn[], lang: string, signal: AbortSignal, onProgress: (characters: number) => void,
