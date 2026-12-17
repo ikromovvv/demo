@@ -1,11 +1,46 @@
-# Removes the DemoLens agent for the current user: auto-start entry, Start menu shortcut and the program folder.
-# Your linked-device token (in the work folder) and rendered clips are NOT touched; delete <work dir> yourself if you want them gone,
-# and remove the device under Settings -> Desktop agents on the website to cut the link on the server side.
-param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA "Programs\DemoLensAgent"))
-$ErrorActionPreference = "Stop"
-$exe = Join-Path $InstallDir "DemoLensAgent.exe"
-if (Test-Path $exe) { & $exe --uninstall-autostart }
-Get-Process DemoLensAgent, DemoLensAgentBg -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$InstallDir*" } | Stop-Process -Force
-Remove-Item -Force (Join-Path ([Environment]::GetFolderPath("Programs")) "DemoLens Agent.lnk") -ErrorAction SilentlyContinue
-Remove-Item -Recurse -Force $InstallDir -ErrorAction SilentlyContinue
-Write-Host "Removed."
+# Removes unchanged package files from a DemoLens installation with a valid manifest.
+param([string]$InstallDir = $PSScriptRoot)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'package-files.ps1')
+
+$root = Get-PackageRoot $InstallDir
+Use-PackageLock $root {
+    $owned = Get-OwnedPackageFiles $root
+    if (!$owned.Count) {
+        throw 'No package manifest found. Automatic removal is unavailable for this folder.'
+    }
+    Assert-AgentStopped $root
+    if ([Environment]::OSVersion.Platform -eq 'Win32NT') {
+        $menu = Get-AgentShortcut $root
+        Remove-AgentStartup $root
+        if ($menu.Owned) { Remove-Item -LiteralPath $menu.Menu }
+    }
+
+    $directories = @{}
+    foreach ($name in $owned.Keys) {
+        $file = Get-PackageFile $root $name
+        if ([IO.File]::Exists($file)) {
+            if ((Get-FileChecksum $file) -ne $owned[$name]) {
+                Write-Warning "Kept modified file: $name"
+                continue
+            }
+            [IO.File]::Delete($file)
+        } elseif ([IO.Directory]::Exists($file)) {
+            Write-Warning "Kept directory at former package-file path: $name"
+            continue
+        }
+        $parent = [IO.Path]::GetDirectoryName($file)
+        while ($parent -ne $root) {
+            $directories[$parent] = $true
+            $parent = [IO.Path]::GetDirectoryName($parent)
+        }
+    }
+    foreach ($directory in $directories.Keys | Sort-Object Length -Descending) {
+        Assert-NoPackageLink $directory
+        if ([IO.Directory]::Exists($directory) -and ![IO.Directory]::EnumerateFileSystemEntries($directory).GetEnumerator().MoveNext()) {
+            [IO.Directory]::Delete($directory, $false)
+        }
+    }
+    [IO.File]::Delete((Join-Path $root $script:OwnershipFile))
+    Write-Host "Removed DemoLens package files from $root."
+}

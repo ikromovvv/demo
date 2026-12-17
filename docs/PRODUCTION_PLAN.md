@@ -48,11 +48,11 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 
 | TZ §14 | Hozir bor | Qolgan ish va yakuniy dalil |
 |---|---|---|
-| 0–2 | Auth, manual import, agent, integrity, bildirishnomalar | Steam/Premier va FACEIT Downloads ruxsatlari, avtomatik aniqlash, OS mosligi, imzolangan installer va update. Real import, email, Telegram va Push sinovlari. |
-| 3–4 | Dashboard, jamoa, 2D replay, 3D prototip | Jamoa taqqoslash, feed va bloklash, §6.6 bo‘yicha 8 til (hozir uz va en), ingliz tilini standart qilish, real vaqt yangilanishlari, radar huquqlari, 3D geometriya, GPU navbati, eksport formatlari va shablonlar. Haqiqiy MP4 sifati va narxi o‘lchanadi. |
-| 5 | Qoidalar va Anthropic gateway | Real API, provayder tanlash, streaming, raund tahlili va mashq progressi. Dalilga moslik, maxfiylik va budjet regressiyalari o‘tadi. |
-| 6 | Expo, turnir, OAuth, SDK va webhooklar | Mobil push, social login, heatmap, qolgan sozlamalar, jamoaviy turnirlar, OAuth boshqaruvi va support fayllari. Store buildlari va SDK paketlari toza muhitda sinaladi. |
-| 7 | Free/Pro kvotalar, promo, eksport | Provayder, narx, Team, trial, kreditlar, reklama va mintaqalar. Sandboxda checkout, qayta kelgan webhook, refund, bekor qilish va hisob-faktura tekshiriladi. |
+| 0–2 | Auth, qo‘lda import, qurilma bog‘lash, integrity, bildirishnomalar, Windows ZIP | Steam/Premier va FACEIT Downloads ruxsatlari, avtomatik aniqlash, real demo etaloni, Rust/Tauri desktop, imzolangan installer va avtomatik yangilash. Haqiqiy import, email, Telegram va push sinovlari. |
+| 3–4 | Dashboard, jamoa taqqoslash, feed, bloklash, web va mobil jonli yangilanish, 2D replay, 3D prototip, ko‘p matchli montaj, HUD | §6.6 bo‘yicha 8 til va inglizcha standart, radar huquqlari, 3D geometriya, GPU sig‘imi, 4K narxi va imkoniyati, maxsus grafikalar. Haqiqiy MP4 sifati va narxini o‘lchash. |
+| 5 | Qoidalar, Anthropic va OpenAI-mos gateway, oqimli chat, raund tahlili va mashq progressi | Real API, mustaqil etalon, tillar bo‘yicha aniqlik, xarajat va maxfiylik tekshiruvlari. Sonning aynan qaysi ko‘rsatkichga tegishli ekanini tekshirish. |
+| 6 | Expo, mobil push, social login, heatmap, jamoaviy turnirlar, OAuth boshqaruvi, yordam fayllari, SDK va webhooklar | Mobil agentlarni boshqarish, haqiqiy telefon, OAuth va push provayderlari. Store buildlari, yangi adapterlar va SDK paketlari toza muhitda sinaladi. |
+| 7 | Free/Pro kvotalar, promo, eksport | Parallel importda va FACEIT orqali kvotalarni tekshirish. Provayder, narx, Team, trial, kreditlar, reklama va mintaqalar. Sandboxda checkout, qayta kelgan webhook, refund, bekor qilish va hisob-faktura tekshiriladi. |
 
 ## 4. Reliz qarori
 
@@ -336,3 +336,11 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 - Node 24 da alohida npm keshi bilan toza o‘rnatish, TypeScript va 123 mobil test o‘tdi. Lokal PostgreSQL, Redis va relay bilan mobil TypeScript mijozini Node ws orqali uladik. Bir martalik kod qabul qilindi, ready va clips xabarlari keldi. Ikkinchi akkauntga render xabari bormadi.
 - [Mobil sozlash](../apps/mobile/README.md) bo‘yicha Android va iOS qurilmalarida Origin, fon rejimi, qayta ulanish va ikki akkauntni stagingda tekshirish kerak. REALTIME_ENABLED=0 bilan davriy tekshiruvga qaytiladi. Keyingi ishlar TZ §14 bo‘yicha to‘liq qamrov, §16 bo‘yicha ochiq qarorlar va §13.2 reliz tekshiruvlarini o‘z ichiga oladi.
 - Mustaqil qayta ko‘rikda to‘siq qolmadi. Toza o‘rnatishda Android, iOS va web uchun Expo eksporti o‘tdi.
+
+### 2026-12-17 · Windows paketini xavfsiz olib tashlash, HUD va AI (20, 21, 32)
+
+- [Render uchun tayyorgarlik va mobil yangilanishlar](https://github.com/ikromovvv/demo/pull/22) main dagi 4fb632d commitiga qo‘shildi. [Beshta CI tekshiruvi o‘tdi](https://github.com/ikromovvv/demo/actions/runs/50025457119).
+- Windows agentining eski skripti berilgan papkani to‘liq o‘chirardi. Yangi skript manifestdagi joy va SHA-256 qiymatlarini tekshiradi, o‘zgargan fayllar va .env ni saqlaydi. Ishlayotgan agentni majburan yopmaydi. Eski versiyaga qaytish kerak bo‘lsa saqlangan ZIP ni alohida katalogga oching va avvalgi uninstall skriptini ishlatmang.
+- HUD faqat tekshirilgan qarama-qarshi jamoalar uchun kill va assistni qo‘shadi. Noaniq hisoblagich o‘rnida tire ko‘rinadi. Lokal PostgreSQL bilan 53 API testi va sintetik FFmpeg sinovlarini o‘z ichiga olgan 14 ta Studio testi o‘tdi. Haqiqiy demo va Windows GPU tekshiruvi ochiq.
+- AI javobida 7 ta kill 700 taga aylanib ketishi yoki mashq soni boshqa dalilsiz raqamga ruxsat berishi tuzatildi. Qayta ko‘rikda topilgan 700ta va 700marta shakllari sinovga qo‘shildi. 62 ta oflayn AI testi o‘tdi. Bir xil qiymatli turli metrikalarni semantik ajratish ochiq. Ortga qaytishda qoidalarga asoslangan tahlilni qoldirish va HUD ni o‘chirish mumkin.
+- Lokal PostgreSQL bilan 510 testdan 508 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. PowerShell 7.7.1 bilan macOS’da ikki nusxani alohida olib tashlash, buzilgan paketni rad etish, xatodan keyin tiklash hamda sozlamalarni saqlash tekshirildi. Mustaqil qayta ko‘rik o‘tdi. Windows CI uchun ZIP yig‘ish, tekshirish, o‘rnatish va olib tashlash sinovi qo‘shildi. Haqiqiy Windows profilida avtomatik ishga tushish, Start menyusi va imzolash ochiq.

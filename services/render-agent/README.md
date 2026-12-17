@@ -75,13 +75,21 @@ Not done yet: a packaged installer (.exe/MSI) and code signing, an update channe
 `powershell -ExecutionPolicy Bypass -File packaging\build.ps1` builds `packaging\dist\DemoLensAgent-<version>-win64.zip` (+ `.sha256`)
 with PyInstaller in its own virtual environment: no Python needed on the user's PC. The zip holds `DemoLensAgent.exe` (console: shows the
 link code, `--status`, `--preflight`), `DemoLensAgentBg.exe` (windowless twin that auto-start uses; it logs to `<work dir>\agent.log`),
-`install.ps1` and `uninstall.ps1`.
+`install.ps1`, `uninstall.ps1` and their shared `package-files.ps1` helper.
 
 Install (per user, no administrator rights): unzip, then
 `powershell -ExecutionPolicy Bypass -File install.ps1 -ApiUrl https://<api host>/api/v1`
 It copies the program to `%LOCALAPPDATA%\Programs\DemoLensAgent`, writes `.env` (an upgrade keeps the old one), adds a Start menu
-shortcut and the sign-in auto-start. `-NoAutostart`, `-NoShortcut` and `-InstallDir` change that. `uninstall.ps1` removes the auto-start
-entry, the shortcut and the folder; it leaves the linked-device token and clips (remove the device under Settings -> Desktop agents).
+shortcut and the sign-in auto-start. Use `-NoAutostart`, `-NoShortcut` or `-InstallDir` to change these defaults.
+
+Close the agent before upgrades and removal. Keep the previous ZIP and your settings for rollback. Run the installer from a
+separate, fully extracted package. It checks the local ownership manifest and stops on collisions with unrelated or modified files.
+For legacy installs without a manifest, use a fresh directory and keep the original folder intact. Avoid older uninstall scripts
+that remove entire directories.
+
+To uninstall, run the new `uninstall.ps1` with `-InstallDir` pointing to the installed folder. It checks the manifest, removes
+unchanged package files and clears only matching startup and shortcut entries. Modified files, settings, linked-device data,
+clips and unrelated files stay on disk. Revoke the device under Settings → Desktop agents to disconnect it.
 The package is **not code-signed**: Windows SmartScreen will warn. Publish the `.sha256` beside the download so people can verify it.
 
 ## Stopping in the middle of a job

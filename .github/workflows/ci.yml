@@ -158,3 +158,56 @@ jobs:
       - name: Test render agent
         working-directory: services/render-agent
         run: python -m unittest discover -s tests
+
+  windows-agent:
+    name: Windows agent package
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/render-agent
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check installer with Windows PowerShell
+        shell: powershell
+        run: ./packaging/tests/packaging.test.ps1
+      - name: Check installer with PowerShell Core
+        shell: pwsh
+        run: ./packaging/tests/packaging.test.ps1
+      - name: Build Windows archive
+        shell: pwsh
+        run: ./packaging/build.ps1
+      - name: Verify archive and run the extracted CLI
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -Path packaging/dist -Filter 'DemoLensAgent-*-win64.zip' -File)
+          if ($files.Count -ne 1) { throw 'Expected one Windows agent archive' }
+          $zip = $files[0]
+          $hash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash
+          if ((Get-Content -LiteralPath "$($zip.FullName).sha256" -Raw).Trim() -ne "$hash  $($zip.Name)") {
+            throw 'Windows agent archive checksum mismatch'
+          }
+          $dest = Join-Path $env:RUNNER_TEMP 'extracted-agent'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dest
+          $env:RENDER_WORK_DIR = Join-Path $env:RUNNER_TEMP 'agent-work'
+          $exe = Join-Path $dest 'DemoLensAgent.exe'
+          $version = (& $exe --version)
+          if ($LASTEXITCODE -ne 0 -or $zip.Name -ne "DemoLensAgent-$version-win64.zip") { throw 'Unexpected agent version' }
+          & $exe --status
+          if ($LASTEXITCODE -ne 0) { throw 'Agent status check failed' }
+          $target = Join-Path $env:RUNNER_TEMP 'installed-agent'
+          & (Join-Path $dest 'install.ps1') -InstallDir $target -NoAutostart -NoShortcut
+          & (Join-Path $target 'DemoLensAgent.exe') --status
+          if ($LASTEXITCODE -ne 0) { throw 'Installed agent status check failed' }
+          $sentinel = Join-Path $target 'keep.txt'
+          Set-Content -LiteralPath $sentinel -Value 'preserve'
+          & (Join-Path $dest 'uninstall.ps1') -InstallDir $target
+          if ((Test-Path -LiteralPath (Join-Path $target 'DemoLensAgent.exe')) -or
+              (Get-Content -LiteralPath $sentinel -Raw).Trim() -ne 'preserve') {
+            throw 'Unexpected uninstall result'
+          }
