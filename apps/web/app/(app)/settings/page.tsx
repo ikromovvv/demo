@@ -17,6 +17,7 @@ import { disablePush, enablePush, isPushOn, pushConfig, pushSupported } from "@/
 import { API_URL, deleteAccount, downloadMyData, setToken, getEntitlements, type Meter, approveDevice, createApiKey, createWebhook, deleteWebhook, enableWebhook, listWebhooks, testWebhook, listApiKeys, revokeApiKey, updateMe, getMe, getNotifPrefs, requestEmailVerification, telegramLink, telegramStatus, telegramUnlink, getToken, listDevices, logout, oauthUnlink, providerUnlink, revokeDevice, setNotifPrefs, type DeviceDto, type Me, type NotifKind } from "@/lib/api";
 import { DEVICE_FALLBACK_MS, deviceOnline, devicePollDelay, deviceReads, nextDeviceExpiry } from "@/lib/devicePresence";
 import { createLiveRefresh, subscribeLive } from "@/lib/live";
+import { storageQuota, storageSize, storageUsageRows } from "@/lib/storageUsage";
 import { LangSwitch, useI18n } from "@/lib/i18n";
 
 const KINDS: NotifKind[] = ["analysis_done", "highlight", "video_ready", "video_failed", "team_invite", "friend_request", "demo_expiring", "tournament_start", "tournament_end", "appeal_accepted", "appeal_rejected", "pro_ended", "ticket_reply", "new_login"];
@@ -68,19 +69,66 @@ function Usage() {
   const { t } = useI18n();
   const format = useRegionalFormats();
   const [e, setE] = useState<Awaited<ReturnType<typeof getEntitlements>> | null>(null);
-  useEffect(() => { getEntitlements().then(setE).catch(() => {}); }, []);
+  useEffect(() => {
+    const token = getToken();
+    if (!token) return;
+    const controller = new AbortController();
+    getEntitlements(controller.signal).then((value) => {
+      if (!controller.signal.aborted && getToken() === token) setE(value);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, []);
   if (!e) return null;
-  const GB = 1024 ** 3;
+  const storageRows = storageUsageRows(e.storage_by_type);
+  const bytes = (n: number) => storageSize(n, format.number);
   const rows: [string, Meter, (n: number) => string][] = [
-    [t("us.storage"), e.storage, (n) => `${format.number(n / GB, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`],
     [t("us.ai"), e.ai_usd, (n) => format.number(n, { style: "currency", currency: "USD" })],
     [t("us.keys"), e.api_keys, (n) => format.number(n)],
     [t("us.hooks"), e.webhooks, (n) => format.number(n)],
   ];
+  if (!storageRows.length) rows.unshift([t("us.storage"), e.storage, bytes]);
   return (
     <section id="usage" aria-labelledby="usg" className="card p-5">
       <h2 id="usg" className="font-semibold">{t("us.title")} <span className="ml-2 rounded-full bg-primary/15 px-2 py-0.5 text-xs font-semibold text-primary">{e.plan === "pro" ? "Pro" : "Free"}</span></h2>
       <p className="mt-1 text-sm text-muted">{t("us.help")}</p>
+      {storageRows.length > 0 && (
+        <ul className="mt-4 grid gap-2 sm:grid-cols-3" aria-label={t("us.storageTypes")}>
+          {storageRows.map(({ category, usage }) => {
+            const label = t(`us.storage.${category}`);
+            const { size, progress, status } = storageQuota(usage);
+            const sizeLabel = size === "total" ? bytes(usage.known_bytes)
+              : size === "known" ? t("us.storageKnown", { size: bytes(usage.known_bytes) })
+              : t("us.storageUnknown");
+            return (
+              <li key={category} className="min-w-0 rounded-xl border border-line p-3">
+                <p className="text-sm font-semibold">{label}</p>
+                <p className="mt-1 text-sm tabular-nums">{sizeLabel}</p>
+                <p className="mt-1 text-xs text-muted">{t("us.storageCount", { n: format.number(usage.count) })}</p>
+                {category === "replay" && <p className="text-xs text-muted">{t("us.storageReplayHint")}</p>}
+                {usage.unknown_count > 0 && (
+                  <p className="text-xs text-muted">{t("us.storageMissing", { n: format.number(usage.unknown_count) })}</p>
+                )}
+                <p className="mt-2 text-xs text-muted">{usage.limit_bytes === null
+                  ? t("us.storageNoLimit")
+                  : t("us.storageLimit", { size: bytes(usage.limit_bytes) })}</p>
+                {progress && (
+                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-elevated" role="progressbar" aria-label={label}
+                    aria-valuemin={0} aria-valuemax={progress.limit} aria-valuenow={progress.used}
+                    aria-valuetext={`${sizeLabel} / ${bytes(progress.limit)}`}>
+                    <div className={`h-full ${status === "full" ? "bg-error" : status === "warn" ? "bg-warning" : "bg-primary"}`}
+                      style={{ width: `${progress.percent}%` }} />
+                  </div>
+                )}
+                {status && (
+                  <p className={`mt-1 text-xs ${status === "full" ? "text-error" : "text-warning"}`}>
+                    {t(status === "full" ? "us.full" : "us.storageWarn")}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
       <ul className="mt-3 space-y-3">
         {rows.map(([label, m, fmt]) => (
           <li key={label}>
@@ -607,7 +655,7 @@ export default function SettingsPage() {
 
       <Privacy />
 
-      <Usage />
+      <Usage key={sessionEpoch} />
 
       <YourData />
 

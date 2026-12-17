@@ -1,6 +1,20 @@
 import type { Key } from "../i18n";
 
 export const es = {
+  "storage.title": "Uso del almacenamiento",
+  "storage.raw": "Archivos de demo",
+  "storage.replay": "Datos de repetición",
+  "storage.mp4": "Exportaciones MP4",
+  "storage.count": "Número de archivos · {n}",
+  "storage.used": "Usado · {size}",
+  "storage.known": "Tamaño conocido · {size}",
+  "storage.unknown": "Archivos con tamaño desconocido · {n}",
+  "storage.noLimit": "Límite sin configurar",
+  "storage.limit": "Límite · {size}",
+  "storage.warn": "Cerca del límite de almacenamiento",
+  "storage.full": "Límite de almacenamiento alcanzado",
+  "storage.replayHint": "El tamaño de la repetición se mide en JSON compacto.",
+  "storage.unavailable": "El uso del almacenamiento no está disponible.",
   "regionalTitle": "Región y hora",
   "regionalAuto": "Usar la zona horaria del dispositivo",
   "regionalDetected": "Zona horaria del dispositivo: {zone}. En modo automático, el resumen usa UTC.",

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import errno
+import json
 import logging
 import time
 from datetime import timedelta
@@ -249,7 +250,9 @@ def save_result(demo: Demo, result: dict) -> Match:
         for p in result["players"]
     )
     if result.get("positions"):
-        MatchPositions.objects.update_or_create(match=match, defaults={"data": with_bounds(result["positions"])})
+        positions = with_bounds(result["positions"])
+        size_bytes = len(json.dumps(positions, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        MatchPositions.objects.update_or_create(match=match, defaults={"data": positions, "size_bytes": size_bytes})
     else:
         MatchPositions.objects.filter(match=match).delete()  # a re-parse without positions must not leave stale ones
     Highlight.objects.bulk_create(

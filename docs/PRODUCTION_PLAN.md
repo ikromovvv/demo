@@ -568,6 +568,26 @@ Har navbatda o‘zaro mustaqil fayllarda ishlang. Oldingi vazifani integratsiya 
 - §14 dagi maxsus shablonlar uchun asosiy yechim mavjud. #43 main’ga qo‘shilganda hisob 36/56 (64,3%), qisman yoki ochiq 20/56 (35,7%). 4-bosqichda 3D xarita qisman qoladi. Logo bir rang bilan cheklangan. Haqiqiy Windows GPU, telefon, SecureStore, staging va jonli xizmatlar alohida tekshiriladi.
 - Mahalliy PostgreSQL 18 va Redis bilan 639 testdan 637 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Migratsiya va Django tekshiruvlari, mobil 172/172, web 151/151, TypeScript, web build, sakkiz til va agent 76/76 o‘tdi. FFmpeg bilan sintetik 4:3, 9:16 va 1:1 hamda 4K uchun logo joylashuvi tekshirildi. Mustaqil qayta ko‘rikda to‘siq qolmadi.
 
+### 2026-12-17 · Demo, replay va MP4 hajmi (§7.4, §14)
+
+- Web va mobil akkauntda sakkiz tilda har tur bo‘yicha son, ma’lum hajm va o‘lchanmagan fayllar ko‘rsatiladi. Demo fayli saqlangan yuklovchilarga, replay har bir tegishli yuklovchiga, tayyor MP4 faqat buyurtmachiga hisoblanadi. Replay qiymati ixcham JSON’ning UTF-8 hajmi. Diskdagi jismoniy sarf boshqacha bo‘lishi mumkin.
+- Eski storage javobi saqlandi. Yangi limitlar faqat ko‘rsatish va 80% dan boshlab ogohlantirish uchun. Musbat xavfsiz butun bayt qiymati berilmasa limit belgilanmaydi. Yangi cheklov yoki avtomatik o‘chirish yo‘q. §14 da 36/56 asosiy yechim. Majburiy limitlar, Team, narx va saqlash siyosati ochiq.
+- PostgreSQL 18 va Redis bilan sun’iy 1 hamda 300 ta match hisobida so‘rovlar soni 4 dan 6 ga chiqdi va hajmga bog‘liq o‘smadi. Fayl va replay tarkibi olinmadi. Uch takrorda eski maydonlar xeshi bir xil. Har takrorda 5 ta qizdirish va 60 ta GET ishlatildi. 300 ta matchda p95 medianasi 2,83 dan 4,26 ms ga, Python CPU 1,34 dan 2,09 ms ga o‘zgardi. Tezlik 502 dan 291 so‘rov/s ga tushdi, RSS ikkala holatda 93 MiB atrofida. Bu lokal o‘lchov.
+- Chrome’da 390×844 oynada sinov javobi bilan ogohlantirish, noma’lum hajm va limitsiz tur gorizontal siljishsiz ko‘rindi. Haqiqiy telefon, staging va production sinovi ochiq.
+- Lokal web 155/155, mobil 175/175, katalog 6/6, TypeScript va web build o‘tdi. PostgreSQL 18 va Redis bilan 647 testdan 645 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Migratsiya va Django tekshiruvlari o‘tdi. Eski yozuvchi holati va tiklash sinovi qayta ko‘rib chiqildi.
+
+#### §7.4 · Replay hajmini yangilash va ortga qaytish
+
+Avval barcha tahlil yozuvchilarini, jumladan sinxron tahlil va takroriy vazifalarni to‘xtating va joriy ishlar tugashini kuting. 0019 migratsiyasini qo‘llang. Barcha yozuvchilarni hajmni saqlaydigan versiyaga yangilang. Keyin API, web va mobilni chiqaring va tahlilni yoqing. Bir vaqtning o‘zida eski va yangi yozuvchilar ishlamasin.
+
+Qaytishda avval mijozlar va API’ni oldingi versiyaga qaytaring. Ustunni va hajm hisoblaydigan yozuvchilarni saqlang. Eski yozuvchi ishlagan bo‘lsa, keyingi yangilashda barcha yozuvchilar to‘xtatilgan paytda, hisoblagichlarni yoqishdan oldin, services/core-api ichidan quyidagi buyruq bilan eskirgan bo‘lishi mumkin bo‘lgan barcha o‘lchovlarni bekor qiling.
+
+```sh
+python manage.py shell -c 'from matches.models import MatchPositions; print(MatchPositions.objects.filter(size_bytes__isnull=False).update(size_bytes=None))'
+```
+
+Bu katta bazada yozuvlarni qulflaydi va WAL yukini oshiradi. Texnik xizmat vaqtini tanlang. Demo, replay tarkibi va MP4 saqlanadi. Qayta tahlilgacha hajm noma’lum ko‘rinadi.
+
 ### 2026-12-17 · Bir raundning koordinatalarini o‘qish (§5.6, §11, §14)
 
 - [#42 main](https://github.com/ikromovvv/demo/actions/runs/50113683733) va [#43 PR](https://github.com/ikromovvv/demo/actions/runs/50114093048) o‘tdi. #43 bilan §14 asosiy yechimlar soni 36/56. Ushbu tezlashtirish mavjud 2D va 3D replayga tegishli. Hisob o‘zgarmaydi.
