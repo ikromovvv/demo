@@ -33,6 +33,9 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
+from django.utils.crypto import constant_time_compare
+
+from . import mobile_auth
 from .models import User
 from .security import login_check
 from .serializers import MeSerializer
@@ -57,8 +60,12 @@ def _safe_next(path: str | None) -> str:
     return path[:200]
 
 
+def _return_to(state: str) -> str:
+    return f"{callback_url()}?{urllib.parse.urlencode({'state': state})}"
+
+
 def build_login_url(state: str) -> str:
-    return_to = f"{callback_url()}?{urllib.parse.urlencode({'state': state})}"
+    return_to = _return_to(state)
     params = {
         "openid.ns": OPENID_NS,
         "openid.mode": "checkid_setup",
@@ -88,7 +95,8 @@ def validate_assertion(params: dict[str, str]) -> str:
     if params.get("openid.op_endpoint") != STEAM_OPENID:
         raise ValueError("Unexpected OpenID provider.")
     return_to = params.get("openid.return_to", "")
-    if not return_to.startswith(callback_url() + "?"):
+    required = {"op_endpoint", "return_to", "response_nonce", "claimed_id", "identity"}
+    if return_to != _return_to(params.get("state", "")) or not required.issubset(params.get("openid.signed", "").split(",")):
         raise ValueError("return_to mismatch.")
     claimed, identity = params.get("openid.claimed_id", ""), params.get("openid.identity", "")
     m = CLAIMED_ID_RE.match(claimed)
@@ -190,13 +198,22 @@ class SteamCallbackView(APIView):
             st = signing.loads(params.get("state", ""), salt=STATE_SALT, max_age=STATE_MAX_AGE)
         except signing.BadSignature:
             return _frontend("/auth/callback", error="Sign-in link expired. Please try again.")
+        if "mobile" in st and not mobile_auth.claim_browser(request, st, "steam"):
+            return mobile_auth.complete(st)
+
         try:
             steam_id = validate_assertion(params)
             user = link_or_login(steam_id, st.get("u"))
         except ValueError as exc:
+            if "mobile" in st:
+                return mobile_auth.complete(st)
             return _frontend("/auth/callback", error=str(exc), next=st.get("n", "/matches"))
         except Exception:  # Steam unreachable etc.
+            if "mobile" in st:
+                return mobile_auth.complete(st)
             return _frontend("/auth/callback", error="Could not reach Steam. Please try again.", next=st.get("n", "/matches"))
+        if "mobile" in st:
+            return mobile_auth.complete(st, user)
         return _frontend("/auth/callback", code=issue_login_code(user), next=st.get("n", "/matches"), linked="1" if st.get("u") else "0")
 
 
@@ -211,16 +228,26 @@ class SteamExchangeView(APIView):
         code = request.data.get("code") if isinstance(request.data, Mapping) else None
         if not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", code):
             raise invalid
-        key = f"login-code:{code}"
-        uid = cache.get(key)
-        if uid is None:
-            raise invalid
+        if "verifier" in request.data:
+            verifier = request.data["verifier"]
+            if not settings.MOBILE_SOCIAL_ENABLED or not mobile_auth.token_shape(verifier):
+                raise invalid
+            key = f"mobile-code:{code}"
+            ticket = cache.get(key)
+            if not ticket or not constant_time_compare(mobile_auth.challenge_for(verifier), ticket[1]):
+                raise invalid
+            uid = ticket[0]
+        else:
+            key = f"login-code:{code}"
+            ticket = uid = cache.get(key)
+            if uid is None:
+                raise invalid
         user = User.objects.select_for_update().filter(pk=uid, is_active=True).first()
         if user is None:
             cache.delete(key)
             raise invalid
         # A request that waited for this user must recheck before spending a second factor.
-        if cache.get(key) != uid:
+        if cache.get(key) != ticket:
             raise invalid
         login_check(user, request.data.get("otp"))
         # Claim only after 2FA succeeds. An expired or already removed code never creates a session.

@@ -13,6 +13,7 @@ from .sessions import RevokeOthersView, SessionDetailView, SessionsView
 from .oauth import CallbackView as OAuthCallbackView, ProvidersView, StartView as OAuthStartView, UnlinkView as OAuthUnlinkView
 from .security import ChangePasswordView, ForgotPasswordView, ResetPasswordView, TwoFactorDisableView, TwoFactorEnableView, TwoFactorSetupView, TwoFactorStatusView
 from .push import PushConfigView, PushSubscribeView, PushUnsubscribeView
+from .mobile_auth import MobileLaunchView, MobileProvidersView, MobileStartView
 from .mobile_push import MobilePushView
 from .emailverify import VerifyConfirmView, VerifyRequestView
 from .friend_feed import FriendFeedView
@@ -24,6 +25,9 @@ from .steam import SteamCallbackView, SteamExchangeView, SteamStartView, SteamUn
 from .views import LoginView, LogoutView, MeView, NotificationPrefsView, NotificationsView, RegisterView
 
 urlpatterns = [
+    path("mobile/providers", MobileProvidersView.as_view()),
+    path("mobile/start", MobileStartView.as_view()),
+    path("mobile/launch", MobileLaunchView.as_view()),
     path("steam/start", SteamStartView.as_view()),
     path("steam/callback", SteamCallbackView.as_view()),
     path("steam/exchange", SteamExchangeView.as_view()),

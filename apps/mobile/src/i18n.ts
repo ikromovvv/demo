@@ -2,6 +2,10 @@ import { coach_en, coach_uz } from "./coachStrings.ts";
 import { more_en, more_uz } from "./more.ts";
 
 const uz = {
+  socialOptions: "Boshqa kirish usullarini ko‘rish", socialWorking: "Kutilmoqda…",
+  socialWith: "{provider} orqali kirish", socialUnavailable: "Bu serverda boshqa kirish usullari mavjud emas.",
+  socialFailed: "Kirish yakunlanmadi. Qayta urinib ko‘ring.",
+  socialCode: "Autentifikator yoki tiklash kodi", socialCodeInvalid: "Kod noto‘g‘ri. Qayta kiriting.",
   pushDeviceLimit: "Beshta sessiya bildirishnomalar uchun ro‘yxatdan o‘tgan. Boshqa sessiyadagi push bildirishnomasini o‘chiring.",
   pushTitle: "Telefon bildirishnomalari", pushOn: "Bu sessiya bildirishnomalar uchun ro‘yxatdan o‘tgan.", pushOff: "Bu telefonda push bildirishnomalari o‘chiq.",
   pushEnable: "Push bildirishnomalarini yoqish", pushDisable: "Push bildirishnomalarini o‘chirish", pushLoading: "Bildirishnoma holati yangilanmoqda…",
@@ -60,6 +64,10 @@ const uz = {
   "n.ticket_reply": "Yordam xizmati javob berdi", "n.new_login": "Yangi qurilmadan kirildi", "n.other": "Yangi xabar",
 };
 const en: typeof uz = {
+  socialOptions: "Show other sign-in options", socialWorking: "Please wait…",
+  socialWith: "Sign in with {provider}", socialUnavailable: "This server offers no other sign-in options.",
+  socialFailed: "Sign-in could not be completed. Try again.",
+  socialCode: "Authenticator or recovery code", socialCodeInvalid: "That code is incorrect. Try again.",
   pushDeviceLimit: "Five sessions are already registered. Disable push notifications in another session first.",
   pushTitle: "Phone notifications", pushOn: "This session is registered for notifications.", pushOff: "Push notifications are off on this phone.",
   pushEnable: "Enable push notifications", pushDisable: "Disable push notifications", pushLoading: "Updating notification status…",

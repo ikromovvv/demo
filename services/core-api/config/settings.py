@@ -150,6 +150,7 @@ DEMO_RETENTION_DAYS = int(os.environ.get("DEMO_RETENTION_DAYS", "0"))
 
 # Steam OpenID (identity only). PUBLIC_API_URL is the realm Steam shows on its sign-in page.
 PUBLIC_API_URL = os.environ.get("PUBLIC_API_URL", "http://localhost:8000")
+MOBILE_SOCIAL_ENABLED = os.environ.get("MOBILE_SOCIAL_ENABLED", "0") == "1"
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000")
 STEAM_WEB_API_KEY = os.environ.get("STEAM_WEB_API_KEY", "")  # optional: persona names for new Steam users
 # FACEIT Connect (OAuth app from developers.faceit.com). Redirect URI: {PUBLIC_API_URL}/api/v1/auth/faceit/callback
