@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from django.db import transaction
 
+from config.live_events import notification_changed
+
 from .models import KEEP_PER_USER, NOTIFICATION_KINDS as KINDS
 from .models import Notification
 
@@ -29,6 +31,7 @@ def notify(user, kind: str, *, url: str = "", dedupe_key: str = "", defer_delive
     stale = list(Notification.objects.filter(user=user).values_list("id", flat=True)[KEEP_PER_USER:])
     if stale:
         Notification.objects.filter(id__in=stale).delete()
+    notification_changed(user.pk)
     return n
 
 

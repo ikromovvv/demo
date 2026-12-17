@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bell } from "lucide-react";
 import { getNotifications, getToken, markNotificationsRead, type Notif } from "@/lib/api";
+import { createLiveRefresh, subscribeLive } from "@/lib/live";
 import { useT } from "@/lib/i18n";
 
 const POLL_MS = 30_000;
 
-/** Header bell: unread badge, the latest notifications, mark-as-read. Polls while the tab is visible. */
+/** Header bell with live invalidation and visible-tab polling. */
 export function NotificationBell() {
   const t = useT();
   const [items, setItems] = useState<Notif[]>([]);
@@ -18,16 +19,36 @@ export function NotificationBell() {
   useEffect(() => setMounted(true), []);
   const box = useRef<HTMLDivElement>(null);
 
-  const load = useCallback(() => {
-    if (!getToken() || document.hidden) return;
-    getNotifications().then((r) => { setItems(r.results); setUnread(r.unread); }).catch(() => {});
-  }, []);
-
+  const load = useRef<(() => void) | null>(null);
+  const revision = useRef(0);
   useEffect(() => {
-    load();
-    const id = window.setInterval(load, POLL_MS);
-    return () => window.clearInterval(id);
-  }, [load]);
+    const token = getToken();
+    if (!token) return;
+    const updates = createLiveRefresh({
+      visible: () => !document.hidden && getToken() === token,
+      fallbackMs: POLL_MS,
+      liveMs: 120_000,
+      async refresh(signal) {
+        const version = revision.current;
+        const r = await getNotifications(signal);
+        if (!signal.aborted && getToken() === token && version === revision.current) {
+          setItems(r.results);
+          setUnread(r.unread);
+        }
+        return POLL_MS;
+      },
+    });
+    load.current = updates.wake;
+    const unsubscribe = subscribeLive((event) => updates.onLive(event, "notifications"));
+    updates.wake();
+    document.addEventListener("visibilitychange", updates.wake);
+    return () => {
+      load.current = null;
+      updates.close();
+      unsubscribe();
+      document.removeEventListener("visibilitychange", updates.wake);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -41,11 +62,23 @@ export function NotificationBell() {
   if (!mounted || !getToken()) return null;
   const text = (n: Notif) => t(`notif.${n.kind}` as never, { ...n.data, map: String(n.data.map ?? "").replace("de_", ""),
     ...(n.data.role ? { role: t(`tm.role.${n.data.role}` as never) } : {}) });
-  const readAll = () => markNotificationsRead({ all: true }).then((r) => { setUnread(r.unread); setItems((xs) => xs.map((x) => ({ ...x, read: true }))); }).catch(() => {});
+  const markRead = async (selection: { all: true } | { read: number[] }) => {
+    const token = getToken();
+    if (!token) return;
+    const version = ++revision.current;
+    try {
+      const r = await markNotificationsRead(selection);
+      if (getToken() !== token || version !== revision.current) return;
+      revision.current++;
+      setUnread(r.unread);
+      setItems((xs) => xs.map((x) => ("all" in selection || selection.read.includes(x.id)) ? { ...x, read: true } : x));
+    } catch { /* Keep the server state until it can be fetched again. */ }
+    finally { load.current?.(); }
+  };
 
   return (
     <div ref={box} className="relative">
-      <button aria-label={t("shell.notifications")} aria-expanded={open} aria-haspopup="true" onClick={() => { setOpen((o) => !o); load(); }}
+      <button aria-label={t("shell.notifications")} aria-expanded={open} aria-haspopup="true" onClick={() => { setOpen((o) => !o); load.current?.(); }}
         className="relative rounded-full p-2 text-muted hover:bg-elevated hover:text-ink">
         <Bell size={18} />
         {unread > 0 && (
@@ -58,12 +91,12 @@ export function NotificationBell() {
         <div role="menu" className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-2xl border border-line bg-surface shadow-xl">
           <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
             <p className="text-sm font-semibold">{t("shell.notifications")}</p>
-            {unread > 0 && <button onClick={readAll} className="text-xs text-primary hover:underline">{t("notif.readAll")}</button>}
+            {unread > 0 && <button onClick={() => void markRead({ all: true })} className="text-xs text-primary hover:underline">{t("notif.readAll")}</button>}
           </div>
           <ul className="max-h-96 overflow-y-auto">
             {items.map((n) => (
               <li key={n.id}>
-                <Link href={n.url || "#"} onClick={() => { setOpen(false); if (!n.read) markNotificationsRead({ read: [n.id] }).then((r) => setUnread(r.unread)).catch(() => {}); }}
+                <Link href={n.url || "#"} onClick={() => { setOpen(false); if (!n.read) void markRead({ read: [n.id] }); }}
                   className={`flex gap-3 px-4 py-3 text-sm hover:bg-elevated ${n.read ? "text-muted" : "text-ink"}`}>
                   <span aria-hidden="true" className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? "bg-transparent" : "bg-primary"}`} />
                   <span>

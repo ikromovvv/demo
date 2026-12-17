@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronRight, Clapperboard, FileUp, Loader2, LogIn, XCircle } from "lucide-react";
 import { demoProgress, getToken, importFaceitMatch, listDemos, listFaceitMatches, listMatches, type FaceitMatchDto, uploadDemo, type DemoDto, type MatchListDto } from "@/lib/api";
 import { DONE, mergeDemos, mergeHistory, nextPollDelay, refreshOnFocus } from "@/lib/progress";
+import { createLiveRefresh, subscribeLive } from "@/lib/live";
 import { mapLabel } from "@/lib/data";
 import { useT, type T } from "@/lib/i18n";
 import { fmtDuration } from "@/lib/moments";
@@ -145,10 +146,12 @@ export function MatchesClient() {
   const t: T = useT();
 
   const refresh = useCallback(() => {
-    if (!getToken() || document.hidden) return;
-    listDemos().then((r) => setDemos((prev) => mergeDemos(prev, r.results))).catch(() => {});
-    listMatches().then((r) => setMatches(r.results)).catch(() => {});
-    listFaceitMatches().then((r) => setFaceit((prev) => mergeHistory(prev, r))).catch(() => {});
+    const token = getToken();
+    if (!token || document.hidden) return;
+    const current = () => getToken() === token;
+    listDemos().then((r) => { if (current()) setDemos((prev) => mergeDemos(prev, r.results)); }).catch(() => {});
+    listMatches().then((r) => { if (current()) setMatches(r.results); }).catch(() => {});
+    listFaceitMatches().then((r) => { if (current()) setFaceit((prev) => mergeHistory(prev, r)); }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -200,42 +203,46 @@ export function MatchesClient() {
 
   const pendingIds = demos.filter((d) => !DONE.has(d.status)).map((d) => d.id).join(",");
   useEffect(() => {
-    if (!pendingIds) return;
+    const token = getToken();
+    if (!pendingIds || !token) return;
     const ids = pendingIds.split(",").map(Number);
-    const controller = new AbortController();
-    let busy = false;
     let cursor = 0;
     let delay = 2000;
-    let resumeAt = 0;
     const previous = new Map<number, string>();
-    const tick = async () => {
-      if (busy || document.hidden || Date.now() < resumeAt) return;
-      busy = true;
-      try {
-        const batch = ids.slice(cursor, cursor + 50);
-        cursor = (cursor + batch.length) % ids.length;
-        const { results } = await demoProgress(batch, controller.signal);
-        if (controller.signal.aborted) return;
-        const changed = results.some((d) => previous.get(d.id) !== d.status);
-        results.forEach((d) => previous.set(d.id, d.status));
-        delay = nextPollDelay(delay, changed);
-        const byId = new Map(results.map((d) => [d.id, d]));
-        setDemos((all) => all.filter((d) => !batch.includes(d.id) || byId.has(d.id))
-          .map((d) => byId.has(d.id) ? { ...d, ...byId.get(d.id) } : d));
-        if (results.some((d) => DONE.has(d.status))) refresh();
-      } catch (e) {
-        delay = nextPollDelay(delay, false, e as {status?: number; retryAfter?: number});
-      } finally {
-        resumeAt = Date.now() + delay;
-        busy = false;
-      }
-    };
-    const timer = window.setInterval(tick, 2000);
-    document.addEventListener("visibilitychange", tick);
+    const updates = createLiveRefresh({
+      visible: () => !document.hidden && getToken() === token,
+      fallbackMs: 2000,
+      liveMs: 30_000,
+      async refresh(signal) {
+        try {
+          const batch = ids.slice(cursor, cursor + 50);
+          cursor = (cursor + batch.length) % ids.length;
+          const { results } = await demoProgress(batch, signal);
+          if (signal.aborted || getToken() !== token) return delay;
+          const changed = results.some((d) => previous.get(d.id) !== d.status);
+          results.forEach((d) => previous.set(d.id, d.status));
+          delay = nextPollDelay(delay, changed);
+          const byId = new Map(results.map((d) => [d.id, d]));
+          const checked = new Set(batch);
+          setDemos((all) => all.filter((d) => !checked.has(d.id) || byId.has(d.id))
+            .map((d) => byId.has(d.id) ? { ...d, ...byId.get(d.id) } : d));
+          if (results.some((d) => DONE.has(d.status))) refresh();
+          return delay;
+        } catch (error) {
+          const failure = error as { status?: number; retryAfter?: number };
+          delay = nextPollDelay(delay, false, failure);
+          if (failure?.status === 429) throw failure;
+          return delay;
+        }
+      },
+    });
+    const unsubscribe = subscribeLive((event) => updates.onLive(event, "demos"));
+    updates.wake();
+    document.addEventListener("visibilitychange", updates.wake);
     return () => {
-      controller.abort();
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
+      updates.close();
+      unsubscribe();
+      document.removeEventListener("visibilitychange", updates.wake);
     };
   }, [pendingIds, refresh]);
 

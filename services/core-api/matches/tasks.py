@@ -15,6 +15,8 @@ from django.db.models import Q
 from django.utils import timezone
 from kombu.exceptions import OperationalError as BrokerOperationalError
 
+from config.live_events import demo_changed
+
 from .models import Demo, Highlight, Match, MatchPositions, PlayerMatchStat, Round
 
 log = logging.getLogger(__name__)
@@ -69,6 +71,7 @@ def _claim_parse(demo_id: int, expected_attempt: int | None) -> tuple[Demo | Non
             demo.error = f"Parse lease expired after {demo.parse_attempts} attempts."
             demo.parse_lease_until = demo.parse_retry_at = None
             demo.save(update_fields=["status", "error", "parse_lease_until", "parse_retry_at"])
+            demo_changed(demo.pk)
             log.warning("demo %s exhausted its parse attempts after worker loss", demo_id)
             return None, demo.status
     else:
@@ -82,6 +85,7 @@ def _claim_parse(demo_id: int, expected_attempt: int | None) -> tuple[Demo | Non
     demo.parse_lease_until = now + timedelta(seconds=settings.CELERY_TASK_TIME_LIMIT + 60)
     demo.parse_retry_at = None
     demo.save(update_fields=["status", "attempts", "parse_attempts", "error", "parse_lease_until", "parse_retry_at"])
+    demo_changed(demo.pk)
     return demo, demo.status
 
 
@@ -101,6 +105,7 @@ def _fail_parse(demo_id: int, attempt: int, exc: Exception, duration_ms: int) ->
         demo.status = Demo.Status.FAILED
         event = "demo_failed"
     demo.save(update_fields=["status", "error", "parse_lease_until", "parse_retry_at"])
+    demo_changed(demo.pk)
     log.exception("demo %s parse attempt failed", demo_id,
                   extra={"event": event, "demo_id": demo_id, "attempt": attempt, "duration_ms": duration_ms})
     return demo.status
@@ -256,6 +261,7 @@ def save_result(demo: Demo, result: dict) -> Match:
     demo.parser_version = result["provenance"].get("parser_version", "")
     demo.processed_at = timezone.now()
     demo.save(update_fields=["status", "parser_version", "processed_at"])
+    demo_changed(demo.pk)
     return match
 
 
