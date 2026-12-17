@@ -1,6 +1,20 @@
 import type { Key } from "../i18n";
 
 export const fr = {
+  "storage.title": "Utilisation du stockage",
+  "storage.raw": "Fichiers démo",
+  "storage.replay": "Données de replay",
+  "storage.mp4": "Exports MP4",
+  "storage.count": "Nombre de fichiers · {n}",
+  "storage.used": "Utilisé · {size}",
+  "storage.known": "Taille connue · {size}",
+  "storage.unknown": "Fichiers de taille inconnue · {n}",
+  "storage.noLimit": "Limite non définie",
+  "storage.limit": "Limite · {size}",
+  "storage.warn": "Limite de stockage bientôt atteinte",
+  "storage.full": "Limite de stockage atteinte",
+  "storage.replayHint": "La taille des replays est mesurée en JSON compact.",
+  "storage.unavailable": "L’utilisation du stockage est indisponible.",
   "regionalTitle": "Région et heure",
   "regionalAuto": "Utiliser le fuseau de l’appareil",
   "regionalDetected": "Fuseau de l’appareil : {zone}. En mode automatique, le récapitulatif utilise UTC.",

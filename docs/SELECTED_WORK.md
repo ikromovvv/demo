@@ -56,4 +56,6 @@ Hot path o‘zgarishlarida bir xil kirish va bir xil javob bilan vaqt va xotira 
 
 2026-12-17 · 15 va 21 uchun bir rangli logo web va mobil shablonlarga qo‘shildi. 32 bo‘yicha ikkita akkaunt va mobil saqlashdagi uzilish tekshirildi. 33 bo‘yicha 300 ta logoli yozuvning JSON hajmi va vaqti o‘lchandi.
 
+2026-12-17 · 32 va 33 uchun demo, replay va MP4 ko‘rsatkichlari ikki akkaunt va eski yozuvlar bilan sinaldi. Yangi limitlar faqat ogohlantiradi. Haqiqiy qurilma sinovi ochiq.
+
 2026-12-17 · 1, 32 va 33 uchun replay so‘rovida akkauntga ruxsat, eski match va qayta tahlil tekshirildi. 30 raundli sintetik sinovda 20 ta javobning nazorat qiymati o‘zgarmadi. Natijalar [ish rejasida](PRODUCTION_PLAN.md).

@@ -4,6 +4,7 @@ import { MobilePush } from "../account/MobilePush";
 import { AccountLanguage } from "../account/AccountLanguage";
 import { AccountControls } from "../account/AccountControls";
 import { RegionalPanel } from "../account/RegionalPanel";
+import { StorageUsage } from "../account/StorageUsage";
 import { DevicePanel } from "../account/DevicePanel";
 import { TelegramPanel } from "../IntegrationsPanel";
 /* The "more" menu, settings, support tickets and the plan. */
@@ -57,6 +58,7 @@ export function Settings({ signOut }: { signOut: () => void }) {
         return (
           <>
             <Head title={t("settings")} />
+            <StorageUsage />
             <RegionalPanel />
             <TelegramPanel />
             {act.note}

@@ -403,8 +403,16 @@ export const enableWebhook = (id: number) => call<WebhookRow>(`/auth/webhooks/${
 export const testWebhook = (id: number) => call<{ ok: boolean; status_code: number | null; error: string }>(`/auth/webhooks/${id}/test`, { method: "POST" });
 
 export interface Meter { used: number; limit: number; warn: boolean; full: boolean }
-export interface Entitlements { plan: "free" | "pro"; storage: Meter; api_keys: Meter; webhooks: Meter; ai_usd: Meter; credits: number; billing: string }
-export const getEntitlements = () => call<Entitlements>("/auth/entitlements");
+export interface StorageUsage {
+  count: number;
+  known_bytes: number;
+  unknown_count: number;
+  limit_bytes: number | null;
+  warn: boolean;
+  full: boolean;
+}
+export interface Entitlements { plan: "free" | "pro"; storage: Meter; storage_by_type?: Record<"raw" | "replay" | "mp4", StorageUsage>; api_keys: Meter; webhooks: Meter; ai_usd: Meter; credits: number; billing: string }
+export const getEntitlements = (signal?: AbortSignal) => call<Entitlements>("/auth/entitlements", { signal });
 
 export async function downloadMyData(): Promise<void> {
   const token = getToken();

@@ -97,6 +97,7 @@ class MatchPositions(models.Model):
     because it is large (~0.5 MB) and only the replay endpoints need it."""
     match = models.OneToOneField(Match, on_delete=models.CASCADE, related_name="positions")
     data = models.JSONField(default=dict)
+    size_bytes = models.PositiveBigIntegerField(null=True, blank=True)
 
 
 class AuditLog(models.Model):

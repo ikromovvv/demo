@@ -1,6 +1,20 @@
 import type { Key } from "../i18n";
 
 export const de = {
+  "storage.title": "Speicherbelegung",
+  "storage.raw": "Demodateien",
+  "storage.replay": "Wiedergabedaten",
+  "storage.mp4": "MP4-Exporte",
+  "storage.count": "Dateianzahl · {n}",
+  "storage.used": "Belegt · {size}",
+  "storage.known": "Bekannte Größe · {size}",
+  "storage.unknown": "Dateien mit unbekannter Größe · {n}",
+  "storage.noLimit": "Kein Limit festgelegt",
+  "storage.limit": "Limit · {size}",
+  "storage.warn": "Speicherlimit fast erreicht",
+  "storage.full": "Speicherlimit erreicht",
+  "storage.replayHint": "Die Größe der Wiedergabedaten wird als kompaktes JSON gemessen.",
+  "storage.unavailable": "Speicherbelegung ist nicht verfügbar.",
   "regionalTitle": "Region und Uhrzeit",
   "regionalAuto": "Gerätezeitzone verwenden",
   "regionalDetected": "Gerätezeitzone {zone}. Im automatischen Modus nutzt die E-Mail-Übersicht UTC.",

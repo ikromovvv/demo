@@ -174,6 +174,11 @@ RENDER_AGENT_TOKEN = os.environ.get("RENDER_AGENT_TOKEN", "")
 RENDER_OPERATOR_MAX_ACTIVE = os.environ.get("RENDER_OPERATOR_MAX_ACTIVE")
 RENDER_OPERATOR_MAX_ACTIVE_CREDITS = os.environ.get("RENDER_OPERATOR_MAX_ACTIVE_CREDITS")
 # UHD is opt-in. Both eligible plan names and a surcharge must be supplied.
+# Optional per-plan display limits for derived media, in bytes.
+STORAGE_REPLAY_FREE_BYTES = os.environ.get("STORAGE_REPLAY_FREE_BYTES")
+STORAGE_REPLAY_PRO_BYTES = os.environ.get("STORAGE_REPLAY_PRO_BYTES")
+STORAGE_MP4_FREE_BYTES = os.environ.get("STORAGE_MP4_FREE_BYTES")
+STORAGE_MP4_PRO_BYTES = os.environ.get("STORAGE_MP4_PRO_BYTES")
 RENDER_UHD_PLANS = tuple(plan.strip() for plan in os.environ.get("RENDER_UHD_PLANS", "").split(",") if plan.strip())
 RENDER_UHD_SURCHARGE = os.environ.get("RENDER_UHD_SURCHARGE", "")
 METRICS_TOKEN = os.environ.get("METRICS_TOKEN", "")  # Prometheus scrape token; the endpoint is closed while unset

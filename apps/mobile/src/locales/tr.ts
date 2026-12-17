@@ -1,6 +1,20 @@
 import type { Key } from "../i18n";
 
 export const tr = {
+  "storage.title": "Depolama kullanımı",
+  "storage.raw": "Demo dosyaları",
+  "storage.replay": "Tekrar verileri",
+  "storage.mp4": "MP4 dışa aktarımları",
+  "storage.count": "Dosya sayısı · {n}",
+  "storage.used": "Kullanılan · {size}",
+  "storage.known": "Bilinen boyut · {size}",
+  "storage.unknown": "Boyutu bilinmeyen dosyalar · {n}",
+  "storage.noLimit": "Sınır belirlenmemiş",
+  "storage.limit": "Sınır · {size}",
+  "storage.warn": "Depolama sınırına yaklaşıldı",
+  "storage.full": "Depolama sınırına ulaşıldı",
+  "storage.replayHint": "Tekrar boyutu kompakt JSON biçiminde ölçülür.",
+  "storage.unavailable": "Depolama kullanım bilgileri kullanılamıyor.",
   "regionalTitle": "Bölge ve saat",
   "regionalAuto": "Cihazın saat dilimini kullan",
   "regionalDetected": "Cihazın saat dilimi: {zone}. Otomatik modda özet için UTC kullanılır.",

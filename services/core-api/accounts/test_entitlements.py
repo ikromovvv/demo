@@ -115,3 +115,79 @@ class EntitlementTests(TestCase):
             self.assertFalse(Demo.objects.exists())
             self.assertFalse(any(path.is_file() for path in Path(media).rglob("*")))
         self.assertEqual(callbacks, [])
+
+    @override_settings(STORAGE_REPLAY_FREE_BYTES="100", STORAGE_MP4_FREE_BYTES="50", STORAGE_REPLAY_PRO_BYTES="10")
+    def test_storage_meters_keep_shared_replays_and_only_count_owned_finished_mp4s(self):
+        from matches.models import Clip, Match, MatchPositions
+
+        other = User.objects.create_user("other", email="other@example.com", role=User.Role.PRO)
+        held = self.demo("retained.dem", 40)
+        DemoUpload.objects.create(user=other, demo=held)
+        shared = Match.objects.create(demo=held, map_name="de_mirage", rounds_played=1)
+        MatchPositions.objects.create(match=shared, data={"step": 32, "rounds": {}}, size_bytes=80)
+        Demo.objects.filter(pk=held.pk).update(file="")
+        private = Match.objects.create(demo=self.demo("legacy.dem", 55), map_name="de_dust2", rounds_played=1)
+        MatchPositions.objects.create(match=private, data={"step": 32, "rounds": {}})
+        common = dict(match=shared, kind=Clip.Kind.MOMENT, round_number=1, steamid="123",
+                      player_name="player", start_tick=0, end_tick=1)
+        Clip.objects.create(**common, requested_by=self.u, status=Clip.Status.READY, file="clip.mp4", size_bytes=50)
+        Clip.objects.create(**common, requested_by=self.u, status=Clip.Status.READY, file="legacy.mp4")
+        Clip.objects.create(**common, requested_by=self.u, status=Clip.Status.QUEUED, file="queued.mp4", size_bytes=500)
+        Clip.objects.create(**common, requested_by=self.u, status=Clip.Status.READY, file="", size_bytes=500)
+        Clip.objects.create(**common, requested_by=other, status=Clip.Status.READY, file="other.mp4", size_bytes=70)
+        url = "/api/v1/auth/entitlements"
+        result = self.c.get(url).json()
+        self.assertEqual(result["storage"]["used"], 55)
+        self.assertEqual(result["storage_by_type"], {
+            "raw": {"count": 1, "known_bytes": 55, "unknown_count": 0, "limit_bytes": ent.PLANS["free"]["storage_bytes"],
+                    "warn": False, "full": False},
+            "replay": {"count": 2, "known_bytes": 80, "unknown_count": 1, "limit_bytes": 100,
+                       "warn": True, "full": False},
+            "mp4": {"count": 2, "known_bytes": 50, "unknown_count": 1, "limit_bytes": 50, "warn": True, "full": True},
+        })
+        self.c.force_authenticate(other)
+        other_meters = self.c.get(url).json()["storage_by_type"]
+        self.assertEqual(other_meters["raw"]["count"], 0)
+        self.assertEqual(other_meters["replay"], {
+            "count": 1, "known_bytes": 80, "unknown_count": 0, "limit_bytes": 10, "warn": True, "full": True,
+        })
+        self.assertEqual(other_meters["mp4"], {
+            "count": 1, "known_bytes": 70, "unknown_count": 0, "limit_bytes": None, "warn": False, "full": False,
+        })
+
+    @override_settings(STORAGE_REPLAY_FREE_BYTES="unknown", STORAGE_MP4_FREE_BYTES="9007199254740992")
+    def test_storage_meters_handle_invalid_optional_limits(self):
+        meters = self.c.get("/api/v1/auth/entitlements").json()["storage_by_type"]
+        for kind in ("replay", "mp4"):
+            self.assertEqual(meters[kind], {
+                "count": 0, "known_bytes": 0, "unknown_count": 0, "limit_bytes": None, "warn": False, "full": False,
+            })
+
+    def test_storage_meter_query_count_is_constant(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from matches.models import Match, MatchPositions
+
+        url = "/api/v1/auth/entitlements"
+
+        def add_replay(index):
+            demo = self.demo(f"count-{index}.dem", 40)
+            match = Match.objects.create(demo=demo, map_name="de_mirage", rounds_played=1)
+            MatchPositions.objects.create(match=match, data={"step": 32, "rounds": {}}, size_bytes=50)
+
+        add_replay(0)
+        with CaptureQueriesContext(connection) as first_queries:
+            small = self.c.get(url).json()
+        for index in range(1, 300):
+            add_replay(index)
+        with CaptureQueriesContext(connection) as final_queries:
+            large = self.c.get(url).json()
+        self.assertEqual(small["storage_by_type"]["replay"]["count"], 1)
+        self.assertEqual(large["storage_by_type"]["replay"]["count"], 300)
+        self.assertEqual(large["storage"]["used"], 12_000)
+        self.assertEqual(len(first_queries), len(final_queries))
+        media_queries = [query["sql"] for query in final_queries if any(
+            table in query["sql"] for table in ("matches_demoupload", "matches_matchpositions", "matches_clip"))]
+        self.assertEqual(len(media_queries), 3)
+        self.assertTrue(all("SUM(" in sql and "COUNT(" in sql for sql in media_queries))
+        self.assertFalse(any('"matches_matchpositions"."data"' in sql for sql in media_queries))

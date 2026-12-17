@@ -1,6 +1,20 @@
 import type { Key } from "../i18n";
 
 export const ru = {
+  "storage.title": "Использование хранилища",
+  "storage.raw": "Файлы демо",
+  "storage.replay": "Данные повторов",
+  "storage.mp4": "Экспорт MP4",
+  "storage.count": "Количество файлов · {n}",
+  "storage.used": "Занято · {size}",
+  "storage.known": "Известный объём · {size}",
+  "storage.unknown": "Файлы неизвестного размера · {n}",
+  "storage.noLimit": "Лимит не задан",
+  "storage.limit": "Лимит · {size}",
+  "storage.warn": "Лимит хранилища почти достигнут",
+  "storage.full": "Лимит хранилища достигнут",
+  "storage.replayHint": "Размер повтора измеряется в компактном формате JSON.",
+  "storage.unavailable": "Данные об использовании хранилища недоступны.",
   "regionalTitle": "Регион и время",
   "regionalAuto": "Использовать часовой пояс устройства",
   "regionalDetected": "Часовой пояс устройства: {zone}. В автоматическом режиме сводка отправляется по UTC.",
