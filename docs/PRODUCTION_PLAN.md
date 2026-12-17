@@ -548,3 +548,12 @@ Har navbatda o‘zaro mustaqil fayllarda ishlang. Oldingi vazifani integratsiya 
 - Avval API, keyin 0.6.0 agent va mijozlarni yangilang. Ortga qaytishda yangi rangli so‘rovlarni to‘xtating. Navbatdagi rangli ishlarni mos agent bilan yakunlang yoki kreditni qaytarish tartibini qo‘llang. Shundan keyin API’ni qaytaring.
 - Lokal web 147/147, mobil 164/164, TypeScript, sakkiz til kataloglari va web production build o‘tdi. Render agenti 66/66, jumladan 4:3, 9:16 va 1:1 uchun sintetik PNG tekshiruvlari o‘tdi. Windows GPU, haqiqiy mobil qurilma va staging ochiq. Logo, intro va outro shablonlari qolgan.
 - Vaqtinchalik PostgreSQL 18 va Redis bilan 633 ta testdan 631 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Django va migratsiya tekshiruvlari o‘tdi. Mustaqil ko‘rikdan so‘ng mobil videolar ro‘yxatiga rang nomi qo‘shildi va qayta tekshirildi.
+
+### 2026-12-17 · Saqlanadigan kirish, yakun va matnli logo (§5.7, §14)
+
+- [#41 tekshiruvlari](https://github.com/ikromovvv/demo/actions/runs/50110520441) 10/10 o‘tdi va 38dd846 bilan main’ga kirdi. [Main CI](https://github.com/ikromovvv/demo/actions/runs/50111997727) alohida kuzatiladi.
+- Web va mobil shablonlar HUDdan mustaqil yozuvlar va monogrammani saqlaydi. API narxni saqlaydi, matnni imzolangan taklifga bog‘laydi va kredit yechishdan oldin bitta mos agentni tekshiradi. Matn FFmpeg buyrug‘iga va agent statistikasiga yozilmaydi. Agent 0.7.0 PNG qatlamlarini mavjud kodlash jarayoniga qo‘shadi.
+- Ko‘rikda topilgan shrift va nishon muammolari tuzatildi. Barcha manbalarning yozuvi yuklab olishdan oldin tekshiriladi. Qisqa 1:1 va 4:3 sintetik videoda nishon ochiq. 4:3 sinovida HUD va musiqa bilan audio namunalari teng, davomiylik bir kadr aniqligida saqlandi. Lokal render 72/72, web 148/148, mobil 168/168, sakkiz til kataloglari, TypeScript va web production build o‘tdi.
+- API, agent va mijozlarni shu tartibda chiqaring. Ortga qaytishda avval yangi yozuvli buyurtmalarni to‘xtating. Navbatni mos agentlar bilan tugating yoki kreditlarni qaytaring, so‘ng API versiyasini qaytaring.
+- §14 hisobi 35/56. Rasmli logo ochiq bo‘lgani uchun maxsus shablonlar qisman bajarilgan. [Windows sinovi](HOME_PC.md#kirish-va-yakun-yozuvlari), haqiqiy telefondagi interfeys va staging alohida qoladi.
+- Dockersiz PostgreSQL 18 va Redis bilan Django check, migratsiya tekshiruvi va 636 sinovdan 634 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Qayta ko‘rikda to‘siq qolmadi.

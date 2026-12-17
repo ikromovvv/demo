@@ -1,3 +1,4 @@
+import type { BrandingOptions } from "./branding.ts";
 import type { Clip } from "./api.ts";
 
 /* Pure helpers: no React Native imports, so they run under `node --test`. */
@@ -153,7 +154,7 @@ export const CLIP_TEMPLATES = ["classic", "pulse", "cinema", "hype", "square"] a
 export type ClipTemplate = typeof CLIP_TEMPLATES[number];
 export const HUD_PALETTES = ["default", "mint", "sunset"] as const;
 export type HudPalette = typeof HUD_PALETTES[number];
-export interface ClipOptions { quality: "720p" | "1080p" | "1440p" | "2160p"; uhd_surcharge?: number; fps: 60 | 120; format: typeof CLIP_FORMATS[number]; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy"; victim_pov: boolean; weapon?: string; template?: ClipTemplate; beat?: boolean; broadcast_hud?: boolean; hud_lang?: import("./i18n.ts").Lang; hud_palette?: Exclude<HudPalette, "default"> }
+export interface ClipOptions extends BrandingOptions { quality: "720p" | "1080p" | "1440p" | "2160p"; uhd_surcharge?: number; fps: 60 | 120; format: typeof CLIP_FORMATS[number]; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy"; victim_pov: boolean; weapon?: string; template?: ClipTemplate; beat?: boolean; broadcast_hud?: boolean; hud_lang?: import("./i18n.ts").Lang; hud_palette?: Exclude<HudPalette, "default"> }
 export const CLIP_HUD_MODES = ["game", "broadcast", "none"] as const;
 export type ClipHudMode = typeof CLIP_HUD_MODES[number];
 
@@ -242,6 +243,7 @@ export function renderRequestErrorKey(error: unknown) {
   if (!(error instanceof Error) || !("code" in error)) return undefined;
   if (error.code === "operator_capacity_unavailable") return "clip.capacityUnavailable";
   if (error.code === "hud_lang_unavailable") return "hud.agent";
+  if (error.code === "branding_unavailable") return "branding.agent";
   if (error.code === "hud_palette_unavailable") return "hud.paletteAgent";
   return undefined;
 }

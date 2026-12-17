@@ -45,6 +45,8 @@ The optional broadcast HUD replaces the game HUD with the two teams' scores, the
 
 Agent v0.6.0 can render the Default, Mint and Sunset palettes for team labels, score panel accents and kill badges. The agent advertises `hud_palette_v1` when Pillow is installed. For a direct test capture, pass `--broadcast-hud --hud-palette mint` to `record_clip.py`.
 
+Agent v0.7.0 advertises `branding_v1` with Pillow. Use `--intro-text`, `--outro-text` and `--logo-text` to check optional branding in a direct capture. Titles overlay gameplay for up to 1.6 seconds at each end and the monogram stays visible. A montage uses its first and last sources for the titles. The logo accepts up to four ASCII letters or digits. The agent checks installed fonts for every title and monogram before downloading a demo. The export fails through the normal retry and credit return flow if no font covers the chosen characters.
+
 
 ## Linking to your account (device authorization)
 

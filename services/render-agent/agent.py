@@ -75,7 +75,7 @@ def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
 
 
@@ -206,6 +206,7 @@ class Api:
             "uhd_v1": self.can_render_uhd(),
             "hud_i18n_v1": pillow and studio.supports_localized_hud(),
             "hud_palette_v1": pillow,
+            "branding_v1": pillow,
         }
 
     def claim(self) -> dict | None:
@@ -437,6 +438,12 @@ def run_job(api: Api, job: dict) -> None:
             raise RenderError("montage has no sources")
         tick_s = 0.0
         options = job.get("options")
+        try:
+            studio.normalize_branding(options or {})
+        except ValueError as error:
+            raise RenderError(str(error)) from error
+        except ImportError as error:
+            raise RenderError("custom branding requires Pillow") from error
         is_uhd = bool(options and options.get("quality") == "2160p")
         if is_uhd:
             if not api.can_render_uhd():
@@ -459,7 +466,14 @@ def run_job(api: Api, job: dict) -> None:
                 else:
                     demo = api.download_demo(job)
                 out = work / f"source-{index}.mp4"
-                seconds = render_clip(demo, source["player_name"], segments, out, tickrate=rate, options=options,
+                source_options = options
+                if multi_match and options:
+                    source_options = options.copy()
+                    if index:
+                        source_options.pop("intro_text", None)
+                    if index != len(sources) - 1:
+                        source_options.pop("outro_text", None)
+                seconds = render_clip(demo, source["player_name"], segments, out, tickrate=rate, options=source_options,
                                       kill_ticks=source.get("kill_ticks"), hud_timeline=source.get("hud_timeline"),
                                       victim_views=source.get("victim_views"), log=log,
                                       **capture)
@@ -474,7 +488,8 @@ def run_job(api: Api, job: dict) -> None:
                 verify_video_size(out, output_size("2160p", options.get("format", "16:9")))
             api.complete(job["id"], out, seconds)
         worker.record(STATS_FILE, job=job["id"], ok=True, wall_s=round(time.time() - t0, 1), video_s=round(seconds, 1), game_s=round(tick_s, 1),
-                      options=job.get("options"))
+                      options={key: value for key, value in (options or {}).items()
+                               if key not in studio.BRANDING_FIELDS})
         log(f"job {job['id']}: uploaded")
     except (RenderError, OSError, http.client.HTTPException, ValueError) as e:
         detail = str(e) if isinstance(e, RenderError) else "".join(traceback.format_exception_only(e)).strip()

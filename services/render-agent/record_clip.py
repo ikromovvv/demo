@@ -32,7 +32,7 @@ from pathlib import Path
 
 from studio import (
     BroadcastHud, FAST_TEMPLATES, HUD_LABELS, HUD_PALETTES, SLOW_SCALE, TEMPLATES, hud_frames, merge_windows,
-    slow_time, supports_localized_hud, trim_fast_segments,
+    branding_tile, normalize_branding, slow_time, supports_localized_hud, trim_fast_segments,
 )
 from studio_audio import write_beat
 
@@ -195,7 +195,7 @@ def join_takes(takes: list[tuple[Path, Path | None]], out: Path, fade: float = 0
                size: tuple[int, int] = (1920, 1080), vertical: bool = False, fps: int = 60,
                template: str = "classic", accents: list[list[float]] | None = None,
                overlays: list[Path] | None = None, encoder: str = "h264_nvenc", beat: bool = False,
-               shake: bool = False, freeze: bool = False) -> float:
+               shake: bool = False, freeze: bool = False, branding: dict | None = None) -> float:
     """Mux each take with its audio, fade the cuts, and concatenate into one web-ready MP4.
     Portrait and square layouts preserve the wide gameplay unless an explicit cropped template is selected."""
     out_w, out_h = (size[1], size[0]) if vertical else size
@@ -275,7 +275,8 @@ def join_takes(takes: list[tuple[Path, Path | None]], out: Path, fade: float = 0
         filters.append(f"[{2 * n + 1}:a]{','.join(audio_fx)}[a{n}]")
         labels.append(f"[v{n}][a{n}]")
     audio_out = "game" if beat else "a"
-    filters.append(f"{''.join(labels)}concat=n={len(takes)}:v=1:a=1[v][{audio_out}]")
+    video_out = "game_video" if branding else "v"
+    filters.append(f"{''.join(labels)}concat=n={len(takes)}:v=1:a=1[{video_out}][{audio_out}]")
     if beat:
         beat_input = 2 * len(takes) + len(overlays or [])
         filters += ["[game]volume=0.9[game_mix]", f"[{beat_input}:a]volume=0.62[beat_mix]",
@@ -292,8 +293,32 @@ def join_takes(takes: list[tuple[Path, Path | None]], out: Path, fade: float = 0
             bed = work / "beat.wav"
             write_beat(bed, total, impacts)
             cmd += ["-i", str(bed)]
+        if branding:
+            branding_input = 2 * len(takes) + len(overlays or []) + int(beat)
+            append_branding(cmd, filters, work, branding, (out_w, out_h), total, branding_input)
         run_ffmpeg([*cmd, *filter_script(work, ";\n".join(filters)), *encoding], "clip composition")
     return ffprobe_duration(out)
+
+
+def append_branding(cmd: list[str], filters: list[str], work: Path, branding: dict, size: tuple[int, int],
+                    duration: float, first_input: int) -> None:
+    # A short source can show both titles without overlap. The logo spans every frame.
+    title_duration = min(1.6, duration / 2)
+    timing = {
+        "logo_text": "",
+        "intro_text": f":enable='lt(t,{title_duration:.6f})'",
+        "outro_text": f":enable='gte(t,{duration - title_duration:.6f})'",
+    }
+    fields = [key for key in timing if key in branding]
+    current = "game_video"
+    for index, key in enumerate(fields):
+        path = work / f"branding-{index}.png"
+        x, y = branding_tile(path, branding[key], size, logo=key == "logo_text")
+        cmd.extend(["-i", str(path)])
+        output = "v" if index + 1 == len(fields) else f"branding{index}"
+        filters.append(f"[{current}][{first_input + index}:v]"
+                       f"overlay=x={x}:y={y}:eof_action=repeat{timing[key]}[{output}]")
+        current = output
 
 
 QUALITY = {"720p": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440), "2160p": (3840, 2160)}
@@ -438,11 +463,12 @@ def compose_takes(takes: list[tuple[Path, Path | None]], out: Path, starts: list
                   vertical: bool, fps: int, slowmo: bool, template: str, broadcast_hud: bool,
                   encoder: str = "h264_nvenc", beat: bool = False, shake: bool = False, freeze: bool = False,
                   victim_takes: dict[int, tuple[str, int]] | None = None, hud_lang: str = "en",
-                  hud_palette: str = "default") -> float:
+                  hud_palette: str = "default", branding: dict | None = None) -> float:
     victim_takes = victim_takes or {}
     has_events = bool(kills or victim_takes)
     if not broadcast_hud and not beat and (not has_events or (not (slowmo or shake or freeze) and template not in FAST_TEMPLATES)):
-        return join_takes(takes, out, size=size, vertical=vertical, fps=fps, template=template, encoder=encoder)
+        return join_takes(takes, out, size=size, vertical=vertical, fps=fps, template=template, encoder=encoder,
+                          **({"branding": branding} if branding else {}))
     processed, accents, overlay_frames = [], [], []
     try:
         hud = BroadcastHud(size[::-1] if vertical else size, vertical, vertical and template == "hype",
@@ -477,7 +503,8 @@ def compose_takes(takes: list[tuple[Path, Path | None]], out: Path, starts: list
             overlays = [hud.timeline(directory / str(index), frames, shot_player, duration, fps, cues)
                         for index, (shot_player, frames, duration, cues) in enumerate(overlay_frames)]
         return join_takes(processed, out, size=size, vertical=vertical, fps=fps, template=template,
-                          accents=accents, overlays=overlays, encoder=encoder, beat=beat, shake=shake, freeze=freeze)
+                          accents=accents, overlays=overlays, encoder=encoder, beat=beat, shake=shake, freeze=freeze,
+                          **({"branding": branding} if branding else {}))
 
 
 def plan_takes(player: str, segments: list[list[int]], victim_views: list[dict] | None, rate: int) -> list[dict]:
@@ -505,6 +532,12 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
          "template": "classic", "broadcast_hud": False, "hud_lang": "en", "beat": False, "shake": False, "freeze": False,
          "hud_palette": "default",
          **(options or {})}
+    try:
+        branding = normalize_branding(o)
+    except ValueError as error:
+        raise RenderError(str(error)) from error
+    except ImportError as error:
+        raise RenderError("custom branding requires Pillow") from error
     if o["template"] not in TEMPLATES:
         raise RenderError("unknown montage template")
     if o["template"] == "square" and o["format"] != "1:1":
@@ -622,7 +655,8 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
                           fps=fps, slowmo=o["slowmo"],
                           template=o["template"], broadcast_hud=o["broadcast_hud"], beat=o["beat"],
                           shake=o["shake"], freeze=o["freeze"], victim_takes=victim_takes,
-                          hud_lang=o["hud_lang"], hud_palette=o["hud_palette"])
+                          hud_lang=o["hud_lang"], hud_palette=o["hud_palette"],
+                          **({"branding": branding} if branding else {}))
     shutil.rmtree(job, ignore_errors=True)
     log(f"done: {out} ({out.stat().st_size / 1e6:.1f} MB, {total:.1f}s) in {time.time() - t0:.0f}s")
     return total
@@ -646,6 +680,9 @@ def main() -> None:
     ap.add_argument("--broadcast-hud", action="store_true")
     ap.add_argument("--hud-lang", default="en", choices=HUD_LABELS)
     ap.add_argument("--hud-palette", default="default", choices=HUD_PALETTES)
+    ap.add_argument("--intro-text", default="")
+    ap.add_argument("--outro-text", default="")
+    ap.add_argument("--logo-text", default="")
     ap.add_argument("--beat", action="store_true")
     ap.add_argument("--shake", action="store_true")
     ap.add_argument("--freeze", action="store_true")
@@ -659,6 +696,8 @@ def main() -> None:
                                        "hud": not args.no_hud, "slowmo": args.slowmo, "xray": args.xray,
                                        "template": args.template, "broadcast_hud": args.broadcast_hud,
                                        "hud_lang": args.hud_lang, "hud_palette": args.hud_palette, "beat": args.beat,
+                                       "intro_text": args.intro_text, "outro_text": args.outro_text,
+                                       "logo_text": args.logo_text,
                                        "shake": args.shake, "freeze": args.freeze},
                     kill_ticks=[int(t) for t in args.kill_ticks.split(",") if t])
     except RenderError as e:

@@ -78,6 +78,32 @@ class MultiMatchTests(TestCase):
         self.assertIsNone(self.claim(uhd_v1=True, multi_match_v1=False))
         self.assertEqual(self.claim(uhd_v1=True)["id"], booked["id"])
 
+    @override_settings(REDIS_URL=None)
+    def test_branding_is_bound_to_quote_and_one_agent_must_support_every_option(self):
+        original = self.request(preview=True).json()
+        self.body["options"].update(intro_text="Opening", outro_text="Closing", hud_palette="mint")
+        self.assertIsNone(self.claim(branding_v1=True))
+        self.assertIsNone(self.claim(agent="palette", hud_palette_v1=True))
+        self.assertIsNone(self.claim(agent="no-43", branding_v1=True, hud_palette_v1=True, format_4_3=False))
+        self.assertEqual(self.request(preview=True).json()["code"], "branding_unavailable")
+        self.assertIsNone(self.claim(branding_v1=True, hud_palette_v1=True))
+        quote = self.request(preview=True).json()
+        self.assertEqual(quote["credit_cost"], original["credit_cost"])
+        self.body["options"]["outro_text"] = "Replay"
+        self.assertEqual(self.request(quote=quote["quote"]).json()["code"], "quote_required")
+        self.body["options"]["outro_text"] = "Closing"
+        self.assertIsNone(self.claim(branding_v1=False, hud_palette_v1=True))
+        self.assertEqual(self.request(quote=quote["quote"]).json()["code"], "branding_unavailable")
+        self.assertEqual(self.balance(), self.initial)
+        self.assertFalse(Clip.objects.exists())
+        self.assertIsNone(self.claim(branding_v1=True, hud_palette_v1=True))
+        booked = self.request(quote=quote["quote"])
+        self.assertEqual(booked.status_code, 201, booked.content)
+        self.assertIsNone(self.claim(hud_palette_v1=True))
+        claimed = self.claim(branding_v1=True, hud_palette_v1=True)
+        self.assertEqual([claimed["options"][k] for k in ("intro_text", "outro_text")], ["Opening", "Closing"])
+        self.assertEqual(self.balance(), self.initial - quote["credit_cost"])
+
     def test_quote_then_one_charge_and_one_export(self):
         quote = self.request(preview=True).json()
         self.assertFalse(Clip.objects.exists())

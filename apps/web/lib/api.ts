@@ -231,6 +231,9 @@ export interface ClipOptions {
   format: "16:9" | "4:3" | "4:3-stretched" | "9:16" | "1:1";
   hud: boolean;
   broadcast_hud: boolean;
+  intro_text?: string;
+  outro_text?: string;
+  logo_text?: string;
   hud_palette?: "mint" | "sunset";
   hud_lang?: import("./locale").Lang;
   template: "classic" | "pulse" | "cinema" | "hype" | "square";

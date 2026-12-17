@@ -7,6 +7,8 @@ import { CLIP_FORMATS, CLIP_TEMPLATES, clipCost, EXTRA_COST, lockedClipFormat, m
 import { Link, Toggle } from "../kit";
 import { Button, c, F, Glow, Page, Pills, s, Tag, useApp } from "../ui";
 import { HudLanguage } from "../HudLanguage";
+import { BrandingFields } from "../BrandingFields";
+import { normalizeBranding, type BrandingOptions } from "../branding";
 import { HudPalettePicker } from "../HudPalettePicker";
 import { useRenderCapabilities } from "../useRenderCapabilities";
 import { Watch } from "../video";
@@ -60,7 +62,7 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   const token = api.token;
   const [selection, setSelection] = useState<{ api: typeof api; token: typeof token; quality: MontageOptions["quality"] }>();
   const quality = selection?.api === api && selection.token === token ? selection.quality : "1080p";
-  const { surcharge, localizedHud, hudPalette: paletteAvailable } = useRenderCapabilities(api, open);
+  const { surcharge, localizedHud, hudPalette: paletteAvailable, branding: brandingAvailable } = useRenderCapabilities(api, open);
   const uhdSurcharge = quality === "2160p" ? surcharge : null;
   const [singleRounds, setSingleRounds] = useState(suggested);
   const [multiRounds, setMultiRounds] = useState(suggested);
@@ -69,7 +71,10 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   const [broadcast, setBroadcast] = useState(false);
   const [hudLanguage, setHudLanguage] = useState<MontageOptions["hud_lang"]>("en");
   const [hudPalette, setHudPalette] = useState<HudPalette>("default");
-  const hudBlocked = broadcast && ((hudLanguage !== "en" && !localizedHud) || (hudPalette !== "default" && !paletteAvailable));
+  const [brandingDraft, setBrandingDraft] = useState<BrandingOptions>({});
+  const branding = normalizeBranding(brandingDraft);
+  const blocked = (broadcast && ((hudLanguage !== "en" && !localizedHud) || (hudPalette !== "default" && !paletteAvailable)))
+    || !branding || (!brandingAvailable && Object.keys(branding).length > 0);
   const [beatOverrides, setBeatOverrides] = useState<Partial<Record<MontageTemplate, boolean>>>({});
   const [shake, setShake] = useState(false);
   const [freeze, setFreeze] = useState(false);
@@ -106,7 +111,7 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   const beat = beatOverrides[template] ?? template === "hype";
   const lockedFormat = lockedClipFormat(template);
   const exportFormat = lockedFormat ?? format;
-  const request = montageRequest(match.mine.steamid, candidates, choices, { template, format, broadcast, hudLanguage, hudPalette, beat, shake, freeze, victim_pov: victimPov, uhdSurcharge });
+  const request = montageRequest(match.mine.steamid, candidates, choices, { template, format, broadcast, hudLanguage, hudPalette, branding: brandingDraft, beat, shake, freeze, victim_pov: victimPov, uhdSurcharge });
   const sources = additional.map(({ match, rounds }) => ({ match_id: match.id, rounds }));
   const linkedPlayer = linkedSteamId === match.mine.steamid;
   const cross = multi && linkedPlayer ? crossMatchMontageRequest(request, match.id, sources) : null;
@@ -167,12 +172,12 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   };
 
   const preview = () => withBusy(async () => {
-    if (hudBlocked || !cross || !api.isCurrentToken(token)) return;
+    if (blocked || !cross || !api.isCurrentToken(token)) return;
     const value = await api.previewCrossMatchMontage(cross);
     if (api.isCurrentToken(token)) setQuote({ ...value, requestKey, api, token });
   });
   const submit = () => withBusy(async () => {
-    if (hudBlocked || !api.isCurrentToken(token) || !request || existing || short || (multi ? !cross || !estimate : expired)) return;
+    if (blocked || !api.isCurrentToken(token) || !request || existing || short || (multi ? !cross || !estimate : expired)) return;
     const clip = cross && estimate
       ? await api.createCrossMatchMontage(cross, estimate.quote)
       : await api.createMontage(match.id, request);
@@ -304,11 +309,16 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
               setHudPalette(palette);
             }} />}
             <Text style={s.muted}>{t("m.broadcastHelp")}</Text>
+            <BrandingFields value={brandingDraft} available={brandingAvailable} disabled={busy} onChange={(field, text) => {
+              if (submitting.current) return;
+              resetQuote();
+              setBrandingDraft((current) => ({ ...current, [field]: text }));
+            }} />
             <Toggle label={`${t("dlgVictim")} +${EXTRA_COST.victim_pov}`} value={victimPov} onChange={(value) => { resetQuote(); setVictimPov(value); }} />
           </View>
           <MontagePresets key={presetStorageKey} storageKey={presetStorageKey}
             disabled={busy} options={{ template, format: exportFormat, broadcast_hud: broadcast,
-              hud_palette: customHudPalette(broadcast, hudPalette), beat, shake, freeze }}
+              hud_palette: customHudPalette(broadcast, hudPalette), beat, shake, freeze, ...brandingDraft }}
             onApply={(settings) => {
               if (submitting.current) return;
               resetQuote();
@@ -316,6 +326,7 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
               if (!lockedClipFormat(settings.template)) setFormat(settings.format);
               setBroadcast(settings.broadcast_hud);
               setHudPalette(settings.hud_palette ?? "default");
+              setBrandingDraft(normalizeBranding(settings) ?? {});
               setBeatOverrides((overrides) => ({ ...overrides, [settings.template]: settings.beat }));
               setShake(settings.shake);
               setFreeze(settings.freeze);
@@ -338,12 +349,12 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
                 {existing.status === "ready" && existing.url && <Watch url={existing.url} matchId={match.id} clipId={existing.id} format={existing.options?.format} />}
               </>
             ) : multi && !estimate ? (
-              <Button title={busy ? t("m.working") : t("m.preview")} onPress={() => void preview()} disabled={busy || hudBlocked || !cross} />
+              <Button title={busy ? t("m.working") : t("m.preview")} onPress={() => void preview()} disabled={busy || blocked || !cross} />
             ) : (
               <>
                 {estimate && <Text accessibilityLiveRegion="polite" style={s.text}>{t("m.estimate", { n: estimate.duration_s })}</Text>}
                 <Button title={busy ? t("m.sending") : t("m.submit", { n: cost ?? MONTAGE_CREDITS })}
-                  onPress={() => void submit()} disabled={busy || hudBlocked || !request || short || (!multi && expired)} />
+                  onPress={() => void submit()} disabled={busy || blocked || !request || short || (!multi && expired)} />
               </>
             )}
             <Button title={t("close")} quiet onPress={() => { setSelection(undefined); setOpen(false); }} disabled={busy} />

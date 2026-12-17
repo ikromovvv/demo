@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import re
+import unicodedata
 
 from django.conf import settings
 from rest_framework.exceptions import ValidationError
@@ -15,6 +17,10 @@ FPS = {60: 0, 120: 4}  # fps -> extra credits
 FORMATS = ("16:9", "4:3", "4:3-stretched", "9:16", "1:1")
 HUD_LANGUAGES = ("en", "uz", "ru", "tr", "es", "pt", "de", "fr")
 HUD_PALETTES = ("default", "mint", "sunset")
+BRANDING_OPTIONS = ("intro_text", "outro_text", "logo_text")
+_MAX_RAW_BRANDING_LENGTH = 128
+_INVALID_TEXT_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+_MONOGRAM = re.compile(r"[A-Za-z0-9]{1,4}")
 SLOWMO_COST = 1
 VICTIM_POV_COST = 2  # every kill is recorded a second time, from the victim's eyes
 PRIORITY = {"fast": (2, 3), "standard": (1, 0), "economy": (0, 0)}  # name -> (queue rank, extra credits)
@@ -38,12 +44,31 @@ def uhd_surcharge(user) -> int | None:
     return value if type(value) is int and 0 <= value <= MAX_UHD_SURCHARGE else None
 
 
+def normalize_branding(field: str, value) -> str:
+    if not isinstance(value, str):
+        raise ValidationError({"options": f"{field} must be plain text on one line."})
+    if len(value) > _MAX_RAW_BRANDING_LENGTH:
+        raise ValidationError({"options": f"{field} must contain at most 128 characters before normalization."})
+    if any(unicodedata.category(char) in _INVALID_TEXT_CATEGORIES for char in value):
+        raise ValidationError({"options": f"{field} must be plain text on one line."})
+    value = unicodedata.normalize("NFC", value).strip()
+    if not value:
+        return ""
+    if field == "logo_text":
+        if not _MONOGRAM.fullmatch(value):
+            raise ValidationError({"options": "logo_text must contain 1–4 ASCII letters or digits."})
+        return value.upper()
+    if len(value) > 32:
+        raise ValidationError({"options": f"{field} must contain at most 32 characters."})
+    return value
+
+
 def normalize(raw) -> dict:
     """Validated options with defaults filled in; unknown keys are rejected."""
     raw = {} if raw is None else raw
     if not isinstance(raw, dict):
         raise ValidationError({"options": "Must be an object."})
-    unknown = set(raw) - set(DEFAULTS) - {"uhd_surcharge", "hud_lang", "hud_palette"}
+    unknown = set(raw) - set(DEFAULTS) - {"uhd_surcharge", "hud_lang", "hud_palette", *BRANDING_OPTIONS}
     if unknown:
         raise ValidationError({"options": f"Unknown option(s): {', '.join(sorted(unknown))}."})
     o = {**DEFAULTS, **raw}
@@ -83,6 +108,10 @@ def normalize(raw) -> dict:
         o.pop("hud_lang", None)
     if not o["broadcast_hud"] or o.get("hud_palette") == "default":
         o.pop("hud_palette", None)
+    for field in BRANDING_OPTIONS:
+        text = normalize_branding(field, o.pop(field, ""))
+        if text:
+            o[field] = text
     return o
 
 

@@ -8,7 +8,7 @@ import {
   HUD_COLORS, hudPaletteAvailable, availableUhdSurcharge, localizedHudAvailable, withHudLanguage, effectiveUhdSurcharge, withUhdSurcharge, clipCost, DEFAULT_OPTIONS, FPS_COST, PRIORITY_COST, QUALITY_COST, SLOWMO_COST, VICTIM_POV_COST, type ClipTarget, normalizeClipOptions, withHud, withTemplate,
 } from "@/lib/clipOptions";
 import { renderRequestErrorKey } from "@/lib/clipQueue";
-import { presetStorageKey } from "@/lib/montagePresets";
+import { BRAND_FIELDS, brandingAvailable, readBranding, withoutBranding, presetStorageKey } from "@/lib/montagePresets";
 import { sourceRoundCount } from "@/lib/montageSources";
 import { LANGS, useI18n, type Key, type Lang } from "@/lib/i18n";
 import { useAccount } from "./AppShell";
@@ -108,7 +108,13 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
   const [uhdSurcharge, setUhdSurcharge] = useState<number | null>(null);
   const [localizedHud, setLocalizedHud] = useState(false);
   const effectiveSurcharge = effectiveUhdSurcharge(draft.quality, uhdSurcharge);
-  const o = useMemo(() => withHudLanguage(withUhdSurcharge(draft, effectiveSurcharge), draft.hud_lang), [draft, effectiveSurcharge]);
+  const [canBrand, setCanBrand] = useState(false);
+  const branding = useMemo(() => readBranding(draft), [draft]);
+  const hasBranding = BRAND_FIELDS.some((key) => !!draft[key]);
+  const brandBlocked = !branding || (!canBrand && Object.keys(branding).length > 0);
+  const o = useMemo(() => withHudLanguage(withUhdSurcharge({
+    ...withoutBranding(draft), ...branding,
+  }, effectiveSurcharge), draft.hud_lang), [draft, effectiveSurcharge, branding]);
   const [paletteAvailable, setPaletteAvailable] = useState(false);
   const palette = o.hud_palette ?? "default";
   const colors = HUD_COLORS[palette] ?? HUD_COLORS.default;
@@ -132,6 +138,7 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
     renderCapabilities(token, controller.signal).catch(() => null).then((response) => {
       if (controller.signal.aborted || getToken() !== token) return;
       setUhdSurcharge(availableUhdSurcharge(response));
+      setCanBrand(brandingAvailable(response));
       setPaletteAvailable(hudPaletteAvailable(response));
       setLocalizedHud(localizedHudAvailable(response));
     });
@@ -148,7 +155,7 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
   const vertical = o.format === "9:16";
 
   async function start() {
-    if (busy || hudBlocked || !token || getToken() !== token) return;
+    if (busy || brandBlocked || hudBlocked || !token || getToken() !== token) return;
     setBusy(true);
     setErr(null);
     try {
@@ -291,6 +298,44 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
             </div>
           </Section>
 
+          <Section icon={Clapperboard} title={t("brand.title")}>
+            <div className="grid gap-3 sm:grid-cols-[1fr_1fr_8rem]">
+              {BRAND_FIELDS.map((key) => {
+                const value = draft[key] ?? "";
+                const invalid = !readBranding({ [key]: value });
+                return <label key={key} className="min-w-0 space-y-1 text-xs">
+                  <span className="flex justify-between gap-1">
+                    {t(`brand.${key}`)}
+                    <span className="text-muted">{Array.from(value.trim().normalize("NFC")).length}/{key === "logo_text" ? 4 : 32}</span>
+                  </span>
+                  <input type="text" autoComplete="off" value={value} maxLength={128}
+                    disabled={!preview && !canBrand && !hasBranding}
+                    aria-invalid={invalid} aria-describedby="brand-help"
+                    className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-base aria-invalid:border-red-400 disabled:opacity-50"
+                    onChange={(event) => set(key, event.target.value)} />
+                </label>;
+              })}
+            </div>
+            {branding && Object.keys(branding).length > 0 && (
+              <div aria-hidden="true" className="grid grid-cols-2 gap-2">
+                {(["intro_text", "outro_text"] as const).map((key) => (
+                  <div key={key} className="relative flex min-h-28 min-w-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#25344e] via-[#151e31] to-[#34444b] px-2 py-8">
+                    <span className="absolute left-2 top-2 text-[10px] text-white/70">{t(`brand.${key}`)}</span>
+                    {branding[key] && <bdi className="max-w-full break-all rounded-md border border-slate-600 bg-[#0c1422] px-2 py-1.5 text-center text-xs font-bold text-white">
+                      <span className="mx-auto mb-1 block h-0.5 w-5 bg-cyan" />{branding[key]}
+                    </bdi>}
+                    {branding.logo_text && <span className="absolute bottom-2 left-2 rounded bg-[#0c1422] px-2 py-1 text-[10px] font-bold text-white">{branding.logo_text}</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+            <p id="brand-help" role="status" className="text-xs text-muted">
+              {t(!branding ? "brand.invalid" : !canBrand && !preview ? "brand.agent" : "brand.hint")}
+            </p>
+            {hasBranding && <button type="button" className="text-xs font-semibold text-cyan"
+              onClick={() => setO((previous) => withoutBranding(previous))}>{t("brand.clear")}</button>}
+          </Section>
+
           <details className="space-y-5 rounded-xl border border-line p-3">
             <summary className="cursor-pointer text-sm font-semibold">{t("studio.advanced")}</summary>
             <Section icon={Monitor} title={t("dlg.quality")}>
@@ -383,7 +428,7 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
                 </p>
               )}
             </div>
-            <button type="button" onClick={start} disabled={busy || hudBlocked || short || (!!target.crossMatch && sources.length < 2)}
+            <button type="button" onClick={start} disabled={busy || brandBlocked || hudBlocked || short || (!!target.crossMatch && sources.length < 2)}
               className="rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-primary/30 transition-opacity hover:bg-primary/90 disabled:opacity-50">
               {t(busy && target.crossMatch ? "mont.multiWorking" : target.crossMatch
                 ? quote ? "mont.multiConfirm" : "mont.multiQuote"

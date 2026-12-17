@@ -1,3 +1,4 @@
+import type { BrandingOptions } from "./branding.ts";
 import type { RegionalPreferences } from "./regional.ts";
 import { leaderboardPath, paginatedLeaderboard, type LeaderboardPayload } from "./leaderboardData.ts";
 import { serverAddress, type ClipTemplate, type ClipOptions, type Row, type Team } from "./logic.ts";
@@ -98,7 +99,7 @@ export class Api {
 }
 
 export type MontageTemplate = ClipTemplate;
-interface MontageEffects { hud_lang?: ClipOptions["hud_lang"]; hud_palette?: ClipOptions["hud_palette"]; template: MontageTemplate; beat: boolean; shake: boolean; freeze: boolean; broadcast_hud: boolean }
+interface MontageEffects extends BrandingOptions { hud_lang?: ClipOptions["hud_lang"]; hud_palette?: ClipOptions["hud_palette"]; template: MontageTemplate; beat: boolean; shake: boolean; freeze: boolean; broadcast_hud: boolean }
 type SavedClipOptions = Partial<ClipOptions & MontageEffects>;
 export interface MontageOptions extends MontageEffects { quality: "1080p" | "2160p"; uhd_surcharge?: number; fps: 60; format: ClipOptions["format"]; priority: "standard"; xray: false; slowmo: false;
   hud: boolean; victim_pov: boolean }

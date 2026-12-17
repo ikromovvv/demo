@@ -82,6 +82,12 @@ Docker Desktop profili uchun `API_URL` portini `18080` ga o‘zgartiring va agen
 3. Sinov akkauntida 4:3 va vertikal Hype yozuvlarida jamoa, raund, hisob, vaqt va K/D/A ni demo bilan solishtiring. Bir nechta matchda til barcha qismlarda bir xil qolishini tekshiring. Bir xil buyurtma takrorlanganda yana kredit yechilmasligi kerak.
 4. Ranglar uchun 0.6.0 yoki yangiroq agentni ulang. Yalpiz rangini shablonga saqlang va qayta oching. 4:3 va 9:16 videoda jamoa ranglarini tanlangan namuna bilan solishtiring. Rangni almashtirganda eksport narxi bir xil qolishi, tayyor klipda yangi rang nomi ko‘rinishi kerak.
 
+### Kirish va yakun yozuvlari
+
+0.7.0 yoki yangi agentni ulang. Ikki matchli montajda kirish uchun “Birinchi raund”, yakun uchun “GG”, logo uchun “UZ7” yozing. Shablonni saqlang va qayta oching. 4:3 va 9:16 videoda kirish faqat boshida, yakun faqat oxirida, UZ7 esa ikkala matchda ham ko‘rinsin. Nishon markazi, hisob va vaqt ochiq qolishini hamda audio siljimasligini tekshiring.
+
+Har bir yozuv 32 belgigacha bo‘lishi mumkin. Agentda mos shrift bo‘lmasa ish yozuv boshlanishidan oldin to‘xtaydi. Sinov akkauntida kredit qaytishini tekshiring. Logoda A–Z va 0–9 ishlaydi. Shaxsiy sirlarni yozmang, matn eksport qilingan videoga tushadi.
+
 ## Lokal demolar uchun Rust navbati
 
 [Windows buyruqlari](../agent/rust-core/README.md) alohida sinov uchun. Avval eski Downloads kuzatuvchisini to‘xtating. `allow` bilan faqat o‘zingiz tanlagan papkaga ruxsat bering. `scan` bir marta tekshiradi. Bir xil fayllarni qayta tekshirganda yangi vazifa qo‘shilmasligi kerak. `pause` navbatni saqlaydi, `resume` ruxsatni faollashtiradi. `revoke` papka ruxsati va navbat yozuvlarini o‘chiradi. Demo fayllari saqlanadi. Ushbu buyruqlar serverga ma’lumot yubormaydi. [Lokal parserni o‘rnating](../agent/rust-core/README.md#parse-one-file-offline). `parse-one` uchun faqat ishonchli Python muhitining to‘liq yo‘lini ko‘rsating. Buyruq navbatdagi bitta demoni tekshiradi va xususiy nusxani Python’ga uzatadi. `status` oxirgi tahlildagi raund va muhim lavhalar sonini ko‘rsatadi. Keskin uzilishdan keyin vaqtinchalik nusxani tozalash uchun agent to‘xtagach `status` buyrug‘ini bajaring. Avtomatik sinxronlash hali ochiq.

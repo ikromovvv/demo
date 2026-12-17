@@ -8,6 +8,7 @@ from django.conf import settings
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
+from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient
 
 from accounts.devices import digest
@@ -405,6 +406,63 @@ class ClipTests(TestCase):
         self.assertEqual(claim(studio_v1=True, hud_palette_v1=True)["options"]["hud_palette"], "mint")
         self.assertEqual(User.objects.get(username="owner").credits, before - colored.json()["credit_cost"])
 
+    def test_branding_normalization_omits_empty_and_rejects_invalid_text(self):
+        from . import pricing
+
+        bare = pricing.normalize({})
+        empty = pricing.normalize({"intro_text": "", "outro_text": "  ", "logo_text": " "})
+        self.assertEqual(empty, bare)
+        self.assertEqual(pricing.key(empty), pricing.key(bare))
+        self.assertEqual(pricing.normalize({"intro_text": " Cafe\u0301 ", "logo_text": " cs2 "}),
+                         {**bare, "intro_text": "Café", "logo_text": "CS2"})
+        self.assertIn("outro_text", pricing.normalize({"outro_text": "é" * 32}))
+        self.assertEqual(pricing.normalize({"intro_text": " " * 127 + "X"})["intro_text"], "X")
+        with mock.patch("matches.pricing.unicodedata.category") as category:
+            with self.assertRaises(ValidationError):
+                pricing.normalize({"intro_text": " " * 128 + "X"})
+            category.assert_not_called()
+        for text in (0, None, [], "x" * 33, "\t", "a\n", "\x7f", "\u2028", "\u2029", "\u202e", "\ud800"):
+            with self.subTest(text=text), self.assertRaises(ValidationError):
+                pricing.normalize({"intro_text": text})
+        for monogram in ("ß", "ab cd", "a!", "aaaaa"):
+            with self.subTest(monogram=monogram), self.assertRaises(ValidationError):
+                pricing.normalize({"logo_text": monogram})
+
+    @override_settings(REDIS_URL=None)
+    def test_branding_claim_requires_studio_and_capability_without_changing_prices(self):
+        def claim(**flags):
+            return self.agent().post("/api/v1/render/claim", {"agent": "brand-pc", **flags},
+                                     format="json", **AGENT).json()["job"]
+
+        base = self.queue()
+        self.assertEqual(base.status_code, 201, base.content)
+        self.assertEqual(self.queue(options={"intro_text": " "}).json()["id"], base.json()["id"])
+        self.assertEqual(claim()["id"], base.json()["id"])
+        options = {"intro_text": "  Finals ", "outro_text": "GG", "logo_text": "dl"}
+        before = User.objects.get(username="owner").credits
+        url = "/api/v1/render/capabilities"
+        self.assertIsNone(claim(branding_v1=True))
+        self.assertIsNone(claim(studio_v1=True, branding_v1=1))
+        self.assertFalse(self.c.get(url).json()["branding_available"])
+        self.assertEqual(self.queue(options=options).json()["code"], "branding_unavailable")
+        self.assertEqual(User.objects.get(username="owner").credits, before)
+        self.assertIsNone(claim(studio_v1=True, branding_v1=True))
+        self.assertTrue(self.c.get(url).json()["branding_available"])
+        branded = self.queue(options=options)
+        self.assertEqual(branded.status_code, 201, branded.content)
+        self.assertNotEqual(branded.json()["id"], base.json()["id"])
+        self.assertEqual(branded.json()["credit_cost"], base.json()["credit_cost"])
+        self.assertIsNone(claim(studio_v1=True))
+        self.assertIsNone(claim(branding_v1=True))
+        self.assertEqual(self.queue(options=options).json()["id"], branded.json()["id"])
+        assigned = claim(studio_v1=True, branding_v1=True)
+        self.assertEqual(assigned["id"], branded.json()["id"])
+        self.assertEqual(assigned["options"]["intro_text"], "Finals")
+        self.assertEqual(assigned["options"]["outro_text"], "GG")
+        self.assertEqual(assigned["options"]["logo_text"], "DL")
+        self.assertFalse(assigned["options"]["broadcast_hud"])
+        self.assertEqual(User.objects.get(username="owner").credits, before - branded.json()["credit_cost"])
+
     def test_personal_hud_capabilities_are_private_and_revocable(self):
         owner = User.objects.get(username="owner")
         device = Device.objects.create(user=owner, name="desktop", access_hash=digest("hud-access"),
@@ -412,18 +470,22 @@ class ClipTests(TestCase):
                                        access_expires=timezone.now() + timedelta(minutes=5))
         agent = self.agent()
         agent.credentials(HTTP_AUTHORIZATION="Device hud-access")
-        flags = {"studio_v1": True, "hud_i18n_v1": True, "hud_palette_v1": True}
+        flags = {"studio_v1": True, "hud_i18n_v1": True, "hud_palette_v1": True, "branding_v1": True}
         self.assertEqual(agent.post("/api/v1/render/heartbeat", flags, format="json").status_code, 200)
         url = "/api/v1/render/capabilities"
         self.assertTrue(self.c.get(url).json()["localized_hud_available"])
         self.assertTrue(self.c.get(url).json()["hud_palette_available"])
+        self.assertTrue(self.c.get(url).json()["branding_available"])
         other = self.client_for("other").get(url).json()
         self.assertFalse(other["localized_hud_available"])
         self.assertFalse(other["hud_palette_available"])
+        self.assertFalse(other["branding_available"])
         device.revoked_at = timezone.now()
         device.save(update_fields=["revoked_at"])
         self.assertFalse(self.c.get(url).json()["localized_hud_available"])
         self.assertFalse(self.c.get(url).json()["hud_palette_available"])
+
+        self.assertFalse(self.c.get(url).json()["branding_available"])
 
     def test_shared_hud_cache_expires_and_withdraws_operator_profiles_independently(self):
         if not settings.REDIS_URL:
@@ -549,11 +611,11 @@ class ClipTests(TestCase):
         self.assertEqual(a.post("/api/v1/render/heartbeat", {"uhd_v1": True}, format="json").status_code, 200)
         self.assertEqual(self.c.get(url).json(),
                          {"uhd_available": True, "uhd_surcharge": 0, "localized_hud_available": False,
-                          "hud_palette_available": False})
+                          "hud_palette_available": False, "branding_available": False})
         other = self.client_for("other")
         self.assertEqual(other.get(url).json(),
                          {"uhd_available": False, "uhd_surcharge": None, "localized_hud_available": False,
-                          "hud_palette_available": False})
+                          "hud_palette_available": False, "branding_available": False})
         with override_settings(RENDER_UHD_PLANS=("pro",)):
             self.assertFalse(self.c.get(url).json()["uhd_available"])
         Device.objects.filter(pk=device.pk).update(revoked_at=timezone.now())
