@@ -173,18 +173,20 @@ export function ClipCard({ id, url, poster, seconds, readyAt, title, tag, score,
         <View style={v.play}><Play size={24} color="#fff" fill="#fff" /></View>
         {fresh && <Text style={[v.chip, v.fresh]}>{t("newClip")}</Text>}
         {!!seconds && <Text style={[v.chip, v.time]}>{duration(seconds)}</Text>}
+        {!!map && <Text style={[v.chip, v.map]}>{map}</Text>}
+        {score && <Text style={[v.chip, v.score, { backgroundColor: score[0] > score[1] ? "rgba(16,185,129,0.9)" : score[0] < score[1] ? "rgba(239,68,68,0.9)" : "rgba(0,0,0,0.75)" }]}>{score[0]}:{score[1]}</Text>}
       </Pressable>
-      <View style={{ padding: 14, gap: 8 }}>
-        <Text style={[s.bold, { fontSize: 16 }]}>{title}</Text>
-        {!!tag && <View style={{ flexDirection: "row" }}><Tag label={tag} color={c.success} /></View>}
-        {(score || map || date) && (
-          <View style={[s.row, { borderTopWidth: 1, borderColor: c.line, paddingTop: 10 }]}>
-            {score ? <Text style={[s.mono, { fontFamily: F.monoB, fontSize: 16, color: score[0] > score[1] ? c.success : score[0] < score[1] ? c.error : c.muted }]}>{score[0]}:{score[1]}</Text> : <View />}
-            {!!map && <Text style={s.muted}>{map}</Text>}
-            {!!date && <Text style={s.muted}>{date}</Text>}
+      <View style={{ padding: 14, gap: 10 }}>
+        <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+          <Text numberOfLines={1} style={[s.bold, { fontSize: 17, flexShrink: 1 }]}>{title}</Text>
+          {!!date && <Text style={s.muted}>{date}</Text>}
+        </View>
+        {!!tag && (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+            {tag.split(", ").filter(Boolean).map((x, i) => <Tag key={`${x}-${i}`} label={x} color={c.success} />)}
           </View>
         )}
-        {children}
+        {!!children && <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 12, borderTopWidth: 1, borderColor: c.line, paddingTop: 10 }}>{children}</View>}
       </View>
       {open && <PlaybackModal url={url} matchId={matchId} clipId={id} format={format} close={() => setOpen(false)} />}
     </View>
@@ -200,4 +202,6 @@ const v = StyleSheet.create({
   chip: { position: "absolute", color: "#fff", fontSize: 12, fontFamily: F.b, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, overflow: "hidden" },
   fresh: { top: 10, left: 10, backgroundColor: c.primary },
   time: { bottom: 10, right: 10, backgroundColor: "rgba(0,0,0,0.75)", fontFamily: F.monoB },
+  map: { bottom: 10, left: 10, backgroundColor: "rgba(0,0,0,0.6)" },
+  score: { top: 10, right: 10, fontFamily: F.monoB, fontSize: 13 },
 });

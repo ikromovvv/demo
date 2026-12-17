@@ -14,7 +14,7 @@ export function WeaponList({ weapon, data, reload }: { weapon: string; data: Wea
   const name = weaponName(weapon);
   const shown = (m: WeaponMatch, round: number | null, video: Video | null, title: string) => {
     if (video?.status === "ready" && video.url) return (
-      <ClipCard id={video.id} matchId={m.match_id} format={video.options?.format} url={video.url} poster={video.poster_url} seconds={video.seconds} readyAt={video.ready_at} title={`${m.map} · ${title}`} tag={name} score={m.score} map={mapLabel(m.map)} date={regional.date(m.at)}>
+      <ClipCard id={video.id} matchId={m.match_id} format={video.options?.format} url={video.url} poster={video.poster_url} seconds={video.seconds} readyAt={video.ready_at} title={title} tag={name} score={m.score} map={mapLabel(m.map)} date={regional.date(m.at)}>
         {m.can_record && <Link title={t("again")} onPress={() => setAsking({ match: m, round, initial: video.options })} />}
       </ClipCard>
     );

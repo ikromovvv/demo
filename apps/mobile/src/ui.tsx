@@ -159,13 +159,13 @@ export function Tag({ label, color }: { label: string; color: string }) {
   return <View style={[u.tag, { backgroundColor: `${color}26`, borderColor: `${color}66` }]}><Text style={[u.tagText, { color }]}>{label}</Text></View>;
 }
 
-export function Pills<K extends string>({ items, value, onChange }: { items: { id: K; label: string }[]; value: K; onChange: (k: K) => void }) {
+export function Pills<K extends string>({ items, value, onChange, accent }: { items: { id: K; label: string }[]; value: K; onChange: (k: K) => void; accent?: string }) {
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
       {items.map((i) => (
         <Pressable key={i.id} accessibilityRole="tab" accessibilityState={{ selected: value === i.id }} onPress={() => onChange(i.id)}
-          style={[u.pill, value === i.id && { backgroundColor: c.primary, borderColor: c.primary }]}>
-          <Text style={{ color: value === i.id ? "#fff" : c.muted, fontFamily: F.s, fontSize: 13 }}>{i.label}</Text>
+          style={[u.pill, value === i.id && (accent ? { backgroundColor: `${accent}26`, borderColor: accent } : { backgroundColor: c.primary, borderColor: c.primary })]}>
+          <Text style={{ color: value === i.id ? (accent ?? "#fff") : c.muted, fontFamily: F.s, fontSize: 13 }}>{i.label}</Text>
         </Pressable>
       ))}
     </ScrollView>

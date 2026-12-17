@@ -49,7 +49,7 @@ export function Highlights() {
                 submit={(options) => api.call<Clip>(`/matches/${editing.match_id}/clips`, { kind: "moment", steamid: editing.steamid, round_number: editing.round, options })} />
             )}
             {Object.keys(guns.weapons).length > 0 && (
-              <Pills value={weapon} onChange={setWeapon} items={[{ id: "", label: t("wpMoments") },
+              <Pills accent={c.cyan} value={weapon} onChange={setWeapon} items={[{ id: "", label: t("wpMoments") },
                 ...Object.entries(guns.weapons).map(([w, n]) => ({ id: w, label: `${weaponName(w)} ${n}` }))]} />
             )}
             {weapon ? <WeaponList weapon={weapon} data={guns} reload={reload} /> : <>
@@ -60,11 +60,11 @@ export function Highlights() {
               const h = group[0];
               return (
                 <ClipCard key={h.clip_id} id={h.clip_id!} matchId={h.match_id} format={h.clip_options?.format} url={h.clip_url!} poster={h.poster_url} seconds={h.clip_seconds} readyAt={h.clip_ready_at}
-                  title={`${h.map} · ${t("round", { n: h.round })}`} tag={group.map((x) => x.label).join(", ")} score={h.score} map={mapLabel(h.map)} date={regional.date(h.at)}>
-                  <Link title={t("again")} onPress={() => setEditing(h)} />
-                  <Pressable accessibilityRole="button" onPress={() => openMatch(h.match_id)} style={{ alignSelf: "flex-start", borderWidth: 1, borderColor: c.line, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
+                  title={t("round", { n: h.round })} tag={group.map((x) => x.label).join(", ")} score={h.score} map={mapLabel(h.map)} date={regional.date(h.at)}>
+                  <Pressable accessibilityRole="button" onPress={() => openMatch(h.match_id)} style={{ borderWidth: 1, borderColor: c.line, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 8 }}>
                     <Text style={[s.text, { fontSize: 12 }]}>{t("open")}</Text>
                   </Pressable>
+                  <Link title={t("again")} onPress={() => setEditing(h)} />
                 </ClipCard>
               );
             })}
@@ -75,7 +75,7 @@ export function Highlights() {
                   <View style={s.row}><Text style={[s.bold, { flex: 1 }]}>{h.label}</Text><Tag label={`R${h.round}`} color={c.muted} /></View>
                   <Text style={s.muted}>{mapLabel(h.map)} · {regional.date(h.at)} · {t("kills", { n: h.kills })}</Text>
                   {h.clip_url && h.clip_id && (
-                    <ClipCard id={h.clip_id} matchId={h.match_id} format={h.clip_options?.format} url={h.clip_url} poster={h.poster_url} seconds={h.clip_seconds} readyAt={h.clip_ready_at} title={`${h.map} · ${t("round", { n: h.round })}`} tag="">
+                    <ClipCard id={h.clip_id} matchId={h.match_id} format={h.clip_options?.format} url={h.clip_url} poster={h.poster_url} seconds={h.clip_seconds} readyAt={h.clip_ready_at} title={t("round", { n: h.round })} map={mapLabel(h.map)} tag="">
                       <Link title={t("again")} onPress={() => setEditing(h)} />
                     </ClipCard>
                   )}
