@@ -18,9 +18,9 @@ test("saved supported locale takes precedence over system locale", () => {
 
 test("missing and disabled choices fall back to the supported system language or English", () => {
   assert.equal(resolveLanguage(null, "uz-Latn-UZ"), "uz");
-  assert.equal(resolveLanguage("pt-BR", "uz-Latn-UZ"), "uz");
+  assert.equal(resolveLanguage("ja-JP", "uz-Latn-UZ"), "uz");
   assert.equal(resolveLanguage(null, "ru-KZ"), "ru");
-  assert.equal(resolveLanguage("de-DE", "it-IT"), "en");
+  assert.equal(resolveLanguage("ja-JP", "it-IT"), "en");
   assert.equal(resolveLanguage(null, "tr-TR"), "tr");
   assert.equal(resolveLanguage("tr-TR", "uz-Latn-UZ"), "tr");
   assert.equal(resolveLanguage("uz", "tr-TR"), "uz");
@@ -34,7 +34,7 @@ test("Intl locale detection falls back to English when unavailable", () => {
 });
 
 test("both pickers expose only supported languages", () => {
-  assert.deepEqual(enabledLanguages, ["en", "uz", "ru", "tr", "es"]);
+  assert.deepEqual(enabledLanguages, ["en", "uz", "ru", "tr", "es", "pt", "de", "fr"]);
   assert.equal(languageNames.tr, "Türkçe");
 });
 
@@ -58,4 +58,19 @@ test("Spanish regional tags support saved and automatic choices", () => {
   const detected = systemLanguage(() => "es-MX");
   assert.equal(detected, "es");
   assert.equal(translate(detected)("round", { n: 7 }), "Ronda 7");
+});
+
+test("Portuguese, German and French honor device language and saved overrides", () => {
+  for (const [tag, code, label, round, notification] of [
+    ["pt-BR", "pt", "Português", "Rodada 7", "Análise da partida pronta"],
+    ["de-CH", "de", "Deutsch", "Runde 7", "Matchanalyse ist fertig"],
+    ["fr-CA", "fr", "Français", "Manche 7", "L’analyse de la partie est prête"],
+  ] as const) {
+    assert.equal(systemLanguage(() => tag), code);
+    assert.equal(resolveLanguage(tag, "en-US"), code);
+    assert.equal(resolveLanguage("en", tag), "en");
+    assert.equal(languageNames[code], label);
+    assert.equal(translate(code)("round", { n: 7 }), round);
+    assert.equal(translate(code)("n.analysis_done"), notification);
+  }
 });

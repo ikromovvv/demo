@@ -103,7 +103,7 @@ class RussianMessageDeliveryTests(TestCase):
         with patch.object(telegram, "api") as api:
             update("/start", "ru-RU")
             self.assertEqual(api.call_args.args[1]["text"], telegram.REPLY["ru"]["hello"])
-            update("/start", "fr")
+            update("/start", "ja")
             self.assertEqual(api.call_args.args[1]["text"], telegram.REPLY["en"]["hello"])
 
             url = self.client.post("/api/v1/auth/telegram/link").json()["url"]
@@ -117,7 +117,7 @@ class RussianMessageDeliveryTests(TestCase):
             self.assertIn("https://app.example.com/matches/7", api.call_args.args[1]["text"])
 
     def test_unknown_account_language_uses_english(self):
-        self.user.language = "fr"
+        self.user.language = "ja"
         self.user.save(update_fields=["language"])
         self.client.post("/api/v1/auth/email/verify-request")
         APIClient().post("/api/v1/auth/password/forgot", {"email": self.user.email}, format="json")

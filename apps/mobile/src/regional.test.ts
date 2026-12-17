@@ -129,3 +129,17 @@ test("Spanish number separators follow the selected region", () => {
   assert.equal(regionalFormats("es", { ...manual, region: "ES" }).number(1.25), "1,25");
   assert.equal(regionalFormats("es", { ...manual, region: "MX" }).number(1.25), "1.25");
 });
+
+test("Portuguese, German and French honor selected regional number and date formatting", () => {
+  for (const [lang, region, expected] of [
+    ["pt", "BR", "1,25"], ["pt", "PT", "1,25"],
+    ["de", "DE", "1,25"], ["de", "CH", "1.25"],
+    ["fr", "FR", "1,25"], ["fr", "CA", "1,25"],
+  ] as const) {
+    const format = regionalFormats(lang, { ...manual, region });
+    assert.equal(format.number(1.25), expected);
+    assert.equal(format.date("2026-12-17"), new Intl.DateTimeFormat(`${lang}-${region}`, {
+      dateStyle: "medium", timeZone: "UTC",
+    }).format(new Date("2026-12-17")));
+  }
+});

@@ -46,6 +46,30 @@ const localizedCopy = {
     fileLimit: "El límite es de 2 MiB por archivo.",
     download: "Descargar",
   },
+  pt: {
+    legalNotice: "Este documento está disponível em inglês.",
+    terms: "Termos de serviço",
+    privacy: "Política de privacidade",
+    attachments: "Anexos",
+    fileLimit: "O limite é de 2 MiB por arquivo.",
+    download: "Baixar",
+  },
+  de: {
+    legalNotice: "Dieses Dokument ist auf Englisch verfügbar.",
+    terms: "Nutzungsbedingungen",
+    privacy: "Datenschutzerklärung",
+    attachments: "Anhänge",
+    fileLimit: "Maximal 2 MiB pro Datei.",
+    download: "Herunterladen",
+  },
+  fr: {
+    legalNotice: "Ce document est disponible en anglais.",
+    terms: "Conditions d’utilisation",
+    privacy: "Politique de confidentialité",
+    attachments: "Pièces jointes",
+    fileLimit: "Maximum 2 Mio par fichier.",
+    download: "Télécharger",
+  },
 };
 
 for (const [lang, copy] of Object.entries(localizedCopy)) {
@@ -82,6 +106,9 @@ function mockLanguageProvider({ savedLanguage = null, browserLanguages = [] } = 
     ru: require("../lib/locales/ru.ts").ru,
     tr: require("../lib/locales/tr.ts").tr,
     es: require("../lib/locales/es.ts").es,
+    pt: require("../lib/locales/pt.ts").pt,
+    de: require("../lib/locales/de.ts").de,
+    fr: require("../lib/locales/fr.ts").fr,
   };
   const saved = [], writes = [], state = [], refs = [];
   let stateIndex, refIndex, loads = 0, token = "original";
@@ -168,7 +195,15 @@ test("Russian catalog loads on demand, tolerates stale loads and retries after f
   assert.equal(writes.length, 2);
 });
 
-for (const [lang, tag, matches] of [["tr", "tr-TR", "Maçlar"], ["es", "es-MX", "Partidas"]]) {
+const matchesLabels = [
+  ["tr", "tr-TR", "Maçlar"],
+  ["es", "es-MX", "Partidas"],
+  ["pt", "pt-BR", "Partidas"],
+  ["de", "de-AT", "Matches"],
+  ["fr", "fr-CA", "Parties"],
+];
+
+for (const [lang, tag, matches] of matchesLabels) {
   for (const source of ["saved", "browser"]) {
     test(`${lang} ${source} choice loads and can be saved unchanged to the account`, async () => {
       const { render, effects, pending, saved, writes, loads } = mockLanguageProvider({

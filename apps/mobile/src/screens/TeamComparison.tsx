@@ -54,6 +54,33 @@ const copy = {
     period: (start: string, end: string) => `С ${start} по ${end} (UTC)`, formula: "Формула рейтинга", matches: "Матчи",
     contributors: "Игроки в расчёте", missing: "Тире означает, что показатель недоступен.",
   },
+  pt: {
+    title: "Comparar", players: "Jogadores", teams: "Equipes", first: "Primeiro jogador", second: "Segundo jogador", other: "Outra equipe", clear: "Limpar seleção",
+    emptyPlayers: "Pelo menos dois jogadores precisam compartilhar as estatísticas com você.", emptyTeams: "Você precisa ser proprietário ou treinador de outra equipe.",
+    noAnalytics: "Não foi possível carregar as preferências de compartilhamento de estatísticas dos jogadores.",
+    days: (n: number) => `Dias: ${n}`, compare: "Comparar estatísticas", busy: "Comparando…", loadingTeams: "Carregando equipes…",
+    failure: "Não foi possível carregar a comparação. Tente novamente.", noMatches: "Nenhuma partida compartilhada neste período.",
+    period: (start: string, end: string) => `${start} – ${end} (UTC)`, formula: "Fórmula da avaliação", matches: "Partidas",
+    contributors: "Jogadores com dados", missing: "Métricas indisponíveis aparecem como um traço.",
+  },
+  de: {
+    title: "Vergleichen", players: "Spieler", teams: "Teams", first: "Erster Spieler", second: "Zweiter Spieler", other: "Anderes Team", clear: "Auswahl aufheben",
+    emptyPlayers: "Mindestens zwei Spieler müssen ihre Statistiken mit dir teilen.", emptyTeams: "Du musst ein weiteres Team besitzen oder trainieren.",
+    noAnalytics: "Die Freigabeeinstellungen der Spielerstatistiken konnten nicht geladen werden.",
+    days: (n: number) => `Tage: ${n}`, compare: "Statistiken vergleichen", busy: "Vergleich läuft…", loadingTeams: "Teams werden geladen…",
+    failure: "Der Vergleich konnte nicht geladen werden. Versuch es erneut.", noMatches: "Keine freigegebenen Matches in diesem Zeitraum.",
+    period: (start: string, end: string) => `${start} – ${end} (UTC)`, formula: "Rating-Formel", matches: "Matches",
+    contributors: "Spieler mit Daten", missing: "Für fehlende Kennzahlen wird ein Strich angezeigt.",
+  },
+  fr: {
+    title: "Comparer", players: "Joueurs", teams: "Équipes", first: "Premier joueur", second: "Deuxième joueur", other: "Autre équipe", clear: "Effacer la sélection",
+    emptyPlayers: "Au moins deux joueurs doivent partager leurs statistiques avec vous.", emptyTeams: "Vous devez posséder ou entraîner une autre équipe.",
+    noAnalytics: "Impossible de charger les paramètres de partage des statistiques des joueurs.",
+    days: (n: number) => `Jours : ${n}`, compare: "Comparer les statistiques", busy: "Comparaison…", loadingTeams: "Chargement des équipes…",
+    failure: "Impossible de charger la comparaison. Réessayez.", noMatches: "Aucune partie partagée sur cette période.",
+    period: (start: string, end: string) => `Du ${start} au ${end} (UTC)`, formula: "Formule de la note", matches: "Parties",
+    contributors: "Joueurs pris en compte", missing: "Un tiret indique une statistique indisponible.",
+  },
 };
 
 type CompareState = { key: string; status: "loading" | "failure" } | { key: string; status: "ready"; data: TeamComparisonResult };

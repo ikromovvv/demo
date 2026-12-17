@@ -26,6 +26,18 @@ const strings = {
     pick: "Выбрать вложения", clear: "Убрать вложения", help: "До 3 файлов PNG, JPEG, TXT или LOG. Размер каждого — до 2 МиБ.",
     pickError: "Не удалось выбрать файлы.", download: "Сохранить", saved: "Файл сохранён.", downloadError: "Не удалось сохранить файл.",
   },
+  pt: {
+    pick: "Selecionar anexos", clear: "Remover anexos", help: "Até 3 arquivos PNG, JPEG, TXT ou LOG, de até 2 MiB cada.",
+    pickError: "Não foi possível selecionar os arquivos.", download: "Salvar", saved: "Arquivo salvo.", downloadError: "Não foi possível salvar o arquivo.",
+  },
+  de: {
+    pick: "Anhänge auswählen", clear: "Anhänge entfernen", help: "Bis zu 3 Dateien im Format PNG, JPEG, TXT oder LOG mit jeweils bis zu 2 MiB.",
+    pickError: "Die Dateien konnten nicht ausgewählt werden.", download: "Speichern", saved: "Datei gespeichert.", downloadError: "Die Datei konnte nicht gespeichert werden.",
+  },
+  fr: {
+    pick: "Choisir des pièces jointes", clear: "Retirer les pièces jointes", help: "Jusqu’à 3 fichiers PNG, JPEG, TXT ou LOG de 2 Mio maximum chacun.",
+    pickError: "Impossible de sélectionner les fichiers.", download: "Enregistrer", saved: "Fichier enregistré.", downloadError: "Impossible d’enregistrer le fichier.",
+  },
 };
 
 function release(files: SupportUpload[]) {

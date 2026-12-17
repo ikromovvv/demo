@@ -83,6 +83,51 @@ const COPY = {
     },
     checkSteam: "Comprobar cuenta de Steam",
   },
+  pt: {
+    signedOut: {
+      title: "Análise das suas partidas de CS2",
+      description: "Entre para enviar demos, encontrar rodadas decisivas e criar clipes das suas melhores jogadas.",
+    },
+    empty: {
+      title: "Analise sua primeira partida",
+      description: "Envie o arquivo .dem de uma partida Premier, Competitiva ou FACEIT para ver o placar, a análise das rodadas e os destaques.",
+    },
+    needsPlayer: {
+      title: "Confira seu perfil de jogador",
+      description: "Não encontramos você na última partida. Confira em Configurações se a conta Steam usada naquela partida está vinculada.",
+    },
+    checkSteam: "Verificar conta Steam",
+  },
+  de: {
+    signedOut: {
+      title: "Analyse deiner CS2-Matches",
+      description: "Melde dich an, um Demos hochzuladen, entscheidende Runden zu finden und Clips aus deinen besten Spielzügen zu erstellen.",
+    },
+    empty: {
+      title: "Analysiere dein erstes Match",
+      description: "Lade die .dem-Datei eines Premier-, Wettkampf- oder FACEIT-Matches hoch, um Ergebnisse, Rundenanalysen und Highlights zu sehen.",
+    },
+    needsPlayer: {
+      title: "Prüfe dein Spielerprofil",
+      description: "Wir konnten dich im letzten Match nicht finden. Prüfe in den Einstellungen, ob das verwendete Steam-Konto verknüpft ist.",
+    },
+    checkSteam: "Steam-Konto prüfen",
+  },
+  fr: {
+    signedOut: {
+      title: "Analyse de vos matchs CS2",
+      description: "Connectez-vous pour importer des démos, repérer les manches décisives et créer des clips de vos meilleures actions.",
+    },
+    empty: {
+      title: "Analysez votre premier match",
+      description: "Importez le fichier .dem d’un match Premier, Compétitif ou FACEIT pour voir le score, les analyses de manches et les temps forts.",
+    },
+    needsPlayer: {
+      title: "Vérifiez votre profil de joueur",
+      description: "Nous ne vous avons pas trouvé dans le dernier match. Dans les paramètres, vérifiez que le compte Steam utilisé pour ce match est associé.",
+    },
+    checkSteam: "Vérifier le compte Steam",
+  },
 };
 
 export function DashboardStart({ state }: { state: StartState }) {

@@ -15,6 +15,9 @@ const teamUnavailable = {
   es: "Este equipo no está disponible o no tienes acceso.",
   tr: "Bu takım mevcut değil veya takıma erişiminiz yok.",
   ru: "Команда недоступна или у вас нет к ней доступа.",
+  pt: "Esta equipe está indisponível ou você não tem acesso.",
+  de: "Dieses Team ist nicht verfügbar oder du hast keinen Zugriff.",
+  fr: "Cette équipe est indisponible ou vous n’y avez pas accès.",
 };
 
 export { Friends } from "./Friends";
