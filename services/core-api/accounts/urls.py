@@ -18,7 +18,7 @@ from .mobile_push import MobilePushView
 from .emailverify import VerifyConfirmView, VerifyRequestView
 from .friend_feed import FriendFeedView
 from .friends import FriendAnswerView, FriendBlocksView, FriendBlockView, FriendDetailView, FriendRequestView, FriendsView
-from .devices import (DeviceApproveView, DeviceCodeView, DeviceDetailView, DeviceRefreshView, DevicesView,
+from .devices import (DeviceApproveView, DeviceCodeView, DeviceDetailView, DeviceRefreshView, DeviceSelfView, DevicesView,
                       DeviceTokenView)
 from .faceit import FaceitCallbackView, FaceitStartView, FaceitUnlinkView
 from .steam import SteamCallbackView, SteamExchangeView, SteamStartView, SteamUnlinkView
@@ -58,6 +58,7 @@ urlpatterns = [
     path("device/token", DeviceTokenView.as_view()),
     path("device/refresh", DeviceRefreshView.as_view()),
     path("device/approve", DeviceApproveView.as_view()),
+    path("device/self", DeviceSelfView.as_view()),
     path("devices", DevicesView.as_view()),
     path("devices/<int:pk>", DeviceDetailView.as_view()),
     path("webhooks", WebhooksView.as_view()),

@@ -13,7 +13,10 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 from django.utils import timezone
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -21,7 +24,7 @@ from rest_framework.views import APIView
 
 from config.live_events import device_changed
 
-from .models import Device, DeviceCode
+from .models import Device, DeviceCode, User
 
 CODE_TTL = timedelta(minutes=10)
 ACCESS_TTL = timedelta(hours=1)
@@ -53,14 +56,22 @@ def _issue(device: Device) -> dict:
             "token_type": "Device"}
 
 
+def _authorized_devices(request):
+    given = request.headers.get("Authorization", "")
+    if not given.startswith("Device ") or len(given) == len("Device "):
+        return Device.objects.none()
+    active_owner = User.objects.filter(pk=OuterRef("user_id"), is_active=True)
+    return Device.objects.filter(
+        Exists(active_owner),
+        access_hash=digest(given[7:]),
+        revoked_at__isnull=True,
+        access_expires__gt=timezone.now(),
+    )
+
+
 def device_from_request(request) -> Device | None:
     """`Authorization: Device <access>` -> an active Device, or None."""
-    given = request.headers.get("Authorization", "")
-    if not given.startswith("Device "):
-        return None
-    d = Device.objects.filter(access_hash=digest(given[7:]), revoked_at__isnull=True,
-                              access_expires__gt=timezone.now()).select_related("user").first()
-    return d
+    return _authorized_devices(request).select_related("user").first()
 
 
 class DeviceCodeView(APIView):
@@ -91,14 +102,18 @@ class DeviceApproveView(APIView):
     throttle_scope = "device_approve"
 
     def post(self, request):
+        if not request.user.is_active:
+            return Response(status=status.HTTP_403_FORBIDDEN)
         code = _norm(request.data.get("code", ""))
-        dc = DeviceCode.objects.filter(user_code=code, expires_at__gt=timezone.now(), approved_by__isnull=True, redeemed=False).first() if code else None
+        pending = DeviceCode.objects.filter(user_code=code, approved_by__isnull=True, redeemed=False)
+        dc = pending.filter(expires_at__gt=timezone.now()).first() if code else None
         if not dc:
             return Response({"detail": "Code not found or expired."}, status=status.HTTP_400_BAD_REQUEST)
         if request.user.devices.filter(revoked_at__isnull=True).count() >= MAX_DEVICES:
             return Response({"detail": f"At most {MAX_DEVICES} devices; remove one first."}, status=status.HTTP_400_BAD_REQUEST)
-        dc.approved_by = request.user
-        dc.save(update_fields=["approved_by"])
+        # The conditional write lets only one account approve a code on any database.
+        if not pending.filter(pk=dc.pk, expires_at__gt=timezone.now()).update(approved_by=request.user):
+            return Response({"detail": "Code not found or expired."}, status=status.HTTP_400_BAD_REQUEST)
         return Response({"name": dc.name, "os": dc.os})
 
 
@@ -126,7 +141,13 @@ class DeviceTokenView(APIView):
             if not dc.approved_by_id:
                 dc.save(update_fields=["last_polled_at"])
                 return Response({"error": "authorization_pending"}, status=status.HTTP_400_BAD_REQUEST)
-            device = Device(user=dc.approved_by, name=dc.name, os=dc.os, version=dc.version)
+            # Serialize issuance for separate codes approved by the same account.
+            owner = User.objects.select_for_update().get(pk=dc.approved_by_id)
+            if not owner.is_active or owner.devices.filter(revoked_at__isnull=True).count() >= MAX_DEVICES:
+                dc.redeemed = True
+                dc.save(update_fields=["redeemed", "last_polled_at"])
+                return Response({"error": "access_denied"}, status=status.HTTP_400_BAD_REQUEST)
+            device = Device(user=owner, name=dc.name, os=dc.os, version=dc.version)
             tokens = _issue(device)
             device.save()
             dc.redeemed = True
@@ -145,9 +166,12 @@ class DeviceRefreshView(APIView):
         raw = request.data.get("refresh_token")
         h = digest(raw) if isinstance(raw, str) and raw else ""
         with transaction.atomic():
-            d = Device.objects.select_for_update().filter(refresh_hash=h, revoked_at__isnull=True).first() if h else None
+            active = Device.objects.select_for_update(of=("self",)).filter(
+                revoked_at__isnull=True, user__is_active=True,
+            )
+            d = active.filter(refresh_hash=h).first() if h else None
             if not d:
-                reused = Device.objects.filter(prev_refresh_hash=h, revoked_at__isnull=True).first() if h else None
+                reused = active.filter(prev_refresh_hash=h).first() if h else None
                 if reused:  # an old refresh token came back: someone copied it. Cut the device off.
                     reused.revoked_at = timezone.now()
                     reused.save(update_fields=["revoked_at"])
@@ -156,6 +180,41 @@ class DeviceRefreshView(APIView):
             tokens = _issue(d)
             d.save()
         return Response(tokens)
+
+
+@method_decorator(never_cache, name="dispatch")
+class DeviceSelfView(APIView):
+    authentication_classes = []
+    permission_classes = [permissions.AllowAny]
+
+    @staticmethod
+    def unauthorized():
+        return Response(
+            {"detail": "A valid device token is required."},
+            status=status.HTTP_401_UNAUTHORIZED,
+            headers={"WWW-Authenticate": "Device"},
+        )
+
+    def get(self, request):
+        device = device_from_request(request)
+        if device is None:
+            return self.unauthorized()
+        return Response({
+            "device_id": device.pk,
+            "account_id": device.user_id,
+            "username": device.user.username,
+        })
+
+    def delete(self, request):
+        devices = _authorized_devices(request)
+        identity = devices.values_list("pk", "user_id").first()
+        if identity is None:
+            return self.unauthorized()
+        device_id, account_id = identity
+        if not devices.filter(pk=device_id).update(revoked_at=timezone.now()):
+            return self.unauthorized()
+        device_changed(account_id)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class DevicesView(APIView):

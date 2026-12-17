@@ -39,3 +39,15 @@ fn parse_one_rejects_relative_python_without_echoing_it() {
     assert!(text.contains("chemin absolu"));
     assert!(!text.contains("private Python path"));
 }
+
+#[test]
+fn credentials_are_never_accepted_as_cli_arguments() {
+    for arg in ["whoami", "unlink", "forget-local"] {
+        let output = Command::new(CLIENT)
+            .args([arg, "private-token"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("private-token"));
+    }
+}
