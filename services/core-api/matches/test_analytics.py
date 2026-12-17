@@ -1,4 +1,10 @@
+import tempfile
+from pathlib import Path
+from unittest import skipUnless
+
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
 from accounts.models import User
@@ -125,10 +131,108 @@ class PositionsTests(TestCase):
         self.assertEqual(self.c.get(f"/api/v1/matches/{self.m.id}/positions?round=9").status_code, 404)
         self.assertEqual(self.c.get(f"/api/v1/matches/{self.m.id}/positions").status_code, 400)
 
+    def add_second_round(self):
+        from .models import Round
+
+        Round.objects.create(
+            match=self.m, number=12, winner="CT", start_tick=500, end_tick=564,
+            t_players=["x"], ct_players=[STEAM],
+        )
+        pos = self.m.positions
+        pos.data["rounds"]["12"] = {"t": [500, 532, 564], "p": {STEAM: [None, [-5, 145, 90, 0, 40], None]}}
+        pos.data["events"]["12"] = [{"tick": 520, "end": None, "kind": "plant", "x": -5, "y": 145, "steamid": None}]
+        pos.save(update_fields=["data"])
+        return pos
+
+    def test_cached_bounds_preserve_round_response_and_use_all_rounds(self):
+        pos = self.add_second_round()
+        url = f"/api/v1/matches/{self.m.id}/positions?round=12"
+        legacy = self.c.get(url)
+        self.assertEqual(legacy.status_code, 200)
+        self.assertEqual(legacy.json()["bounds"], [-5, 0, 100, 145])
+        self.assertEqual(legacy.json()["t"], [500, 532, 564])
+        self.assertEqual(legacy.json()["p"], pos.data["rounds"]["12"]["p"])
+        self.assertEqual(legacy.json()["events"], pos.data["events"]["12"])
+        self.assertEqual(legacy.json()["winner"], "CT")
+
+        pos.data["bounds"] = [-5, 0, 100, 145]
+        pos.save(update_fields=["data"])
+        projected = self.c.get(url)
+        self.assertEqual(projected.status_code, 200)
+        self.assertEqual(projected.json(), legacy.json())
+        self.assertEqual(self.c.get(f"/api/v1/matches/{self.m.id}/positions?round=1").json()["bounds"],
+                         [-5, 0, 100, 145])
+
+    def test_empty_bounds_preserve_response_and_default_events(self):
+        pos = self.m.positions
+        pos.data = {"step": 32, "rounds": {"1": {"t": [100], "p": {STEAM: [None]}}}}
+        pos.save(update_fields=["data"])
+        url = f"/api/v1/matches/{self.m.id}/positions?round=1"
+        legacy = self.c.get(url)
+        self.assertEqual(legacy.status_code, 200)
+        self.assertIsNone(legacy.json()["bounds"])
+        self.assertEqual(legacy.json()["events"], [])
+
+        pos.data["bounds"] = None
+        pos.save(update_fields=["data"])
+        projected = self.c.get(url)
+        self.assertEqual(projected.status_code, 200)
+        self.assertEqual(projected.json(), legacy.json())
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL JSON projection")
+    def test_postgresql_projects_a_cached_round_with_one_positions_query(self):
+        pos = self.add_second_round()
+        pos.data["bounds"] = [-5, 0, 100, 145]
+        pos.save(update_fields=["data"])
+
+        with CaptureQueriesContext(connection) as queries:
+            response = self.c.get(f"/api/v1/matches/{self.m.id}/positions?round=12")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["p"], pos.data["rounds"]["12"]["p"])
+        selects = [item["sql"] for item in queries if "matches_matchpositions" in item["sql"]]
+        self.assertEqual(len(selects), 1)
+        for key in ("rounds", "12", "events", "bounds"):
+            self.assertIn(key, selects[0])
+
+    def test_reparse_saves_global_bounds_and_removes_obsolete_positions(self):
+        from .models import MatchPositions
+        from .tasks import save_result
+        from .tests import fake_result
+
+        with tempfile.TemporaryDirectory() as directory:
+            demo_path = Path(directory) / "fixture.dem"
+            demo_path.write_bytes(b"synthetic replay fixture")
+            result = fake_result(demo_path)
+        result["positions"] = {
+            "step": 32,
+            "rounds": {
+                "1": {"t": [100, 132], "p": {"a1": [[25, 5, 0, 100], None]}},
+                "12": {"t": [500], "p": {"b1": [[-10, 40, 0, 0, 60]]}},
+            },
+            "events": {},
+        }
+        match = save_result(self.m.demo, result)
+        self.assertEqual(match.pk, self.m.pk)
+        self.assertEqual(MatchPositions.objects.get(match=match).data["bounds"], [-10, 5, 25, 40])
+        self.assertEqual(self.c.get(f"/api/v1/matches/{match.pk}/positions?round=1").json()["bounds"],
+                         [-10, 5, 25, 40])
+
+        result.pop("positions")
+        self.assertEqual(save_result(self.m.demo, result).pk, match.pk)
+        self.assertFalse(MatchPositions.objects.filter(match=match).exists())
+        self.assertEqual(self.c.get(f"/api/v1/matches/{match.pk}/positions?round=1").status_code, 404)
+
     def test_other_users_cannot_read_them(self):
         other = APIClient()
         other.force_authenticate(User.objects.create_user("o2", email="o2@example.com", password="x" * 12))
         self.assertEqual(other.get(f"/api/v1/matches/{self.m.id}/positions?round=1").status_code, 404)
+        pos = self.m.positions
+        pos.data["bounds"] = [0, 0, 100, 100]
+        pos.save(update_fields=["data"])
+        with CaptureQueriesContext(connection) as queries:
+            response = other.get(f"/api/v1/matches/{self.m.id}/positions?round=1")
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(any("matches_matchpositions" in item["sql"] for item in queries))
         self.assertEqual(other.get(f"/api/v1/matches/{self.m.id}/heatmap").status_code, 404)
 
     def test_heatmap_skips_dead_samples_and_filters_by_player_and_side(self):

@@ -13,6 +13,7 @@ from accounts.models import User
 
 from .leaderboard import LeaderboardView, MIN_LEADERBOARD_MATCHES  # noqa: F401 (re-exported)
 from .models import PlayerMatchStat
+from .positions import round_projection
 from .posters import poster_url
 
 _ANALYTICS_JSON_FIELDS = (
@@ -263,27 +264,27 @@ class PositionsView(APIView):
         from rest_framework.exceptions import NotFound, ValidationError
 
         match = _visible(request, match_id)
-        pos = getattr(match, "positions", None)
-        if pos is None or not pos.data:
-            raise NotFound("No positions for this match (analyzed before they were recorded, or unavailable).")
         try:
             n = int(request.query_params["round"])
         except (KeyError, ValueError):
+            n = None
+        pos = round_projection(match, n)
+        if pos is None:
+            raise NotFound("No positions for this match (analyzed before they were recorded, or unavailable).")
+        if n is None:
             raise ValidationError({"round": "A round number is required."})
-        rnd = pos.data["rounds"].get(str(n))
+        rnd = pos["round"]
         r = match.rounds.filter(number=n).first()
         if rnd is None or r is None:
             raise NotFound("No such round.")
         names = {p.steamid: p.name for p in match.players.all()}
-        xs = [c[0] for rr in pos.data["rounds"].values() for arr in rr["p"].values() for c in arr if c]
-        ys = [c[1] for rr in pos.data["rounds"].values() for arr in rr["p"].values() for c in arr if c]
         kills = [{"tick": k["tick"], "attacker": k.get("attacker"), "victim": k["victim"], "weapon": k.get("weapon", ""),
                   "headshot": k.get("headshot", False)} for k in match.kills if k["round"] == n]
-        return Response({"step": pos.data["step"], "tickrate": match.tickrate, "map": match.map_name, "round": n,
-                         "winner": r.winner, "bounds": [min(xs), min(ys), max(xs), max(ys)] if xs else None,
+        return Response({"step": pos["step"], "tickrate": match.tickrate, "map": match.map_name, "round": n,
+                         "winner": r.winner, "bounds": pos["bounds"],
                          "t_players": r.t_players, "ct_players": r.ct_players, "names": names,
                          "t": rnd["t"], "p": rnd["p"], "kills": kills, "start_tick": r.start_tick,
-                         "events": pos.data.get("events", {}).get(str(n), [])})
+                         "events": pos["events"]})
 
 
 class HeatmapView(APIView):

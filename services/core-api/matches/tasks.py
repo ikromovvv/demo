@@ -18,6 +18,7 @@ from kombu.exceptions import OperationalError as BrokerOperationalError
 from config.live_events import demo_changed
 
 from .models import Demo, Highlight, Match, MatchPositions, PlayerMatchStat, Round
+from .positions import with_bounds
 
 log = logging.getLogger(__name__)
 
@@ -248,7 +249,7 @@ def save_result(demo: Demo, result: dict) -> Match:
         for p in result["players"]
     )
     if result.get("positions"):
-        MatchPositions.objects.update_or_create(match=match, defaults={"data": result["positions"]})
+        MatchPositions.objects.update_or_create(match=match, defaults={"data": with_bounds(result["positions"])})
     else:
         MatchPositions.objects.filter(match=match).delete()  # a re-parse without positions must not leave stale ones
     Highlight.objects.bulk_create(

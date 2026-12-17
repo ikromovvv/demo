@@ -567,3 +567,19 @@ Har navbatda o‘zaro mustaqil fayllarda ishlang. Oldingi vazifani integratsiya 
 - Chiqarishda avval API, keyin 0.8.0 agent va mijozlar yangilanadi. Orqaga qaytishda yangi logoli buyurtmalarni to‘xtating va navbatdagilarni tugating yoki kreditlarni qaytaring. Mobil ilovani eski versiyaga qaytarishdan oldin yangi saqlash formatini o‘qish imkonini saqlang. Eski ilova yangi bo‘lingan shablonlarni o‘qimaydi.
 - §14 dagi maxsus shablonlar uchun asosiy yechim mavjud. #43 main’ga qo‘shilganda hisob 36/56 (64,3%), qisman yoki ochiq 20/56 (35,7%). 4-bosqichda 3D xarita qisman qoladi. Logo bir rang bilan cheklangan. Haqiqiy Windows GPU, telefon, SecureStore, staging va jonli xizmatlar alohida tekshiriladi.
 - Mahalliy PostgreSQL 18 va Redis bilan 639 testdan 637 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Migratsiya va Django tekshiruvlari, mobil 172/172, web 151/151, TypeScript, web build, sakkiz til va agent 76/76 o‘tdi. FFmpeg bilan sintetik 4:3, 9:16 va 1:1 hamda 4K uchun logo joylashuvi tekshirildi. Mustaqil qayta ko‘rikda to‘siq qolmadi.
+
+### 2026-12-17 · Bir raundning koordinatalarini o‘qish (§5.6, §11, §14)
+
+- [#42 main](https://github.com/ikromovvv/demo/actions/runs/50113683733) va [#43 PR](https://github.com/ikromovvv/demo/actions/runs/50114093048) o‘tdi. #43 bilan §14 asosiy yechimlar soni 36/56. Ushbu tezlashtirish mavjud 2D va 3D replayga tegishli. Hisob o‘zgarmaydi.
+- Yangi tahlilda xarita chegaralari barcha raundlar asosida bir marta hisoblanadi. API avval ko‘rish huquqini tekshiradi. PostgreSQL tanlangan raund, voqealar, qadam va chegaralarni Python’ga beradi. Eski satrlarda to‘liq JSON o‘qiladi. Qayta tahlil majburiy emas. Orqaga qaytishda eski API va workerni ishlatish mumkin, yangi kalit eski kodga xalaqit bermaydi.
+- [Sinov skripti](../scripts/bench-replay.py) vaqtinchalik bo‘sh PostgreSQL 18 va alohida Redis bilan ishlatildi. Har variant uchun alohida jarayonda 30 raund × 10 o‘yinchi × 240 namuna, 3 qizdirish va 20 ta GET, uch marta takrorlandi. 9 ta sinovda javoblarning kanonik SHA-256 qiymati bir xil, 20 ta javob jami 1 071 297 bayt, so‘rovga 4 ta SQL.
+- Uch martalik natijalar medianasi quyida. RSS test ma’lumotini yaratishni ham qamraydi. PostgreSQL CPU ps orqali taxminan o‘lchandi. Haqiqiy tarmoq, diskdan o‘qilgan baytlar va ko‘p mijozli staging tekshirilmadi.
+
+| Variant | Python CPU ms | PG CPU ms | RSS MiB | p95 ms | so‘rov/s |
+|---|---:|---:|---:|---:|---:|
+| 1ea091b | 41,812 | 14,5 | 285,69 | 62,754 | 17,04 |
+| JSON maydonlarini bevosita olish | 5,455 | 11,5 | 122,25 | 26,001 | 52,03 |
+| Yakuniy ichki so‘rov | 5,116 | 3,5 | 122,36 | 14,414 | 103,56 |
+
+- Oraliq natijani MATERIALIZED bilan saqlash alohida tajribada p95 ni 24,465 dan 50,496 ms ga oshirdi. Yakuniy variantda bunday saqlash ishlatilmaydi. PostgreSQL yangilansa reja va vaqtni qayta o‘lchang.
+- Yakuniy SQL bilan vaqtinchalik PostgreSQL 18 va Redis’da Django va migratsiya tekshiruvlari o‘tdi. 643 testdan 641 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. SQLite analytics va heatmap testlaridan 18 tasi o‘tdi, 3 tasi o‘tkazib yuborildi. SQL va sinov skripti mustaqil qayta ko‘rikdan o‘tdi. Staging va jonli demo alohida qoladi.
