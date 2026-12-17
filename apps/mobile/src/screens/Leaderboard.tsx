@@ -23,6 +23,14 @@ const copy = {
     emptyPage: "Bu sahifa boʻsh. Soʻnggi reytingni koʻrish uchun yangilang.",
     noValue: "maʼlumot yoʻq",
   },
+  es: {
+    previous: "Página anterior", next: "Página siguiente", jump: "Ir a mi puesto", unranked: "Sin clasificar",
+    place: (rank: string) => `Tu puesto: #${rank}`,
+    range: (start: string, end: string, total: string) => `Jugadores en la clasificación · ${start}–${end} de ${total}`,
+    unavailable: "No se pudo cargar la clasificación.", loading: "Cargando clasificación…",
+    emptyPage: "Esta página está vacía. Actualízala para ver la clasificación actual.",
+    noValue: "no disponible",
+  },
   tr: {
     previous: "Önceki sayfa", next: "Sonraki sayfa", jump: "Sıralamadaki yerime git", unranked: "Sıralama dışı",
     place: (rank: string) => `Sıranız #${rank}`,

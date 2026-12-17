@@ -46,6 +46,12 @@ REPLY = {
         "stopped": "Bağlantı kesildi. DemoLens bildirimleri artık buraya gelmeyecek.",
         "hello": "Bu, DemoLens bildirim botudur. Bağlamak için DemoLens → Ayarlar → Bildirimler bölümünü açın.",
     },
+    "es": {
+        "linked": "DemoLens se vinculó correctamente. Recibirás las notificaciones aquí. Envía /stop para desvincularlo.",
+        "bad_code": "El código de vinculación no es válido o caducó. Vuelve a vincular Telegram desde los ajustes de DemoLens.",
+        "stopped": "Se quitó la vinculación. Ya no recibirás notificaciones de DemoLens aquí.",
+        "hello": "Soy el bot de notificaciones de DemoLens. Para vincularlo, abre DemoLens → Ajustes → Notificaciones.",
+    },
 }
 
 

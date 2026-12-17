@@ -50,3 +50,10 @@ test("acknowledgment must match the requested language and the signed-in owner",
       /language did not match/);
   }
 });
+
+test("saving Spanish sends the base locale code to the account", async () => {
+  const { api, calls } = client(() => ({ id: 8, language: "es" }));
+  const { signal } = new AbortController();
+  assert.equal(await saveAccountLanguage(api, "original", 8, "es", signal), true);
+  assert.deepEqual(calls, [{ url: "/auth/me", body: { language: "es" }, method: "PATCH", signal }]);
+});

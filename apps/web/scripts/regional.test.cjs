@@ -161,3 +161,33 @@ test("regional form rebases a stale draft on the confirmed response", async () =
   await saved.find((node) => node.type === "form").props.onSubmit({ preventDefault() {} });
   assert.deepEqual(patches, [{ region: "GB" }]);
 });
+
+test("Spanish player and weapon dates follow the selected zone and preserve calendar dates", () => {
+  const mexico = regionalFormats("es", regionalPreferences({
+    timezone: "America/Mexico_City", timezone_auto: false, region: "MX",
+  }), "UTC");
+  const spain = regionalFormats("es", regionalPreferences({
+    timezone: "Europe/Madrid", timezone_auto: false, region: "ES",
+  }), "UTC");
+  const instant = "2026-12-18T01:00:00Z";
+  const options = { dateStyle: "medium" };
+  assert.equal(mexico.date(instant, options), mexico.date("2026-12-17", options));
+  assert.equal(spain.date(instant, options), spain.date("2026-12-18", options));
+  assert.equal(mexico.date("2026-12-18", { day: "numeric" }), "18");
+  const rating = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+  assert.equal(mexico.number(1.2, rating), "1.20");
+  assert.equal(spain.number(1.2, rating), "1,20");
+});
+
+test("regional number formats keep precision and currency isolated across repeated rows", () => {
+  const format = time("UTC");
+  for (let repeat = 0; repeat < 2; repeat++) {
+    for (let digits = 0; digits <= 10; digits++) {
+      const options = { minimumFractionDigits: digits, maximumFractionDigits: digits };
+      assert.equal(format.number(1.25, options), new Intl.NumberFormat("en-US", options).format(1.25));
+    }
+    assert.equal(format.number(1.25, { style: "currency", currency: "USD" }), "$1.25");
+    assert.equal(format.number(1.25, { style: "currency", currency: "EUR" }), "€1.25");
+    assert.equal(format.number(1.25), "1.25");
+  }
+});

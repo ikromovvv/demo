@@ -16,6 +16,7 @@ from .emails import notification_language
 log = logging.getLogger(__name__)
 SEND_WEEKDAY, SEND_FROM_HOUR = 0, 9  # Monday, 09:00 local; a later hour that day still counts if the worker was down
 MIN_GAP = timedelta(days=6)
+SPANISH_DECIMAL_DOT = frozenset("419 BR BZ CU DO GT HN MX NI PA PE PR SV US".split())
 
 TEXT = {
     "en": {
@@ -57,6 +58,16 @@ TEXT = {
         "worst": "En zorlu maç: {map}, puan {rating} ({kills}/{deaths}): {url}",
         "off": "Haftalık özeti etkinleştirdiğiniz için bu e-postayı alıyorsunuz. Özeti Ayarlar'dan kapatabilirsiniz:",
         "cta": "DemoLens'i aç",
+    },
+    "es": {
+        "subject": "Tu semana en DemoLens · Partidas: {n}",
+        "head": "Tu semana en DemoLens ({a} – {b})",
+        "line": "Partidas analizadas: {n}\nValoración media: {rating}{delta}\nK/D: {kd}   ADR: {adr}   Disparos a la cabeza: {hs} %",
+        "delta": " ({sign}{d} respecto a la semana anterior)",
+        "best": "Mejor partida: {map}, valoración {rating} ({kills}/{deaths}): {url}",
+        "worst": "Partida más difícil: {map}, valoración {rating} ({kills}/{deaths}): {url}",
+        "off": "Recibes este resumen semanal porque lo activaste. Puedes desactivarlo en Ajustes:",
+        "cta": "Abrir DemoLens",
     },
 }
 
@@ -103,10 +114,18 @@ def render(user, s: dict) -> tuple[str, str]:
     t = TEXT[lang]
     base = settings.FRONTEND_URL.rstrip("/")
     zone = _digest_zone(user)
-    uses_decimal_comma = lang in {"ru", "tr"}
+    # Match the client locale's region override, then the saved tag (e.g. es-MX).
+    spanish_region = (user.region or user.language.partition("-")[2]).upper() if lang == "es" else ""
+    uses_decimal_comma = lang in {"ru", "tr"} or (lang == "es" and spanish_region not in SPANISH_DECIMAL_DOT)
 
     def date(value):
         local = value.astimezone(zone).date()
+        if lang == "es":
+            if spanish_region == "CL":
+                return local.strftime("%d-%m-%Y")
+            if spanish_region in {"PA", "PR"}:
+                return local.strftime("%m/%d/%Y")
+            return f"{local.day}/{local.month}/{local.year}"
         # Russian and Turkish use day.month.year with numeric components.
         return local.strftime("%d.%m.%Y") if lang in {"ru", "tr"} else local.isoformat()
 

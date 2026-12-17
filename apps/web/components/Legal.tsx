@@ -163,6 +163,12 @@ const LABELS = {
     terms: "Kullanım koşulları",
     fallback: "Bu belge İngilizce olarak sunulmaktadır.",
   },
+  es: {
+    legal: "Información legal",
+    privacy: "Política de privacidad",
+    terms: "Condiciones de servicio",
+    fallback: "Este documento está disponible en inglés.",
+  },
 };
 
 export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {

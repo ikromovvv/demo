@@ -124,3 +124,8 @@ test("match groups and row times share the same manual time zone and hour cycle"
   ]);
   assert.match(format.time(late.played_at), /^03:30\s*AM$/i);
 });
+
+test("Spanish number separators follow the selected region", () => {
+  assert.equal(regionalFormats("es", { ...manual, region: "ES" }).number(1.25), "1,25");
+  assert.equal(regionalFormats("es", { ...manual, region: "MX" }).number(1.25), "1.25");
+});

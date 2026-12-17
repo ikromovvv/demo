@@ -20,6 +20,13 @@ const copy = {
     saved: (name: string) => `Bildirishnomalar tili saqlandi · ${name}.`,
     error: "Bildirishnomalar tilini saqlab bo‘lmadi. Qayta urinib ko‘ring.",
   },
+  es: {
+    title: "Idioma de las notificaciones",
+    help: "Usa el idioma actual de la aplicación en los correos y notificaciones de tu cuenta que tengan traducción.",
+    save: (name: string) => `Usar ${name} para las notificaciones`,
+    saved: (name: string) => `Idioma de las notificaciones guardado: ${name}.`,
+    error: "No se pudo guardar el idioma de las notificaciones. Vuelve a intentarlo.",
+  },
   tr: {
     title: "Bildirim dili",
     help: "Çevirisi bulunan hesap e-postaları ve bildirimlerde uygulamanın mevcut dilini kullanın.",

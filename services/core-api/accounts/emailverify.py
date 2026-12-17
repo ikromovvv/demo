@@ -31,6 +31,10 @@ TEXT = {
         "DemoLens: e-posta adresinizi doğrulayın",
         "Bu e-posta adresinin size ait olduğunu doğrulamak için bağlantıyı açın. Bağlantı iki gün geçerlidir:\n\n{link}\n\nBu isteği siz göndermediyseniz e-postayı yok sayın.",
     ),
+    "es": (
+        "DemoLens: confirma tu dirección de correo",
+        "Abre este enlace para confirmar que la dirección de correo te pertenece. El enlace es válido durante dos días.\n\n{link}\n\nSi no lo solicitaste, ignora este mensaje.",
+    ),
 }
 
 

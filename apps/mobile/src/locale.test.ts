@@ -34,7 +34,7 @@ test("Intl locale detection falls back to English when unavailable", () => {
 });
 
 test("both pickers expose only supported languages", () => {
-  assert.deepEqual(enabledLanguages, ["en", "uz", "ru", "tr"]);
+  assert.deepEqual(enabledLanguages, ["en", "uz", "ru", "tr", "es"]);
   assert.equal(languageNames.tr, "Türkçe");
 });
 
@@ -49,4 +49,13 @@ test("Turkish regional tags select the Turkish catalog and substitute placeholde
   const t = translate(resolveLanguage("tr-TR", "en-US"));
   assert.equal(t("regionalTitle"), "Bölge ve saat");
   assert.equal(t("coach.inMatches", { n: 2, of: 5 }), "5 maçın 2 tanesinde");
+});
+
+test("Spanish regional tags support saved and automatic choices", () => {
+  assert.equal(languageNames.es, "Español");
+  assert.equal(resolveLanguage("es-ES", "en-US"), "es");
+  assert.equal(resolveLanguage("en", "es-MX"), "en");
+  const detected = systemLanguage(() => "es-MX");
+  assert.equal(detected, "es");
+  assert.equal(translate(detected)("round", { n: 7 }), "Ronda 7");
 });
