@@ -367,3 +367,21 @@ class PendingFileDeletion(models.Model):
     attempts = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     next_try = models.DateTimeField(default=timezone.now, db_index=True)
+
+
+class LocalSummary(models.Model):
+    """Private, unverified counters supplied by an authorized desktop device."""
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="local_summaries")
+    schema_version = models.CharField(max_length=1)
+    sha256 = models.CharField(max_length=64)
+    file_size = models.PositiveBigIntegerField()
+    parser_version = models.CharField(max_length=32)
+    rounds = models.PositiveBigIntegerField()
+    highlights = models.PositiveBigIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("owner", "sha256", "parser_version"), name="local_summary_owner_digest_parser"),
+        ]

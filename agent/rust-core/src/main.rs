@@ -18,7 +18,7 @@ mod handoff;
 mod parser_text;
 mod scratch;
 
-const HELP: &str = "demolens-local [--lang en|uz|ru|tr|es|pt|de|fr] <allow FOLDER|scan|status|pause|resume|revoke|parse-one PYTHON|link HTTPS_ORIGIN|whoami|unlink|forget-local>";
+const HELP: &str = "demolens-local [--lang en|uz|ru|tr|es|pt|de|fr] <allow FOLDER|scan|status|pause|resume|revoke|parse-one PYTHON|link HTTPS_ORIGIN|whoami|unlink|forget-local|sync-one>";
 
 struct Copy {
     ready: &'static str,
@@ -295,18 +295,22 @@ fn summary_counts(title: &str, text: &ParserText, summary: &Summary) -> String {
     )
 }
 
-fn execute(command: Command, state: &Path, copy: &Copy) -> Result<String> {
-    if matches!(&command, Command::ParseOne(python) if !python.is_absolute()) {
-        return Err(UserError::Parser(handoff::Failure::Runtime).into());
-    }
-    let show_summary = matches!(&command, Command::Status);
+fn open_queue(state: &Path) -> Result<Queue> {
     let database = state.join("queue.sqlite3");
     match fs::symlink_metadata(&database) {
         Ok(metadata) if !metadata.file_type().is_file() => bail!("invalid queue database"),
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
         _ => {}
     }
-    let mut queue = Queue::open(&database)?;
+    Queue::open(&database)
+}
+
+fn execute(command: Command, state: &Path, copy: &Copy) -> Result<String> {
+    if matches!(&command, Command::ParseOne(python) if !python.is_absolute()) {
+        return Err(UserError::Parser(handoff::Failure::Runtime).into());
+    }
+    let show_summary = matches!(&command, Command::Status);
+    let mut queue = open_queue(state)?;
     match command {
         Command::Help => return Ok(HELP.to_owned()),
         Command::Allow(folder) => {
@@ -383,6 +387,9 @@ fn main() -> ExitCode {
         .to_ascii_lowercase();
     let lang = language(&locale);
     let words = copy(lang);
+    if matches!(args,[command] if command=="sync-one") {
+        return account::sync::run(lang, &words.parser);
+    }
     if let Some(action) = account::action(args) {
         let text = account_text::words(lang);
         return match action.and_then(|a| account::run(a, text)) {

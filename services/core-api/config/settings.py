@@ -183,6 +183,7 @@ CORS_ALLOWED_ORIGINS = os.environ.get("CORS_ALLOWED_ORIGINS", "http://localhost:
 # Celery: real queue when REDIS_URL is set; otherwise run tasks inline (dev/tests).
 REDIS_URL = os.environ.get("REDIS_URL")
 REALTIME_ENABLED = os.environ.get("REALTIME_ENABLED", "0") == "1"
+LOCAL_SUMMARY_SYNC_ENABLED = os.environ.get("LOCAL_SUMMARY_SYNC_ENABLED", "0") == "1"
 REALTIME_CHANNEL = os.environ.get("REALTIME_CHANNEL", "demolens:live:v1")
 CELERY_BROKER_URL = REDIS_URL or "memory://"
 CELERY_TASK_ALWAYS_EAGER = os.environ.get("CELERY_TASK_ALWAYS_EAGER", "0" if REDIS_URL else "1") == "1"

@@ -452,3 +452,58 @@ fn stale_grants_do_not_claim_or_recover_work_after_a_grant_change() -> Result<()
     assert_eq!(latest.attempt, 1);
     Ok(())
 }
+
+#[test]
+fn sync_candidate_requires_live_consent_and_compares_the_latest_summary() -> Result<()> {
+    let directory = TempDir::new()?;
+    let root = directory.path().canonicalize()?;
+    let folder = root.join("demos");
+    std::fs::create_dir(&folder)?;
+    let database = root.join("queue.sqlite3");
+    let mut queue = Queue::open(&database)?;
+    let mut controller = Queue::open(&database)?;
+    assert!(queue.sync_candidate().is_err());
+
+    controller.allow(&folder)?;
+    assert!(queue.sync_candidate().is_err());
+    let grant = queue.permission()?;
+    for (hash, name) in [('a', "first.dem"), ('b', "second.dem")] {
+        assert!(queue.enqueue(&grant, &demo(&folder, name, hash))?);
+    }
+    let first = queue.claim(100)?.expect("first queued task");
+    let first_summary = sample_summary('a', 1);
+    assert!(queue.complete_with_summary(&first, 100, &first_summary)?);
+    let confirmed = queue.sync_candidate()?;
+    assert_eq!(confirmed.1, first_summary);
+
+    let second = queue.claim(101)?.expect("second queued task");
+    let second_summary = sample_summary('b', 2);
+    assert!(queue.complete_with_summary(&second, 101, &second_summary)?);
+    let latest = queue.sync_candidate()?;
+    assert_eq!(confirmed.0, latest.0);
+    assert_ne!(confirmed.1, latest.1);
+    assert_eq!(latest.1, second_summary);
+
+    controller.pause()?;
+    assert!(queue.sync_candidate().is_err());
+    controller.resume()?;
+    assert_ne!(latest.0, queue.sync_candidate()?.0);
+
+    controller.revoke()?;
+    assert!(queue.sync_candidate().is_err());
+    controller.allow(&folder)?;
+    let replacement_grant = queue.permission()?;
+    assert_ne!(latest.0, replacement_grant);
+    assert!(queue.sync_candidate().is_err());
+    assert!(queue.enqueue(&replacement_grant, &demo(&folder, "second.dem", 'b'))?);
+    let replacement = queue.claim(102)?.expect("task under the new grant");
+    assert!(queue.complete_with_summary(&replacement, 102, &second_summary)?);
+    let under_new_grant = queue.sync_candidate()?;
+    assert_eq!(latest.1, under_new_grant.1);
+    assert_ne!(latest, under_new_grant);
+
+    std::fs::rename(&folder, root.join("previous-demos"))?;
+    std::fs::create_dir(&folder)?;
+    assert!(queue.sync_candidate().is_err());
+    Ok(())
+}

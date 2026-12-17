@@ -77,3 +77,13 @@ cargo build --release --locked --examples
 ```
 
 The last two commands use macOS time. On Linux use `/usr/bin/time -v`.
+
+## Send one private summary
+
+The server administrator must run Django migrations and set `LOCAL_SUMMARY_SYNC_ENABLED=1` on the API. Keep it off until your retention policy and HTTPS deployment are ready. Pair the device, run a successful offline parse, then run `demolens-local --lang uz sync-one` from an interactive terminal.
+
+Check the account, device, HTTPS origin and the six fields in the preview. Type `SEND` on its own line to send this one summary. Any other response cancels. The CLI checks the account, grant, folder identity and latest summary again after confirmation. Pause and revoke invalidate pending confirmations. They cannot recall an in-flight request.
+
+Only the schema version, SHA-256, file size, parser version, round count and highlight count leave the queue. The digest can identify the same file across sources. The server stores private, unverified metadata. This creates no match, ranking, rendering job or AI request. If a receipt is lost, check the account export first. Sending the same summary again returns the same ID. Conflicting counts for the same account, digest and parser version are rejected.
+
+Folder revocation and device unlinking leave server records in place. The signed-in account can inspect `unverified_local_summaries` in `GET /api/v1/auth/me/export` and remove a record via `DELETE /api/v1/auth/me/local-summaries/<id>`. Deleting the account removes these records. To roll back writes, turn the flag off and restart API workers. Keep the table and export and deletion routes available.

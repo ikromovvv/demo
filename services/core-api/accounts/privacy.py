@@ -17,13 +17,16 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse
 from django.utils import timezone
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from rest_framework import status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from .models import PendingFileDeletion, Team
+from .models import PendingFileDeletion, Team, User
+from .summary_privacy import export_local_summaries, lock_summary_owner
 from .tasks import enqueue_deletions
 
 log = logging.getLogger(__name__)
@@ -34,7 +37,7 @@ def build_export(user) -> dict:
     from matches.analytics import _mine
     from matches.models import Clip, Demo, Highlight
 
-    from .models import User, UserBlock
+    from .models import UserBlock
     from .serializers import MeSerializer
 
     stats = list(_mine(user))
@@ -43,6 +46,7 @@ def build_export(user) -> dict:
         "exported_at": timezone.now().isoformat(),
         "format": "demolens-export-1",
         "profile": MeSerializer(user).data,
+        "unverified_local_summaries": export_local_summaries(user),
         "demos": [{"name": d.original_name, "size_bytes": d.size_bytes, "source": d.source, "status": d.status,
                    "uploaded_at": d.created_at.isoformat(), "match_id": getattr(getattr(d, "match", None), "id", None)} for d in demos],
         "match_stats": [{"match_id": r.match_id, "map": r.match.map_name, "kills": r.kills, "deaths": r.deaths, "assists": r.assists,
@@ -67,6 +71,7 @@ def build_export(user) -> dict:
     }
 
 
+@method_decorator(never_cache, name="dispatch")
 class ExportView(APIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "account"
@@ -98,6 +103,10 @@ def delete_account(user) -> dict:
     uid = user.pk
     files: list[str] = []
     with transaction.atomic():
+        # Synchronization holds the same owner lock before creating local summaries.
+        lock_summary_owner(uid)
+        if not User.objects.filter(pk=uid).exists():
+            raise NotFound("Account no longer exists.")
         mine = list(Demo.objects.select_for_update().filter(uploads__user=user).order_by('pk'))
         orphans = [d for d in mine if not d.uploads.exclude(user=user).exists()]
         for d in orphans:
