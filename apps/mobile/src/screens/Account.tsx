@@ -2,6 +2,7 @@ import { SupportFilePicker, SupportFiles, useSupportFiles } from "../SupportAtta
 import { submitSupportMessage, type SupportThread } from "../supportFiles";
 import { MobilePush } from "../account/MobilePush";
 import { AccountControls } from "../account/AccountControls";
+import { DevicePanel } from "../account/DevicePanel";
 import { TelegramPanel } from "../IntegrationsPanel";
 /* The "more" menu, settings, support tickets and the plan. */
 import { BrainCircuit, Crown, LifeBuoy, LogOut, Settings as Gear, Trophy, Users, UsersRound } from "lucide-react-native";
@@ -99,6 +100,7 @@ export function Settings({ signOut }: { signOut: () => void }) {
               {apps.length === 0 && <Text style={s.muted}>{t("noApps")}</Text>}
               {apps.map((a) => <View key={a.app_id} style={s.row}><Text style={s.text}>{a.name}</Text><Link danger title={t("disconnect")} onPress={() => confirm(t("sure"), t("disconnect"), t("cancel"), () => act.run(() => api.call(`/auth/connected-apps/${a.app_id}`, undefined, "DELETE"), reload))} /></View>)}
             </View>
+            <DevicePanel />
             <AccountControls username={profile.username} hasPassword={profile.has_password} signOut={signOut} />
           </>
         );

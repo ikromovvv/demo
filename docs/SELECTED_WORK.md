@@ -9,13 +9,13 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | 1 | Mobil radar va heatmap | Lokal Expo eksporti o‘tdi. Litsenziyali radar va haqiqiy qurilma kerak. |
 | 2 | Mobil push | Android va iOS uchun ixtiyoriy push, sessiyaga bog‘lash va bekor qilish qo‘shildi. EAS, FCM va APNs bilan qurilmada tekshirish ochiq. |
 | 3 | Mobil ijtimoiy kirish | Steam, FACEIT, Google va Discord uchun tizim brauzeri, bir martalik kod va 2FA qo‘shildi. Haqiqiy qurilma va provayderlarda tekshirish ochiq. |
-| 4 | Mobil akkaunt | Mobil 2FA, API kalitlari, webhooklar va akkauntni o‘chirish qo‘shildi. Telefonda sinash kerak. |
-| 5 | Mobil integratsiyalar | FACEIT import va Telegram ulanishi implementatsiya qilindi. Jonli xizmat va qurilma tekshiruvi ochiq. |
+| 4 | Mobil akkaunt | Mobil 2FA, API kalitlari, webhooklar va akkauntni o‘chirish qo‘shildi. Sozlamalardan desktop agentni tasdiqlab uzish mumkin. Telefonda sinash kerak. |
+| 5 | Mobil integratsiyalar | FACEIT import va Telegram ulanishi qo‘shildi. Import vaqtida akkaunt va saqlash limiti qayta tekshiriladi. Jonli xizmat va qurilma tekshiruvi ochiq. |
 | 10 | Taqqoslash | Web va mobilda ikki o‘yinchi yoki ikki jamoa uchun 7, 30 yoki 90 kunlik taqqoslash. Haqiqiy qurilma va staging tekshiruvi ochiq. |
 | 11 | Faollik va bloklash | Web va mobil bloklash hamda o‘yinlar lentasi qo‘shildi. Haqiqiy qurilma va staging tekshiruvlari ochiq. |
 | 12 | Yordam | Web, admin va mobil tiketlar uchun yopiq fayllar qo‘shildi. Staging va telefon sinovi ochiq. |
 | 13 | Turnirlar | Jamoa egasi ro‘yxatdan o‘tadi. Hisobni raqib tasdiqlaydi yoki tashkilotchi hal qiladi. Staging va mobil qurilma sinovi ochiq. |
-| 14 | Jonli yangilanish | Webda demo tahlili, bildirishnomalar, render navbati va agent holati uchun WebSocket, qayta ulanish va REST orqali davriy tekshirish qo‘shildi. Mobil ilovada bosh sahifa, matchlar, highlight, video va bildirishnomalar yangilanadi. Faol demo yuklash REST orqali tekshiriladi. Agentlar ro‘yxati webda. Haqiqiy telefon va staging tekshiruvi ochiq. |
+| 14 | Jonli yangilanish | Webda demo tahlili, bildirishnomalar, render navbati va agent holati uchun WebSocket, qayta ulanish va REST orqali davriy tekshirish qo‘shildi. Mobil ilovada bosh sahifa, matchlar, highlight, video va bildirishnomalar yangilanadi. Faol demo yuklash REST orqali tekshiriladi. Agentlar ro‘yxati web va mobil ilovada yangilanadi. Haqiqiy telefon va staging tekshiruvi ochiq. |
 | 15 | Lokalizatsiya | EN, UZ, RU, TR, ES, PT, DE, FR va saqlangan tanlov |
 | 16 | AI provayderlari | Anthropic va ixtiyoriy OpenAI-compatible adapter. Provayder, model va tarifni operator belgilaydi. Jonli tekshiruv ochiq. |
 | 17 | Oqimli AI chat | Web va mobil chatda Anthropic va OpenAI-mos oqimdan javob uzunligi ko‘rsatiladi. To‘liq matn tekshiruvdan keyin chiqadi. Uzilish va sarf hisobi lokal sinaldi. Oqim o‘chirilganda JSON javobi olinadi. Telefon, proksi va jonli provayderlar sinovi ochiq. |
@@ -29,7 +29,7 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | 29 | OAuth boshqaruvi | Tahrir, sirni yangilash va moderatsiya lokal tekshirildi. Staging ochiq. |
 | 31 | Mobil bog‘liqliklar | Toza npm ci, audit 0, Expo eksportlari o‘tdi. |
 | 32 | Xavfsizlik | OAuth, import xatolari, bir martalik kod va 2FA tekshirildi. Mobil server manzili va token bir yozuvda saqlanadi. Eski sessiyadan kech kelgan javoblar tekshiriladi. Windowsda paket fayllari ro‘yxat va SHA-256 orqali tekshiriladi. Qurilmada sinov, to‘liq audit va reliz sinovi ochiq. |
-| 33 | Yuklama | Reyting uchun SQL so‘rovlari 104 tadan 1 taga tushdi. Web va mobil ilova 25 tadan qator ko‘rsatadi. Lokal tayyorlik sinovi va do‘stlar lentasi uchun PostgreSQL o‘lchovi o‘tdi. Kichik serverda CPU, RAM va latency o‘lchovlari kerak. |
+| 33 | Yuklama | Reyting uchun SQL so‘rovlari 104 tadan 1 taga tushdi. Web va mobil ilova 25 tadan qator ko‘rsatadi. Lokal tayyorlik sinovi va do‘stlar lentasi uchun PostgreSQL o‘lchovi o‘tdi. 10 akkaunt bo‘yicha saqlash hajmi bitta SQL so‘rovida olinadi. Kichik serverda CPU, RAM va latency o‘lchovlari kerak. |
 | 34 | Monitoring va tiklash | Go tekshiruvi va lokal tiklash o‘tdi. Staging, navbatchi va off-site tiklash sinovlari ochiq. |
 
 ## Kichik serverlar
