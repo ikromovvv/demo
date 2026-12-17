@@ -39,9 +39,10 @@ UHD_CAPABILITY_TTL = 90
 DEVICE_CLAIM_FLAGS_TTL = 90
 OPERATOR_UHD_KEY = "render-uhd:operators:v1"
 OPERATOR_HUD_KEY = "render-hud-lang:operators:v1"
-RENDER_CAPABILITY_FLAGS = ("studio_v1", "hud_i18n_v1", "uhd_v1", "multi_match_v1", "format_4_3",
+RENDER_CAPABILITY_FLAGS = ("studio_v1", "hud_i18n_v1", "hud_palette_v1", "uhd_v1", "multi_match_v1", "format_4_3",
                            "stretched_v1", "square_v1", "victim_pov_v1")
 LOCALIZED_HUD_FLAGS = frozenset({"studio_v1", "hud_i18n_v1"})
+HUD_PALETTE_FLAGS = frozenset({"studio_v1", "hud_palette_v1"})
 MAX_OPERATOR_UHD_AGENTS = 256
 _operator_capability_lock = Lock()
 CLAIM_TIMEOUT = timedelta(minutes=15)  # a claimed job with no result and no sign of life after this is handed out again
@@ -307,7 +308,7 @@ def _hud_device_profile_key(device_id: int) -> str:
 def _record_hud_capability(device, flags: frozenset, *, agent: str = "") -> None:
     if device is None and not agent:
         return
-    enabled = LOCALIZED_HUD_FLAGS <= flags
+    enabled = LOCALIZED_HUD_FLAGS <= flags or HUD_PALETTE_FLAGS <= flags
     key = _hud_operator_profile_key(agent) if device is None else _hud_device_profile_key(device.pk)
     try:
         if enabled:
@@ -317,7 +318,7 @@ def _record_hud_capability(device, flags: frozenset, *, agent: str = "") -> None
         if device is None:
             _record_operator_capability(OPERATOR_HUD_KEY, agent, enabled)
     except Exception:
-        logger.warning("Could not update localized HUD render capability in cache.")
+        logger.warning("Could not update HUD render capabilities in cache.")
 
 
 def _hud_capable_operators() -> list[str]:
@@ -332,23 +333,30 @@ def _hud_capable_operators() -> list[str]:
     return [agent for agent, until in current.items() if until > now] if isinstance(current, dict) else []
 
 
-def _localized_hud_available(user, required=LOCALIZED_HUD_FLAGS) -> bool:
+def _hud_availability(user, *requirements: frozenset) -> tuple[bool, ...]:
     if not _operator_can_serve(min(pricing.BASE_COST.values())):
-        return _personal_claim_available(user, required)
+        return tuple(_personal_claim_available(user, required) for required in requirements)
     try:
         profiles = cache.get_many([_hud_operator_profile_key(agent) for agent in _hud_capable_operators()])
-        if any(isinstance(flags, frozenset) and required <= flags for flags in profiles.values()):
-            return True
-        ids = Device.objects.filter(user=user, revoked_at__isnull=True).values_list("pk", flat=True)
+        supported = tuple(any(isinstance(flags, frozenset) and required <= flags for flags in profiles.values())
+                          for required in requirements)
+        if all(supported):
+            return supported
+        ids = Device.objects.filter(
+            user=user, revoked_at__isnull=True, access_expires__gt=timezone.now(),
+        ).values_list("pk", flat=True)
         profiles = cache.get_many([_hud_device_profile_key(pk) for pk in ids])
-        return any(isinstance(flags, frozenset) and required <= flags for flags in profiles.values())
+        return tuple(available or any(isinstance(flags, frozenset) and required <= flags for flags in profiles.values())
+                     for available, required in zip(supported, requirements))
     except Exception:
-        logger.warning("Could not read localized HUD render capability.")
-        return False
+        logger.warning("Could not read HUD render capabilities.")
+        return (False,) * len(requirements)
 
 
 def _required_claim_flags(options: dict, *, multi_match: bool) -> frozenset:
     required = set(LOCALIZED_HUD_FLAGS) if options.get("hud_lang") else set()
+    if options.get("hud_palette"):
+        required.update(HUD_PALETTE_FLAGS)
     format_flag = {"4:3": "format_4_3", "4:3-stretched": "stretched_v1", "1:1": "square_v1"}.get(options["format"])
     if format_flag:
         required.add(format_flag)
@@ -374,19 +382,28 @@ def _require_export_capacity(user, options: dict, *, price: int, multi_match: bo
     return True
 
 
-def _require_localized_hud_available(user, options: dict, *, multi_match: bool) -> None:
-    if not options.get("hud_lang"):
+def _require_hud_available(user, options: dict, *, multi_match: bool) -> None:
+    palette = options.get("hud_palette")
+    if not (palette or options.get("hud_lang")):
         return
     required = _required_claim_flags(options, multi_match=multi_match)
-    if not _localized_hud_available(user, required):
-        raise ValidationError({"code": "hud_lang_unavailable", "detail": "No recent render agent supports this HUD language and export configuration."})
+    (available,) = _hud_availability(user, required)
+    if available:
+        return
+    if palette:
+        raise ValidationError({
+            "code": "hud_palette_unavailable",
+            "detail": "No recent render agent supports this HUD palette and export configuration.",
+        })
+    raise ValidationError({"code": "hud_lang_unavailable", "detail": "No recent render agent supports this HUD language and export configuration."})
 
 
 class RenderCapabilitiesView(APIView):
     def get(self, request):
         surcharge = _available_uhd_surcharge(request.user)
+        localized, palette = _hud_availability(request.user, LOCALIZED_HUD_FLAGS, HUD_PALETTE_FLAGS)
         return Response({"uhd_available": surcharge is not None, "uhd_surcharge": surcharge,
-                         "localized_hud_available": _localized_hud_available(request.user)},
+                         "localized_hud_available": localized, "hud_palette_available": palette},
                         headers={"Cache-Control": "private, no-store"})
 
 
@@ -448,7 +465,7 @@ class MatchClipsView(APIView):
                     personal_only = _require_export_capacity(owner, options, price=price, multi_match=True)
                     _require_uhd_available(owner, options, personal_only=personal_only)
                     if request.data.get("preview") and not personal_only:
-                        _require_localized_hud_available(owner, options, multi_match=True)
+                        _require_hud_available(owner, options, multi_match=True)
                 estimate = montage.quote(request.data, owner.pk, sources, options, 0 if duplicate else price)
                 if estimate:
                     return Response(estimate)
@@ -510,7 +527,7 @@ class MatchClipsView(APIView):
         start, end = segments[0][0], segments[-1][1]
         with transaction.atomic():
             if not personal_only:
-                _require_localized_hud_available(owner, options, multi_match=bool(sources))
+                _require_hud_available(owner, options, multi_match=bool(sources))
             # Charge first, atomically: the UPDATE only matches while the balance covers the price.
             if price and not User.objects.filter(pk=request.user.pk, credits__gte=price).update(credits=F("credits") - price):
                 raise ValidationError({"detail": f"Not enough credits: this clip costs {price}.", "code": "insufficient_credits"})
@@ -612,8 +629,11 @@ class ClaimView(AgentView):
             ).update(status=Clip.Status.QUEUED)
             # Legacy agents would silently export the wrong style and charge the user.
             compatible = available
-            if not LOCALIZED_HUD_FLAGS <= _render_flags(request.data):
+            flags = _render_flags(request.data)
+            if not LOCALIZED_HUD_FLAGS <= flags:
                 compatible = compatible.filter(Q(options__hud_lang__isnull=True) | Q(options__hud_lang="en"))
+            if not HUD_PALETTE_FLAGS <= flags:
+                compatible = compatible.filter(Q(options__hud_palette__isnull=True) | Q(options__hud_palette="default"))
             if request.data.get("uhd_v1") is not True:
                 compatible = compatible.filter(Q(options__quality__isnull=True) | ~Q(options__quality=pricing.UHD))
             if request.data.get("multi_match_v1") is not True:

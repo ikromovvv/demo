@@ -167,7 +167,7 @@ class ClipTests(TestCase):
                          ["render-agent-last-seen", RENDER_OPERATOR_LAST_SEEN_KEY, RENDER_OPERATOR_LAST_SEEN_KEY])
         self.assertEqual([record.getMessage() for record in logs.records],
                          ["Could not record render heartbeat in cache.",
-                          "Could not update localized HUD render capability in cache.",
+                          "Could not update HUD render capabilities in cache.",
                           "Could not record render heartbeat in cache.",
                           "Could not record render heartbeat in cache."])
 
@@ -370,27 +370,66 @@ class ClipTests(TestCase):
         self.assertEqual(job["options"]["hud_lang"], "ru")
         self.assertEqual(balance(), before - result.json()["credit_cost"])
 
-    def test_localized_hud_device_heartbeat_is_private_and_revocable(self):
+    @override_settings(REDIS_URL=None)
+    def test_hud_palette_single_clip_pricing_compatibility_and_claim(self):
+        def claim(**flags):
+            return self.agent().post("/api/v1/render/claim", {"agent": "hud-pc", **flags}, format="json", **AGENT).json()["job"]
+
+        base = self.queue(options={"broadcast_hud": True})
+        default = self.queue(options={"broadcast_hud": True, "hud_palette": "default"})
+        self.assertEqual(default.json()["id"], base.json()["id"])
+        self.assertEqual(self.queue(options={"hud_palette": "mint"}).json()["id"], self.queue().json()["id"])
+        for palette in ("other", [], None, True):
+            response = self.queue(options={"broadcast_hud": True, "hud_palette": palette})
+            self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(claim(studio_v1=True)["id"], base.json()["id"])
+        self.assertIsNotNone(claim())
+        options = {"broadcast_hud": True, "hud_palette": "mint"}
+        url = "/api/v1/render/capabilities"
+        before = User.objects.get(username="owner").credits
+        claim(studio_v1=True, hud_palette_v1=1)
+        self.assertFalse(self.c.get(url).json()["hud_palette_available"])
+        self.assertEqual(self.queue(options=options).json()["code"], "hud_palette_unavailable")
+        self.assertEqual(User.objects.get(username="owner").credits, before)
+        claim(studio_v1=True, hud_palette_v1=True)
+        self.assertTrue(self.c.get(url).json()["hud_palette_available"])
+        self.assertFalse(self.c.get(url).json()["localized_hud_available"])
+        colored = self.queue(options=options)
+        self.assertEqual(colored.status_code, 201, colored.content)
+        self.assertEqual(colored.json()["credit_cost"], base.json()["credit_cost"])
+        self.assertNotEqual(colored.json()["id"], base.json()["id"])
+        self.assertIsNone(claim(studio_v1=True))
+        self.assertFalse(self.c.get(url).json()["hud_palette_available"])
+        self.assertIsNone(claim(hud_palette_v1=True))
+        self.assertEqual(self.queue(options=options).json()["id"], colored.json()["id"])
+        self.assertEqual(claim(studio_v1=True, hud_palette_v1=True)["options"]["hud_palette"], "mint")
+        self.assertEqual(User.objects.get(username="owner").credits, before - colored.json()["credit_cost"])
+
+    def test_personal_hud_capabilities_are_private_and_revocable(self):
         owner = User.objects.get(username="owner")
         device = Device.objects.create(user=owner, name="desktop", access_hash=digest("hud-access"),
                                        refresh_hash=digest("hud-refresh"),
                                        access_expires=timezone.now() + timedelta(minutes=5))
         agent = self.agent()
         agent.credentials(HTTP_AUTHORIZATION="Device hud-access")
-        flags = {"studio_v1": True, "hud_i18n_v1": True}
+        flags = {"studio_v1": True, "hud_i18n_v1": True, "hud_palette_v1": True}
         self.assertEqual(agent.post("/api/v1/render/heartbeat", flags, format="json").status_code, 200)
         url = "/api/v1/render/capabilities"
         self.assertTrue(self.c.get(url).json()["localized_hud_available"])
-        self.assertFalse(self.client_for("other").get(url).json()["localized_hud_available"])
+        self.assertTrue(self.c.get(url).json()["hud_palette_available"])
+        other = self.client_for("other").get(url).json()
+        self.assertFalse(other["localized_hud_available"])
+        self.assertFalse(other["hud_palette_available"])
         device.revoked_at = timezone.now()
         device.save(update_fields=["revoked_at"])
         self.assertFalse(self.c.get(url).json()["localized_hud_available"])
+        self.assertFalse(self.c.get(url).json()["hud_palette_available"])
 
     def test_shared_hud_cache_expires_and_withdraws_operator_profiles_independently(self):
         if not settings.REDIS_URL:
             self.skipTest("Requires the shared Redis cache.")
         from config.realtime import redis_client
-        from .clips import LOCALIZED_HUD_FLAGS, _localized_hud_available, _record_hud_capability
+        from .clips import HUD_PALETTE_FLAGS, LOCALIZED_HUD_FLAGS, _hud_availability, _record_hud_capability
 
         bucket = f"test-render-hud:{uuid4()}"
         redis = redis_client(settings.REDIS_URL)
@@ -400,11 +439,13 @@ class ClipTests(TestCase):
         with mock.patch("matches.clips.OPERATOR_HUD_KEY", bucket):
             _record_hud_capability(None, LOCALIZED_HUD_FLAGS, agent="first")
             _record_hud_capability(None, LOCALIZED_HUD_FLAGS, agent="second")
+            _record_hud_capability(None, HUD_PALETTE_FLAGS, agent="palette")
             _record_hud_capability(None, frozenset(), agent="first")
             self.assertIsNone(redis.zscore(key, "first"))
-            self.assertTrue(_localized_hud_available(owner))
-            with mock.patch("matches.clips.time.time", return_value=redis.zscore(key, "second") + 1):
-                self.assertFalse(_localized_hud_available(owner))
+            required = (LOCALIZED_HUD_FLAGS, HUD_PALETTE_FLAGS, LOCALIZED_HUD_FLAGS | HUD_PALETTE_FLAGS)
+            self.assertEqual(_hud_availability(owner, *required), (True, True, False))
+            with mock.patch("matches.clips.time.time", return_value=redis.zscore(key, "palette") + 1):
+                self.assertEqual(_hud_availability(owner, *required), (False, False, False))
 
     @override_settings(REDIS_URL=None)
     def test_uhd_admission_and_retry_require_current_operator_price_and_capability(self):
@@ -507,10 +548,12 @@ class ClipTests(TestCase):
         self.assertIn(APIClient().get(url).status_code, (401, 403))
         self.assertEqual(a.post("/api/v1/render/heartbeat", {"uhd_v1": True}, format="json").status_code, 200)
         self.assertEqual(self.c.get(url).json(),
-                         {"uhd_available": True, "uhd_surcharge": 0, "localized_hud_available": False})
+                         {"uhd_available": True, "uhd_surcharge": 0, "localized_hud_available": False,
+                          "hud_palette_available": False})
         other = self.client_for("other")
         self.assertEqual(other.get(url).json(),
-                         {"uhd_available": False, "uhd_surcharge": None, "localized_hud_available": False})
+                         {"uhd_available": False, "uhd_surcharge": None, "localized_hud_available": False,
+                          "hud_palette_available": False})
         with override_settings(RENDER_UHD_PLANS=("pro",)):
             self.assertFalse(self.c.get(url).json()["uhd_available"])
         Device.objects.filter(pk=device.pk).update(revoked_at=timezone.now())

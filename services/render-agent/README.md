@@ -43,6 +43,8 @@ The optional `shake` adds a brief camera jolt on confirmed kills. `freeze` holds
 
 The optional broadcast HUD replaces the game HUD with the two teams' scores, the elapsed round clock, and the selected player's name and K/D/A. The API supplies live snapshots from the recorded demo. The overlay works in portrait, landscape and square and follows the demo timeline during slow motion. In square output the score and player panels sit above the gameplay, with the kill badge in the lower margin. The Windows package bundles Pillow for the HUD. Development runs from source need the requirements installed before the agent can claim jobs that use the studio features.
 
+Agent v0.6.0 can render the Default, Mint and Sunset palettes for team labels, score panel accents and kill badges. The agent advertises `hud_palette_v1` when Pillow is installed. For a direct test capture, pass `--broadcast-hud --hud-palette mint` to `record_clip.py`.
+
 
 ## Linking to your account (device authorization)
 

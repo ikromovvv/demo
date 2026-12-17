@@ -28,12 +28,13 @@ const record = (value: unknown): Record<string, unknown> | null =>
 function readOptions(input: unknown): PresetOptions | null {
   const options = record(input);
   if (!options) return null;
-  const { quality, fps, format, template, hud, broadcast_hud, beat, shake, freeze, xray } = options;
+  const { quality, fps, format, template, hud, broadcast_hud, hud_palette, beat, shake, freeze, xray } = options;
   if (
     (quality !== "720p" && quality !== "1080p" && quality !== "1440p" && quality !== "2160p") ||
     (fps !== 60 && fps !== 120) ||
     (format !== "16:9" && format !== "4:3" && format !== "4:3-stretched" && format !== "9:16" && format !== "1:1") ||
     (template !== "classic" && template !== "pulse" && template !== "cinema" && template !== "hype" && template !== "square") ||
+    (hud_palette !== undefined && hud_palette !== "mint" && hud_palette !== "sunset") ||
     typeof hud !== "boolean" || typeof broadcast_hud !== "boolean" ||
     typeof beat !== "boolean" || typeof shake !== "boolean" || typeof freeze !== "boolean" ||
     typeof xray !== "boolean"
@@ -41,6 +42,7 @@ function readOptions(input: unknown): PresetOptions | null {
 
   return {
     quality, fps, template, format: template === "hype" ? "9:16" : template === "square" ? "1:1" : format,
+    ...(broadcast_hud && hud_palette ? { hud_palette } : {}),
     hud: hud && !broadcast_hud, broadcast_hud, beat, shake, freeze, xray,
   };
 }
@@ -78,6 +80,6 @@ export function writePresets(presets: MontagePreset[]): string {
 
 export function applyPreset(options: ClipOptions, preset: MontagePreset): ClipOptions {
   // Preserve the current request’s HUD language, priority and scope. Presets only carry presentation settings.
-  const { uhd_surcharge: _stored, ...current } = options;
+  const { uhd_surcharge: _stored, hud_palette: _palette, ...current } = options;
   return { ...current, ...preset.options };
 }

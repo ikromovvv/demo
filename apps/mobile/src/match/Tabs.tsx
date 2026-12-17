@@ -232,6 +232,7 @@ function VideoCard({ clip, match, tag, children, onRepeat }: {
     const result = !sources.length && hasPlayer ? score(match.teams, steamid) : null;
     const version = [clip.player_name, clip.options?.weapon && weaponName(clip.options.weapon), clip.options?.quality,
       clip.options?.broadcast_hud && `HUD · ${languageNames[clip.options.hud_lang ?? "en"]}`,
+      clip.options?.broadcast_hud && clip.options.hud_palette && t(`hud.palette.${clip.options.hud_palette}`),
       clip.options?.victim_pov && t("povTag")].filter(Boolean).join(" · ");
     return (
       <ClipCard id={clip.id} url={clip.url} matchId={match.id} format={clip.options?.format} poster={clip.poster}

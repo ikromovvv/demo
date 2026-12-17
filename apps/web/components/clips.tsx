@@ -320,6 +320,7 @@ export function ClipVersions() {
                   {clip.options.weapon && ` · ${weaponName(clip.options.weapon)}`}
                   {" · "}{clip.options.format === "4:3-stretched" ? t("dlg.stretch43") : clip.options.format ?? DEFAULT_OPTIONS.format} · {clip.options.quality ?? DEFAULT_OPTIONS.quality} · {clip.options.fps ?? DEFAULT_OPTIONS.fps} FPS
                   {clip.options.broadcast_hud && ` · ${t("studio.broadcast")} · ${LANGS[clip.options.hud_lang ?? "en"]}`}
+                  {clip.options.broadcast_hud && clip.options.hud_palette && ` · ${t(`hud.${clip.options.hud_palette}`)}`}
                   {clip.options.beat && ` · ${t("studio.beat")}`}
                   {clip.options.victim_pov && ` · ${t("dlg.opp")}`}
                   { ` · ${date(clip.created_at)}`}

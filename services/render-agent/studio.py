@@ -20,6 +20,11 @@ HUD_LABELS = {
     "de": ("TEAM", "RUNDE", "ABSCHÜSSE"),
     "fr": ("ÉQUIPE", "MANCHE", "ÉLIMINATIONS"),
 }
+HUD_PALETTES = {
+    "default": ("#ffc667", "#64ddff"),
+    "mint": ("#4de3b1", "#f9a8d4"),
+    "sunset": ("#7dd3fc", "#ff9966"),
+}
 HUD_FONTS = ("segoeuib.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf")
 LOCALIZED_HUD_FONTS = (*HUD_FONTS, "/System/Library/Fonts/Supplemental/Arial Bold.ttf")
 
@@ -104,7 +109,8 @@ def hud_frames(snapshots: list[dict], start: int, duration: float, rate: int):
 
 
 class BroadcastHud:
-    def __init__(self, size: tuple[int, int], vertical: bool, social: bool = False, *, lang: str = "en"):
+    def __init__(self, size: tuple[int, int], vertical: bool, social: bool = False, *,
+                 lang: str = "en", palette: str = "default"):
         from PIL import Image, ImageDraw, ImageFont
 
         self.Image = Image
@@ -116,6 +122,7 @@ class BroadcastHud:
         self.width = int(size[0] * (0.76 if social else 0.72 if self.square else 0.86 if vertical else 0.49))
         self.left = int(size[0] * .05) if social else (size[0] - self.width) / 2
         self.team_label, self.round_label, self.kills_label = HUD_LABELS[lang]
+        self.team_colors = HUD_PALETTES[palette]
         self.localized_font = localized_hud_font() if lang != "en" else None
         if lang != "en" and self.localized_font is None:
             raise OSError("No installed font covers the localized broadcast HUD labels")
@@ -142,7 +149,7 @@ class BroadcastHud:
         top = self.top
         width = self.width
         ink, muted = "#f4f6f8", "#a8b7c9"
-        team_1, team_2 = "#ffc667", "#64ddff"
+        team_1, team_2 = self.team_colors
         panel, border = (11, 18, 31, 244), (92, 116, 149, 180)
 
         def text(x, y, value, font, color=ink, anchor="mm"):

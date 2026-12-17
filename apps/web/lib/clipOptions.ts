@@ -24,6 +24,17 @@ export const DEFAULT_OPTIONS: ClipOptions = {
   victim_pov: false,
 };
 
+export const HUD_COLORS = {
+  default: ["#ffc667", "#64ddff"],
+  mint: ["#4de3b1", "#f9a8d4"],
+  sunset: ["#7dd3fc", "#ff9966"],
+} as const;
+
+export function hudPaletteAvailable(response: unknown): boolean {
+  return !!response && typeof response === "object" && "hud_palette_available" in response
+    && response.hud_palette_available === true;
+}
+
 export function localizedHudAvailable(response: unknown): boolean {
   return !!response && typeof response === "object" && "localized_hud_available" in response
     && response.localized_hud_available === true;
@@ -31,7 +42,8 @@ export function localizedHudAvailable(response: unknown): boolean {
 
 /** English and non-broadcast requests retain the legacy shape. */
 export function withHudLanguage(options: ClipOptions, language: ClipOptions["hud_lang"]): ClipOptions {
-  const { hud_lang: _previous, ...rest } = options;
+  const { hud_lang: _previous, hud_palette, ...base } = options;
+  const rest = options.broadcast_hud && hud_palette ? { ...base, hud_palette } : base;
   return options.broadcast_hud && language && language !== "en" ? { ...rest, hud_lang: language } : rest;
 }
 

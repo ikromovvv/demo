@@ -151,7 +151,9 @@ export function duration(seconds: number | null | undefined): string {
 export const CLIP_FORMATS = ["16:9", "4:3", "4:3-stretched", "9:16", "1:1"] as const;
 export const CLIP_TEMPLATES = ["classic", "pulse", "cinema", "hype", "square"] as const;
 export type ClipTemplate = typeof CLIP_TEMPLATES[number];
-export interface ClipOptions { quality: "720p" | "1080p" | "1440p" | "2160p"; uhd_surcharge?: number; fps: 60 | 120; format: typeof CLIP_FORMATS[number]; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy"; victim_pov: boolean; weapon?: string; template?: ClipTemplate; beat?: boolean; broadcast_hud?: boolean; hud_lang?: import("./i18n.ts").Lang }
+export const HUD_PALETTES = ["default", "mint", "sunset"] as const;
+export type HudPalette = typeof HUD_PALETTES[number];
+export interface ClipOptions { quality: "720p" | "1080p" | "1440p" | "2160p"; uhd_surcharge?: number; fps: 60 | 120; format: typeof CLIP_FORMATS[number]; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy"; victim_pov: boolean; weapon?: string; template?: ClipTemplate; beat?: boolean; broadcast_hud?: boolean; hud_lang?: import("./i18n.ts").Lang; hud_palette?: Exclude<HudPalette, "default"> }
 export const CLIP_HUD_MODES = ["game", "broadcast", "none"] as const;
 export type ClipHudMode = typeof CLIP_HUD_MODES[number];
 
@@ -186,6 +188,22 @@ export function localizedHudAvailable(response: unknown): boolean {
 export function withHudLanguage(options: ClipOptions, language: ClipOptions["hud_lang"]): ClipOptions {
   const { hud_lang: _previous, ...rest } = options;
   return options.broadcast_hud && language && language !== "en" ? { ...rest, hud_lang: language } : rest;
+}
+
+export function hudPaletteAvailable(response: unknown): boolean {
+  return !!response && typeof response === "object" && "hud_palette_available" in response
+    && response.hud_palette_available === true;
+}
+
+/** Return only a supported custom palette for the broadcast HUD. */
+export function customHudPalette(broadcast: boolean | undefined, palette: unknown): ClipOptions["hud_palette"] {
+  return broadcast && (palette === "mint" || palette === "sunset") ? palette : undefined;
+}
+
+export function withHudPalette(options: ClipOptions, palette: HudPalette | undefined): ClipOptions {
+  const { hud_palette: _previous, ...rest } = options;
+  const custom = customHudPalette(rest.broadcast_hud, palette);
+  return custom ? { ...rest, hud_palette: custom } : rest;
 }
 
 /** Read the account's current 4K price from the authenticated capability response. */
@@ -224,5 +242,6 @@ export function renderRequestErrorKey(error: unknown) {
   if (!(error instanceof Error) || !("code" in error)) return undefined;
   if (error.code === "operator_capacity_unavailable") return "clip.capacityUnavailable";
   if (error.code === "hud_lang_unavailable") return "hud.agent";
+  if (error.code === "hud_palette_unavailable") return "hud.paletteAgent";
   return undefined;
 }

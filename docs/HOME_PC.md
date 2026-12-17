@@ -80,6 +80,7 @@ Docker Desktop profili uchun `API_URL` portini `18080` ga o‘zgartiring va agen
 1. Windows paketida `.\DemoLensAgent.exe --version` orqali 0.5.0 yoki yangiroq agentni tekshiring. `.\DemoLensAgent.exe --lang uz --status` o‘zbekcha, `.\DemoLensAgent.exe --lang ru --help` kirill yozuvida chiqishi kerak. Ulanish kodini log yoki skrinshotda ulashmang.
 2. Haqiqiy matchda translyatsiya panelini yoqing. Agent ulangach oynani qayta ochib, HUD tilini tanlang. Tanlov shu eksportga tegishli. Uslubni almashtirganda til o‘zgarmasligi kerak. Eski agent yoki mos shrift yo‘qligida faqat inglizcha eksport ochiq qoladi.
 3. Sinov akkauntida 4:3 va vertikal Hype yozuvlarida jamoa, raund, hisob, vaqt va K/D/A ni demo bilan solishtiring. Bir nechta matchda til barcha qismlarda bir xil qolishini tekshiring. Bir xil buyurtma takrorlanganda yana kredit yechilmasligi kerak.
+4. Ranglar uchun 0.6.0 yoki yangiroq agentni ulang. Yalpiz rangini shablonga saqlang va qayta oching. 4:3 va 9:16 videoda jamoa ranglarini tanlangan namuna bilan solishtiring. Rangni almashtirganda eksport narxi bir xil qolishi, tayyor klipda yangi rang nomi ko‘rinishi kerak.
 
 ## Lokal demolar uchun Rust navbati
 
