@@ -45,3 +45,5 @@ Hot path o‘zgarishlarida bir xil kirish va bir xil javob bilan vaqt va xotira 
 2026-12-17 · 32 bo‘yicha [shaxsiy xulosani yuborish](../agent/rust-core/README.md#send-one-private-summary) alohida tasdiq talab qiladi. Yuborishni o‘chirganda ham egasi eksport va o‘chirishdan foydalana oladi. Haqiqiy HTTPS va qurilma sinovi ochiq.
 
 2026-12-17 · 15 va 32 bilan bog‘liq [desktop navbati](../apps/desktop/README.md) sakkiz tilda ishlaydi. Lokal ruxsat va interfeys sinovlari ishlatildi. Windows oynasini haqiqiy fayllar bilan tekshirish kerak.
+
+2026-12-17 · 21, 33 va 34 uchun [GPU navbati](GPU_WORKER_RUNBOOK.md#recovering-disconnected-workers) uchta uzilishdan so‘ng ishni yakunlaydi. Parallel qaytarish va xabarnoma, shuningdek bo‘sh navbat uchun bitta SQL so‘rovi PostgreSQL’da tekshirildi. Haqiqiy GPU va jonli xabarnoma alohida qoladi.

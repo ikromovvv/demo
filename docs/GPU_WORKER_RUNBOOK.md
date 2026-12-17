@@ -99,3 +99,11 @@ Leave UHD off until the operator approves the eligible plans, additional credits
 | Square | 2160×2160 |
 
 For rollback, unset the API plan allowlist first and restart API processes. Keep capable agents running until outstanding jobs have completed or been refunded. Only then disable the agent flag and restore older binaries. Preserve claim and credit records.
+
+## Recovering disconnected workers
+
+A charged export has three claim attempts in total. A matching agent can recover a job after three minutes without a heartbeat. Otherwise recovery requires fifteen minutes. A clean release returns its attempt. When the last attempt times out, polling recovers one exhausted job in scope and the periodic expiry task processes up to 100 abandoned jobs. The existing 24-hour expiry remains enabled.
+
+Check the job state, refunded flag, credit balance and in-app notice before requesting another export. A fresh request starts a new budget. Each failed export gets its own notification. The refund and in-app notification commit together. Provider delivery for recovery runs via a Celery worker after commit and is best effort. Eager mode skips external delivery. Check the broker and worker if the in-app notice exists without provider delivery.
+
+Update workers before API instances. To roll back, pause claims and restore the previous API and Celery versions together. Keep recorded refunds and notifications. Do not manually refund the same export. Earlier versions can exceed the attempt limit when an agent disconnects.

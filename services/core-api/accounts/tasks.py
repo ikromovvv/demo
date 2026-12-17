@@ -1,4 +1,4 @@
-"""Persist object deletions in the transaction that removes the last reference."""
+"""Background storage deletion and notification delivery."""
 import logging
 from datetime import timedelta
 
@@ -91,3 +91,17 @@ def check_mobile_push_receipt(self, subscription_id, receipt_id):
         if self.request.retries < self.max_retries:
             raise self.retry(countdown=120) from None
         log.warning("Expo mobile push receipts temporarily unavailable")
+
+
+@shared_task(bind=True, ignore_result=True, acks_late=False)
+def deliver_notification_channels(self, notification_id):
+    from .models import Notification
+    from .notifications import _deliver
+
+    if self.request.is_eager:
+        return
+    notice = Notification.objects.select_related("user").filter(
+        pk=notification_id, user__is_active=True,
+    ).first()
+    if notice and notice.kind not in (notice.user.notify_off or []):
+        _deliver(notice.user, notice)
