@@ -1,8 +1,16 @@
 import { useEffect, useState } from "react";
 import { AppState, Linking, Text, View } from "react-native";
+import { ApiError } from "./api";
 import { history, importMatch, telegramStatus, telegramUnlink, telegramURL } from "./integrations";
 import { confirm, useAction } from "./kit";
 import { Button, Page, s, useApp } from "./ui";
+
+// FACEIT gives the download link only to keys it has granted the Downloads API; without it the demo comes from the PC.
+const MANUAL: Record<string, string> = {
+  en: "FACEIT has not enabled automatic downloads for this server yet. On your computer, open the match on FACEIT and download its demo: the DemoLens agent sends it from the Downloads folder by itself.",
+  uz: "FACEIT bu server uchun avtomatik yuklashni hali yoqmagan. Kompyuteringizda FACEIT'dagi oʻyin sahifasidan demoni yuklab oling: DemoLens agenti uni Downloads papkasidan oʻzi yuboradi.",
+};
+const OPEN_ON_FACEIT: Record<string, string> = { en: "Open on FACEIT", uz: "FACEIT'da ochish" };
 
 const strings = {
   en: {
@@ -157,7 +165,8 @@ export function FaceitImports({ onRefresh }: { onRefresh: () => void }) {
   const act = useAction();
   const copy = strings[lang];
   const [revision, refresh] = useState(0);
-  const [notice, setNotice] = useState<"started" | "existing" | null>(null);
+  const [notice, setNotice] = useState<"started" | "existing" | "manual" | null>(null);
+  const [room, setRoom] = useState("");
   const reload = () => { refresh(n => n + 1); onRefresh(); };
   return <View style={s.card}>
     <Text style={s.bold}>{copy.heading}</Text>
@@ -178,15 +187,24 @@ export function FaceitImports({ onRefresh }: { onRefresh: () => void }) {
                 ? copy.importing : m.import_state === "failed" ? t("retry") : copy.importMatch}
                 onPress={() => act.run(async () => {
                   setNotice(null);
-                  const result = await importMatch(api, m.faceit_match_id);
-                  setNotice(result.state === "importing" ? "started" : "existing");
+                  try {
+                    const result = await importMatch(api, m.faceit_match_id);
+                    setNotice(result.state === "importing" ? "started" : "existing");
+                  } catch (e) {
+                    if (!(e instanceof ApiError && e.code === "downloads_scope")) throw e;
+                    setRoom(m.faceit_match_id);
+                    setNotice("manual");
+                  }
                 }, reload)} />
             </View>)}
           {linked && <Button quiet disabled={act.busy} title={copy.refresh} onPress={reload} />}
         </>;
       }}
     </Page>
-    {!!notice && <Text style={s.muted}>{copy[notice]}</Text>}
+    {notice === "manual" ? <>
+      <Text style={s.muted}>{MANUAL[lang] ?? MANUAL.en}</Text>
+      <Button quiet title={OPEN_ON_FACEIT[lang] ?? OPEN_ON_FACEIT.en} onPress={() => { void Linking.openURL(`https://www.faceit.com/en/cs2/room/${room}/scoreboard`); }} />
+    </> : !!notice && <Text style={s.muted}>{copy[notice]}</Text>}
     {act.note}
   </View>;
 }
