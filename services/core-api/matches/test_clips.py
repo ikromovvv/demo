@@ -11,7 +11,7 @@ from accounts.devices import digest
 from accounts.models import Device, User
 
 from .clips import RENDER_OPERATOR_LAST_SEEN_KEY
-from .models import Clip, Highlight, Match
+from .models import Clip, Highlight, Match, Round
 from .tests import TMP_MEDIA, DemoFlowTests, fake_result
 
 AGENT = {"HTTP_AUTHORIZATION": "Agent test-agent-token"}
@@ -208,6 +208,56 @@ class ClipTests(TestCase):
         self.assertEqual([f["tick"] for f in frames], [100, 200, 300, 900])
         self.assertEqual([f["k"] for f in frames], [0, 1, 2, 2])
         self.assertEqual([f["score"] for f in frames], [[0, 0]] * 3 + [[1, 0]])
+
+    def test_studio_hud_checks_hostility_and_keeps_team_order_at_halftime(self):
+        Round.objects.create(match=self.match, number=2, start_tick=1000, end_tick=1900,
+                             winner="CT", t_players=["b1", "b2"], ct_players=["a1", "a2"])
+
+        def kill(tick, attacker, victim, attacker_team="", victim_team="", assister=None, round_number=1):
+            return {"tick": tick, "round": round_number, "attacker": attacker, "victim": victim,
+                    "attacker_team": attacker_team, "victim_team": victim_team, "assister": assister}
+
+        self.match.kills = [
+            kill(150, "a1", "b1", "T", "CT"),
+            kill(200, "a2", "b2", assister="a1"),  # Recovered from the unambiguous round rosters.
+            kill(250, "a1", "a2", "T", "T"),
+            kill(300, "b1", "b2", "CT", "CT", "a1"),
+            kill(350, "b1", "a2", "CT", "T", "a1"),  # Assister is the victim's teammate.
+            kill(400, "a1", "a1", "T", "T"),
+            kill(450, "a2", "a1", "T", "T"),  # Team kills and suicides still record deaths.
+            kill(1050, "a1", "b1", "CT", "T", round_number=2),
+            kill(1100, "a2", "b2", "CT", "T", "a1", round_number=2),
+        ]
+        self.match.save(update_fields=["kills"])
+        created = self.queue(kind="round", round_number=1, steamid="a1", options={"broadcast_hud": True})
+        self.assertEqual(created.status_code, 201, created.content)
+        job = self.agent().post("/api/v1/render/claim", {"agent": "pc", "studio_v1": True},
+                                format="json", **AGENT).json()["job"]
+        frames = {frame["tick"]: frame for frame in job["hud_timeline"]}
+        self.assertEqual([frames[350][key] for key in ("k", "d", "a")], [1, 0, 1])
+        self.assertEqual([frames[450][key] for key in ("k", "d", "a")], [1, 2, 1])
+        self.assertEqual([frames[1100][key] for key in ("k", "d", "a")], [2, 2, 2])
+        self.assertEqual(frames[1000]["score"], [1, 0])
+        self.assertEqual(frames[1900]["score"], [2, 0])
+
+    def test_studio_hud_omits_unverified_counts_and_keeps_known_deaths(self):
+        from .broadcast import timeline
+
+        self.match.kills = [
+            {"tick": 150, "round": 1, "attacker": "a1", "attacker_team": "T", "victim": "unknown:150"},
+            {"tick": 200, "round": 1, "attacker": "a2", "attacker_team": "T", "victim": "b1",
+             "victim_team": "CT", "assister": "unrostered"},
+            {"tick": 250, "round": 1, "attacker": "a1", "attacker_team": "CT", "victim": "b2",
+             "victim_team": "T"},  # Explicit sides conflict with recorded rosters.
+            {"tick": 300, "round": 1, "victim": "a1"},
+        ]
+        frames = {frame["tick"]: frame for frame in timeline(self.match, "a1")}
+        self.assertEqual(frames[100]["k"], 0)
+        self.assertNotIn("k", frames[150])
+        self.assertNotIn("k", frames[250])
+        self.assertEqual(frames[300]["d"], 1)
+        self.assertEqual(frames[300]["a"], 0)
+        self.assertTrue(all(not {"k", "d", "a"} & frame.keys() for frame in timeline(self.match, "unrostered")))
 
     def test_legacy_price_key(self):
         from .pricing import DEFAULTS, key, normalize
