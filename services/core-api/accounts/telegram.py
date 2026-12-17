@@ -52,6 +52,24 @@ REPLY = {
         "stopped": "Se quitó la vinculación. Ya no recibirás notificaciones de DemoLens aquí.",
         "hello": "Soy el bot de notificaciones de DemoLens. Para vincularlo, abre DemoLens → Ajustes → Notificaciones.",
     },
+    "pt": {
+        "linked": "DemoLens vinculado. As notificações chegarão aqui. Para desvincular, envie /stop.",
+        "bad_code": "O código de vínculo é inválido ou expirou. Vincule o Telegram novamente nas configurações do DemoLens.",
+        "stopped": "Vínculo removido. Você não receberá mais notificações do DemoLens nesta conversa.",
+        "hello": "Sou o bot de notificações do DemoLens. Para vincular, abra DemoLens → Configurações → Notificações.",
+    },
+    "de": {
+        "linked": "DemoLens ist verbunden. Deine Benachrichtigungen kommen hier an. Sende /stop, um die Verbindung zu trennen.",
+        "bad_code": "Der Verbindungscode ist ungültig oder abgelaufen. Verbinde Telegram erneut in den DemoLens-Einstellungen.",
+        "stopped": "Verbindung getrennt. Du erhältst hier keine Benachrichtigungen von DemoLens mehr.",
+        "hello": "Ich bin der Benachrichtigungsbot von DemoLens. Öffne zum Verbinden DemoLens → Einstellungen → Benachrichtigungen.",
+    },
+    "fr": {
+        "linked": "DemoLens est associé. Vous recevrez vos notifications ici. Pour le dissocier, envoyez /stop.",
+        "bad_code": "Le code d’association est invalide ou a expiré. Associez à nouveau Telegram dans les paramètres de DemoLens.",
+        "stopped": "Association supprimée. Vous ne recevrez plus de notifications de DemoLens ici.",
+        "hello": "Je suis le bot de notifications de DemoLens. Pour l’associer, ouvrez DemoLens → Paramètres → Notifications.",
+    },
 }
 
 

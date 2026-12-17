@@ -51,9 +51,11 @@ test("acknowledgment must match the requested language and the signed-in owner",
   }
 });
 
-test("saving Spanish sends the base locale code to the account", async () => {
-  const { api, calls } = client(() => ({ id: 8, language: "es" }));
-  const { signal } = new AbortController();
-  assert.equal(await saveAccountLanguage(api, "original", 8, "es", signal), true);
-  assert.deepEqual(calls, [{ url: "/auth/me", body: { language: "es" }, method: "PATCH", signal }]);
+test("saving language preferences sends the base locale code to the account", async () => {
+  for (const language of ["es", "pt", "de", "fr"] as const) {
+    const { api, calls } = client(() => ({ id: 8, language }));
+    const { signal } = new AbortController();
+    assert.equal(await saveAccountLanguage(api, "original", 8, language, signal), true);
+    assert.deepEqual(calls, [{ url: "/auth/me", body: { language }, method: "PATCH", signal }]);
+  }
 });

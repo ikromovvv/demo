@@ -28,7 +28,7 @@ export default function Landing() {
       <div className="grid-bg pointer-events-none absolute inset-0" />
       <div className="pointer-events-none absolute -right-40 top-0 h-[640px] w-[900px] bg-[radial-gradient(closest-side,rgba(133,92,255,0.22),transparent)]" />
 
-      <header className="relative z-10 mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-5 max-[360px]:[&>a]:gap-1 max-[360px]:[&>a]:text-base sm:gap-6 sm:px-6">
+      <header className="relative z-10 mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-5 max-[389px]:flex-wrap max-[389px]:gap-y-3 max-[360px]:[&>a]:gap-1 max-[360px]:[&>a]:text-base sm:gap-6 sm:px-6">
         <Logo />
         <nav aria-label="Primary" className="hidden rounded-full border border-line bg-surface/70 p-1 backdrop-blur lg:block">
           <ul className="flex items-center gap-1 text-sm">
@@ -44,8 +44,8 @@ export default function Landing() {
             ))}
           </ul>
         </nav>
-        <div className="flex items-center gap-2">
-          <LangSwitch className="mr-1" />
+        <div className="flex min-w-0 items-center gap-2 max-[389px]:w-full max-[389px]:justify-between">
+          <LangSwitch className="mr-1 min-w-0" />
           <Link href="/login" className="rounded-full border border-line px-3 py-1.5 text-sm font-medium hover:border-primary">
             {t("shell.signIn")}
           </Link>

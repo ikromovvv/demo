@@ -35,6 +35,18 @@ TEXT = {
         "DemoLens: confirma tu dirección de correo",
         "Abre este enlace para confirmar que la dirección de correo te pertenece. El enlace es válido durante dos días.\n\n{link}\n\nSi no lo solicitaste, ignora este mensaje.",
     ),
+    "pt": (
+        "DemoLens: confirme seu endereço de e-mail",
+        "Abra o link para confirmar que este endereço pertence a você. O link é válido por 2 dias.\n\n{link}\n\nSe você não fez esta solicitação, ignore este e-mail.",
+    ),
+    "de": (
+        "DemoLens: Bestätige deine E-Mail-Adresse",
+        "Öffne den Link, um deine E-Mail-Adresse zu bestätigen. Er ist 2 Tage gültig.\n\n{link}\n\nWenn du das nicht angefordert hast, ignoriere diese E-Mail.",
+    ),
+    "fr": (
+        "DemoLens : confirmez votre adresse e-mail",
+        "Ouvrez le lien pour confirmer que cette adresse vous appartient. Le lien est valable 2 jours.\n\n{link}\n\nSi vous n’avez pas fait cette demande, ignorez cet e-mail.",
+    ),
 }
 
 

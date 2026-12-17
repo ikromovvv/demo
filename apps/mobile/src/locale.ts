@@ -2,7 +2,7 @@ import type { Lang } from "./i18n.ts";
 
 const requestedLanguages = ["en", "uz", "ru", "tr", "es", "pt", "de", "fr"] as const;
 type RequestedLanguage = (typeof requestedLanguages)[number];
-export const languageNames = { en: "English", uz: "O‘zbekcha", ru: "Русский", tr: "Türkçe", es: "Español" } satisfies Record<Lang, string>;
+export const languageNames = { en: "English", uz: "O‘zbekcha", ru: "Русский", tr: "Türkçe", es: "Español", pt: "Português", de: "Deutsch", fr: "Français" } satisfies Record<Lang, string>;
 export const enabledLanguages = Object.keys(languageNames) as Lang[];
 const defaultLanguage: Lang = "en";
 

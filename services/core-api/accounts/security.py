@@ -51,6 +51,18 @@ TEXT = {
         "DemoLens: restablece tu contraseña",
         "Recibimos una solicitud para restablecer la contraseña de tu cuenta de DemoLens. Abre este enlace en el plazo de una hora para elegir una contraseña nueva.\n\n{link}\n\nSi no lo solicitaste, ignora este mensaje. Tu contraseña seguirá igual.",
     ),
+    "pt": (
+        "DemoLens: redefina sua senha",
+        "Recebemos uma solicitação para redefinir a senha da sua conta DemoLens. Abra o link em até uma hora para escolher uma nova senha.\n\n{link}\n\nSe você não fez esta solicitação, ignore este e-mail. Sua senha continuará a mesma.",
+    ),
+    "de": (
+        "DemoLens: Setze dein Passwort zurück",
+        "Für dein DemoLens-Konto wurde ein neues Passwort angefordert. Öffne den Link innerhalb einer Stunde, um ein neues Passwort zu wählen.\n\n{link}\n\nWenn du das nicht angefordert hast, ignoriere diese E-Mail. Dein Passwort bleibt wie bisher.",
+    ),
+    "fr": (
+        "DemoLens : réinitialisez votre mot de passe",
+        "Nous avons reçu une demande de réinitialisation du mot de passe de votre compte DemoLens. Ouvrez le lien dans l’heure pour choisir un nouveau mot de passe.\n\n{link}\n\nSi vous n’avez pas fait cette demande, ignorez cet e-mail. Votre mot de passe restera le même.",
+    ),
 }
 
 

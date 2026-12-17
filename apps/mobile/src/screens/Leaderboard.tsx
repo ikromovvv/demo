@@ -47,6 +47,27 @@ const copy = {
     emptyPage: "На этой странице никого нет. Обновите рейтинг.",
     noValue: "недоступно",
   },
+  pt: {
+    previous: "Página anterior", next: "Próxima página", jump: "Ir para minha posição", unranked: "Sem classificação",
+    place: (rank: string) => `Sua posição: nº ${rank}`,
+    range: (start: string, end: string, total: string) => `Jogadores no ranking · ${start}–${end} de ${total}`,
+    unavailable: "Não foi possível carregar o ranking.", loading: "Carregando ranking…",
+    emptyPage: "Esta página está vazia. Atualize para ver o ranking atual.", noValue: "indisponível",
+  },
+  de: {
+    previous: "Vorherige Seite", next: "Nächste Seite", jump: "Zu meinem Rang", unranked: "Ohne Rang",
+    place: (rank: string) => `Dein Rang: Nr. ${rank}`,
+    range: (start: string, end: string, total: string) => `Spieler in der Rangliste · ${start}–${end} von ${total}`,
+    unavailable: "Die Rangliste konnte nicht geladen werden.", loading: "Rangliste wird geladen…",
+    emptyPage: "Diese Seite ist leer. Aktualisiere sie, um die aktuelle Rangliste zu sehen.", noValue: "nicht verfügbar",
+  },
+  fr: {
+    previous: "Page précédente", next: "Page suivante", jump: "Aller à ma position", unranked: "Non classé",
+    place: (rank: string) => `Votre position : n° ${rank}`,
+    range: (start: string, end: string, total: string) => `Joueurs classés · ${start}–${end} sur ${total}`,
+    unavailable: "Impossible de charger le classement.", loading: "Chargement du classement…",
+    emptyPage: "Cette page est vide. Actualisez-la pour voir le classement actuel.", noValue: "indisponible",
+  },
 };
 
 type State = { status: "loading" | "error" } | { status: "ready"; data: BoardData; offset: number };

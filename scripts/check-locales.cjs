@@ -157,7 +157,7 @@ if (require.main === module) {
   } else {
     const root = path.resolve(__dirname, "..");
     const ts = require(require.resolve("typescript", { paths: [path.join(root, "apps", target)] }));
-    const errors = checkCatalog(ts, path.join(root, targets[target]), ["en", "uz"], optionalDrills, ["ru", "tr", "es"]);
+    const errors = checkCatalog(ts, path.join(root, targets[target]), ["en", "uz"], optionalDrills, ["ru", "tr", "es", "pt", "de", "fr"]);
     if (errors.length) {
       console.error(errors.join("\n"));
       process.exitCode = 1;

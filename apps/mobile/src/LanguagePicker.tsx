@@ -10,6 +10,9 @@ const pickerCopy = {
   es: { title: "Idioma", close: "Cerrar" },
   tr: { title: "Dil", close: "Kapat" },
   ru: { title: "Язык", close: "Закрыть" },
+  pt: { title: "Idioma", close: "Fechar" },
+  de: { title: "Sprache", close: "Schließen" },
+  fr: { title: "Langue", close: "Fermer" },
 } satisfies Record<Lang, { title: string; close: string }>;
 
 export function LanguagePicker({ lang, onChange }: { lang: Lang; onChange: (value: Lang) => void }) {
@@ -28,7 +31,7 @@ export function LanguagePicker({ lang, onChange }: { lang: Lang; onChange: (valu
           <Text style={s.h2} accessibilityRole="header">{copy.title}</Text>
           <ScrollView style={styles.options} keyboardShouldPersistTaps="handled">
             {enabledLanguages.map((value) => (
-              <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: value === lang }}
+              <Pressable key={value} accessibilityLanguage={value} accessibilityRole="radio" accessibilityState={{ checked: value === lang }}
                 style={styles.option} onPress={() => { onChange(value); close(); }}>
                 <Text style={[s.bold, { color: value === lang ? c.primary : c.ink }]}>{languageNames[value]}</Text>
                 {value === lang && <Text style={{ color: c.primary }} accessible={false}>✓</Text>}

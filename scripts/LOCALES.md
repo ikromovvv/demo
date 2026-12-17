@@ -17,3 +17,13 @@ Create `apps/web/lib/locales/<code>.ts` and `apps/mobile/src/locales/<code>.ts`.
 Separate catalogs must contain explicit string entries. Spreads, aliases and wholesale copies of any previously checked catalog fail the checks. Brand names and shared terms may be identical. The checker verifies structure and placeholders. Review translations in context, including strings outside the catalog such as legal copy, provider messages and notifications.
 
 The CI list is independent from the picker. Enable a reviewed language in the clients only after checking both catalogs, regional variants, stored preferences, fallback behavior and narrow layouts. To disable a language, remove it from the runtime selection and detection lists while preserving the saved choice.
+
+## Browser smoke check
+
+Open the local production build in a Playwright CLI session. From the repository root run the following command in that session.
+
+```sh
+playwright-cli run-code --filename scripts/locale-browser-smoke.cjs
+```
+
+The check opens an isolated French Canadian browser context, switches through the eight languages, and checks the home and login pages at 320, 360, 375, 390, 768, 1024 and 1440 CSS pixels. It checks the saved language after full navigation and looks for duplicate headings and horizontally clipped controls. The OAuth provider list is mocked. No sign-in is attempted. This check leaves physical-device behavior and live delivery unverified.

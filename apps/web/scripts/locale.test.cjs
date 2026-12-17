@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { localeLanguage, persistLanguage, resolveLanguage, syncAccountLanguage } = require("../lib/locale.ts");
+const { LANGS, localeLanguage, persistLanguage, resolveLanguage, syncAccountLanguage } = require("../lib/locale.ts");
 
 test("normalizes regional language tags for the eight specified languages", () => {
   for (const [tag, language] of Object.entries({
@@ -18,6 +18,14 @@ test("normalizes regional language tags for the eight specified languages", () =
   assert.equal(localeLanguage("bad_locale"), undefined);
 });
 
+test("enables exactly the eight languages required by the product", () => {
+  assert.deepEqual(Object.keys(LANGS), ["en", "uz", "ru", "tr", "es", "pt", "de", "fr"]);
+  for (const [tag, language] of [["pt-BR", "pt"], ["de-AT", "de"], ["fr-CA", "fr"]]) {
+    assert.equal(resolveLanguage(() => null, [tag]), language);
+    assert.equal(resolveLanguage(() => tag, ["en-GB"]), language);
+  }
+});
+
 test("saved language overrides browser order and remains persisted", () => {
   let saved = "tr-TR";
   assert.equal(resolveLanguage(() => saved, ["es-MX", "ru-RU"]), "tr");
@@ -26,12 +34,12 @@ test("saved language overrides browser order and remains persisted", () => {
 });
 
 test("browser preferences select the first enabled language with English as fallback", () => {
-  assert.equal(resolveLanguage(() => null, ["pt-BR", "es-MX", "tr-TR"]), "es");
-  assert.equal(resolveLanguage(() => null, ["pt-BR", "tr-TR", "ru-RU"]), "tr");
-  assert.equal(resolveLanguage(() => null, ["pt-BR", "ru-Cyrl-RU", "uz-Latn-UZ"]), "ru");
-  assert.equal(resolveLanguage(() => null, ["pt-BR", "uz-Latn-UZ", "ru-RU"]), "uz");
+  assert.equal(resolveLanguage(() => null, ["ja-JP", "es-MX", "tr-TR"]), "es");
+  assert.equal(resolveLanguage(() => null, ["ja-JP", "tr-TR", "ru-RU"]), "tr");
+  assert.equal(resolveLanguage(() => null, ["ja-JP", "ru-Cyrl-RU", "uz-Latn-UZ"]), "ru");
+  assert.equal(resolveLanguage(() => null, ["ja-JP", "uz-Latn-UZ", "ru-RU"]), "uz");
   assert.equal(resolveLanguage(() => "constructor", ["en-GB", "uz-Latn-UZ"]), "en");
-  assert.equal(resolveLanguage(() => "fr", ["pt-BR", "ja-JP"]), "en");
+  assert.equal(resolveLanguage(() => "ja", ["ko-KR", "ja-JP"]), "en");
   assert.equal(resolveLanguage(() => null, []), "en");
 });
 

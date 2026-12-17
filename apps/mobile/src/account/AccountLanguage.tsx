@@ -41,6 +41,27 @@ const copy = {
     saved: (name: string) => `Язык уведомлений сохранён · ${name}.`,
     error: "Не удалось сохранить язык уведомлений. Повторите попытку.",
   },
+  pt: {
+    title: "Idioma das notificações",
+    help: "Use o idioma atual do aplicativo para os e-mails e as notificações da conta que têm tradução.",
+    save: (name: string) => `Usar ${name} para as notificações`,
+    saved: (name: string) => `Idioma das notificações salvo: ${name}.`,
+    error: "Não foi possível salvar o idioma das notificações. Tente novamente.",
+  },
+  de: {
+    title: "Sprache der Benachrichtigungen",
+    help: "Verwende die aktuelle App-Sprache für Konto-E-Mails und Benachrichtigungen, sofern sie übersetzt sind.",
+    save: (name: string) => `${name} für Benachrichtigungen verwenden`,
+    saved: (name: string) => `Sprache der Benachrichtigungen gespeichert: ${name}.`,
+    error: "Die Sprache der Benachrichtigungen konnte nicht gespeichert werden. Versuch es erneut.",
+  },
+  fr: {
+    title: "Langue des notifications",
+    help: "Utilisez la langue de l’application pour les e-mails et les notifications de votre compte qui sont traduits.",
+    save: (name: string) => `Utiliser ${name} pour les notifications`,
+    saved: (name: string) => `Langue des notifications enregistrée : ${name}.`,
+    error: "Impossible d’enregistrer la langue des notifications. Réessayez.",
+  },
 };
 
 export function AccountLanguage() {

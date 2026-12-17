@@ -69,6 +69,36 @@ TEXT = {
         "off": "Recibes este resumen semanal porque lo activaste. Puedes desactivarlo en Ajustes:",
         "cta": "Abrir DemoLens",
     },
+    "pt": {
+        "subject": "Sua semana no DemoLens · Partidas: {n}",
+        "head": "Sua semana no DemoLens ({a} – {b})",
+        "line": "Partidas analisadas: {n}\nNota média: {rating}{delta}\nK/D: {kd}   ADR: {adr}   Tiros na cabeça: {hs}%",
+        "delta": " ({sign}{d} em relação à semana anterior)",
+        "best": "Melhor partida: {map}, nota {rating} ({kills}/{deaths}): {url}",
+        "worst": "Partida mais difícil: {map}, nota {rating} ({kills}/{deaths}): {url}",
+        "off": "Você recebe este resumo porque o ativou. Desative-o nas configurações:",
+        "cta": "Abrir DemoLens",
+    },
+    "de": {
+        "subject": "Deine Woche in DemoLens · Matches: {n}",
+        "head": "Deine Woche in DemoLens ({a} – {b})",
+        "line": "Analysierte Matches: {n}\nDurchschnittliches Rating: {rating}{delta}\nK/D: {kd}   ADR: {adr}   Kopftreffer: {hs} %",
+        "delta": " ({sign}{d} gegenüber der Vorwoche)",
+        "best": "Bestes Match: {map}, Rating {rating} ({kills}/{deaths}): {url}",
+        "worst": "Schwierigstes Match: {map}, Rating {rating} ({kills}/{deaths}): {url}",
+        "off": "Du erhältst diesen Wochenbericht, weil du ihn aktiviert hast. Du kannst ihn in den Einstellungen deaktivieren:",
+        "cta": "DemoLens öffnen",
+    },
+    "fr": {
+        "subject": "Votre semaine dans DemoLens · Matchs : {n}",
+        "head": "Votre semaine dans DemoLens ({a} – {b})",
+        "line": "Matchs analysés : {n}\nNote moyenne : {rating}{delta}\nK/D : {kd}   ADR : {adr}   Tirs à la tête : {hs} %",
+        "delta": " ({sign}{d} par rapport à la semaine précédente)",
+        "best": "Meilleur match : {map}, note {rating} ({kills}/{deaths}) : {url}",
+        "worst": "Match le plus difficile : {map}, note {rating} ({kills}/{deaths}) : {url}",
+        "off": "Vous recevez ce récapitulatif parce que vous l’avez activé. Désactivez-le dans les paramètres :",
+        "cta": "Ouvrir DemoLens",
+    },
 }
 
 
@@ -114,18 +144,31 @@ def render(user, s: dict) -> tuple[str, str]:
     t = TEXT[lang]
     base = settings.FRONTEND_URL.rstrip("/")
     zone = _digest_zone(user)
-    # Match the client locale's region override, then the saved tag (e.g. es-MX).
-    spanish_region = (user.region or user.language.partition("-")[2]).upper() if lang == "es" else ""
-    uses_decimal_comma = lang in {"ru", "tr"} or (lang == "es" and spanish_region not in SPANISH_DECIMAL_DOT)
+    # The account's explicit region takes precedence over a region in the saved language tag.
+    region = (user.region or (user.language or "").partition("-")[2]).upper()
+    uses_decimal_comma = (
+        lang in {"ru", "tr", "pt", "fr"}
+        or (lang == "es" and region not in SPANISH_DECIMAL_DOT)
+        or (lang == "de" and region not in {"CH", "LI"})
+    )
 
     def date(value):
         local = value.astimezone(zone).date()
         if lang == "es":
-            if spanish_region == "CL":
+            if region == "CL":
                 return local.strftime("%d-%m-%Y")
-            if spanish_region in {"PA", "PR"}:
+            if region in {"PA", "PR"}:
                 return local.strftime("%m/%d/%Y")
             return f"{local.day}/{local.month}/{local.year}"
+        if lang == "de":
+            return f"{local.day}.{local.month}.{local.year}"
+        if lang == "fr":
+            if region == "CA":
+                return local.isoformat()
+            if region == "CH":
+                return local.strftime("%d.%m.%Y")
+        if lang in {"pt", "fr"}:
+            return local.strftime("%d/%m/%Y")
         # Russian and Turkish use day.month.year with numeric components.
         return local.strftime("%d.%m.%Y") if lang in {"ru", "tr"} else local.isoformat()
 

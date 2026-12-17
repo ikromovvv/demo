@@ -43,6 +43,27 @@ const strings = {
     activityLabel: (name: string, map: string) => `${name} сыграл(а) на карте ${map}`,
     failed: "Не удалось обновить настройки друзей. Проверьте имя пользователя и повторите попытку.",
   },
+  pt: {
+    activity: "Atividade recente dos seus amigos", activityTab: "Atividade", blockedTab: "Bloqueados", noActivity: "Ainda não há atividade compartilhada.", older: "Atividade anterior", recent: "Voltar à atividade recente",
+    blocked: "Jogadores bloqueados", noBlocks: "Você ainda não bloqueou ninguém.", block: "Bloquear", unblock: "Desbloquear",
+    blockUsername: "Nome de usuário para bloquear", blockPrompt: (name: string) => `Bloquear @${name}? A amizade e as solicitações pendentes entre vocês serão removidas.`,
+    activityLabel: (name: string, map: string) => `${name} · Jogou em ${map}`,
+    failed: "Não foi possível atualizar seus amigos. Confira o nome de usuário e tente novamente.",
+  },
+  de: {
+    activity: "Letzte Aktivitäten deiner Freunde", activityTab: "Aktivitäten", blockedTab: "Blockiert", noActivity: "Noch keine geteilten Aktivitäten.", older: "Ältere Aktivitäten", recent: "Zurück zu den letzten Aktivitäten",
+    blocked: "Blockierte Spieler", noBlocks: "Du hast noch niemanden blockiert.", block: "Blockieren", unblock: "Entsperren",
+    blockUsername: "Zu blockierender Benutzername", blockPrompt: (name: string) => `@${name} blockieren? Dadurch werden eure Freundschaft und ausstehenden Anfragen entfernt.`,
+    activityLabel: (name: string, map: string) => `${name} · Spielte auf ${map}`,
+    failed: "Deine Freundesliste konnte nicht aktualisiert werden. Prüfe den Benutzernamen und versuch es erneut.",
+  },
+  fr: {
+    activity: "Activité récente de vos amis", activityTab: "Activité", blockedTab: "Bloqués", noActivity: "Aucune activité partagée pour l’instant.", older: "Activité précédente", recent: "Revenir à l’activité récente",
+    blocked: "Joueurs bloqués", noBlocks: "Vous n’avez encore bloqué personne.", block: "Bloquer", unblock: "Débloquer",
+    blockUsername: "Nom d’utilisateur à bloquer", blockPrompt: (name: string) => `Bloquer @${name} ? Le blocage supprime votre lien d’amitié et les demandes en attente entre vous.`,
+    activityLabel: (name: string, map: string) => `${name} · A joué sur ${map}`,
+    failed: "Impossible de mettre à jour vos amis. Vérifiez le nom d’utilisateur et réessayez.",
+  },
 };
 
 export function Friends() {

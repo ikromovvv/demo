@@ -169,6 +169,24 @@ const LABELS = {
     terms: "Condiciones de servicio",
     fallback: "Este documento está disponible en inglés.",
   },
+  pt: {
+    legal: "Informações legais",
+    privacy: "Política de privacidade",
+    terms: "Termos de serviço",
+    fallback: "Este documento está disponível em inglês.",
+  },
+  de: {
+    legal: "Rechtliche Hinweise",
+    privacy: "Datenschutzerklärung",
+    terms: "Nutzungsbedingungen",
+    fallback: "Dieses Dokument ist auf Englisch verfügbar.",
+  },
+  fr: {
+    legal: "Informations légales",
+    privacy: "Politique de confidentialité",
+    terms: "Conditions d’utilisation",
+    fallback: "Ce document est disponible en anglais.",
+  },
 };
 
 export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {

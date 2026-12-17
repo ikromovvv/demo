@@ -35,6 +35,24 @@ const strings = {
     download: "Descargar",
     error: "No se pudo descargar el archivo.",
   },
+  pt: {
+    label: "Anexos",
+    help: "Anexe até 3 arquivos PNG, JPEG, TXT ou LOG. O limite é de 2 MiB por arquivo.",
+    download: "Baixar",
+    error: "Não foi possível baixar o arquivo.",
+  },
+  de: {
+    label: "Anhänge",
+    help: "Hänge bis zu 3 PNG-, JPEG-, TXT- oder LOG-Dateien an. Maximal 2 MiB pro Datei.",
+    download: "Herunterladen",
+    error: "Die Datei konnte nicht heruntergeladen werden.",
+  },
+  fr: {
+    label: "Pièces jointes",
+    help: "Joignez jusqu’à 3 fichiers PNG, JPEG, TXT ou LOG. Maximum 2 Mio par fichier.",
+    download: "Télécharger",
+    error: "Impossible de télécharger le fichier.",
+  },
 };
 
 export function SupportFilePicker({ disabled }: { disabled?: boolean }) {
