@@ -1,11 +1,12 @@
 import type { MetadataRoute } from "next";
+import { DEFAULT_LANG } from "@/lib/locale";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "DemoLens",
     short_name: "DemoLens",
     description: "CS2 demo analysis, highlights and evidence-based coaching.",
-    lang: "uz",
+    lang: DEFAULT_LANG,
     start_url: "/dashboard",
     scope: "/",
     display: "standalone",
@@ -19,8 +20,8 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
     shortcuts: [
-      { name: "Matchlar", url: "/matches", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
-      { name: "Reyting", url: "/leaderboard", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+      { name: "Matches", url: "/matches", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+      { name: "Leaderboard", url: "/leaderboard", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
     ],
   };
 }

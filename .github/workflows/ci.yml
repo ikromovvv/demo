@@ -101,6 +101,10 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
+      - name: Check web translation catalogs
+        run: |
+          node ../../scripts/check-locales.cjs web
+          node --test ../../scripts/check-locales.test.cjs
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
@@ -122,6 +126,8 @@ jobs:
           cache: npm
           cache-dependency-path: apps/mobile/package-lock.json
       - run: npm ci
+      - name: Check mobile translation catalogs
+        run: node ../../scripts/check-locales.cjs mobile
       - run: npm run typecheck
       - run: npm test
 

@@ -1,13 +1,14 @@
 "use client";
 
 import { readChatReply } from "./chatStream.ts";
+import { getToken, TOKEN_KEY } from "./sessionToken.ts";
 import type { HighlightInfo, KillEvent, MatchView, PlayerStat, RoundInfo, Side, TeamInfo } from "./types";
 
+export { getToken, TOKEN_KEY } from "./sessionToken.ts";
+
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
-export const TOKEN_KEY = "demolens.token";
 export const SESSION_CHANGED = "demolens:session-changed";
 
-export const getToken = () => (typeof window === "undefined" ? null : window.localStorage.getItem(TOKEN_KEY));
 export const setToken = (t: string | null) => {
   if (t) window.localStorage.setItem(TOKEN_KEY, t);
   else window.localStorage.removeItem(TOKEN_KEY);
@@ -93,8 +94,12 @@ export interface Me {
 }
 
 export const getMe = () => call<Me>("/auth/me");
-export const updateMe = (patch: Partial<Pick<Me, "username" | "show_steam_id" | "profile_visibility" | "stats_visibility" | "match_visibility" | "highlight_visibility" | "email_notifications" | "weekly_digest">> & { language?: string }) =>
-  call<Me>("/auth/me", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+export const updateMe = (patch: Partial<Pick<Me, "username" | "show_steam_id" | "profile_visibility" | "stats_visibility" | "match_visibility" | "highlight_visibility" | "email_notifications" | "weekly_digest">> & { language?: string }, token?: string) =>
+  call<Me>("/auth/me", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Token ${token}` } : {}) },
+    body: JSON.stringify(patch),
+  });
 export const logout = () => call<null>("/auth/logout", { method: "POST" }).finally(() => setToken(null));
 
 /** Starts Steam OpenID or FACEIT OAuth. With a token this links the provider to the signed-in account. */

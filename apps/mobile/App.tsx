@@ -11,6 +11,7 @@ import { Api, ApiError, type Me } from "./src/api";
 import { translate, type Key, type Lang } from "./src/i18n";
 import { createLiveSession, createNotificationBadgeRefresh, liveOrigin, liveSocketUrl, subscribeLive } from "./src/live";
 import { serverAddress } from "./src/logic";
+import { nextLanguage, resolveLanguage, systemLanguage } from "./src/locale";
 import { Nav, type Route } from "./src/nav";
 import { More, Pro, Settings, Support, TicketPage } from "./src/screens/Account";
 import { Alerts } from "./src/screens/Alerts";
@@ -62,7 +63,9 @@ export default function App() {
   const [fonts, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold, JetBrainsMono_500Medium, JetBrainsMono_700Bold });
   const [unread, setUnread] = useState(0);
   const [ready, setReady] = useState(false);
-  const [lang, setLangState] = useState<Lang>("uz");
+  const [lang, setLangState] = useState(systemLanguage);
+  const manualLanguage = useRef(false);
+  const languageWrite = useRef(Promise.resolve());
   const [server, setServer] = useState(DEFAULT_SERVER);
   const [guard] = useState(() => createSessionGuard<Api>());
   const [session, setSession] = useState<{ api: Api; token: string } | null>(null);
@@ -75,7 +78,11 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("dashboard");
   const [stack, setStack] = useState<Route[]>([]); // screens opened on top of the current tab
   const t = useMemo(() => translate(lang), [lang]);
-  const setLang = (l: Lang) => { setLangState(l); void save("lang", l).catch(() => {}); };
+  const setLang = (language: Lang) => {
+    manualLanguage.current = true;
+    setLangState(language);
+    languageWrite.current = languageWrite.current.then(() => save("lang", language)).catch(() => {});
+  };
 
   const forget = useCallback((client: Api, credential: string | null) => {
     if (!guard.isCurrent(client, credential)) return;
@@ -109,8 +116,8 @@ export default function App() {
     const preference = load(SERVER_PREFERENCE).then((value) => value ?? load("server"));
     void Promise.allSettled([sessions.restore(), preference, load("lang")]).then(([saved, address, language]) => {
       if (cancelled) return;
-      if (language.status === "fulfilled" && (language.value === "uz" || language.value === "en")) {
-        setLangState(language.value);
+      if (!manualLanguage.current && language.status === "fulfilled") {
+        setLangState((system) => resolveLanguage(language.value, system));
       }
       if (address.status === "fulfilled" && address.value && serverAddress(address.value).base) setServer(address.value);
       if (saved.status === "rejected") setStoreWarning("sessionRestoreFailed");
@@ -250,8 +257,8 @@ export default function App() {
             <LogoMark size={28} /><Text style={{ color: c.ink, fontFamily: F.b, fontSize: 18 }}>DemoLens</Text>
           </Pressable>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <Pressable accessibilityRole="button" onPress={() => setLang(lang === "uz" ? "en" : "uz")} style={{ borderWidth: 1, borderColor: c.line, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 }}>
-              <Text style={{ color: c.muted, fontFamily: F.s, fontSize: 12 }}>{lang === "uz" ? "EN" : "UZ"}</Text>
+            <Pressable accessibilityRole="button" onPress={() => setLang(nextLanguage(lang))} style={{ borderWidth: 1, borderColor: c.line, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 }}>
+              <Text style={{ color: c.muted, fontFamily: F.s, fontSize: 12 }}>{nextLanguage(lang).toUpperCase()}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={t("alerts")} onPress={() => setStack([{ name: "alerts" }])} hitSlop={8}>
               <Bell size={22} color={top?.name === "alerts" ? c.primary : c.ink} />

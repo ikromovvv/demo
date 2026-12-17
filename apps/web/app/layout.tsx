@@ -3,6 +3,7 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import { PwaRegister } from "@/components/PwaRegister";
 import { SkipLink } from "@/components/SkipLink";
 import { LangProvider } from "@/lib/i18n";
+import { DEFAULT_LANG } from "@/lib/locale";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin", "latin-ext", "cyrillic"], variable: "--font-inter", display: "swap" });
@@ -19,7 +20,7 @@ export const viewport: Viewport = { themeColor: "#0B0F1A", viewportFit: "cover",
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="uz" className={`${inter.variable} ${mono.variable}`}>
+    <html lang={DEFAULT_LANG} className={`${inter.variable} ${mono.variable}`}>
       <body className="font-sans">
         <LangProvider>
           <SkipLink />
