@@ -454,7 +454,8 @@ export interface RoundPositions {
   events: ReplayEvent[];
 }
 export interface ReplayEvent { tick: number; end: number | null; kind: "smoke" | "fire" | "flash" | "he" | "plant" | "defuse" | "explode"; x: number; y: number; steamid: string | null; site?: string | null }
-export const getPositions = (matchId: string, round: number) => call<RoundPositions>(`/matches/${matchId}/positions?round=${round}`);
+export const getPositions = (matchId: string, round: number, signal?: AbortSignal) =>
+  call<RoundPositions>(`/matches/${matchId}/positions?round=${round}`, { signal });
 export interface UtilityPlayer { steamid: string; name: string; smokes: number; flashes: number; hes: number; fires: number; enemies_blinded: number | null;
   enemy_blind_s: number | null; team_blinded: number | null; team_blind_s: number | null; utility_damage: number; rounds: number; damage_per_round: number }
 export interface UtilityData { players: UtilityPlayer[]; throws: { round: number; kind: "smoke" | "flash" | "he" | "fire"; x: number; y: number; steamid: string | null; tick: number }[]; map: string }
