@@ -1,6 +1,10 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { DEFAULT_LANG, LANGUAGE_STORAGE_KEY, LANGS, persistLanguage, resolveLanguage, syncAccountLanguage, type Lang } from "./locale";
+import { getToken } from "./sessionToken";
+
+export { DEFAULT_LANG, LANGS, type Lang } from "./locale";
 
 /* English is the source of truth; every other language must have every key (type-checked). */
 const en = {
@@ -1165,11 +1169,7 @@ const uz: Record<Key, string> = {
   "ml.parsing": "Yuklandi. Tahlil qilinmoqda…",
 };
 
-export const LANGS = { uz: "Oʻzbekcha", en: "English" } as const;
-export type Lang = keyof typeof LANGS;
 const DICTS: Record<Lang, Record<Key, string>> = { en, uz };
-const STORAGE = "demolens.lang";
-export const DEFAULT_LANG: Lang = "uz";
 
 export type T = (key: Key, vars?: Record<string, string | number>) => string;
 
@@ -1189,8 +1189,8 @@ export function LangProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Lang>(DEFAULT_LANG);
 
   useEffect(() => {
-    const saved = localStorage.getItem(STORAGE);
-    if (saved && saved in LANGS) setLangState(saved as Lang);
+    const preferences = navigator.languages?.length ? navigator.languages : [navigator.language];
+    setLangState(resolveLanguage(() => window.localStorage.getItem(LANGUAGE_STORAGE_KEY), preferences));
   }, []);
 
   useEffect(() => {
@@ -1199,11 +1199,8 @@ export function LangProvider({ children }: { children: React.ReactNode }) {
 
   const setLang = useCallback((l: Lang) => {
     setLangState(l);
-    localStorage.setItem(STORAGE, l);
-    // Keep the account's language in step (best effort; the UI works without it).
-    import("./api").then(({ getToken, updateMe }) => {
-      if (getToken()) updateMe({ language: l }).catch(() => {});
-    });
+    persistLanguage(l, (selected) => window.localStorage.setItem(LANGUAGE_STORAGE_KEY, selected));
+    void syncAccountLanguage(l, getToken, () => import("./api"));
   }, []);
 
   const t = useCallback<T>((k, v) => translate(lang, k, v), [lang]);
