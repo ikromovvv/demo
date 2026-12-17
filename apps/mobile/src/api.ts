@@ -128,9 +128,15 @@ export interface TeamAnalytics { team: Agg | null; members: { user_id: number; n
 export interface Invite { id: number; team: string; role: TeamRole; from: string }
 
 export type TFormat = "single" | "double" | "groups";
-export interface TBrief { id: number; name: string; format: TFormat; status: "open" | "running" | "finished" | "cancelled"; max_players: number; owner: string; players: number; champion: string | null }
-export interface TFixture { id: number; bye: boolean; void: boolean; a: { id: number; name: string } | null; b: { id: number; name: string } | null; winner: number | null }
-export interface TDetail extends TBrief { description: string; is_owner: boolean; joined: boolean; entries: { id: number; name: string }[];
+export type TMode = "solo" | "team";
+export type TScoreStatus = "none" | "pending" | "disputed" | "final";
+export type TSide = "a" | "b";
+export interface TBrief { mode?: TMode; id: number; name: string; format: TFormat; status: "open" | "running" | "finished" | "cancelled"; max_players: number; owner: string; players: number; champion: string | null }
+export interface TFixture {
+  score_status?: TScoreStatus; score_a?: number | null; score_b?: number | null;
+  counter_a?: number | null; counter_b?: number | null;
+  my_side?: TSide | null; reported_by?: TSide | null; id: number; bye: boolean; void: boolean; a: { id: number; name: string } | null; b: { id: number; name: string } | null; winner: number | null }
+export interface TDetail extends TBrief { description: string; is_owner: boolean; joined: boolean; entries: { id: number; name: string; team_id?: number | null }[];
   stages: { stage: "group" | "playoff" | "main" | "winners" | "losers" | "final"; group: number; rounds: { round: number; fixtures: TFixture[] }[] }[];
   standings: { group: number; rows: { id: number; name: string; wins: number; losses: number }[] }[] }
 

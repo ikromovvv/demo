@@ -483,27 +483,49 @@ export const saveDrillProgress = ({ id, completed }: DrillProgress, signal?: Abo
 
 /* ---------- tournaments ---------- */
 export type TournamentStatus = "open" | "running" | "finished" | "cancelled";
+export type TournamentMode = "solo" | "team";
 export type TournamentFormat = "single" | "double" | "groups";
 export type TStageName = "group" | "playoff" | "main" | "winners" | "losers" | "final";
 export interface TStage { stage: TStageName; group: number; rounds: { round: number; fixtures: TFixture[] }[] }
-export interface TournamentBrief { id: number; name: string; format: TournamentFormat; status: TournamentStatus; max_players: number; owner: string; players: number; champion: string | null; created_at: string }
-export interface TFixture { id: number; slot: number; bye: boolean; void: boolean; a: { id: number; name: string } | null; b: { id: number; name: string } | null; winner: number | null }
+export interface TournamentBrief { id: number; name: string; mode?: TournamentMode; format: TournamentFormat; status: TournamentStatus; max_players: number; owner: string; players: number; champion: string | null; created_at: string }
+export interface TFixture {
+  id: number; slot: number; bye: boolean; void: boolean;
+  a: { id: number; name: string } | null; b: { id: number; name: string } | null;
+  winner: number | null;
+  score_a?: number | null; score_b?: number | null;
+  counter_a?: number | null; counter_b?: number | null;
+  score_status?: "none" | "pending" | "disputed" | "final";
+  my_side?: "a" | "b" | null; reported_by?: "a" | "b" | null;
+}
+export type FixtureScore = { score_a: number; score_b: number };
 export interface TournamentDetail extends TournamentBrief {
   description: string; is_owner: boolean; joined: boolean;
   entries: { id: number; name: string; seed: number | null }[]; rounds: { round: number; fixtures: TFixture[] }[];
   stages: TStage[];
   standings: { group: number; rows: { id: number; name: string; wins: number; losses: number }[] }[];
 }
-export const listTournaments = (mine = false) => call<TournamentBrief[]>(`/tournaments${mine ? "?mine=1" : ""}`);
-export const getTournament = (id: string | number) => call<TournamentDetail>(`/tournaments/${id}`);
-export const createTournament = (name: string, max_players: number, description: string, format: TournamentFormat) =>
-  call<TournamentDetail>("/tournaments", json("POST", { name, max_players, description, format }));
-export const joinTournament = (id: number) => call<TournamentDetail>(`/tournaments/${id}/join`, { method: "POST" });
+export const listTournaments = (mine = false, signal?: AbortSignal) =>
+  call<TournamentBrief[] | { results: TournamentBrief[]; modes: TournamentMode[] }>(
+    `/tournaments?modes=1${mine ? "&mine=1" : ""}`, { signal, cache: "no-store" },
+  );
+export const getTournament = (id: string | number, signal?: AbortSignal) =>
+  call<TournamentDetail>(`/tournaments/${id}`, { signal, cache: "no-store" });
+export const createTournament = (name: string, max_players: number, description: string, format: TournamentFormat, teamId?: number) =>
+  call<TournamentDetail>("/tournaments", json("POST", {
+    name, max_players, description, format, ...(teamId === undefined ? {} : { mode: "team", team_id: teamId }),
+  }));
+export const joinTournament = (id: number, teamId?: number) =>
+  call<TournamentDetail>(`/tournaments/${id}/join`, teamId === undefined ? { method: "POST" } : json("POST", { team_id: teamId }));
 export const leaveTournament = (id: number) => call<TournamentDetail>(`/tournaments/${id}/join`, { method: "DELETE" });
 export const startTournament = (id: number) => call<TournamentDetail>(`/tournaments/${id}/start`, { method: "POST" });
 export const cancelTournament = (id: number) => call<TournamentDetail>(`/tournaments/${id}/cancel`, { method: "POST" });
 export const reportResult = (id: number, fixtureId: number, winner: number) =>
   call<TournamentDetail>(`/tournaments/${id}/fixtures/${fixtureId}/result`, json("POST", { winner }));
+
+export const reportScore = (id: number, fixtureId: number, score: FixtureScore, resolve = false) =>
+  call<TournamentDetail>(`/tournaments/${id}/fixtures/${fixtureId}/result`, json("POST", {
+    score_a: score.score_a, score_b: score.score_b, ...(resolve ? { resolve: true } : {}),
+  }));
 
 export const requestEmailVerification = () => call<{ verified: boolean; sent?: boolean }>("/auth/email/verify-request", { method: "POST" });
 export const confirmEmail = (token: string) => call<{ verified: boolean }>("/auth/email/verify", json("POST", { token }));
@@ -605,6 +627,8 @@ export interface KeyUsage { days: number; total: number; errors: number; rate_li
 export const getKeyUsage = (id: number) => call<KeyUsage>(`/auth/api-keys/${id}/usage`);
 
 export const undoResult = (id: number, fixtureId: number) => call<TournamentDetail>(`/tournaments/${id}/fixtures/${fixtureId}/result`, { method: "DELETE" });
+export const clearScoreReports = (id: number, fixtureId: number) =>
+  call<TournamentDetail>(`/tournaments/${id}/fixtures/${fixtureId}/result?reports=1`, { method: "DELETE" });
 
 // ---- DemoLens as an OAuth provider
 export interface ConsentInfo { app: string; developer: string; scopes: string[]; redirect_host: string }

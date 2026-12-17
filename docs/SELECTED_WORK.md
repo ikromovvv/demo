@@ -14,7 +14,7 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | 10 | Taqqoslash | Web va mobilda ikki o‘yinchi yoki ikki jamoa uchun 7, 30 yoki 90 kunlik taqqoslash. Haqiqiy qurilma va staging tekshiruvi ochiq. |
 | 11 | Faollik va bloklash | Web va mobil bloklash hamda o‘yinlar lentasi qo‘shildi. Haqiqiy qurilma va staging tekshiruvlari ochiq. |
 | 12 | Yordam | Web, admin va mobil tiketlar uchun yopiq fayllar qo‘shildi. Staging va telefon sinovi ochiq. |
-| 13 | Turnirlar | Jamoaviy ishtirok, hisob kiritish va nizolar |
+| 13 | Turnirlar | Jamoa egasi ro‘yxatdan o‘tadi. Hisobni raqib tasdiqlaydi yoki tashkilotchi hal qiladi. Staging va mobil qurilma sinovi ochiq. |
 | 14 | Jonli yangilanish | Demo holati bitta so‘rovda olinadi. Faol bo‘lmagan sahifa so‘rovlarni to‘xtatadi. WebSocket va qayta ulanish ochiq. |
 | 15 | Lokalizatsiya | EN, UZ, RU, TR, ES, PT, DE, FR va saqlangan tanlov |
 | 16 | AI provayderlari | Anthropic va ixtiyoriy OpenAI-compatible adapter. Provayder, model va tarifni operator belgilaydi. Jonli tekshiruv ochiq. |

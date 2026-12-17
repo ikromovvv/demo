@@ -240,3 +240,21 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 - Django va migratsiya tekshiruvlari, PostgreSQL 77/77, SQLite 62/62, web 63/63, mobil 72/72 va ikkala typecheck o‘tdi. Staging, real qurilmada ekran o‘quvchi va qurilmalararo tekshiruv ochiq. Jonli AI chaqiruvi bajarilmadi.
 - Joriy etishda avval matches.0017 migratsiyasi, keyin barcha API jarayonlari, so‘ng mijozlar yangilanadi. Eski API bilan belgilash tugmasi yashiriladi. Saqlangan yozuvlar bo‘lsa orqaga qaytishda mijozlar va coach ko‘rinishlarini qaytaring. Jadval, Django modeli va akkaunt eksportini saqlang. Modelni olib tashlash akkaunt o‘chirilishiga to‘sqinlik qilishi mumkin.
 - Vaqtinchalik PostgreSQL bazasida eski CareerCoachView va yangi model bilan sinov o‘tdi. Test akkauntining mashq belgisi eksportga kirdi va akkaunt bilan birga o‘chirildi.
+
+### 2026-12-17 · Jamoaviy turnirlar va nizolar (13)
+
+- [Mashq rejasi](https://github.com/ikromovvv/demo/pull/13) main dagi 36e394c commitiga qo‘shildi. [Beshta CI tekshiruvi o‘tdi](https://github.com/ikromovvv/demo/actions/runs/49871068694).
+- Yakka tartibdagi turnirlar saqlanadi. Jamoa egasi turnirga bitta jamoa bilan yoziladi va kapitan sifatida hisob yuboradi. Turnir boshlanishida egalik qayta tekshiriladi. Tarqalgan jamoa ro‘yxatdan chiqariladi. O‘yinlar boshlangach, jamoaning ro‘yxatdan o‘tgan paytdagi nomi va kapitaniga tayaniladi. Tarkib avtomatik tekshirilmaydi.
+- Hisob A va B tartibida, 0 dan 99 gacha, durangsiz kiritiladi. Ikkala tomon bir xil hisob yuborsa g‘olib aniqlanadi. Farq bo‘lsa ikkala hisob ko‘rsatiladi. Tashkilotchi yakuniy hisobni bevosita belgilashi mumkin. Hisob xabarlarini tozalash uchun alohida reports=1 ishlatiladi. Eskirgan sahifadan yuborilgan tozalash so‘rovi tasdiqlangan natijani bekor qilmaydi.
+- Natijani qaytarishda boshqa uchrashuvlar hisobi saqlanadi. Keyingi uchrashuv xabarlari avval tozalanishi kerak. Chempion tuzatilganda ilova ichidagi eski bildirishnoma olib tashlanadi. Allaqachon yetkazilgan tashqi bildirishnomalarni qaytarib bo‘lmaydi.
+- PostgreSQL 18 va Redis bilan 39/39, SQLite turnirlar 22/22, web 67/67 va mobil 76/76 test, ikkala typecheck, Django va migratsiya tekshiruvi o‘tdi. Dastlabki solishtirishda turnirlarning tartibi o‘zgargani aniqlandi. Yangi turnirni birinchi chiqarish tartibi tiklandi va regressiya testi qo‘shildi.
+- Lokal Django APIRequestFactory orqali 60 ta turnir, har birida 8 ishtirokchi. Har variant uchun alohida Python jarayonida 5 ta qizdirish va 30 ketma-ket so‘rov. Yangi mode maydonidan tashqari javoblar 36e394c bilan teng. CPU va RSS faqat Python jarayoniga tegishli.
+
+| Variant | SQL | Javob bayt | CPU ms/so‘rov | p50 ms | p95 ms | So‘rov/s | RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 36e394c | 61 | 9822 | 17.84 | 20.47 | 23.17 | 46.84 | 83.9 |
+| Turnirlar ro‘yxati | 1 | 10662 | 6.08 | 6.69 | 7.80 | 131.29 | 84.0 |
+
+- So‘rovlar soni qisqardi, xotira sarfi deyarli o‘zgarmadi. Kichik serverda HTTP yuklamasi, staging, real qurilma va jonli yetkazish sinovlari ochiq.
+- Avval tournaments.0003_team_scores migratsiyasi va barcha API jarayonlari, so‘ng mijozlar yangilanadi. Eski API modes=1 ga oddiy ro‘yxat qaytarsa, jamoaviy turnir yaratish ko‘rinmaydi. Orqaga qaytishda yangi yozuvlarni saqlash uchun mos API va sxemani qoldiring. Eski API jamoa va nizolarni tekshirmaydi. Yangi turnirlarni eski API orqali boshqarmang.
+- Next.js build o‘tdi. Chrome 360 px da sintetik API bilan faqat egasi bo‘lgan jamoani tanlash, 13–9 ga javoban 13–15 yuborish va tashkilotchi sifatida nizoni yopish tekshirildi. Sahifa gorizontal chegaradan chiqmadi.

@@ -3,7 +3,7 @@ import random
 from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
-from accounts.models import Notification, User
+from accounts.models import Notification, Team, TeamMembership, User
 
 from .bracket import first_round, round_robin, seed_order, size_for, standings
 from .models import Entry, Fixture, Tournament
@@ -274,3 +274,187 @@ class Undo(TestCase):
         self.win(t, c, f)
         f = Fixture.objects.get(tournament=t, stage=f.stage, round=f.round, slot=f.slot)
         self.assertEqual(self.undo(t, client(users[1]), f).status_code, 403)
+
+
+class TeamScoreFlow(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.users = [User.objects.create(username=f"captain{i}") for i in range(7)]
+        cls.teams = [Team.objects.create(name=f"Team {i}", created_by=u) for i, u in enumerate(cls.users[:6])]
+        for team, owner in zip(cls.teams, cls.users):
+            TeamMembership.objects.create(team=team, user=owner, role="owner")
+        TeamMembership.objects.create(team=cls.teams[1], user=cls.users[6], role="coach")
+
+    def setUp(self):
+        self.organiser = client(self.users[0])
+
+    def create(self, fmt="single"):
+        r = self.organiser.post("/api/v1/tournaments", {
+            "name": "Team Cup", "format": fmt, "mode": "team", "team_id": self.teams[0].pk,
+        }, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        return f"/api/v1/tournaments/{r.json()['id']}"
+
+    def join(self, path, user, team):
+        return client(user).post(f"{path}/join", {"team_id": team.pk}, format="json")
+
+    def start(self, fmt="single"):
+        path = self.create(fmt)
+        slots = 6 if fmt == "groups" else 4
+        for user, team in zip(self.users[1:slots], self.teams[1:slots]):
+            r = self.join(path, user, team)
+            self.assertEqual(r.status_code, 201, r.content)
+        r = self.organiser.post(f"{path}/start")
+        self.assertEqual(r.status_code, 200, r.content)
+        return path, r.json()
+
+    def report(self, path, fixture, user, score_a=13, score_b=11, **extra):
+        return client(user).post(f"{path}/fixtures/{fixture['id']}/result", {
+            "score_a": score_a, "score_b": score_b, **extra,
+        }, format="json")
+
+    def player(self, fixture, side):
+        return next(user for user in self.users if user.pk == fixture[side]["id"])
+
+    def test_mode_capability_and_registration(self):
+        path = self.create()
+        with self.assertNumQueries(1):
+            list_response = self.organiser.get("/api/v1/tournaments?modes=1&mine=1")
+        self.assertEqual(list_response.json()["modes"], ["solo", "team"])
+        self.assertEqual(list_response.json()["results"][0]["players"], 1)
+        self.assertIsInstance(self.organiser.get("/api/v1/tournaments").json(), list)
+        latest = Tournament.objects.create(name="Latest Cup", owner=self.users[0])
+        rows = self.organiser.get("/api/v1/tournaments?mine=1").json()
+        self.assertEqual([(row["id"], row["players"]) for row in rows],
+                         [(latest.pk, 0), (int(path.rsplit("/", 1)[-1]), 1)])
+        self.assertEqual(client(self.users[1]).post(f"{path}/join").status_code, 400)
+        self.assertEqual(self.join(path, self.users[6], self.teams[1]).status_code, 403)
+        self.assertEqual(self.join(path, self.users[1], self.teams[1]).status_code, 201)
+        TeamMembership.objects.filter(team=self.teams[1], user=self.users[6]).update(role="owner")
+        self.assertEqual(self.join(path, self.users[6], self.teams[1]).status_code, 400)
+        self.assertEqual(self.join(path, self.users[1], self.teams[2]).status_code, 400)
+        d = self.organiser.get(path).json()
+        self.assertEqual(d["mode"], "team")
+        self.assertEqual([entry["team_id"] for entry in d["entries"]], [team.pk for team in self.teams[:2]])
+
+    def test_start_requires_current_ownership_and_keeps_signup_display_name(self):
+        path = self.create()
+        for user, team in zip(self.users[1:4], self.teams[1:4]):
+            self.assertEqual(self.join(path, user, team).status_code, 201)
+        TeamMembership.objects.filter(team=self.teams[1], user=self.users[1]).update(role="member")
+        self.assertEqual(self.organiser.post(f"{path}/start").json()["code"], "team_changed")
+        TeamMembership.objects.filter(team=self.teams[1], user=self.users[1]).update(role="owner")
+        Team.objects.filter(pk=self.teams[1].pk).update(name="Renamed")
+        self.assertEqual(self.organiser.post(f"{path}/start").status_code, 200)
+        self.assertEqual(self.organiser.get(path).json()["entries"][0]["name"][:4], "Team")
+        self.assertIn(self.teams[1].name, [e["name"] for e in self.organiser.get(path).json()["entries"]])
+
+    def test_disbanded_open_registrations_do_not_block_start_or_count(self):
+        path = self.create()
+        for user, team in zip(self.users[1:5], self.teams[1:5]):
+            self.assertEqual(self.join(path, user, team).status_code, 201)
+        self.teams[1].delete()
+        self.assertEqual(self.organiser.get(path).json()["players"], 4)
+        self.assertEqual(self.organiser.get("/api/v1/tournaments").json()[0]["players"], 4)
+        self.assertEqual(client(self.users[1]).get("/api/v1/tournaments?mine=1").json(), [])
+        r = self.organiser.post(f"{path}/start")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertNotIn(self.users[1].pk, [entry["id"] for entry in r.json()["entries"]])
+
+    def test_disbanded_captain_can_register_a_replacement(self):
+        path = self.create()
+        self.assertEqual(self.join(path, self.users[1], self.teams[1]).status_code, 201)
+        self.teams[1].delete()
+        team = Team.objects.create(name="Replacement", created_by=self.users[1])
+        TeamMembership.objects.create(team=team, user=self.users[1], role="owner")
+        self.assertEqual(self.join(path, self.users[1], team).status_code, 201)
+
+    def test_scores_confirm_dispute_and_reach_champion(self):
+        path, d = self.start()
+        first, second = d["rounds"][0]["fixtures"]
+        a, b = self.player(first, "a"), self.player(first, "b")
+        self.assertEqual(self.report(path, first, self.users[6]).status_code, 403)
+        for invalid in (True, "13", 13.0, -1, 100, 11):
+            self.assertEqual(self.report(path, first, a, score_a=invalid).status_code, 400)
+        self.assertEqual(self.report(path, first, self.users[6], resolve=True).status_code, 403)
+        r = self.report(path, first, a)
+        f = r.json()["rounds"][0]["fixtures"][0]
+        self.assertEqual((f["my_side"], f["reported_by"], f["score_status"], f["winner"]), ("a", "a", "pending", None))
+        self.assertEqual(self.report(path, first, a).status_code, 200)
+        self.assertEqual(self.report(path, first, a, score_b=12).status_code, 400)
+        r = self.report(path, first, b, score_b=14)
+        f = r.json()["rounds"][0]["fixtures"][0]
+        self.assertEqual((f["score_status"], f["score_a"], f["score_b"], f["counter_a"], f["counter_b"]), ("disputed", 13, 11, 13, 14))
+        self.assertIsNone(f["winner"])
+        self.assertEqual(self.report(path, first, b).status_code, 400)
+        self.assertEqual(self.organiser.post(f"{path}/fixtures/{first['id']}/result", {"winner": a.pk}, format="json").status_code, 400)
+        r = self.report(path, first, self.users[0], score_a=10, resolve=True)
+        f = r.json()["rounds"][0]["fixtures"][0]
+        self.assertEqual((f["score_status"], f["winner"], f["counter_a"]), ("final", b.pk, None))
+        self.assertEqual(self.report(path, second, self.player(second, "b")).status_code, 200)
+        r = self.report(path, second, self.player(second, "a"))
+        f = r.json()["rounds"][0]["fixtures"][1]
+        self.assertEqual((f["score_status"], f["winner"]), ("final", second["a"]["id"]))
+        stale = self.organiser.delete(f"{path}/fixtures/{second['id']}/result?reports=1")
+        self.assertEqual(stale.status_code, 400)
+        final = r.json()["rounds"][1]["fixtures"][0]
+        r = self.report(path, final, self.users[0], resolve=True)
+        self.assertEqual(r.json()["champion"], final["a"]["name"])
+        self.assertEqual(r.json()["status"], "finished")
+        stale = self.organiser.delete(f"{path}/fixtures/{second['id']}/result?reports=1")
+        self.assertEqual(stale.status_code, 400)
+        self.assertEqual(self.report(path, final, self.users[0], resolve=True).status_code, 200)
+        self.assertEqual(self.organiser.get("/api/v1/tournaments").json()[0]["champion"], final["a"]["name"])
+        notices = Notification.objects.filter(kind="tournament_end")
+        self.assertEqual({n.data["winner"] for n in notices.all()}, {final["a"]["name"]})
+        undo = self.organiser.delete(f"{path}/fixtures/{final['id']}/result")
+        self.assertEqual(undo.status_code, 200, undo.content)
+        self.assertFalse(notices.all().exists())
+        new_final = undo.json()["rounds"][1]["fixtures"][0]
+        self.assertEqual(self.report(path, new_final, self.users[0], score_b=16, resolve=True).status_code, 200)
+        self.assertEqual({n.data["winner"] for n in notices.all()}, {final["b"]["name"]})
+
+    def test_undo_preserves_unrelated_reports_and_refuses_dependents(self):
+        path, d = self.start()
+        first, second = d["rounds"][0]["fixtures"]
+        self.assertEqual(self.report(path, first, self.users[0], resolve=True).status_code, 200)
+        self.assertEqual(self.report(path, second, self.player(second, "a")).status_code, 200)
+        r = self.organiser.delete(f"{path}/fixtures/{first['id']}/result")
+        self.assertEqual(r.status_code, 200, r.content)
+        first, second = r.json()["rounds"][0]["fixtures"]
+        self.assertEqual(first["score_status"], "none")
+        self.assertEqual(second["score_status"], "pending")
+        self.assertEqual(self.report(path, first, self.users[0], resolve=True).status_code, 200)
+        r = self.report(path, second, self.player(second, "b"))
+        final = r.json()["rounds"][1]["fixtures"][0]
+        self.assertEqual(self.report(path, final, self.player(final, "a")).status_code, 200)
+        r = self.organiser.delete(f"{path}/fixtures/{first['id']}/result")
+        self.assertEqual(r.status_code, 400, r.content)
+        self.assertEqual(r.json()["code"], "depends")
+        self.assertEqual(self.organiser.get(path).json()["rounds"][1]["fixtures"][0]["score_status"], "pending")
+        final_result = f"{path}/fixtures/{final['id']}/result"
+        clear_url = f"{final_result}?reports=1"
+        self.assertEqual(client(self.users[6]).delete(clear_url).status_code, 403)
+        self.assertEqual(self.organiser.delete(final_result).status_code, 400)
+        self.assertEqual(self.report(path, final, self.player(final, "b"), score_b=14).status_code, 200)
+        cleared = self.organiser.delete(clear_url)
+        self.assertEqual(cleared.status_code, 200, cleared.content)
+        cleared_fixture = cleared.json()["rounds"][1]["fixtures"][0]
+        self.assertEqual((cleared_fixture["id"], cleared_fixture["score_status"], cleared_fixture["counter_b"]),
+                         (final["id"], "none", None))
+        self.assertEqual(self.organiser.delete(f"{path}/fixtures/{first['id']}/result").status_code, 200)
+
+    def test_group_scores_preserve_final_results_when_one_is_undone(self):
+        path, d = self.start("groups")
+        fixtures = [f for stage in d["stages"] for rnd in stage["rounds"] for f in rnd["fixtures"]]
+        for f in fixtures:
+            self.assertEqual(self.report(path, f, self.users[0], resolve=True).status_code, 200)
+        after = self.organiser.get(path).json()
+        self.assertIn("playoff", [stage["stage"] for stage in after["stages"]])
+        r = self.organiser.delete(f"{path}/fixtures/{fixtures[0]['id']}/result")
+        self.assertEqual(r.status_code, 200, r.content)
+        after = r.json()
+        self.assertNotIn("playoff", [stage["stage"] for stage in after["stages"]])
+        scores = [f["score_status"] for stage in after["stages"] for rnd in stage["rounds"] for f in rnd["fixtures"]]
+        self.assertEqual(scores.count("none"), 1)
+        self.assertEqual(scores.count("final"), len(fixtures) - 1)
