@@ -1103,6 +1103,8 @@ export const ru = {
   "studio.cinemaHint": "Кинематографичные цвета и плавные переходы",
   "studio.overlay": "HUD на экране",
   "studio.broadcast": "Турнирный HUD",
+  "hud.language": "Язык HUD",
+  "hud.agent": "Для других языков подключите обновлённый агент рендеринга.",
   "studio.broadcastHint": "Счёт матча и данные игрока поверх записи от вашего лица.",
   "studio.clean": "Без HUD",
   "studio.cleanHint": "Чистое видео для вашего монтажа.",

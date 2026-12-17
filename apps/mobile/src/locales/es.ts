@@ -482,6 +482,8 @@ export const es = {
   "m.beat": "Ritmo y sonidos de impacto",
   "m.shake": "Sacudir la pantalla con cada baja",
   "m.freeze": "Congelar la imagen con cada baja",
+  "hud.language": "Idioma del HUD",
+  "hud.agent": "Conecta un agente de renderizado actualizado para usar otros idiomas.",
   "m.broadcast": "HUD de transmisión",
   "m.broadcastHelp": "Reemplaza el HUD del juego con los gráficos de una transmisión.",
   "m.balance": "{n} créditos disponibles",

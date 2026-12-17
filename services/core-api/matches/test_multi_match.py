@@ -91,6 +91,7 @@ class MultiMatchTests(TestCase):
         self.assertEqual(booked["rounds"], [])
         self.assertEqual(booked["credit_cost"], quote["credit_cost"])
         self.assertEqual(self.request(preview=True).json()["credit_cost"], 0)
+
         self.assertEqual(self.request(quote=quote["quote"]).json()["id"], booked["id"])
         self.assertEqual(self.balance(), self.initial - quote["credit_cost"])
         self.assertIsNone(self.claim(multi_match_v1=False))
@@ -113,6 +114,28 @@ class MultiMatchTests(TestCase):
         done = self.agent.post(url + "/complete", {"agent": "pc", "file": SimpleUploadedFile("c.mp4", b"test")}, **AGENT)
         self.assertEqual(done.status_code, 200, done.content)
         self.assertEqual(Clip.objects.get().status, "ready")
+
+    @override_settings(REDIS_URL=None)
+    def test_localized_hud_quote_requires_same_capable_agent_when_paid(self):
+        self.body["options"]["hud_lang"] = "fr"
+        self.assertEqual(self.request(preview=True).json()["code"], "hud_lang_unavailable")
+        self.claim(hud_i18n_v1=True, format_4_3=False)
+        self.claim(agent="legacy", hud_i18n_v1=False)
+        self.assertEqual(self.request(preview=True).json()["code"], "hud_lang_unavailable")
+        self.claim(hud_i18n_v1=True)
+        quote = self.request(preview=True).json()
+        self.body["options"]["hud_lang"] = "pt"
+        self.assertEqual(self.request(quote=quote["quote"]).json()["code"], "quote_required")
+        self.body["options"]["hud_lang"] = "fr"
+        self.claim(hud_i18n_v1=True, multi_match_v1=False)
+        self.assertEqual(self.request(quote=quote["quote"]).json()["code"], "hud_lang_unavailable")
+        self.assertFalse(Clip.objects.exists())
+        self.assertEqual(self.balance(), self.initial)
+        self.claim(hud_i18n_v1=True)
+        booking = self.request(quote=quote["quote"])
+        self.assertEqual(booking.status_code, 201, booking.content)
+        self.assertIsNone(self.claim(hud_i18n_v1=False))
+        self.assertEqual(self.claim(hud_i18n_v1=True)["options"]["hud_lang"], "fr")
 
     def test_square_multi_match_quote_and_claim_capabilities(self):
         baseline = self.request(preview=True).json()

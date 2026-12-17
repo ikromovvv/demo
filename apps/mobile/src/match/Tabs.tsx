@@ -1,3 +1,4 @@
+import { languageNames } from "../locale";
 /* The match page's other tabs: coach, economy, utility, videos. */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
@@ -230,6 +231,7 @@ function VideoCard({ clip, match, tag, children, onRepeat }: {
     const hasPlayer = !!steamid && match.teams.slice(0, 2).some((team) => team.players.includes(steamid));
     const result = !sources.length && hasPlayer ? score(match.teams, steamid) : null;
     const version = [clip.player_name, clip.options?.weapon && weaponName(clip.options.weapon), clip.options?.quality,
+      clip.options?.broadcast_hud && `HUD · ${languageNames[clip.options.hud_lang ?? "en"]}`,
       clip.options?.victim_pov && t("povTag")].filter(Boolean).join(" · ");
     return (
       <ClipCard id={clip.id} url={clip.url} matchId={match.id} format={clip.options?.format} poster={clip.poster}

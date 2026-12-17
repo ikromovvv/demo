@@ -6,6 +6,7 @@ import type { Key } from "../i18n";
 import { CLIP_FORMATS, CLIP_TEMPLATES, clipCost, EXTRA_COST, lockedClipFormat, mapLabel } from "../logic";
 import { Link, Toggle } from "../kit";
 import { Button, c, F, Glow, Page, Pills, s, Tag, useApp } from "../ui";
+import { HudLanguage } from "../HudLanguage";
 import { useRenderCapabilities } from "../useRenderCapabilities";
 import { Watch } from "../video";
 import { MontagePresets } from "./SavedMontageStyles";
@@ -58,13 +59,15 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   const token = api.token;
   const [selection, setSelection] = useState<{ api: typeof api; token: typeof token; quality: MontageOptions["quality"] }>();
   const quality = selection?.api === api && selection.token === token ? selection.quality : "1080p";
-  const surcharge = useRenderCapabilities(api, open);
+  const { surcharge, localizedHud } = useRenderCapabilities(api, open);
   const uhdSurcharge = quality === "2160p" ? surcharge : null;
   const [singleRounds, setSingleRounds] = useState(suggested);
   const [multiRounds, setMultiRounds] = useState(suggested);
   const [template, setTemplate] = useState<MontageTemplate>("classic");
   const [format, setFormat] = useState<MontageOptions["format"]>("16:9");
   const [broadcast, setBroadcast] = useState(false);
+  const [hudLanguage, setHudLanguage] = useState<MontageOptions["hud_lang"]>("en");
+  const hudBlocked = broadcast && hudLanguage !== "en" && !localizedHud;
   const [beatOverrides, setBeatOverrides] = useState<Partial<Record<MontageTemplate, boolean>>>({});
   const [shake, setShake] = useState(false);
   const [freeze, setFreeze] = useState(false);
@@ -101,7 +104,7 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   const beat = beatOverrides[template] ?? template === "hype";
   const lockedFormat = lockedClipFormat(template);
   const exportFormat = lockedFormat ?? format;
-  const request = montageRequest(match.mine.steamid, candidates, choices, { template, format, broadcast, beat, shake, freeze, victim_pov: victimPov, uhdSurcharge });
+  const request = montageRequest(match.mine.steamid, candidates, choices, { template, format, broadcast, hudLanguage, beat, shake, freeze, victim_pov: victimPov, uhdSurcharge });
   const sources = additional.map(({ match, rounds }) => ({ match_id: match.id, rounds }));
   const linkedPlayer = linkedSteamId === match.mine.steamid;
   const cross = multi && linkedPlayer ? crossMatchMontageRequest(request, match.id, sources) : null;
@@ -123,7 +126,9 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
       await action();
     } catch (failure) {
       setQuote(null);
-      if (failure instanceof ApiError && failure.code === "demo_expired") {
+      if (failure instanceof ApiError && failure.code === "hud_lang_unavailable") {
+        setError(t("hud.agent"));
+      } else if (failure instanceof ApiError && failure.code === "demo_expired") {
         if (multi) setError(failure.message);
         else setExpired(true);
       } else if (failure instanceof ApiError && failure.code === "insufficient_credits") {
@@ -159,12 +164,12 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   };
 
   const preview = () => withBusy(async () => {
-    if (!cross || !api.isCurrentToken(token)) return;
+    if (hudBlocked || !cross || !api.isCurrentToken(token)) return;
     const value = await api.previewCrossMatchMontage(cross);
     if (api.isCurrentToken(token)) setQuote({ ...value, requestKey, api, token });
   });
   const submit = () => withBusy(async () => {
-    if (!api.isCurrentToken(token) || !request || existing || short || (multi ? !cross || !estimate : expired)) return;
+    if (hudBlocked || !api.isCurrentToken(token) || !request || existing || short || (multi ? !cross || !estimate : expired)) return;
     const clip = cross && estimate
       ? await api.createCrossMatchMontage(cross, estimate.quote)
       : await api.createMontage(match.id, request);
@@ -285,6 +290,11 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
             <Toggle label={t("m.shake")} value={shake} onChange={(value) => { resetQuote(); setShake(value); }} />
             <Toggle label={t("m.freeze")} value={freeze} onChange={(value) => { resetQuote(); setFreeze(value); }} />
             <Toggle label={t("m.broadcast")} value={broadcast} onChange={(value) => { resetQuote(); setBroadcast(value); }} />
+            {broadcast && <HudLanguage value={hudLanguage} available={localizedHud} onChange={(language) => {
+              if (submitting.current || language === hudLanguage) return;
+              resetQuote();
+              setHudLanguage(language);
+            }} />}
             <Text style={s.muted}>{t("m.broadcastHelp")}</Text>
             <Toggle label={`${t("dlgVictim")} +${EXTRA_COST.victim_pov}`} value={victimPov} onChange={(value) => { resetQuote(); setVictimPov(value); }} />
           </View>
@@ -318,12 +328,12 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
                 {existing.status === "ready" && existing.url && <Watch url={existing.url} matchId={match.id} clipId={existing.id} format={existing.options?.format} />}
               </>
             ) : multi && !estimate ? (
-              <Button title={busy ? t("m.working") : t("m.preview")} onPress={() => void preview()} disabled={busy || !cross} />
+              <Button title={busy ? t("m.working") : t("m.preview")} onPress={() => void preview()} disabled={busy || hudBlocked || !cross} />
             ) : (
               <>
                 {estimate && <Text accessibilityLiveRegion="polite" style={s.text}>{t("m.estimate", { n: estimate.duration_s })}</Text>}
                 <Button title={busy ? t("m.sending") : t("m.submit", { n: cost ?? MONTAGE_CREDITS })}
-                  onPress={() => void submit()} disabled={busy || !request || short || (!multi && expired)} />
+                  onPress={() => void submit()} disabled={busy || hudBlocked || !request || short || (!multi && expired)} />
               </>
             )}
             <Button title={t("close")} quiet onPress={() => { setSelection(undefined); setOpen(false); }} disabled={busy} />

@@ -160,7 +160,7 @@ jobs:
         run: |
           python -m pip install -r services/render-agent/requirements.txt
           sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
       - name: Test render agent
         working-directory: services/render-agent
         run: python -m unittest discover -s tests
@@ -206,6 +206,8 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $zip.Name -ne "DemoLensAgent-$version-win64.zip") { throw 'Unexpected agent version' }
           & $exe --status
           if ($LASTEXITCODE -ne 0) { throw 'Agent status check failed' }
+          $localized = (& $exe --status --lang ru)
+          if ($LASTEXITCODE -ne 0 -or $localized[0] -ne "версия $version") { throw 'Localized agent status check failed' }
           $target = Join-Path $env:RUNNER_TEMP 'installed-agent'
           & (Join-Path $dest 'install.ps1') -InstallDir $target -NoAutostart -NoShortcut
           & (Join-Path $target 'DemoLensAgent.exe') --status

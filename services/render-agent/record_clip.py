@@ -30,7 +30,10 @@ from tempfile import TemporaryDirectory
 import time
 from pathlib import Path
 
-from studio import BroadcastHud, FAST_TEMPLATES, SLOW_SCALE, TEMPLATES, hud_frames, merge_windows, slow_time, trim_fast_segments
+from studio import (
+    BroadcastHud, FAST_TEMPLATES, HUD_LABELS, SLOW_SCALE, TEMPLATES, hud_frames, merge_windows,
+    slow_time, supports_localized_hud, trim_fast_segments,
+)
 from studio_audio import write_beat
 
 HLAE_DIR = Path(os.environ.get("HLAE_DIR", str(Path.home() / "demolens-tools" / "hlae")))
@@ -434,16 +437,19 @@ def compose_takes(takes: list[tuple[Path, Path | None]], out: Path, starts: list
                   kills: list[int], player: str, snapshots: list[dict], *, size: tuple[int, int],
                   vertical: bool, fps: int, slowmo: bool, template: str, broadcast_hud: bool,
                   encoder: str = "h264_nvenc", beat: bool = False, shake: bool = False, freeze: bool = False,
-                  victim_takes: dict[int, tuple[str, int]] | None = None) -> float:
+                  victim_takes: dict[int, tuple[str, int]] | None = None, hud_lang: str = "en") -> float:
     victim_takes = victim_takes or {}
     has_events = bool(kills or victim_takes)
     if not broadcast_hud and not beat and (not has_events or (not (slowmo or shake or freeze) and template not in FAST_TEMPLATES)):
         return join_takes(takes, out, size=size, vertical=vertical, fps=fps, template=template, encoder=encoder)
     processed, accents, overlay_frames = [], [], []
     try:
-        hud = BroadcastHud(size[::-1] if vertical else size, vertical, vertical and template == "hype") if broadcast_hud else None
+        hud = BroadcastHud(size[::-1] if vertical else size, vertical, vertical and template == "hype",
+                           lang=hud_lang) if broadcast_hud else None
     except ImportError as error:
         raise RenderError("the broadcast HUD requires Pillow") from error
+    except OSError as error:
+        raise RenderError("could not load a font for the broadcast HUD") from error
     for index, ((video, wav), start) in enumerate(zip(takes, starts, strict=True)):
         duration = ffprobe_duration(video)
         victim = victim_takes.get(index)
@@ -495,7 +501,7 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
     """Record each [start, end] tick span from `player`'s eyes, in one game session, into one MP4.
     Returns seconds of video. The job can include studio template options and HUD snapshots."""
     o = {"quality": "1080p", "fps": 60, "format": "16:9", "hud": True, "xray": False, "slowmo": False,
-         "template": "classic", "broadcast_hud": False, "beat": False, "shake": False, "freeze": False,
+         "template": "classic", "broadcast_hud": False, "hud_lang": "en", "beat": False, "shake": False, "freeze": False,
          **(options or {})}
     if o["template"] not in TEMPLATES:
         raise RenderError("unknown montage template")
@@ -503,6 +509,12 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
         raise RenderError("the Square template requires 1:1 output")
     if o["template"] == "hype" and o["format"] != "9:16":
         raise RenderError("the Hype template requires 9:16 output")
+    if o["broadcast_hud"]:
+        lang = o["hud_lang"]
+        if not isinstance(lang, str) or lang not in HUD_LABELS:
+            raise RenderError("unknown broadcast HUD language")
+        if lang != "en" and not supports_localized_hud():
+            raise RenderError("no installed font covers the localized broadcast HUD labels")
     width, height = frame_size(o["quality"], o["format"])
     fps = int(o["fps"])
     if " " in str(capture_root):
@@ -604,7 +616,7 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
                           size=composition_size(o["quality"], o["format"]), vertical=o["format"] == "9:16",
                           fps=fps, slowmo=o["slowmo"],
                           template=o["template"], broadcast_hud=o["broadcast_hud"], beat=o["beat"],
-                          shake=o["shake"], freeze=o["freeze"], victim_takes=victim_takes)
+                          shake=o["shake"], freeze=o["freeze"], victim_takes=victim_takes, hud_lang=o["hud_lang"])
     shutil.rmtree(job, ignore_errors=True)
     log(f"done: {out} ({out.stat().st_size / 1e6:.1f} MB, {total:.1f}s) in {time.time() - t0:.0f}s")
     return total
@@ -626,6 +638,7 @@ def main() -> None:
     ap.add_argument("--slowmo", action="store_true")
     ap.add_argument("--template", default="classic", choices=TEMPLATES)
     ap.add_argument("--broadcast-hud", action="store_true")
+    ap.add_argument("--hud-lang", default="en", choices=HUD_LABELS)
     ap.add_argument("--beat", action="store_true")
     ap.add_argument("--shake", action="store_true")
     ap.add_argument("--freeze", action="store_true")
@@ -637,7 +650,8 @@ def main() -> None:
                     [[args.start_tick - int(args.pre * TICKRATE), args.end_tick + int(args.post * TICKRATE)]],
                     args.out, options={"fps": args.fps, "quality": args.quality, "format": args.format,
                                        "hud": not args.no_hud, "slowmo": args.slowmo, "xray": args.xray,
-                                       "template": args.template, "broadcast_hud": args.broadcast_hud, "beat": args.beat,
+                                       "template": args.template, "broadcast_hud": args.broadcast_hud,
+                                       "hud_lang": args.hud_lang, "beat": args.beat,
                                        "shake": args.shake, "freeze": args.freeze},
                     kill_ticks=[int(t) for t in args.kill_ticks.split(",") if t])
     except RenderError as e:

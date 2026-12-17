@@ -1,5 +1,6 @@
 """Clip requests from users, and the job API render agents poll (spec §5.7)."""
 
+import hashlib
 import hmac
 import logging
 import time
@@ -36,8 +37,12 @@ MAX_ACTIVE_PER_USER = 5
 DEVICE_ONLINE_WINDOW = timedelta(seconds=90)
 UHD_CAPABILITY_TTL = 90
 OPERATOR_UHD_KEY = "render-uhd:operators:v1"
+OPERATOR_HUD_KEY = "render-hud-lang:operators:v1"
+RENDER_CAPABILITY_FLAGS = ("studio_v1", "hud_i18n_v1", "uhd_v1", "multi_match_v1", "format_4_3",
+                           "stretched_v1", "square_v1", "victim_pov_v1")
+LOCALIZED_HUD_FLAGS = frozenset({"studio_v1", "hud_i18n_v1"})
 MAX_OPERATOR_UHD_AGENTS = 256
-_operator_uhd_lock = Lock()
+_operator_capability_lock = Lock()
 CLAIM_TIMEOUT = timedelta(minutes=15)  # a claimed job with no result and no sign of life after this is handed out again
 RENDER_OPERATOR_LAST_SEEN_KEY = "render-operator-last-seen"
 # An agent renders one job at a time and pings it every minute. So if the same agent asks for work while a job of its own has been
@@ -163,10 +168,14 @@ def _device_uhd_key(device_id: int) -> str:
 
 
 def _record_operator_uhd(agent: str, enabled: bool) -> None:
+    _record_operator_capability(OPERATOR_UHD_KEY, agent, enabled)
+
+
+def _record_operator_capability(bucket: str, agent: str, enabled: bool) -> None:
     now = time.time()
     expires = now + UHD_CAPABILITY_TTL
     if settings.REDIS_URL:
-        key = cache.make_key(OPERATOR_UHD_KEY)
+        key = cache.make_key(bucket)
         redis = redis_client(settings.REDIS_URL)
         if not enabled:
             redis.zrem(key, agent)
@@ -180,9 +189,11 @@ def _record_operator_uhd(agent: str, enabled: bool) -> None:
             pipe.execute()
         return
     # Without Redis, Django's default cache is process-local.
-    with _operator_uhd_lock:
-        current = cache.get(OPERATOR_UHD_KEY, {})
-        agents = {name: until for name, until in current.items() if until > now} if isinstance(current, dict) else {}
+    with _operator_capability_lock:
+        current = cache.get(bucket, {})
+        if not isinstance(current, dict):
+            current = {}
+        agents = {name: until for name, until in current.items() if until > now}
         if enabled:
             agents[agent] = expires
             if len(agents) > MAX_OPERATOR_UHD_AGENTS:
@@ -190,7 +201,7 @@ def _record_operator_uhd(agent: str, enabled: bool) -> None:
         else:
             agents.pop(agent, None)
         if agents != current:
-            cache.set(OPERATOR_UHD_KEY, agents, UHD_CAPABILITY_TTL)
+            cache.set(bucket, agents, UHD_CAPABILITY_TTL)
 
 
 def _operator_uhd_available() -> bool:
@@ -244,10 +255,81 @@ def _require_uhd_available(user, options: dict) -> None:
         raise ValidationError({"code": "uhd_price_changed", "detail": "Confirm the current 4K surcharge."})
 
 
+def _render_flags(data) -> frozenset:
+    return frozenset(flag for flag in RENDER_CAPABILITY_FLAGS if data.get(flag) is True)
+
+
+def _hud_operator_profile_key(agent: str) -> str:
+    return "render-hud-lang:operator:" + hashlib.sha256(agent.encode(errors="replace")).hexdigest()
+
+
+def _hud_device_profile_key(device_id: int) -> str:
+    return f"render-hud-lang:device:{device_id}"
+
+
+def _record_hud_capability(device, flags: frozenset, *, agent: str = "") -> None:
+    if device is None and not agent:
+        return
+    enabled = LOCALIZED_HUD_FLAGS <= flags
+    key = _hud_operator_profile_key(agent) if device is None else _hud_device_profile_key(device.pk)
+    try:
+        if enabled:
+            cache.set(key, flags, UHD_CAPABILITY_TTL)
+        else:
+            cache.delete(key)
+        if device is None:
+            _record_operator_capability(OPERATOR_HUD_KEY, agent, enabled)
+    except Exception:
+        logger.warning("Could not update localized HUD render capability in cache.")
+
+
+def _hud_capable_operators() -> list[str]:
+    if not settings.RENDER_AGENT_TOKEN:
+        return []
+    now = time.time()
+    if settings.REDIS_URL:
+        key = cache.make_key(OPERATOR_HUD_KEY)
+        names = redis_client(settings.REDIS_URL).zrangebyscore(key, f"({now}", "+inf")
+        return [name.decode() for name in names]
+    current = cache.get(OPERATOR_HUD_KEY, {})
+    return [agent for agent, until in current.items() if until > now] if isinstance(current, dict) else []
+
+
+def _localized_hud_available(user, required=LOCALIZED_HUD_FLAGS) -> bool:
+    try:
+        profiles = cache.get_many([_hud_operator_profile_key(agent) for agent in _hud_capable_operators()])
+        if any(isinstance(flags, frozenset) and required <= flags for flags in profiles.values()):
+            return True
+        ids = Device.objects.filter(user=user, revoked_at__isnull=True).values_list("pk", flat=True)
+        profiles = cache.get_many([_hud_device_profile_key(pk) for pk in ids])
+        return any(isinstance(flags, frozenset) and required <= flags for flags in profiles.values())
+    except Exception:
+        logger.warning("Could not read localized HUD render capability.")
+        return False
+
+
+def _require_localized_hud_available(user, options: dict, *, multi_match: bool) -> None:
+    if not options.get("hud_lang"):
+        return
+    required = set(LOCALIZED_HUD_FLAGS)
+    format_flag = {"4:3": "format_4_3", "4:3-stretched": "stretched_v1", "1:1": "square_v1"}.get(options["format"])
+    if format_flag:
+        required.add(format_flag)
+    if multi_match:
+        required.add("multi_match_v1")
+    if options["quality"] == pricing.UHD:
+        required.add("uhd_v1")
+    if options["victim_pov"]:
+        required.add("victim_pov_v1")
+    if not _localized_hud_available(user, required):
+        raise ValidationError({"code": "hud_lang_unavailable", "detail": "No recent render agent supports this HUD language and export configuration."})
+
+
 class RenderCapabilitiesView(APIView):
     def get(self, request):
         surcharge = _available_uhd_surcharge(request.user)
-        return Response({"uhd_available": surcharge is not None, "uhd_surcharge": surcharge},
+        return Response({"uhd_available": surcharge is not None, "uhd_surcharge": surcharge,
+                         "localized_hud_available": _localized_hud_available(request.user)},
                         headers={"Cache-Control": "private, no-store"})
 
 
@@ -307,6 +389,8 @@ class MatchClipsView(APIView):
             if request.data.get("preview") or not duplicate:
                 if not duplicate:
                     _require_uhd_available(owner, options)
+                    if request.data.get("preview"):
+                        _require_localized_hud_available(owner, options, multi_match=True)
                 estimate = montage.quote(request.data, owner.pk, sources, options, 0 if duplicate else price)
                 if estimate:
                     return Response(estimate)
@@ -366,6 +450,7 @@ class MatchClipsView(APIView):
             raise ValidationError({"options": "No eligible opponent replays in the selected rounds."})
         start, end = segments[0][0], segments[-1][1]
         with transaction.atomic():
+            _require_localized_hud_available(owner, options, multi_match=bool(sources))
             # Charge first, atomically: the UPDATE only matches while the balance covers the price.
             if price and not User.objects.filter(pk=request.user.pk, credits__gte=price).update(credits=F("credits") - price):
                 raise ValidationError({"detail": f"Not enough credits: this clip costs {price}.", "code": "insufficient_credits"})
@@ -435,6 +520,7 @@ class ClaimView(AgentView):
         if device:
             _touch_device(device, timezone.now())
         _record_uhd_capability(device, request.data.get("uhd_v1") is True, agent=agent)
+        _record_hud_capability(device, _render_flags(request.data), agent=agent)
         job = self.claim_job(request, agent, device)
         if device is None:
             _record_render_heartbeat(RENDER_OPERATOR_LAST_SEEN_KEY)
@@ -448,6 +534,8 @@ class ClaimView(AgentView):
                                 **({"requested_by": device.user} if device else {})).update(status=Clip.Status.QUEUED)
             # Legacy agents would silently export the wrong style and charge the user.
             compatible = Clip.objects.all()
+            if not LOCALIZED_HUD_FLAGS <= _render_flags(request.data):
+                compatible = compatible.filter(Q(options__hud_lang__isnull=True) | Q(options__hud_lang="en"))
             if request.data.get("uhd_v1") is not True:
                 compatible = compatible.filter(Q(options__quality__isnull=True) | ~Q(options__quality=pricing.UHD))
             if request.data.get("multi_match_v1") is not True:
@@ -648,6 +736,7 @@ class AgentHeartbeatView(AgentView):
             last_seen=now, version=version, os=os, health=health)
         if updated:
             _record_uhd_capability(device, d.get("uhd_v1") is True)
+            _record_hud_capability(device, _render_flags(d))
         if updated and (_was_offline(device, now) or version != device.version
                         or os != device.os or health.get("state") != (device.health or {}).get("state")):
             device_changed(device.user_id)

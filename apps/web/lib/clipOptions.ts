@@ -24,6 +24,17 @@ export const DEFAULT_OPTIONS: ClipOptions = {
   victim_pov: false,
 };
 
+export function localizedHudAvailable(response: unknown): boolean {
+  return !!response && typeof response === "object" && "localized_hud_available" in response
+    && response.localized_hud_available === true;
+}
+
+/** English and non-broadcast requests retain the legacy shape. */
+export function withHudLanguage(options: ClipOptions, language: ClipOptions["hud_lang"]): ClipOptions {
+  const { hud_lang: _previous, ...rest } = options;
+  return options.broadcast_hud && language && language !== "en" ? { ...rest, hud_lang: language } : rest;
+}
+
 /** Read the account's current 4K price from the authenticated capability response. */
 export function availableUhdSurcharge(response: unknown): number | null {
   if (!response || typeof response !== "object") return null;

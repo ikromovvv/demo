@@ -151,7 +151,7 @@ export function duration(seconds: number | null | undefined): string {
 export const CLIP_FORMATS = ["16:9", "4:3", "4:3-stretched", "9:16", "1:1"] as const;
 export const CLIP_TEMPLATES = ["classic", "pulse", "cinema", "hype", "square"] as const;
 export type ClipTemplate = typeof CLIP_TEMPLATES[number];
-export interface ClipOptions { quality: "720p" | "1080p" | "1440p" | "2160p"; uhd_surcharge?: number; fps: 60 | 120; format: typeof CLIP_FORMATS[number]; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy"; victim_pov: boolean; weapon?: string; template?: ClipTemplate; beat?: boolean; broadcast_hud?: boolean }
+export interface ClipOptions { quality: "720p" | "1080p" | "1440p" | "2160p"; uhd_surcharge?: number; fps: 60 | 120; format: typeof CLIP_FORMATS[number]; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy"; victim_pov: boolean; weapon?: string; template?: ClipTemplate; beat?: boolean; broadcast_hud?: boolean; hud_lang?: import("./i18n.ts").Lang }
 export const CLIP_HUD_MODES = ["game", "broadcast", "none"] as const;
 export type ClipHudMode = typeof CLIP_HUD_MODES[number];
 
@@ -177,6 +177,17 @@ export const EXTRA_COST = { quality: { "720p": 0, "1080p": 1, "1440p": 3 }, fps:
 /** Credits for a clip; the server's table (core-api matches/pricing.py) is the one that charges. */
 export type ClipKind = "moment" | "round" | "montage";
 const BASE_COST: Record<ClipKind, number> = { moment: 2, round: 3, montage: 4 };
+export function localizedHudAvailable(response: unknown): boolean {
+  return !!response && typeof response === "object" && "localized_hud_available" in response
+    && response.localized_hud_available === true;
+}
+
+/** English and non-broadcast requests retain the legacy shape. */
+export function withHudLanguage(options: ClipOptions, language: ClipOptions["hud_lang"]): ClipOptions {
+  const { hud_lang: _previous, ...rest } = options;
+  return options.broadcast_hud && language && language !== "en" ? { ...rest, hud_lang: language } : rest;
+}
+
 /** Read the account's current 4K price from the authenticated capability response. */
 export function availableUhdSurcharge(response: unknown): number | null {
   if (!response || typeof response !== "object") return null;

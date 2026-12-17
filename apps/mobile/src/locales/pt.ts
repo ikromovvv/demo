@@ -482,6 +482,8 @@ export const pt = {
   "m.beat": "Ritmo e sons de impacto",
   "m.shake": "Tremor de tela nas eliminações",
   "m.freeze": "Quadro congelado nas eliminações",
+  "hud.language": "Idioma do HUD",
+  "hud.agent": "Conecte um agente de renderização atualizado para usar outros idiomas.",
   "m.broadcast": "HUD de transmissão",
   "m.broadcastHelp": "Substitui o HUD do jogo pelo HUD de transmissão.",
   "m.balance": "Créditos disponíveis: {n}",

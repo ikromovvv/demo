@@ -9,7 +9,7 @@ import { DEFAULT_OPTIONS, clipCost, type ClipTarget } from "@/lib/clipOptions";
 import { isClipSessionCurrent, queueMissingClips, type ClipSession } from "@/lib/clipQueue";
 import { sourceRoundCount } from "@/lib/montageSources";
 import { weaponName } from "@/lib/weapons";
-import { useI18n, useT, type Key } from "@/lib/i18n";
+import { LANGS, useI18n, useT, type Key } from "@/lib/i18n";
 import { createLiveRefresh, subscribeLive } from "@/lib/live";
 import { useAccount } from "./AppShell";
 import { ClipDialog } from "./ClipDialog";
@@ -156,6 +156,7 @@ function MatchClips({ matchId, enabled, children }: ClipsProviderProps) {
       } catch (e) {
         if (!current()) return null;
         const failure = e as Error & { code?: string };
+        if (failure.code === "hud_lang_unavailable") return t("hud.agent");
         if (montage && failure.code === "quote_required") return t("mont.multiQuoteChanged");
         if (montage && failure.code === "demo_expired") return t("mont.multiExpired");
         return failure.message;
@@ -317,7 +318,7 @@ export function ClipVersions() {
                   {source}
                   {clip.options.weapon && ` · ${weaponName(clip.options.weapon)}`}
                   {" · "}{clip.options.format === "4:3-stretched" ? t("dlg.stretch43") : clip.options.format ?? DEFAULT_OPTIONS.format} · {clip.options.quality ?? DEFAULT_OPTIONS.quality} · {clip.options.fps ?? DEFAULT_OPTIONS.fps} FPS
-                  {clip.options.broadcast_hud && ` · ${t("studio.broadcast")}`}
+                  {clip.options.broadcast_hud && ` · ${t("studio.broadcast")} · ${LANGS[clip.options.hud_lang ?? "en"]}`}
                   {clip.options.beat && ` · ${t("studio.beat")}`}
                   {clip.options.victim_pov && ` · ${t("dlg.opp")}`}
                   { ` · ${date(clip.created_at)}`}

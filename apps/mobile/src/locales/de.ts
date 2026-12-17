@@ -482,6 +482,8 @@ export const de = {
   "m.beat": "Rhythmus und Treffergeräusche",
   "m.shake": "Bildschirm wackelt bei Kills",
   "m.freeze": "Standbild bei Kills",
+  "hud.language": "HUD-Sprache",
+  "hud.agent": "Verbinde einen aktuellen Render-Agenten, um weitere Sprachen zu nutzen.",
   "m.broadcast": "Übertragungs-HUD",
   "m.broadcastHelp": "Ersetzt das Spiel-HUD durch eine Übertragungsanzeige.",
   "m.balance": "Verfügbare Credits: {n}",

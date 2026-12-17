@@ -60,15 +60,16 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(list(hud_frames([], 144, 1, 64)), [(0, None, None)])
 
     def test_claim_advertises_studio_only_with_pillow(self):
-        self.assertEqual(VERSION, "0.4.0")
-        api = Mock(agent="local", **{"post_json.return_value": {"job": None}, "can_render_uhd.return_value": False})
+        self.assertEqual(VERSION, "0.5.0")
+        api = Api("https://example.invalid", "test", "local")
+        api.post_json = Mock(return_value={"job": None})
         for pillow in (None, object()):
-            with patch("agent.find_spec", return_value=pillow):
-                self.assertIsNone(Api.claim(api))
+            with patch("agent.find_spec", return_value=pillow), patch("studio.supports_localized_hud", return_value=True):
+                self.assertIsNone(api.claim())
             api.post_json.assert_called_with("/render/claim", {"agent": "local", "studio_v1": pillow is not None,
                                                               "multi_match_v1": True, "format_4_3": True,
                                                               "stretched_v1": True, "victim_pov_v1": True, "square_v1": True,
-                                                              "uhd_v1": False})
+                                                              "uhd_v1": False, "hud_i18n_v1": pillow is not None})
 
     def test_square_uses_wide_capture_and_quality_height_for_output(self):
         for quality, native, side in (("720p", 1280, 720), ("1080p", 1920, 1080), ("1440p", 2560, 1440)):

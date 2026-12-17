@@ -13,6 +13,7 @@ QUALITY = {"720p": (1280, 720, 0), "1080p": (1920, 1080, 1), "1440p": (2560, 144
 UHD = "2160p"
 FPS = {60: 0, 120: 4}  # fps -> extra credits
 FORMATS = ("16:9", "4:3", "4:3-stretched", "9:16", "1:1")
+HUD_LANGUAGES = ("en", "uz", "ru", "tr", "es", "pt", "de", "fr")
 SLOWMO_COST = 1
 VICTIM_POV_COST = 2  # every kill is recorded a second time, from the victim's eyes
 PRIORITY = {"fast": (2, 3), "standard": (1, 0), "economy": (0, 0)}  # name -> (queue rank, extra credits)
@@ -41,7 +42,7 @@ def normalize(raw) -> dict:
     raw = {} if raw is None else raw
     if not isinstance(raw, dict):
         raise ValidationError({"options": "Must be an object."})
-    unknown = set(raw) - set(DEFAULTS) - {"uhd_surcharge"}
+    unknown = set(raw) - set(DEFAULTS) - {"uhd_surcharge", "hud_lang"}
     if unknown:
         raise ValidationError({"options": f"Unknown option(s): {', '.join(sorted(unknown))}."})
     o = {**DEFAULTS, **raw}
@@ -72,6 +73,11 @@ def normalize(raw) -> dict:
         o["format"] = "1:1"
     if o["broadcast_hud"]:
         o["hud"] = False
+        if o.get("hud_lang", "en") not in HUD_LANGUAGES:
+            raise ValidationError({"options": f"hud_lang must be one of {', '.join(HUD_LANGUAGES)}."})
+    # Omit the default from options, including the signed quote and historical clip key.
+    if not o["broadcast_hud"] or o.get("hud_lang") == "en":
+        o.pop("hud_lang", None)
     return o
 
 

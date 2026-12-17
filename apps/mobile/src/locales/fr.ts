@@ -482,6 +482,8 @@ export const fr = {
   "m.beat": "Rythme et sons d’impact",
   "m.shake": "Tremblement d’écran sur les frags",
   "m.freeze": "Arrêt sur image sur les frags",
+  "hud.language": "Langue du HUD",
+  "hud.agent": "Connectez un agent de rendu à jour pour utiliser d’autres langues.",
   "m.broadcast": "HUD de diffusion",
   "m.broadcastHelp": "Remplace le HUD du jeu par un habillage de diffusion.",
   "m.balance": "Crédits disponibles : {n}",

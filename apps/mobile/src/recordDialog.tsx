@@ -3,9 +3,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import type { Clip, MontageQuote } from "./api";
 import { Toggle, useAction } from "./kit";
-import { CLIP_DEFAULTS, CLIP_FORMATS, CLIP_HUD_MODES, CLIP_TEMPLATES, clipCost, clipHudMode, effectiveUhdSurcharge, EXTRA_COST, lockedClipFormat, normalizeClipOptions, withClipHud, withUhdSurcharge, type ClipHudMode, type ClipKind, type ClipOptions, type ClipTemplate } from "./logic";
+import { CLIP_DEFAULTS, CLIP_FORMATS, CLIP_HUD_MODES, CLIP_TEMPLATES, clipCost, clipHudMode, effectiveUhdSurcharge, EXTRA_COST, lockedClipFormat, normalizeClipOptions, withClipHud, withHudLanguage, withUhdSurcharge, type ClipHudMode, type ClipKind, type ClipOptions, type ClipTemplate } from "./logic";
 import { Button, c, Pills, s, useApp } from "./ui";
 
+import { HudLanguage } from "./HudLanguage";
 import { useRenderCapabilities } from "./useRenderCapabilities";
 
 const plus = (n: number) => (n ? ` +${n}` : "");
@@ -19,9 +20,10 @@ export function RecordDialog({ title, kind = "moment", initial, preview, submit,
   const [draft, setO] = useState(() => withUhdSurcharge({ ...CLIP_DEFAULTS, ...initial }, null));
   const [session] = useState(() => ({ api, token: api.token }));
   const current = () => session.api === api && api.isCurrentToken(session.token);
-  const surcharge = useRenderCapabilities(api);
+  const { surcharge, localizedHud } = useRenderCapabilities(api);
   const effectiveSurcharge = effectiveUhdSurcharge(draft.quality, surcharge);
-  const o = useMemo(() => normalizeClipOptions(withUhdSurcharge(draft, effectiveSurcharge)), [draft, effectiveSurcharge]);
+  const o = useMemo(() => normalizeClipOptions(withHudLanguage(withUhdSurcharge(draft, effectiveSurcharge), draft.hud_lang)), [draft, effectiveSurcharge]);
+  const hudBlocked = !!o.hud_lang && !localizedHud;
   const template = o.template ?? "classic";
   const [exists, setExists] = useState(false);
   const [estimate, setQuote] = useState<{ options: ClipOptions; quote: MontageQuote } | null>(null);
@@ -54,7 +56,7 @@ export function RecordDialog({ title, kind = "moment", initial, preview, submit,
   const cost = quote?.credit_cost ?? clipCost(kind, o);
   // The server answers an identical request with the video that is already there.
   const send = () => act.run(async () => {
-    if (!current()) return;
+    if (!current() || hudBlocked) return;
     if (preview && !quote) {
       const value = await preview(o);
       if (current()) setQuote({ options: o, quote: value });
@@ -90,6 +92,8 @@ export function RecordDialog({ title, kind = "moment", initial, preview, submit,
             <Pills value={String(o.fps)} onChange={(v) => set("fps", Number(v) as 60 | 120)} items={[{ id: "60", label: "60 FPS" }, { id: "120", label: "120 FPS" + plus(EXTRA_COST.fps[120]) }]} />
             <Text style={s.muted}>{t("dlgOverlay")}</Text>
             <Pills value={clipHudMode(o)} onChange={chooseHud} items={CLIP_HUD_MODES.map((id) => ({ id, label: t(`dlgHud.${id}`) }))} />
+            {o.broadcast_hud && <HudLanguage available={localizedHud} value={o.hud_lang}
+              onChange={(language) => set("hud_lang", language)} />}
             <Toggle label={t("dlgXray")} value={o.xray} onChange={(v) => set("xray", v)} />
             <Toggle label={t("dlgVictim") + plus(EXTRA_COST.victim_pov)} value={o.victim_pov} onChange={(v) => set("victim_pov", v)} />
             <Toggle label={t("dlgSlowmo") + plus(EXTRA_COST.slowmo)} value={o.slowmo} onChange={(v) => set("slowmo", v)} />
@@ -102,7 +106,7 @@ export function RecordDialog({ title, kind = "moment", initial, preview, submit,
             {act.note}
             {quote && <Text accessibilityLiveRegion="polite" style={s.text}>{t("m.estimate", { n: quote.duration_s })}</Text>}
             {exists && <Text accessibilityRole="alert" style={[s.muted, { color: c.warning }]}>{t("exists")}</Text>}
-            <Button title={t(preview && !quote ? "m.preview" : "dlgStart")} disabled={act.busy || exists || !current()} onPress={send} />
+            <Button title={t(preview && !quote ? "m.preview" : "dlgStart")} disabled={act.busy || exists || !current() || hudBlocked} onPress={send} />
           </View>
         </View>
       </View>
