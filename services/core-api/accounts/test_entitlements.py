@@ -185,9 +185,10 @@ class EntitlementTests(TestCase):
         self.assertEqual(small["storage_by_type"]["replay"]["count"], 1)
         self.assertEqual(large["storage_by_type"]["replay"]["count"], 300)
         self.assertEqual(large["storage"]["used"], 12_000)
-        self.assertEqual(len(first_queries), len(final_queries))
+        self.assertEqual(len(first_queries), 2)
+        self.assertEqual(len(final_queries), 2)
         media_queries = [query["sql"] for query in final_queries if any(
             table in query["sql"] for table in ("matches_demoupload", "matches_matchpositions", "matches_clip"))]
-        self.assertEqual(len(media_queries), 3)
+        self.assertEqual(len(media_queries), 1)
         self.assertTrue(all("SUM(" in sql and "COUNT(" in sql for sql in media_queries))
-        self.assertFalse(any('"matches_matchpositions"."data"' in sql for sql in media_queries))
+        self.assertNotRegex(media_queries[0].lower(), r"\bdata\b")

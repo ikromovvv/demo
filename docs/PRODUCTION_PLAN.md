@@ -661,3 +661,18 @@ Bu katta bazada yozuvlarni qulflaydi va WAL yukini oshiradi. Texnik xizmat vaqti
 - Migratsiya yo‘q. Chiqarishda avval eski API va muddat tekshiruvchi workerlarni to‘xtating. Ortga qaytishda yangi yozuvlarni vaqtincha to‘xtatib, obuna muddatlarini tarix bilan solishtiring. Tasdiqlangan operatsiyalar tarixini saqlang.
 - Provayder ulanmagan. Akkaunt o‘chirilganda to‘lov identifikatori ham o‘chadi. Jonli integratsiyadan oldin saqlash qoidasi, pul qaytarish, webhook imzosi va staging sinovi kerak.
 - [#50](https://github.com/ikromovvv/demo/pull/50) d9e0959 bilan main’ga qo‘shildi. PR uchun 10/10 tekshiruv o‘tdi. #49 main tekshiruvida macOS ARM uchun GitHub runner ajratilmadi. Yangi main tekshiruvi alohida kuzatiladi.
+
+## 2026-12-17 · §14 · Demo mavjudligi va aralash API yuklamasi
+
+- 4-bandga [oflayn hisobot](../scripts/DEMO_AVAILABILITY.md) qo‘shildi. Muvaffaqiyatli yuklash va aniq yo‘qlik orasidagi vaqt alohida ko‘rsatiladi. Metadata, ruxsat rad etilishi, vaqtinchalik muammo va havola muddati demo o‘chirilganini isbotlamaydi. Chegaralar va maxfiylik tekshirildi. 20 ta yordamchi test o‘tdi. Manbalarning haqiqiy saqlash muddati noma’lum.
+- 19-band uchun PostgreSQL 18 da `DEMOLENS_MIXED_LOAD_ROUNDS=40 python manage.py test matches.test_mixed_load` buyrug‘i bilan 4 ta sun’iy akkaunt sinaldi. 1 va 4 oqimning har birida 640 tadan so‘rov. HTTP xatolari va turlicha javob xeshlari 0 ta. Begona demo, replay va heatmap himoyasi hamda yuklamadan keyingi tekshiruv o‘tdi.
+- 1 va 4 oqimda mos ravishda 209,8 va 251,94 so‘rov/s, Python CPU 2,63 va 3,11 ms/so‘rov. Jarayonning eng yuqori RSS qiymati 116,91 va 117,48 MiB. Demo holati p95 6,16 va 13,85 ms, tarif huquqlari 17,31 va 44,16 ms, replay 10,69 va 30,45 ms, heatmap 9,10 va 24,66 ms. Lokal Django test mijozi va qizdirilgan LocMem kesh ishlatildi. Haqiqiy tarmoq, Redis va cheklangan serverda alohida o‘lchash kerak.
+- #50 va #51 birgalikda lokal PostgreSQL, Redis va Go bilan 711 testdan 710 tasidan o‘tdi, bittasi o‘tkazib yuborildi. Yangi vositalar mustaqil qayta ko‘rikdan o‘tdi. Ortga qaytish uchun test va yordamchi buyruqni CI’dan olib tashlash kifoya. Ilova yoki baza sxemasi o‘zgarmaydi.
+
+### 2026-12-17 · Tarif huquqlarini o‘qish tezligi
+
+- [#51](https://github.com/ikromovvv/demo/pull/51) e8e1095 bilan main’ga qo‘shildi. PR uchun 10/10 tekshiruv o‘tdi. #50 main tekshiruvi yangi push kelganda bekor bo‘ldi.
+- Tarif, kredit va sarf hisoboti uchun 6 o‘rniga 2 SQL so‘rovi ishlaydi. 1 va 300 ta replay yozuvida so‘rovlar soni bir xil. Media hajmi, kalitlar va webhooklar mustaqil hisoblanadi. AI xarajati avvalgi funksiya bilan olinadi. Limitni tekshiruvchi yozuvlar o‘zgarmadi. SQLite’da 11 ta test o‘tdi.
+- PostgreSQL 18 da eski va yangi kodni navbatma-navbat uch martadan tekshirdik. Har bir variant uchun sinovda 640 tadan 1 va 4 oqimli so‘rov, jami 7 680 ta. HTTP xatosi va javob xeshi farqi kuzatilmadi. Har uchta juftlikda ham p95 pasaydi va tezlik oshdi. Quyida har uch o‘lchovning medianasi keltirilgan. Lokal mashina yuki o‘zgarib turdi.
+- 1 oqimda tarif p95 6,26 → 2,01 ms, aralash tezlik 370 → 575 so‘rov/s, Python CPU 2,04 → 1,26 ms/so‘rov, RSS 115,83 → 116,12 MiB. 4 oqimda tarif p95 18,22 → 7,30 ms, tezlik 440 → 636 so‘rov/s, CPU 2,42 → 1,67 ms/so‘rov, RSS 115,83 → 116,58 MiB.
+- Sxema o‘zgarganda SQL va ORM natijalarini qayta solishtiring. Tafovut bo‘lsa, tarifni o‘qishda avvalgi ORM chaqiruvlari va ularga tegishli so‘rov soni testini tiklang. Migratsiya yo‘q. Haqiqiy cheklangan serverdagi HTTP sinovi ochiq.

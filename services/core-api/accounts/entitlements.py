@@ -6,6 +6,7 @@ Quotas never delete anything: when one is reached the action is refused with a c
 from __future__ import annotations
 
 from django.conf import settings
+from django.db import connection
 from django.db.models import Count, Sum
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -72,11 +73,14 @@ def _configured_storage_limit(user, kind: str) -> int | None:
 
 def _storage_totals(rows, size_field: str, quota: int | None) -> dict:
     counts = rows.aggregate(count=Count("pk"), sized=Count(size_field), known_bytes=Sum(size_field, default=0))
-    known_bytes = counts["known_bytes"]
+    return _storage_meter(counts["count"], counts["sized"], counts["known_bytes"], quota)
+
+
+def _storage_meter(count: int, sized: int, known_bytes: int, quota: int | None) -> dict:
     return {
-        "count": counts["count"],
+        "count": count,
         "known_bytes": known_bytes,
-        "unknown_count": counts["count"] - counts["sized"],
+        "unknown_count": count - sized,
         "limit_bytes": quota,
         "warn": quota is not None and known_bytes * 5 >= quota * 4,
         "full": quota is not None and known_bytes >= quota,
@@ -122,6 +126,56 @@ def storage_by_type(user) -> dict:
     }
 
 
+# Each subquery returns one row even with no files. Keeping the aggregates
+# independent avoids multiplying the counts when an owner has several media types.
+# Keep these predicates in sync with storage_by_type() and the related managers.
+_ENTITLEMENT_COUNTS_SQL = """
+    SELECT raw.total, raw.sized, raw.bytes,
+           replay.total, replay.sized, replay.bytes,
+           mp4.total, mp4.sized, mp4.bytes,
+           (SELECT COUNT(*) FROM accounts_apikey WHERE user_id = %s AND revoked_at IS NULL),
+           (SELECT COUNT(*) FROM accounts_webhook WHERE user_id = %s)
+    FROM (
+        SELECT COUNT(*) AS total, COUNT(demo.size_bytes) AS sized,
+               COALESCE(SUM(demo.size_bytes), 0) AS bytes
+        FROM matches_demoupload AS upload
+        JOIN matches_demo AS demo ON demo.id = upload.demo_id
+        WHERE upload.user_id = %s AND demo.file IS NOT NULL AND demo.file <> ''
+    ) AS raw
+    CROSS JOIN (
+        SELECT COUNT(*) AS total, COUNT(positions.size_bytes) AS sized,
+               COALESCE(SUM(positions.size_bytes), 0) AS bytes
+        FROM matches_demoupload AS upload
+        JOIN matches_match AS game ON game.demo_id = upload.demo_id
+        JOIN matches_matchpositions AS positions ON positions.match_id = game.id
+        WHERE upload.user_id = %s AND upload.replay_denial = '' AND upload.replay_pending = FALSE
+    ) AS replay
+    CROSS JOIN (
+        SELECT COUNT(*) AS total, COUNT(size_bytes) AS sized, COALESCE(SUM(size_bytes), 0) AS bytes
+        FROM matches_clip
+        WHERE requested_by_id = %s AND status = %s AND file IS NOT NULL AND file <> ''
+    ) AS mp4
+"""
+
+
+def _entitlement_counts(user) -> tuple[dict, int, int]:
+    from matches.models import Clip
+
+    with connection.cursor() as cursor:
+        cursor.execute(_ENTITLEMENT_COUNTS_SQL, (user.pk,) * 5 + (Clip.Status.READY,))
+        row = cursor.fetchone()
+
+    # PostgreSQL returns numeric aggregates for SUM(bigint). The API emits integers.
+    (raw_count, raw_sized, raw_bytes, replay_count, replay_sized, replay_bytes,
+     mp4_count, mp4_sized, mp4_bytes, api_keys, webhooks) = map(int, row)
+    storage = {
+        "raw": _storage_meter(raw_count, raw_sized, raw_bytes, limit(user, "storage_bytes")),
+        "replay": _storage_meter(replay_count, replay_sized, replay_bytes, _configured_storage_limit(user, "replay")),
+        "mp4": _storage_meter(mp4_count, mp4_sized, mp4_bytes, _configured_storage_limit(user, "mp4")),
+    }
+    return storage, api_keys, webhooks
+
+
 class EntitlementsView(APIView):
     """GET → my plan, its limits and my current usage, with a warning flag at 80% (spec §7.3/§7.4: transparent usage)."""
 
@@ -129,13 +183,13 @@ class EntitlementsView(APIView):
         from aigw import gateway
 
         u = request.user
-        storage = storage_by_type(u)
+        storage, api_keys, webhooks = _entitlement_counts(u)
         return Response({
             "plan": plan_of(u),
             "storage": _meter(storage["raw"]["known_bytes"], storage["raw"]["limit_bytes"]),
             "storage_by_type": storage,
-            "api_keys": _meter(u.api_keys.filter(revoked_at__isnull=True).count(), limit(u, "api_keys")),
-            "webhooks": _meter(u.webhooks.count(), limit(u, "webhooks")),
+            "api_keys": _meter(api_keys, limit(u, "api_keys")),
+            "webhooks": _meter(webhooks, limit(u, "webhooks")),
             "ai_usd": _meter(float(gateway.month_spend(u)), ai_budget_usd(u)),
             "credits": u.credits,
             "billing": "not_available",  # honest: no payment provider is integrated (spec §7.2)
