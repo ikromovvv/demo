@@ -179,6 +179,7 @@ STORAGE_REPLAY_FREE_BYTES = os.environ.get("STORAGE_REPLAY_FREE_BYTES")
 STORAGE_REPLAY_PRO_BYTES = os.environ.get("STORAGE_REPLAY_PRO_BYTES")
 STORAGE_MP4_FREE_BYTES = os.environ.get("STORAGE_MP4_FREE_BYTES")
 STORAGE_MP4_PRO_BYTES = os.environ.get("STORAGE_MP4_PRO_BYTES")
+STORAGE_MP4_ENFORCE = os.environ.get("STORAGE_MP4_ENFORCE", "0") == "1"
 RENDER_UHD_PLANS = tuple(plan.strip() for plan in os.environ.get("RENDER_UHD_PLANS", "").split(",") if plan.strip())
 RENDER_UHD_SURCHARGE = os.environ.get("RENDER_UHD_SURCHARGE", "")
 METRICS_TOKEN = os.environ.get("METRICS_TOKEN", "")  # Prometheus scrape token; the endpoint is closed while unset

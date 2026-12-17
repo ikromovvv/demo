@@ -83,16 +83,40 @@ def _storage_totals(rows, size_field: str, quota: int | None) -> dict:
     }
 
 
+def _stored_mp4s(user):
+    from matches.models import Clip
+
+    return Clip.objects.filter(requested_by=user, status=Clip.Status.READY, file__isnull=False).exclude(file="")
+
+
+def mp4_storage_rejection(user, incoming_bytes: int | None = None) -> tuple[str, str] | None:
+    """Check while holding the owner's row lock. None for incoming bytes is a queue preflight."""
+    if not settings.STORAGE_MP4_ENFORCE:
+        return None
+    unknown = ("mp4_storage_unknown", "MP4 storage usage is unknown.")
+    if user is None:
+        return unknown
+    quota = _configured_storage_limit(user, "mp4")
+    if quota is None:
+        return None
+    totals = _storage_totals(_stored_mp4s(user), "size_bytes", quota)
+    used = totals["known_bytes"]
+    if totals["full"] or (incoming_bytes is not None and used + incoming_bytes > quota):
+        return ("mp4_storage_full", "MP4 storage limit exceeded.")
+    if totals["unknown_count"]:
+        return unknown
+    return None
+
+
 def storage_by_type(user) -> dict:
-    from matches.models import Clip, DemoUpload, MatchPositions
+    from matches.models import DemoUpload, MatchPositions
 
     raw = DemoUpload.objects.filter(user=user, demo__file__isnull=False).exclude(demo__file="")
     replays = MatchPositions.objects.filter(match__demo__uploads__user=user)
-    exports = Clip.objects.filter(requested_by=user, status=Clip.Status.READY, file__isnull=False).exclude(file="")
     return {
         "raw": _storage_totals(raw, "demo__size_bytes", limit(user, "storage_bytes")),
         "replay": _storage_totals(replays, "size_bytes", _configured_storage_limit(user, "replay")),
-        "mp4": _storage_totals(exports, "size_bytes", _configured_storage_limit(user, "mp4")),
+        "mp4": _storage_totals(_stored_mp4s(user), "size_bytes", _configured_storage_limit(user, "mp4")),
     }
 
 

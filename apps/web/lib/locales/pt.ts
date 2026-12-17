@@ -1149,6 +1149,8 @@ export const pt = {
   "hud.language": "Idioma do HUD",
   "hud.agent": "Conecte um agente de renderização atualizado para usar outros idiomas.",
   "clip.capacityUnavailable": "Conecte um agente de renderização compatível no seu computador ou tente mais tarde. Nenhum crédito foi descontado por esta exportação.",
+  "clip.mp4StorageFull": "Esta exportação excede o limite de armazenamento de MP4. Consulte o uso de MP4 nas configurações ou exporte um vídeo menor.",
+  "clip.mp4StorageUnknown": "O tamanho de alguns arquivos MP4 é desconhecido. Consulte o uso de MP4 nas configurações e entre em contato com o suporte.",
   "studio.broadcastHint": "Placar e informações do jogador sobre sua perspectiva.",
   "studio.clean": "Sem HUD",
   "studio.cleanHint": "Vídeo limpo para sua própria edição.",

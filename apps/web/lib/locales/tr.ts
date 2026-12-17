@@ -1149,6 +1149,8 @@ export const tr = {
   "hud.language": "HUD dili",
   "hud.agent": "Diğer diller için güncel görüntü işleme aracısını bağlayın.",
   "clip.capacityUnavailable": "Bilgisayarınızda uyumlu bir render aracısı bağlayın veya daha sonra tekrar deneyin. Bu dışa aktarma için kredi düşülmedi.",
+  "clip.mp4StorageFull": "Bu dışa aktarma MP4 depolama sınırınızı aşıyor. Ayarlar’dan MP4 kullanımını kontrol edin veya daha küçük bir video dışa aktarın.",
+  "clip.mp4StorageUnknown": "Bazı MP4 dosyalarının boyutu bilinmiyor. Ayarlar’dan MP4 kullanımını kontrol edin ve destek ekibiyle iletişime geçin.",
   "studio.broadcastHint": "Sizin bakış açınız üzerinde maç skoru ve oyuncu bilgileri.",
   "studio.clean": "HUD kapalı",
   "studio.cleanHint": "Kendi montajınız için sade görüntü.",

@@ -1149,6 +1149,8 @@ export const de = {
   "hud.language": "HUD-Sprache",
   "hud.agent": "Verbinde einen aktuellen Render-Agenten, um weitere Sprachen zu nutzen.",
   "clip.capacityUnavailable": "Verbinde einen kompatiblen Render-Agenten auf deinem PC oder versuche es später erneut. Für diesen Export wurden keine Credits abgezogen.",
+  "clip.mp4StorageFull": "Dieser Export überschreitet dein Speicherlimit für MP4. Prüfe die MP4-Speichernutzung in den Einstellungen oder exportiere ein kleineres Video.",
+  "clip.mp4StorageUnknown": "Die Größe einiger MP4-Dateien ist unbekannt. Prüfe die MP4-Speichernutzung in den Einstellungen und wende dich an den Support.",
   "studio.broadcastHint": "Matchergebnis und Spielerinfos über deinem Spielbild.",
   "studio.clean": "Kein HUD",
   "studio.cleanHint": "Unverdecktes Material für deinen Schnitt.",

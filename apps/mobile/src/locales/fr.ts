@@ -533,6 +533,8 @@ export const fr = {
   "hud.language": "Langue du HUD",
   "hud.agent": "Connectez un agent de rendu à jour pour utiliser d’autres langues.",
   "clip.capacityUnavailable": "Connectez un agent de rendu compatible sur votre PC ou réessayez plus tard. Aucun crédit n’a été débité pour cet export.",
+  "clip.mp4StorageFull": "L’espace de stockage MP4 est insuffisant. Vérifiez l’utilisation du stockage dans les paramètres ou essayez un export plus petit.",
+  "clip.mp4StorageUnknown": "L’utilisation du stockage MP4 n’a pas pu être déterminée. Contactez l’assistance pour la vérifier.",
   "m.broadcast": "HUD de diffusion",
   "m.broadcastHelp": "Remplace le HUD du jeu par un habillage de diffusion.",
   "m.balance": "Crédits disponibles : {n}",

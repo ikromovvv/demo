@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Clapperboard, Download, Loader2, Play, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { getMe, getToken, listClips, requestClip, type Clip, type ClipOptions, type MontageSource } from "@/lib/api";
 import { DEFAULT_OPTIONS, clipCost, type ClipTarget } from "@/lib/clipOptions";
-import { isClipSessionCurrent, queueMissingClips, renderRequestErrorKey, type ClipSession } from "@/lib/clipQueue";
+import { isClipSessionCurrent, queueMissingClips, renderRequestErrorKey, renderStoredErrorKey, type ClipSession } from "@/lib/clipQueue";
 import { sourceRoundCount } from "@/lib/montageSources";
 import { weaponName } from "@/lib/weapons";
 import { LANGS, useI18n, useT, type Key } from "@/lib/i18n";
@@ -273,9 +273,11 @@ function ClipControl({ clip, onMake, className = "", makeLabel = "clip.make" }: 
     );
   }
   const failed = clip?.status === "failed";
+  const storageError = failed ? renderStoredErrorKey(clip.error) : undefined;
   return (
     <button type="button" onClick={onMake}
-      title={failed ? clip?.error : undefined}
+      title={storageError ? t(storageError) : failed ? clip.error : undefined}
+      aria-description={storageError ? t(storageError) : undefined}
       className={`${base} ${failed ? "bg-error/15 text-error hover:bg-error/25" : "bg-elevated text-ink ring-1 ring-line hover:ring-primary"} `}>
       {failed ? <RotateCcw size={14} aria-hidden="true" /> : <Clapperboard size={14} aria-hidden="true" />}
       {t(failed ? "clip.retry" : makeLabel)}
@@ -307,6 +309,7 @@ export function ClipVersions() {
       <summary className="cursor-pointer text-sm font-semibold">{t("studio.versions", { n: clips.length })}</summary>
       <ul className="mt-3 max-h-72 divide-y divide-line overflow-y-auto">
         {[...clips].sort((a, b) => b.id - a.id).map((clip) => {
+          const storageError = clip.status === "failed" ? renderStoredErrorKey(clip.error) : undefined;
           const source = clip.kind === "montage"
             ? clip.sources?.length
               ? t("mont.multiCount", { m: clip.sources.length, n: sourceRoundCount(clip.sources) })
@@ -330,6 +333,7 @@ export function ClipVersions() {
                   {clip.options.victim_pov && ` · ${t("dlg.opp")}`}
                   { ` · ${date(clip.created_at)}`}
                 </p>
+                {storageError && <p className="mt-1 text-xs text-error">{t(storageError)}</p>}
               </div>
               {clip.status === "ready" ? (
                 <button type="button" onClick={() => play(clip)} className="inline-flex items-center gap-1.5 rounded-lg bg-elevated px-3 py-1.5 text-xs font-semibold ring-1 ring-line hover:ring-primary"
