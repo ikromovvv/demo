@@ -19,38 +19,62 @@ def _run(cmd: list[str], timeout: int = 20) -> tuple[int, str]:
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         return p.returncode, (p.stdout or "") + (p.stderr or "")
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return 1, str(e)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return 1, ""
 
 
-def preflight(*, cs2_exe: Path, hlae_dir: Path, work_dir: Path, ffmpeg: str | None, api_ready_url: str | None = None,
+def _check_nvenc(ffmpeg: str | None, run: Callable[[list[str]], tuple[int, str]]) -> Check:
+    name = "ffmpeg with NVENC"
+    if not ffmpeg:
+        return name, False, "ffmpeg not found (winget install Gyan.FFmpeg)"
+    code, _ = run([
+        ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-xerror",
+        "-f", "lavfi", "-i", "color=c=black:s=128x128:r=30",
+        "-frames:v", "1", "-an", "-c:v", "h264_nvenc", "-preset", "p5",
+        "-abort_on", "empty_output", "-f", "null", "-",
+    ])
+    if code == 0:
+        return name, True, "Encoded one test frame with h264_nvenc"
+    return name, False, "NVENC test encode failed. Check FFmpeg, the NVIDIA driver and GPU availability."
+
+
+def preflight(*, cs2_exe: Path, hlae_dir: Path, work_dir: Path, ffmpeg: str | None, ffprobe: str | None = None,
+              api_ready_url: str | None = None,
               run: Callable[[list[str]], tuple[int, str]] = _run, http_get: Callable[[str], int] | None = None) -> list[Check]:
     """Everything a new machine needs before it can render. Returns one line per check; the machine is ready when all pass."""
     out: list[Check] = []
     code, text = run(["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"])
-    out.append(("NVIDIA GPU", code == 0 and bool(text.strip()), text.strip().splitlines()[0] if code == 0 and text.strip() else "nvidia-smi not found or no GPU (NVENC encoding needs one)"))
-    if ffmpeg:
-        code, text = run([ffmpeg, "-hide_banner", "-encoders"])
-        out.append(("ffmpeg with NVENC", code == 0 and "h264_nvenc" in text, ffmpeg if "h264_nvenc" in text else "h264_nvenc encoder missing"))
+    gpu = code == 0 and bool(text.strip())
+    out.append(("NVIDIA GPU", gpu, "Detected with nvidia-smi" if gpu else "nvidia-smi not found or no GPU"))
+    out.append(_check_nvenc(ffmpeg, run))
+    if ffprobe:
+        code, _ = run([ffprobe, "-version"])
+        out.append(("ffprobe", code == 0, "Version check passed" if code == 0 else "Could not run ffprobe"))
     else:
-        out.append(("ffmpeg with NVENC", False, "ffmpeg not found (winget install Gyan.FFmpeg)"))
-    out.append(("CS2 installed", cs2_exe.exists(), str(cs2_exe)))
+        out.append(("ffprobe", False, "ffprobe not found (winget install Gyan.FFmpeg)"))
+    cs2 = cs2_exe.is_file()
+    out.append(("CS2 installed", cs2, "Executable found" if cs2 else "Check the configured CS2 executable"))
     hook = hlae_dir / "x64" / "AfxHookSource2.dll"
-    out.append(("HLAE", (hlae_dir / "HLAE.exe").exists() and hook.exists(), str(hlae_dir)))
-    spaces = " " in str(work_dir)
-    out.append(("Work dir has no spaces", not spaces, str(work_dir)))
+    hlae = (hlae_dir / "HLAE.exe").is_file() and hook.is_file()
+    out.append(("HLAE", hlae, "Executable and hook found" if hlae else "Check HLAE.exe and x64/AfxHookSource2.dll"))
+    no_spaces = " " not in str(work_dir)
+    out.append(("Work dir has no spaces", no_spaces, "Work directory accepted" if no_spaces else "Choose a work directory without spaces"))
+    work_exists = work_dir.exists()
+    work_path_ok = not work_exists or work_dir.is_dir()
+    out.append(("Work dir path", work_path_ok,
+                "Can use a directory at this path" if work_path_ok else "Choose a work directory path that is not a file"))
     try:
-        base = work_dir if work_dir.exists() else work_dir.parent
+        base = work_dir if work_exists and work_path_ok else work_dir.parent
         free = shutil.disk_usage(base).free / 1024 ** 3
         out.append((f"Free disk >= {MIN_FREE_GB} GB", free >= MIN_FREE_GB, f"{free:.0f} GB free"))
-    except OSError as e:
-        out.append((f"Free disk >= {MIN_FREE_GB} GB", False, str(e)))
+    except OSError:
+        out.append((f"Free disk >= {MIN_FREE_GB} GB", False, "Could not check free disk space for the work directory"))
     if api_ready_url and http_get:
         try:
             status = http_get(api_ready_url)
-            out.append(("API reachable", status == 200, f"{api_ready_url} -> {status}"))
-        except Exception as e:  # noqa: BLE001
-            out.append(("API reachable", False, str(e)[:120]))
+            out.append(("API reachable", status == 200, f"HTTP {status}"))
+        except Exception:  # noqa: BLE001
+            out.append(("API reachable", False, "Could not reach the API readiness endpoint"))
     return out
 
 

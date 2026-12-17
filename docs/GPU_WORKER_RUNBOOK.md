@@ -50,9 +50,10 @@ One active worker can mask another worker's outage. Compare this gauge with queu
    AGENT_NAME=gpu-1
    RENDER_WORK_DIR=D:\dl\work
    HLAE_DIR=D:\dl\hlae
-   CS2_EXE=D:\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe   # only if not in the default place
+   # Set CS2_EXE only for a custom installation.
+   CS2_EXE=D:\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe
    ```
-3. Check the machine: `python agent.py --preflight` prints `[ok]` or `[FAIL]` for GPU, ffmpeg NVENC, CS2, HLAE, work dir, free disk and
+3. Check the machine: `python agent.py --preflight` prints `[ok]` or `[FAIL]` for GPU, a one-frame FFmpeg NVENC encode, FFprobe, CS2, HLAE, work dir, free disk and
    API reachability, and exits non-zero if anything fails.
 4. Try one job by hand: request a clip on the site, run `python agent.py --worker --once`.
 5. Start at every sign-in: `python agent.py --worker --install-autostart` (per user, no admin rights).

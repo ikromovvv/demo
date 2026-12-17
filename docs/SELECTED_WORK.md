@@ -22,7 +22,7 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | 18 | Raund tahlili | Web va mobil ilovada qayd etilgan voqealar, vaqt va tahlil savollari. Real demo va qurilma sinovi ochiq. |
 | 19 | Mashq rejasi | Web va mobil ilovada shaxsiy mashqlarni belgilash va belgini olib tashlash mumkin. Holat serverda saqlanadi. Qurilmalararo staging sinovi ochiq. |
 | 20 | AI baholash | Oflayn baholash va xarajat testlari qo‘shildi. Mustaqil etalon va tillar bo‘yicha to‘liq tekshiruv ochiq. |
-| 21 | Montaj | 1:1 MP4, Kvadrat shabloni va agentning mosligini tekshirish qo‘shildi. Web va mobil ilovada 5 tagacha shaxsiy uslub qurilmada saqlanadi. 4K, maxsus grafikalar va Windows GPU sinovi ochiq. |
+| 21 | Montaj | 1:1 MP4, Kvadrat shabloni va agentning mosligini tekshirish qo‘shildi. Web va mobil ilovada 5 tagacha shaxsiy uslub qurilmada saqlanadi. Agent avval FFprobe va NVENC bilan bir kadrni tekshiradi. 4K, maxsus grafikalar va Windows GPU sinovi ochiq. |
 | 22 | Highlight | Lokal klassifikatsiya va baholash sinovlari o‘tdi. Real etalon bilan tekshirish kerak. |
 | 23 | Parser statistikasi | Solishtirish vositasi tayyor. Ruxsatli demo va tekshirilgan natijalar yo‘q. |
 | 24 | Team flash | O‘zini ko‘r qilish ajratildi, o‘lchov yo‘q bo‘lsa xulosa berilmaydi. Real etalon kerak. |

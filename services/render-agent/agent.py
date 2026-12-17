@@ -33,16 +33,9 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 import autostart
 import secure_store
 import worker
-from record_clip import CS2_EXE, HLAE_DIR, WORK_ROOT, RenderError, find_ffmpeg, join_clips, render_clip
 
 FROZEN = bool(getattr(sys, "frozen", False))  # built with PyInstaller (packaging/build.ps1)
 HERE = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
-DEMO_CACHE = WORK_ROOT / "demos"
-OUT_DIR = WORK_ROOT / "out"
-POLL_SECONDS = 5
-ALIVE_SECONDS = 60  # how often a job in progress tells the server it is still being worked on
-STATS_FILE = WORK_ROOT / "worker-stats.jsonl"
-DEMO_CACHE_MAX_BYTES = int(float(os.environ.get("DEMO_CACHE_MAX_GB", "30")) * 1024 ** 3)
 
 
 def load_env() -> None:
@@ -53,6 +46,21 @@ def load_env() -> None:
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
                 os.environ.setdefault(k.strip(), v.strip())
+
+
+# The renderer reads its paths at import time. Tests that import the agent
+# should not also load the real machine's .env into their process.
+if __name__ == "__main__":
+    load_env()
+
+from record_clip import CS2_EXE, HLAE_DIR, WORK_ROOT, RenderError, find_tool, join_clips, render_clip  # noqa: E402
+
+DEMO_CACHE = WORK_ROOT / "demos"
+OUT_DIR = WORK_ROOT / "out"
+POLL_SECONDS = 5
+ALIVE_SECONDS = 60  # how often a job in progress tells the server it is still being worked on
+STATS_FILE = WORK_ROOT / "worker-stats.jsonl"
+DEMO_CACHE_MAX_BYTES = int(float(os.environ.get("DEMO_CACHE_MAX_GB", "30")) * 1024 ** 3)
 
 
 def log(msg: str) -> None:
@@ -381,7 +389,6 @@ def main() -> None:
         WORK_ROOT.mkdir(parents=True, exist_ok=True)
         sys.stdout = sys.stderr = open(WORK_ROOT / "agent.log", "a", encoding="utf-8", buffering=1)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    load_env()
     ap = argparse.ArgumentParser()
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--version", action="store_true", help="print the agent version and exit")
@@ -417,11 +424,17 @@ def main() -> None:
             with urllib.request.urlopen(url, timeout=10) as r:
                 return r.status
 
-        try:
-            ffm = find_ffmpeg()
-        except Exception:  # noqa: BLE001
-            ffm = None
-        checks = worker.preflight(cs2_exe=CS2_EXE, hlae_dir=HLAE_DIR, work_dir=WORK_ROOT, ffmpeg=ffm, api_ready_url=f"{base}/ready", http_get=http_get)
+        def resolve_tool(name: str) -> str | None:
+            try:
+                return find_tool(name)
+            except (RenderError, OSError, KeyError):
+                return None
+
+        checks = worker.preflight(
+            cs2_exe=CS2_EXE, hlae_dir=HLAE_DIR, work_dir=WORK_ROOT,
+            ffmpeg=resolve_tool("ffmpeg"), ffprobe=resolve_tool("ffprobe"),
+            api_ready_url=f"{base}/ready", http_get=http_get,
+        )
         for name, ok, detail in checks:
             print(f"[{'ok' if ok else 'FAIL'}] {name}: {detail}")
         sys.exit(0 if all(ok for _, ok, _ in checks) else 1)
