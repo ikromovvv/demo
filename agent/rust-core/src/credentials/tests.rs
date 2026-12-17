@@ -70,6 +70,19 @@ fn lock_rejects_parallel_use_and_is_released_without_leaving_tokens() -> Result<
 
 #[cfg(unix)]
 #[test]
+fn drop_releases_lock_even_if_the_descriptor_was_inherited() -> Result<()> {
+    let root = private_dir()?;
+    let (lock, _) = lock_profile(root.path())?;
+    // The duplicate shares the same open file description, as it would after fork.
+    let inherited = lock.0.try_clone()?;
+    drop(lock);
+    let (_next_lock, _) = lock_profile(root.path())?;
+    drop(inherited);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
 fn redirected_or_non_private_state_and_lock_are_rejected() -> Result<()> {
     use std::os::unix::fs::{PermissionsExt, symlink};
 

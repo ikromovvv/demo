@@ -35,7 +35,17 @@ pub trait Vault {
 
 pub struct Store {
     entry: keyring::Entry,
-    _lock: File,
+    _lock: ProfileLock,
+}
+
+struct ProfileLock(File);
+
+impl Drop for ProfileLock {
+    fn drop(&mut self) {
+        // On Unix a forked child can still hold the same open file description.
+        // Unlock explicitly so it cannot delay the next credential command.
+        let _ = self.0.unlock();
+    }
 }
 
 impl Store {
@@ -90,7 +100,7 @@ fn decode(bytes: &[u8]) -> Result<Record> {
     serde_json::from_slice(bytes).map_err(|_| invalid_record())
 }
 
-fn lock_profile(state: &Path) -> Result<(File, String)> {
+fn lock_profile(state: &Path) -> Result<(ProfileLock, String)> {
     let state_error = || anyhow!("invalid device credential state directory");
     let info = fs::symlink_metadata(state).map_err(|_| state_error())?;
     ensure!(info.is_dir() && !redirected(&info), state_error());
@@ -110,7 +120,8 @@ fn lock_profile(state: &Path) -> Result<(File, String)> {
         Err(fs::TryLockError::WouldBlock) => return Err(anyhow!("device credentials are in use")),
         Err(fs::TryLockError::Error(_)) => return Err(lock_error()),
     }
-    // Closing the descriptor releases the lock, including after a crash. Keep the lock file.
+    // Keep the lock file so concurrent commands always synchronize on the same file.
+    let lock = ProfileLock(lock);
     let mut profile = Sha256::new();
     profile.update(installation_identity(&state)?);
     profile.update(state.as_os_str().as_encoded_bytes());
@@ -190,17 +201,16 @@ fn private_file(file: &File) -> bool {
     let Ok(info) = file.metadata() else {
         return false;
     };
-    if !info.is_file() || redirected(&info) {
-        return false;
-    }
+    let regular_file = info.is_file() && !redirected(&info);
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        if !private(&info) || info.nlink() != 1 {
-            return false;
-        }
+        regular_file && private(&info) && info.nlink() == 1
     }
-    true
+    #[cfg(not(unix))]
+    {
+        regular_file
+    }
 }
 
 #[cfg(unix)]
