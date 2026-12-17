@@ -10,3 +10,4 @@ anthropic>=2.21.0,<3
 httpx2>=2,<3
 pywebpush>=2
 django-storages[s3]>=1.14.4,<2
+websockets>=15,<17

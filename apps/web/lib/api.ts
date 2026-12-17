@@ -281,7 +281,7 @@ export const quoteMontage = (body: CrossMatchRequest) =>
 /* ---------- notifications (spec §5.10) ---------- */
 export type NotifKind = "analysis_done" | "highlight" | "video_ready" | "video_failed" | "team_invite" | "friend_request" | "demo_expiring" | "tournament_start" | "tournament_end" | "appeal_accepted" | "appeal_rejected" | "pro_ended" | "ticket_reply" | "new_login";
 export interface Notif { id: number; kind: NotifKind; data: Record<string, string | number>; url: string; read: boolean; created_at: string }
-export const getNotifications = () => call<{ results: Notif[]; unread: number }>("/auth/notifications");
+export const getNotifications = (signal?: AbortSignal) => call<{ results: Notif[]; unread: number }>("/auth/notifications", { signal, cache: "no-store" });
 export const markNotificationsRead = (body: { all: true } | { read: number[] }) =>
   call<{ unread: number }>("/auth/notifications", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 export const getNotifPrefs = () => call<{ kinds: Record<NotifKind, boolean> }>("/auth/notifications/prefs");

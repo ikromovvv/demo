@@ -191,7 +191,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </form>
           <div className="ml-auto flex items-center gap-2">
             <LangSwitch />
-            <NotificationBell />
+            <NotificationBell key={sessionEpoch} />
             {name ? (
               <Link href="/settings" aria-label={t("nav.settings") + " · " + name} className="flex items-center gap-2 rounded-full py-1 pl-1 pr-3 hover:bg-elevated">
                 <span className="grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br from-cyan to-primary text-xs font-bold uppercase text-bg" aria-hidden="true">

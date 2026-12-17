@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from adminpanel import flags
+from config.live_events import notification_changed
 from .models import LoginSession
 from .security import login_check
 from .serializers import MeSerializer, RegisterSerializer
@@ -72,7 +73,8 @@ class NotificationsView(APIView):
             if not isinstance(ids, list) or not all(isinstance(i, int) for i in ids):
                 return Response({"detail": "Send {\"all\": true} or {\"read\": [ids]}."}, status=status.HTTP_400_BAD_REQUEST)
             qs = qs.filter(id__in=ids)
-        qs.update(read_at=timezone.now())
+        if qs.update(read_at=timezone.now()):
+            notification_changed(request.user.pk)
         return Response({"unread": request.user.notifications.filter(read_at__isnull=True).count()})
 
 
