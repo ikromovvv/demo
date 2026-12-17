@@ -81,6 +81,10 @@ Docker Desktop profili uchun `API_URL` portini `18080` ga o‘zgartiring va agen
 2. Haqiqiy matchda translyatsiya panelini yoqing. Agent ulangach oynani qayta ochib, HUD tilini tanlang. Tanlov shu eksportga tegishli. Uslubni almashtirganda til o‘zgarmasligi kerak. Eski agent yoki mos shrift yo‘qligida faqat inglizcha eksport ochiq qoladi.
 3. Sinov akkauntida 4:3 va vertikal Hype yozuvlarida jamoa, raund, hisob, vaqt va K/D/A ni demo bilan solishtiring. Bir nechta matchda til barcha qismlarda bir xil qolishini tekshiring. Bir xil buyurtma takrorlanganda yana kredit yechilmasligi kerak.
 
+## Lokal demolar uchun Rust navbati
+
+[Windows buyruqlari](../agent/rust-core/README.md) alohida sinov uchun. Avval eski Downloads kuzatuvchisini to‘xtating. `allow` bilan faqat o‘zingiz tanlagan papkaga ruxsat bering. `scan` bir marta tekshiradi. Bir xil fayllarni qayta tekshirganda yangi vazifa qo‘shilmasligi kerak. `pause` navbatni saqlaydi, `resume` ruxsatni faollashtiradi. `revoke` papka ruxsati va navbat yozuvlarini o‘chiradi. Demo fayllari saqlanadi. Ushbu buyruqlar serverga ma’lumot yubormaydi. [Lokal parserni o‘rnating](../agent/rust-core/README.md#parse-one-file-offline). `parse-one` uchun faqat ishonchli Python muhitining to‘liq yo‘lini ko‘rsating. Buyruq navbatdagi bitta demoni tekshiradi va xususiy nusxani Python’ga uzatadi. `status` oxirgi tahlildagi raund va muhim lavhalar sonini ko‘rsatadi. Keskin uzilishdan keyin vaqtinchalik nusxani tozalash uchun agent to‘xtagach `status` buyrug‘ini bajaring. Avtomatik sinxronlash hali ochiq.
+
 ## Serverga o‘tishda
 
 API, worker va Beat bir xil sozlamalar bilan ishlashi kerak. Web build faqat shu domendagi `/api/v1` ni qabul qiladi. HTTPS proxy `/api/v1/` va `/media/` so‘rovlarini API’ga yuboradi. Xom fayl papkasini hech qachon ochiq ulashmang.

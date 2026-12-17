@@ -32,6 +32,10 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | 33 | Yuklama | Reyting uchun SQL so‘rovlari 104 tadan 1 taga tushdi. Web va mobil ilova 25 tadan qator ko‘rsatadi. Lokal tayyorlik sinovi va do‘stlar lentasi uchun PostgreSQL o‘lchovi o‘tdi. 10 akkaunt bo‘yicha saqlash hajmi bitta SQL so‘rovida olinadi. MP4 agentdan 256 KiB bo‘laklarda uzatiladi. Kichik serverda CPU, RAM va latency o‘lchovlari kerak. |
 | 34 | Monitoring va tiklash | Go tekshiruvi va lokal tiklash o‘tdi. Staging, navbatchi va off-site tiklash sinovlari ochiq. |
 
+## TZ §4.2 va §5.2 · Desktop
+
+[Oflayn Rust navbati](../agent/rust-core/README.md) qo‘shildi. Bitta papkaga ruxsat, SHA-256 bilan takroriy fayllarni aniqlash, pauza, bekor qilish va uzilishdan keyingi qayta urinishlar lokal tekshirildi. Bu tanlangan 25 banddan tashqari ish. Rust CLI bitta tekshirilgan demo nusxasini lokal Python parserga uzatadi. Sun’iy javob va buzilgan fayl bilan tekshirildi. Haqiqiy demo aniqligi, akkauntga bog‘langan sinxronlash, Tauri interfeysi va real Windows tekshiruvi ochiq.
+
 ## Kichik serverlar
 
 Hot path o‘zgarishlarida bir xil kirish va bir xil javob bilan vaqt va xotira sarfini solishtiring. Go yoki Rust yordamchisi faqat o‘lchangan foyda bo‘lsa qo‘llanadi. Doimiy qo‘shimcha jarayonlar va parallel ishlar sonini cheklang. TZ §4 dagi desktop Rust orkestratsiyasi va Python parser chegarasini saqlang.
