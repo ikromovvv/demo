@@ -1,6 +1,8 @@
-# TZ bo‘yicha qolgan 19 ta ish
+# TZ bo‘yicha 19 ta ishning holati
 
 [§14](PROJECT_REQUIREMENTS.md) vazifalari 09117db holatida teng vazn bilan hisoblangan. 37 ta bandda asosiy yechim mavjud. Qolgan 19 bandning ayrimlarida kod bor, ayrimlari uchun mustaqil sinov yoki tashqi qaror kerak. [Ish rejasi](PRODUCTION_PLAN.md) sinovlar va reliz dalillarini alohida yuritadi.
+
+Yangilanish · 15-band uchun Free tarifidagi homiy xabari amalga oshirildi. Shu bilan 38/56 bandda asosiy yechim bor, 18/56 band qisman yoki ochiq. Jonli reklamaga ruxsat va §13.2 reliz tekshiruvlari alohida. Dastlabki raqamlar saqlandi.
 
 ## A guruhi · Manbalar va haqiqiy sinovlar
 
@@ -23,17 +25,17 @@
 |---|---|---|
 | 11 | Birinchi desktop OS | [Imzo tekshiruvi](../agent/rust-core/README.md), ishonchli tarqatish, Windows o‘rnatish va yangilashda lokal navbat saqlanishi. |
 | 12 | 3D replay | Qayd etilgan balandliklar bor. Ruxsatli xarita, kamera ma’lumoti va real demo bilan aniqlik ochiq. |
-| 13 | iOS va Android | Web bilan imkoniyatlarni solishtirish, SecureStore, login, bildirishnomalar va do‘kon buildlarini haqiqiy qurilmada tekshirish. |
+| 13 | iOS va Android | JSON eksporti va akkaunt almashishi lokal tekshirildi. Web bilan qolgan farqlar, SecureStore, login, bildirishnomalar va do‘kon buildlarini haqiqiy qurilmada tekshirish. |
 
 ## C guruhi · AI, xizmatlar va server
 
 | № | Band | Yakunlash uchun dalil |
 |---|---|---|
 | 14 | AI bahosi | [Model nomi yashirilgan baholash](../services/core-api/aigw/README.md), sakkiz tilda mustaqil baholar va kelishmovchilik hisoboti. |
-| 15 | Reklama | Provayder va maxfiylik talablari tasdiqlangach Free rejimida ishlash, Pro uchun yashirish, asosiy ish uzilmasligi. |
-| 16 | Obuna va to‘lov | Takroriy hodisa, muddat uzayishi, bekor qilish va qaytarish sinovlari. Jonli to‘lov operatori tasdiqlanmagan. |
+| 15 | Reklama | Asosiy yechim bor. Free hisob uchun /pro sahifasining oxirida ixtiyoriy matn. Pro uchun yashirin. Standart holatda o‘chiq. Jonli reklama va bozor bo‘yicha tasdiq ochiq. |
+| 16 | Obuna va to‘lov | Takroriy hodisa, muddat uzayishi va bekor qilish sinaldi. Pul qaytarish va akkaunt o‘chirilganda tarixni saqlash ochiq. Jonli to‘lov operatori tasdiqlanmagan. |
 | 17 | Pro va Team huquqlari | Operator navbati huquqi mavjud. Boshqa jamoa funksiyalari, tarif o‘zgarishi va maxfiylikni tekshirish. |
 | 18 | Mintaqalar | Til va vaqt mintaqasi bor. Tanlangan bozorlar uchun mavjudlik, kechikish va huquqiy talablar. |
-| 19 | Masshtablash | Kichik serverda aralash yuklama, CPU, RAM, p95, o‘tkazuvchanlik va tiklash sinovlari. |
+| 19 | Masshtablash | Lokal aralash yuklama sinaldi. Kichik serverda tarmoq, CPU, RAM, p95, o‘tkazuvchanlik va tiklash sinovlari. |
 
 Raqamlar shu ro‘yxatga tegishli. Avvalgi [25 band](SELECTED_WORK.md) o‘z raqamlarini saqlaydi. Yakuniy chiqarish uchun §13.2 dalillari ham talab qilinadi.

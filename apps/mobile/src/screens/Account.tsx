@@ -2,6 +2,7 @@ import { SupportFilePicker, SupportFiles, useSupportFiles } from "../SupportAtta
 import { submitSupportMessage, type SupportThread } from "../supportFiles";
 import { MobilePush } from "../account/MobilePush";
 import { AccountLanguage } from "../account/AccountLanguage";
+import { AccountExport } from "../account/AccountExport";
 import { AccountControls } from "../account/AccountControls";
 import { RegionalPanel } from "../account/RegionalPanel";
 import { StorageUsage } from "../account/StorageUsage";
@@ -106,6 +107,7 @@ export function Settings({ signOut }: { signOut: () => void }) {
               {apps.map((a) => <View key={a.app_id} style={s.row}><Text style={s.text}>{a.name}</Text><Link danger title={t("disconnect")} onPress={() => confirm(t("sure"), t("disconnect"), t("cancel"), () => act.run(() => api.call(`/auth/connected-apps/${a.app_id}`, undefined, "DELETE"), reload))} /></View>)}
             </View>
             <DevicePanel />
+            <AccountExport />
             <AccountControls username={profile.username} hasPassword={profile.has_password} signOut={signOut} />
           </>
         );

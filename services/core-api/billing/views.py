@@ -2,6 +2,8 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from rest_framework.exceptions import NotAuthenticated, ValidationError
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -11,6 +13,7 @@ from accounts.entitlements import PLANS, plan_of
 from accounts.models import User
 
 from . import service
+from .sponsor import configured_sponsor
 from .models import LedgerEntry, PromoCode, PromoRedemption, Subscription, TeamRenderGrant
 
 
@@ -42,9 +45,18 @@ def _state(user) -> dict:
     }
 
 
+@method_decorator(never_cache, name="dispatch")
 class BillingView(APIView):
     def get(self, request):
-        return Response(_state(request.user))
+        user = request.user
+        state = _state(user)
+        if (state["plan"] == "free" and user.role == User.Role.USER and user.is_active
+                and not user.is_staff and not user.is_superuser
+                and not (state["subscription"] and state["subscription"]["active"])):
+            sponsor = configured_sponsor()
+            if sponsor is not None:
+                state["sponsor"] = sponsor
+        return Response(state)
 
 
 class RedeemView(APIView):
