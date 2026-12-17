@@ -31,6 +31,8 @@ EVENTS = {
     "ready": '{"type":"ready"}',
     "demos": '{"type":"demos"}',
     "notifications": '{"type":"notifications"}',
+    "clips": '{"type":"clips"}',
+    "devices": '{"type":"devices"}',
 }
 logger = logging.getLogger(__name__)
 
@@ -187,7 +189,7 @@ class Hub:
                             elif kind == "message" and len(message["data"]) <= 128:
                                 event = json_object(message["data"])
                                 user_id, hint = event.get("user_id"), event.get("type")
-                                if type(user_id) is int and hint in ("demos", "notifications"):
+                                if type(user_id) is int and hint in ("demos", "notifications", "clips", "devices"):
                                     for listener in self.listeners.get(user_id, ()):
                                         listener.notify(hint)
                         if ping_deadline is not None and now >= ping_deadline:

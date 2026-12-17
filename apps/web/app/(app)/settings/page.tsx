@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, LogOut, ShieldCheck } from "lucide-react";
+import { useAccount } from "@/components/AppShell";
 import { InstallApp } from "@/components/InstallApp";
 import { ConnectedApps, DeveloperApps } from "@/components/AppsSection";
 import { KeyUsage } from "@/components/KeyUsage";
@@ -12,6 +13,8 @@ import { SecuritySection } from "@/components/SecuritySection";
 import { FaceitButton, SteamButton } from "@/components/SteamButton";
 import { disablePush, enablePush, isPushOn, pushConfig, pushSupported } from "@/lib/push";
 import { API_URL, deleteAccount, downloadMyData, setToken, getEntitlements, type Meter, approveDevice, createApiKey, createWebhook, deleteWebhook, enableWebhook, listWebhooks, testWebhook, listApiKeys, revokeApiKey, updateMe, getMe, getNotifPrefs, requestEmailVerification, telegramLink, telegramStatus, telegramUnlink, getToken, listDevices, logout, oauthUnlink, providerUnlink, revokeDevice, setNotifPrefs, type DeviceDto, type Me, type NotifKind } from "@/lib/api";
+import { DEVICE_FALLBACK_MS, deviceOnline, devicePollDelay, deviceReads, nextDeviceExpiry } from "@/lib/devicePresence";
+import { createLiveRefresh, subscribeLive } from "@/lib/live";
 import { LANGS, useI18n, type Lang } from "@/lib/i18n";
 
 const KINDS: NotifKind[] = ["analysis_done", "highlight", "video_ready", "video_failed", "team_invite", "friend_request", "demo_expiring", "tournament_start", "tournament_end", "appeal_accepted", "appeal_rejected", "pro_ended", "ticket_reply", "new_login"];
@@ -252,17 +255,93 @@ function Devices() {
   const [list, setList] = useState<DeviceDto[]>([]);
   const [code, setCode] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const load = () => listDevices().then((r) => setList(r.results)).catch(() => {});
-  useEffect(() => { load(); const id = window.setInterval(load, 20_000); return () => window.clearInterval(id); }, []);
-  const online = (d: DeviceDto) => !!d.last_seen && Date.now() - new Date(d.last_seen).getTime() < 90_000;
+  const [clock, setClock] = useState(() => Date.now());
+  const live = useRef<{ reads: ReturnType<typeof deviceReads>; wake: () => void } | null>(null);
+
+  useEffect(() => {
+    const token = getToken();
+    if (!token) return;
+    const reads = deviceReads(token, getToken);
+    let connected = false;
+    const updates = createLiveRefresh({
+      visible: () => !document.hidden && navigator.onLine && reads.current(),
+      fallbackMs: DEVICE_FALLBACK_MS,
+      liveMs: DEVICE_FALLBACK_MS,
+      async refresh(signal) {
+        const currentRead = reads.capture();
+        const result = await listDevices(signal);
+        const now = Date.now();
+        if (!signal.aborted && currentRead()) {
+          setList(result.results);
+          setClock(now);
+        }
+        return devicePollDelay(result.results, now, connected);
+      },
+    });
+    const wake = () => {
+      if (!document.hidden) setClock(Date.now());
+      updates.wake();
+    };
+    live.current = { reads, wake };
+    const unsubscribe = subscribeLive((event) => {
+      if (event === "ready" || event === "disconnected") connected = event === "ready";
+      updates.onLive(event, "devices");
+    });
+    wake();
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", wake);
+    return () => {
+      reads.close();
+      live.current = null;
+      updates.close();
+      unsubscribe();
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("online", wake);
+    };
+  }, []);
+
+  useEffect(() => {
+    const now = Date.now();
+    const expiry = nextDeviceExpiry(list, clock);
+    if (expiry === null) return;
+    const timer = window.setTimeout(() => setClock(Date.now()), Math.max(0, expiry - now));
+    return () => window.clearTimeout(timer);
+  }, [list, clock]);
+
+  async function removeDevice(device: DeviceDto) {
+    const scope = live.current;
+    if (!scope?.reads.current() || !window.confirm(t("dev.confirm", { name: device.name }))) return;
+    try {
+      await revokeDevice(device.id);
+      if (!scope.reads.current()) return;
+      scope.reads.invalidate();
+      setList((previous) => previous.filter((item) => item.id !== device.id));
+      scope.wake();
+    } catch (error) {
+      if (scope.reads.current()) {
+        setMsg({ ok: false, text: (error as Error).message });
+        scope.wake();
+      }
+    }
+  }
   return (
     <section id="devices" aria-labelledby="dev" className="card p-5">
       <h2 id="dev" className="font-semibold">{t("dev.title")}</h2>
       <p className="mt-1 text-sm text-muted">{t("dev.help")}</p>
       <form className="mt-3 flex gap-2" onSubmit={async (e) => {
         e.preventDefault();
-        try { const r = await approveDevice(code); setMsg({ ok: true, text: t("dev.approved", { name: r.name }) }); setCode(""); load(); }
-        catch (err) { setMsg({ ok: false, text: (err as Error).message }); }
+        const scope = live.current;
+        if (!scope?.reads.current()) return;
+        try {
+          const result = await approveDevice(code);
+          if (!scope.reads.current()) return;
+          setMsg({ ok: true, text: t("dev.approved", { name: result.name }) });
+          setCode("");
+          scope.reads.invalidate();
+          scope.wake();
+        } catch (error) {
+          if (scope.reads.current()) setMsg({ ok: false, text: (error as Error).message });
+        }
       }}>
         <label className="sr-only" htmlFor="dcode">{t("dev.code")}</label>
         <input id="dcode" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="ABCD-EFGH" maxLength={9} autoComplete="off"
@@ -271,20 +350,23 @@ function Devices() {
       </form>
       {msg && <p role="status" className={`mt-2 text-sm ${msg.ok ? "text-success" : "text-error"}`}>{msg.text}</p>}
       <ul className="mt-4 divide-y divide-line">
-        {list.map((d) => (
-          <li key={d.id} className="flex items-center gap-3 py-2.5 text-sm">
-            <span aria-hidden="true" className={`h-2 w-2 rounded-full ${online(d) ? "bg-success" : "bg-muted/50"}`} />
-            <span className="flex-1">
-              {d.name} <span className="text-muted">· {d.os || "?"} · v{d.version || "?"}</span>
-              <span className="block text-[11px] text-muted">
-                {online(d) ? t("dev.online") : d.last_seen ? t("dev.seen", { t: new Date(d.last_seen).toLocaleString() }) : t("dev.never")}
-                {d.health?.state ? ` · ${d.health.state}` : ""}{typeof d.health?.cpu === "number" ? ` · CPU ${Math.round(d.health.cpu)}%` : ""}
+        {list.map((d) => {
+          const online = deviceOnline(d.last_seen, clock);
+          return (
+            <li key={d.id} className="flex items-center gap-3 py-2.5 text-sm">
+              <span aria-hidden="true" className={`h-2 w-2 rounded-full ${online ? "bg-success" : "bg-muted/50"}`} />
+              <span className="flex-1">
+                {d.name} <span className="text-muted">· {d.os || "?"} · v{d.version || "?"}</span>
+                <span className="block text-[11px] text-muted">
+                  {online ? t("dev.online") : d.last_seen ? t("dev.seen", { t: new Date(d.last_seen).toLocaleString() }) : t("dev.never")}
+                  {d.health?.state ? ` · ${d.health.state}` : ""}{typeof d.health?.cpu === "number" ? ` · CPU ${Math.round(d.health.cpu)}%` : ""}
+                </span>
               </span>
-            </span>
-            <button onClick={() => { if (window.confirm(t("dev.confirm", { name: d.name }))) revokeDevice(d.id).then(load); }}
-              className="rounded-lg border border-line px-3 py-1 text-xs hover:border-error hover:text-error">{t("dev.remove")}</button>
-          </li>
-        ))}
+              <button onClick={() => void removeDevice(d)}
+                className="rounded-lg border border-line px-3 py-1 text-xs hover:border-error hover:text-error">{t("dev.remove")}</button>
+            </li>
+          );
+        })}
         {!list.length && <li className="py-3 text-sm text-muted">{t("dev.none")}</li>}
       </ul>
     </section>
@@ -452,6 +534,7 @@ function NotificationPrefs() {
 }
 
 export default function SettingsPage() {
+  const { sessionEpoch } = useAccount();
   const router = useRouter();
   const { t, lang, setLang } = useI18n();
   const [me, setMe] = useState<Me | null>(null);
@@ -524,7 +607,7 @@ export default function SettingsPage() {
 
       <YourData />
 
-      <Devices />
+      <Devices key={sessionEpoch} />
 
       <ApiKeys />
       <DeveloperApps />

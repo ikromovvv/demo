@@ -262,7 +262,7 @@ export interface Clip {
   finished_at: string | null;
 }
 
-export const listClips = (matchId: string) => call<Clip[]>(`/matches/${matchId}/clips`, { cache: "no-store" });
+export const listClips = (matchId: string, signal?: AbortSignal) => call<Clip[]>(`/matches/${matchId}/clips`, { cache: "no-store", signal });
 
 type ClipRequest = { kind: Clip["kind"]; steamid: string; round_number?: number; rounds?: number[]; all_kills?: boolean; weapon?: string; options?: ClipOptions };
 type CrossMatchRequest = {
@@ -290,7 +290,7 @@ export const setNotifPrefs = (kinds: Partial<Record<NotifKind, boolean>>) =>
 
 /* ---------- desktop agent devices (spec §4.2) ---------- */
 export interface DeviceDto { id: number; name: string; os: string; version: string; created_at: string; last_seen: string | null; health: { state?: string; cpu?: number; ram?: number; gpu?: number } }
-export const listDevices = () => call<{ results: DeviceDto[] }>("/auth/devices");
+export const listDevices = (signal?: AbortSignal) => call<{ results: DeviceDto[] }>("/auth/devices", { cache: "no-store", signal });
 export const approveDevice = (code: string) =>
   call<{ name: string; os: string }>("/auth/device/approve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
 export const revokeDevice = (id: number) => call<null>(`/auth/devices/${id}`, { method: "DELETE" });

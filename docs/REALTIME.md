@@ -1,6 +1,11 @@
-# Live demo progress and notifications
+# Live updates in the web app
 
-The web app uses one WebSocket per visible signed-in tab for the notification bell and pending demo list. The socket only signals that a list may have changed. The browser retrieves data using the existing authenticated REST endpoints. Parser claims, failures and completed analysis target upload owners. Creating or reading a notification targets its recipient.
+The web app uses one WebSocket per visible signed-in tab for the notification bell, pending demos, render queue and linked devices. The socket only signals that a list may have changed. The browser retrieves data using the existing authenticated REST endpoints. Parser claims, failures and completed analysis target upload owners. Creating or reading a notification targets its recipient.
+
+## Render and device updates
+
+- A `clips` hint targets the requester after a committed queue, retry, claim, release, failure, completion or expiry. No footage, player names or per-frame progress travels over the socket. The active queue rechecks REST every 30 seconds while connected and every four seconds on fallback. Bulk stale-job recovery relies on that check.
+- A `devices` hint targets the owner on pairing, revocation, changes in status, version or OS, first contact and recovery after at least 90 seconds. Routine telemetry and lease renewals are silent. A valid job keepalive also refreshes the linked agent's last contact during long renders. Settings checks every 25 seconds with an online agent, every 60 seconds if all are offline and every 20 seconds on fallback.
 
 ## Staging setup
 
@@ -29,7 +34,7 @@ location = /api/v1/live/ws {
 }
 ```
 
-5. Enable the flag on staging API and workers. Reload a tab that previously received a disabled response. Check with two different accounts. Only the uploader should receive the demo hint unless another account also uploaded the same demo. Confirm a new notification refreshes only its recipient's bell. Check marking it read in a second tab. No IDs, text or player details should travel in server frames.
+5. Enable the flag on staging API and workers. Reload a tab that previously received a disabled response. Check with two different accounts. Only the uploader should receive the demo hint unless another account also uploaded the same demo. Confirm a new notification refreshes only its recipient's bell. Check marking it read in a second tab. Run a render for more than 90 seconds and check the linked agent stays online. Stop the agent, wait for expiry, restart it and revoke the device. Verify that only the requester receives render changes and only the linked owner receives device changes. No IDs, text or player details should travel in server frames.
 
 ## Verification and rollback
 

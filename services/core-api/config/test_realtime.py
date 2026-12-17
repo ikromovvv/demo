@@ -1,6 +1,6 @@
 import asyncio
 import json
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, call, patch
 
 from django.conf import settings
 from django.core.cache import cache
@@ -127,9 +127,10 @@ class SocketTests(TransactionTestCase):
                         await b.send(json.dumps({"ticket": "b" * 43}))
                         self.assertEqual(json.loads(await a.recv()), {"type": "ready"})
                         self.assertEqual(json.loads(await b.recv()), {"type": "ready"})
-                        for listener in self.hub.listeners[self.first.user_id]:
-                            listener.notify("demos")
-                        self.assertEqual(json.loads(await a.recv()), {"type": "demos"})
+                        for hint in ("demos", "clips", "devices"):
+                            for listener in self.hub.listeners[self.first.user_id]:
+                                listener.notify(hint)
+                            self.assertEqual(json.loads(await a.recv()), {"type": hint})
                         with self.assertRaises(TimeoutError):
                             await asyncio.wait_for(b.recv(), timeout=0.03)
                         async with connect(uri, origin=ORIGIN) as replay:
@@ -173,7 +174,8 @@ class SocketTests(TransactionTestCase):
         pubsub.subscribe = AsyncMock()
         messages = [
             {"type": "subscribe"},
-            {"type": "message", "data": json.dumps({"user_id": self.first.user_id, "type": "notifications"}).encode()},
+            *({"type": "message", "data": json.dumps({"user_id": self.first.user_id, "type": hint}).encode()}
+              for hint in ("notifications", "clips", "devices", "unknown", "ready", [])),
             RedisError("subscriber unavailable"),
         ]
         pubsub.get_message = AsyncMock(side_effect=messages)
@@ -198,7 +200,7 @@ class SocketTests(TransactionTestCase):
                 subscriber.cancel()
                 await asyncio.gather(subscriber, return_exceptions=True)
         pubsub.subscribe.assert_awaited_once_with(settings.REALTIME_CHANNEL)
-        first.notify.assert_called_once_with("notifications")
+        self.assertEqual(first.notify.call_args_list, [call("notifications"), call("clips"), call("devices")])
         second.notify.assert_not_called()
         first.connection.close.assert_awaited_once_with(1013)
         second.connection.close.assert_awaited_once_with(1013)

@@ -50,12 +50,16 @@ test("subscribers share one socket and hints require a ready frame", async (t) =
   socket.onopen();
   assert.deepEqual(socket.sent.map(JSON.parse), [{ ticket }]);
   frame(socket, "demos");
+  frame(socket, "clips");
+  frame(socket, "devices");
   frame(socket, "ready");
   frame(socket, "ready");
   frame(socket, "demos");
   frame(socket, "unknown");
   frame(socket, "notifications");
-  assert.deepEqual(first, ["ready", "demos", "notifications"]);
+  frame(socket, "clips");
+  frame(socket, "devices");
+  assert.deepEqual(first, ["ready", "demos", "notifications", "clips", "devices"]);
   assert.deepEqual(second, first);
   stopFirst();
   assert.equal(socket.closed, undefined);
@@ -219,4 +223,51 @@ test("an unresponsive socket closes after the handshake deadline", async (t) => 
   assert.equal(env.sockets[0].closed, true);
   assert.equal(env.tickets[0].aborted, true);
   env.session(null);
+});
+
+test("idle clips refresh on ready or a clip hint and poll only while pending", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  let reads = 0;
+  let pending = false;
+  const update = createLiveRefresh({
+    visible: () => true,
+    fallbackMs: 4000,
+    liveMs: 30_000,
+    shouldPoll: () => pending,
+    refresh: async () => {
+      reads++;
+      return 4000;
+    },
+  });
+  update.onLive("ready", "clips");
+  t.mock.timers.tick(1);
+  await settle();
+  t.mock.timers.tick(60_000);
+  assert.equal(reads, 1);
+  update.onLive("devices", "clips");
+  t.mock.timers.tick(1);
+  assert.equal(reads, 1);
+  pending = true;
+  update.onLive("clips", "clips");
+  t.mock.timers.tick(1);
+  await settle();
+  assert.equal(reads, 2);
+  t.mock.timers.tick(29_999);
+  assert.equal(reads, 2);
+  update.onLive("disconnected", "clips");
+  t.mock.timers.tick(1);
+  await settle();
+  assert.equal(reads, 3);
+  t.mock.timers.tick(4000);
+  await settle();
+  assert.equal(reads, 4);
+  pending = false;
+  update.onLive("clips", "clips");
+  t.mock.timers.tick(500);
+  await settle();
+  assert.equal(reads, 5);
+  update.onLive("disconnected", "clips");
+  t.mock.timers.tick(60_000);
+  assert.equal(reads, 5);
+  update.close();
 });

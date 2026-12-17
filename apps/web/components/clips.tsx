@@ -3,11 +3,14 @@
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Clapperboard, Download, Loader2, Play, RotateCcw, SlidersHorizontal, X } from "lucide-react";
-import { getMe, listClips, requestClip, type Clip, type ClipOptions, type MontageSource } from "@/lib/api";
+import { getMe, getToken, listClips, requestClip, type Clip, type ClipOptions, type MontageSource } from "@/lib/api";
 import { DEFAULT_OPTIONS, clipCost, type ClipTarget } from "@/lib/clipOptions";
+import { isClipSessionCurrent, queueMissingClips, type ClipSession } from "@/lib/clipQueue";
 import { sourceRoundCount } from "@/lib/montageSources";
 import { weaponName } from "@/lib/weapons";
 import { useI18n, useT, type Key } from "@/lib/i18n";
+import { createLiveRefresh, subscribeLive } from "@/lib/live";
+import { useAccount } from "./AppShell";
 import { ClipDialog } from "./ClipDialog";
 
 type Kind = Clip["kind"];
@@ -41,8 +44,15 @@ const Ctx = createContext<ClipsCtx>({
 });
 export const useClips = () => useContext(Ctx);
 
+type ClipsProviderProps = { matchId: string; enabled: boolean; children: ReactNode };
+
+export function ClipsProvider(props: ClipsProviderProps) {
+  const { sessionEpoch } = useAccount();
+  return <MatchClips key={`${props.matchId}:${sessionEpoch}:${props.enabled}`} {...props} />;
+}
+
 /** Loads a match's clips, polls while any is being rendered, and hosts the video player. */
-export function ClipsProvider({ matchId, enabled, children }: { matchId: string; enabled: boolean; children: ReactNode }) {
+function MatchClips({ matchId, enabled, children }: ClipsProviderProps) {
   const router = useRouter();
   const t = useT();
   const [clips, setClips] = useState<Clip[]>([]);
@@ -53,24 +63,49 @@ export function ClipsProvider({ matchId, enabled, children }: { matchId: string;
   const [linkedSteamId, setLinkedSteamId] = useState<string | null>(null);
   const [lastMontage, setLastMontage] = useState<Clip | null>(null);
 
+  const liveSession = useRef<ClipSession | null>(null);
+  const revision = useRef(0);
+  const pending = useRef(false);
+
   useEffect(() => {
-    if (enabled) getMe().then((me) => {
-      setCredits(me.credits);
+    const token = getToken();
+    if (!enabled || !token) return;
+    let active = true;
+    const initialVersion = revision.current;
+    getMe().then((me) => {
+      if (!active || getToken() !== token) return;
+      if (initialVersion === revision.current) setCredits(me.credits);
       setLinkedSteamId(me.steam_id);
     }).catch(() => {});
-  }, [enabled]);
-
-  const refresh = useCallback(() => listClips(matchId).then(setClips).catch(() => {}), [matchId]);
-  useEffect(() => {
-    if (enabled) refresh();
-  }, [enabled, refresh]);
-
-  const pending = clips.some((c) => c.status === "queued" || c.status === "rendering");
-  useEffect(() => {
-    if (!enabled || !pending) return;
-    const h = setInterval(refresh, 4000);
-    return () => clearInterval(h);
-  }, [enabled, pending, refresh]);
+    const updates = createLiveRefresh({
+      visible: () => !document.hidden && navigator.onLine && getToken() === token,
+      fallbackMs: 4000,
+      liveMs: 30_000,
+      shouldPoll: () => pending.current,
+      async refresh(signal) {
+        const version = revision.current;
+        const result = await listClips(matchId, signal);
+        if (!signal.aborted && getToken() === token && revision.current === version) {
+          pending.current = result.some((clip) => clip.status === "queued" || clip.status === "rendering");
+          setClips(result);
+        }
+        return 4000;
+      },
+    });
+    liveSession.current = { token, wake: updates.wake };
+    const unsubscribe = subscribeLive((event) => updates.onLive(event, "clips"));
+    updates.wake();
+    document.addEventListener("visibilitychange", updates.wake);
+    window.addEventListener("online", updates.wake);
+    return () => {
+      active = false;
+      liveSession.current = null;
+      updates.close();
+      unsubscribe();
+      document.removeEventListener("visibilitychange", updates.wake);
+      window.removeEventListener("online", updates.wake);
+    };
+  }, [enabled, matchId]);
 
   const find = useCallback(
     (kind: Kind, round: number, steamid: string) =>
@@ -92,6 +127,9 @@ export function ClipsProvider({ matchId, enabled, children }: { matchId: string;
   /** Returns an error message, or null once the clip is queued (and the price is taken from the balance). */
   const submit = useCallback(
     async (target: ClipTarget, options: ClipOptions, montage?: { sources: MontageSource[]; quote: string }): Promise<string | null> => {
+      const session = liveSession.current;
+      if (!isClipSessionCurrent(session, liveSession.current, getToken())) return t("ml.needLogin");
+      const current = () => isClipSessionCurrent(session, liveSession.current, getToken());
       setError(null);
       try {
         const body = montage
@@ -101,15 +139,21 @@ export function ClipsProvider({ matchId, enabled, children }: { matchId: string;
           : { kind: target.kind, round_number: target.round, steamid: target.steamid, options };
         const anchor = montage ? String(montage.sources[0].match_id) : matchId;
         const c = await requestClip(anchor, body);
+        if (!current()) return null;
         if (anchor === matchId) {
+          revision.current++;
+          pending.current ||= c.status === "queued" || c.status === "rendering";
           setClips((cs) => [...cs.filter((x) => x.id !== c.id), c]);
           if (montage) setLastMontage(c);
+          session.wake();
         } else {
           router.push(`/matches/${anchor}#clip-versions`);
         }
-        getMe().then((me) => setCredits(me.credits)).catch(() => {});
+        const version = revision.current;
+        getMe().then((me) => { if (current() && version === revision.current) setCredits(me.credits); }).catch(() => {});
         return null;
       } catch (e) {
+        if (!current()) return null;
         const failure = e as Error & { code?: string };
         if (montage && failure.code === "quote_required") return t("mont.multiQuoteChanged");
         if (montage && failure.code === "demo_expired") return t("mont.multiExpired");
@@ -122,12 +166,20 @@ export function ClipsProvider({ matchId, enabled, children }: { matchId: string;
   /** Queue a default-options moment clip for each round that has none yet; stops at the first refusal (balance, queue limit). */
   const recordAll = useCallback(
     async (rounds: number[], steamid: string) => {
+      const session = liveSession.current;
+      const current = () => isClipSessionCurrent(session, liveSession.current, getToken());
+      if (!current()) return;
       setError(null);
-      for (const round of rounds) {
-        if (find("moment", round, steamid)?.status && find("moment", round, steamid)?.status !== "failed") continue;
-        const err = await submit({ kind: "moment", round, rounds: [round], steamid }, DEFAULT_OPTIONS);
-        if (err) { setError(err); return; }
-      }
+      const error = await queueMissingClips(
+        rounds,
+        current,
+        (round) => {
+          const status = find("moment", round, steamid)?.status;
+          return !status || status === "failed";
+        },
+        (round) => submit({ kind: "moment", round, rounds: [round], steamid }, DEFAULT_OPTIONS),
+      );
+      if (error && current()) setError(error);
     },
     [find, submit],
   );
@@ -138,8 +190,9 @@ export function ClipsProvider({ matchId, enabled, children }: { matchId: string;
       {dialog && (
         <ClipDialog preview={!enabled} target={dialog} credits={credits} onClose={() => setDialog(null)}
           onSubmit={async (options, montage) => {
+            const session = liveSession.current;
             const err = await submit(dialog, options, montage);
-            if (!err) setDialog(null);
+            if (!err && isClipSessionCurrent(session, liveSession.current, getToken())) setDialog(null);
             return err;
           }} />
       )}

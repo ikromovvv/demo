@@ -19,6 +19,8 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from config.live_events import device_changed
+
 from .models import Device, DeviceCode
 
 CODE_TTL = timedelta(minutes=10)
@@ -129,6 +131,7 @@ class DeviceTokenView(APIView):
             device.save()
             dc.redeemed = True
             dc.save(update_fields=["redeemed", "last_polled_at"])
+            device_changed(device.user_id)
         return Response({**tokens, "device_id": device.id})
 
 
@@ -148,6 +151,7 @@ class DeviceRefreshView(APIView):
                 if reused:  # an old refresh token came back: someone copied it. Cut the device off.
                     reused.revoked_at = timezone.now()
                     reused.save(update_fields=["revoked_at"])
+                    device_changed(reused.user_id)
                 return Response({"error": "invalid_grant"}, status=status.HTTP_400_BAD_REQUEST)
             tokens = _issue(d)
             d.save()
@@ -167,4 +171,6 @@ class DevicesView(APIView):
 class DeviceDetailView(APIView):
     def delete(self, request, pk):
         n = request.user.devices.filter(pk=pk, revoked_at__isnull=True).update(revoked_at=timezone.now())
+        if n:
+            device_changed(request.user.pk)
         return Response(status=status.HTTP_204_NO_CONTENT if n else status.HTTP_404_NOT_FOUND)
