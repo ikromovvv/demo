@@ -13,6 +13,9 @@ media/
 !.env.example
 *.dem
 *.dem.bz2
+*.dem.zst
+*.truth.json
+*.availability.jsonl
 benchmark-data/
 .idea/
 .vscode/

@@ -65,7 +65,7 @@ jobs:
           timeout 15 bash -c 'until redis-cli -p 56379 ping | grep -q PONG; do sleep 1; done'
       - name: Check local launch and recovery helpers
         working-directory: .
-        run: python -m unittest scripts.test_native scripts.test_restore_drill
+        run: python -m unittest scripts.test_native scripts.test_restore_drill scripts.test_demo_availability
       - name: Restore isolated PostgreSQL and private media from backup
         working-directory: .
         run: python scripts/restore_drill.py --pg-bin /usr/lib/postgresql/16/bin

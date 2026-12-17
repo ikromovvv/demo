@@ -9,8 +9,8 @@
 | 1 | Steam kirishi va match tarixi | Ruxsatli kirish va takrorlanadigan match aniqlash sinovi. Parol yoki sessiya cookie fayli olinmaydi. |
 | 2 | GC orqali demo olish | Ruxsatli usul, protokol chegaralari va takroriy sinov. |
 | 3 | FACEIT | Metadata va demo olish huquqlarini alohida tasdiqlash. Foydalanuvchi boshlagan import ishlaydi. |
-| 4 | Demo mavjudligi muddati | Manba bo‘yicha vaqt tamg‘ali kuzatuvlar, oxirgi muvaffaqiyat va birinchi rad javobi. |
-| 5 | Parser aniqligi | [Anonim hisobot](../services/parser-worker/BENCHMARK.md), mustaqil yorliqlar, qonuniy demolar va xato sabablari. |
+| 4 | Demo mavjudligi muddati | [Manba bo‘yicha vaqt tamg‘ali kuzatuvlar](../scripts/DEMO_AVAILABILITY.md), oxirgi muvaffaqiyat va birinchi rad javobi. |
+| 5 | Parser aniqligi | [Anonim hisobot](../services/parser-worker/BENCHMARK.md), [oldingi 14 ta FACEIT matchi](PHASE0_REPORT.md), yangi mustaqil highlight yorliqlari, boshqa manbalar va xato sabablari. |
 | 6 | Desktop OS mosligi | Har qo‘llanadigan OS’da papkaga ruxsat, navbatni tiklash va bekor qilish. |
 | 7 | Replay va video | Windows CS2, HLAE va GPU’da haqiqiy demo, sinxron ovoz va FFprobe natijasi. |
 | 8 | Mos matchni aniqlash | Barqaror manba ID, takroriy yuklash va qayta urinish sinovlari. |

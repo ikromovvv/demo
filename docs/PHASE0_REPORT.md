@@ -8,6 +8,15 @@ and the parser can extract a defined baseline of events with measured accuracy.*
 - **NO-GO (blocked) for fully automatic server-side demo download** until FACEIT grants the Downloads API scope to our key.
 - **Not validated**: Steam match history / GC demo download (terms must be checked before any code), Premier demos, retention windows, cross-platform desktop agent.
 
+### 2026-12-17 · Evidence update
+
+The 14 FACEIT matches below are historical observations. The current parser can
+[aggregate labelled demos](../services/parser-worker/BENCHMARK.md) by source and version.
+A fresh labelled run is still needed for highlight precision and recall. Metadata
+alone does not establish the lifetime of a downloadable replay. Use the
+[offline availability report](../scripts/DEMO_AVAILABILITY.md) with permitted observations.
+No download window has been established.
+
 ## 1. Parser PoC — status: working, accuracy measured on 14 real FACEIT matches
 
 | Item | Result |
@@ -58,7 +67,7 @@ FACEIT demo availability: the user's 17 matches from the last 90 days all report
 | Item | Status |
 |---|---|
 | Cross-platform desktop agent assumptions | Windows only: a Python render/import agent works (folder watch + upload + job polling). macOS/Linux and a packaged installer untested. |
-| Minimal replay/video pipeline | 🟢 Video: HLAE + CS2 POV recording, ffmpeg join, quality/FPS/format options, montages. 🔴 2D replay not started (needs `parse_ticks` with X,Y). |
+| Minimal replay/video pipeline | 🟢 Video: HLAE + CS2 POV recording, ffmpeg join, quality/FPS/format options, montages. 2D replay now uses sampled positions. Real capture and replay synchronisation still need Windows GPU acceptance. |
 | Risk report + go/no-go | This document |
 
 ## Decision log
