@@ -23,15 +23,20 @@ export async function waitForDemo(
   show: (demo: Demo) => void,
   timeoutMs = 180_000,
   intervalMs = 2_000,
+  signal?: AbortSignal,
 ): Promise<Demo | null> {
+  if (signal?.aborted) return null;
   if (demoState(initial).terminal) return initial;
   const controller = new AbortController();
   let timeout: ReturnType<typeof setTimeout> | undefined;
+  let stop: () => void = () => {};
   const deadline = new Promise<null>((resolve) => {
-    timeout = setTimeout(() => {
+    stop = () => {
       resolve(null);
       controller.abort();
-    }, timeoutMs);
+    };
+    timeout = setTimeout(stop, timeoutMs);
+    signal?.addEventListener("abort", stop, { once: true });
   });
   const poll = async () => {
     let demo = initial;
@@ -55,5 +60,6 @@ export async function waitForDemo(
     return await Promise.race([deadline, poll()]);
   } finally {
     clearTimeout(timeout);
+    signal?.removeEventListener("abort", stop);
   }
 }

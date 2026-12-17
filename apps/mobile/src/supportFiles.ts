@@ -44,7 +44,12 @@ export function validSupportSelection(files: SupportUpload[]) {
 }
 
 export async function submitSupportMessage(api: Api, fields: Record<string, string>, files: SupportUpload[], id?: number) {
-  if (files.length === 0) return api.call<SupportThread>(path(id), fields);
+  const token = requireToken(api);
+  if (files.length === 0) {
+    const thread = await api.call<SupportThread>(path(id), fields);
+    assertCurrentToken(api, token);
+    return thread;
+  }
   const body = new FormData();
   for (const [key, value] of Object.entries(fields)) body.append(key, value);
   for (const file of files) {
@@ -56,31 +61,43 @@ export async function submitSupportMessage(api: Api, fields: Record<string, stri
     } else throw new Error("The selected attachment could not be read.");
   }
   const response = await fetch(`${api.base}${path(id)}`, {
-    method: "POST", body, headers: headers(api), redirect: "error",
+    method: "POST", body, headers: headers(token), redirect: "error",
   });
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    if (response.status === 401) api.onExpired();
+    if (response.status === 401) api.expireIfCurrent(token);
     const problem = data?.attachments ?? data?.detail;
     throw new ApiError(Array.isArray(problem) ? String(problem[0]) : problem || `HTTP ${response.status}`, response.status);
   }
+  assertCurrentToken(api, token);
   return data as SupportThread;
 }
 
 export async function getSupportAttachment(api: Api, id: number, file: SupportAttachment) {
+  const token = requireToken(api);
   const response = await fetch(`${api.base}${path(id)}/attachments/${encodeURIComponent(file.id)}`, {
-    headers: headers(api), redirect: "error", cache: "no-store",
+    headers: headers(token), redirect: "error", cache: "no-store",
   });
   if (!response.ok) {
-    if (response.status === 401) api.onExpired();
+    if (response.status === 401) api.expireIfCurrent(token);
     throw new ApiError(`HTTP ${response.status}`, response.status);
   }
+  assertCurrentToken(api, token);
   const data = await response.arrayBuffer();
+  assertCurrentToken(api, token);
   if (data.byteLength !== file.size || data.byteLength > SUPPORT_MAX_BYTES) throw new Error("Invalid attachment size.");
   return new Uint8Array(data);
 }
 
-function headers(api: Api): Record<string, string> {
+function requireToken(api: Api): string {
   if (!api.token) throw new ApiError("Sign in to manage support attachments.", 401);
-  return { Authorization: `Token ${api.token}` };
+  return api.token;
+}
+
+function headers(token: string): Record<string, string> {
+  return { Authorization: `Token ${token}` };
+}
+
+function assertCurrentToken(api: Api, token: string): void {
+  if (!api.isCurrentToken(token)) throw new ApiError("The sign-in session changed.", 401);
 }
