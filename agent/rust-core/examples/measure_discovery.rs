@@ -1,6 +1,7 @@
 //! Repeatable, synthetic discovery benchmark. No access to a configured queue.
 use anyhow::{Result, ensure};
-use demolens_core::discovery::scan;
+use demolens_core::discovery::{ScanEvent, scan, scan_granted_cancellable};
+use demolens_core::queue::Queue;
 use std::fs::File;
 use std::io::Write;
 use std::time::{Duration, Instant, SystemTime};
@@ -24,16 +25,32 @@ fn main() -> Result<()> {
         file.set_modified(old)?;
     }
 
+    let guarded = std::env::args().nth(1).as_deref() == Some("--check-grant");
+    let state = tempfile::tempdir()?;
+    let mut queue = Queue::open(&state.path().join("queue.sqlite3"))?;
+    queue.allow(&root)?;
+    let permission = queue.permission()?;
     let mut times = Vec::with_capacity(PASSES);
     let mut hashes = Vec::with_capacity(FILES);
     for _ in 0..PASSES {
         hashes.clear();
         let start = Instant::now();
-        scan(&root, |demo| {
+        let mut take_demo = |demo: demolens_core::discovery::Demo| -> Result<()> {
             ensure!(demo.size == (4 * MIB) as u64);
             hashes.push(demo.sha256);
             Ok(())
-        })?;
+        };
+        if guarded {
+            scan_granted_cancellable(&permission, |event| match event {
+                ScanEvent::Demo(demo) => take_demo(demo),
+                ScanEvent::CheckPermission => {
+                    ensure!(queue.permission_current(&permission)?);
+                    Ok(())
+                }
+            })?;
+        } else {
+            scan(&root, take_demo)?;
+        }
         times.push(start.elapsed());
         hashes.sort_unstable();
         ensure!(hashes.len() == FILES);

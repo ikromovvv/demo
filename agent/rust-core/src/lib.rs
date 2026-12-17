@@ -1,5 +1,8 @@
 //! Offline desktop discovery and durable work scheduling.
-//! Parsing belongs to the Python worker. Neither module makes network requests.
+//! Parsing belongs to the Python worker.
 
 pub mod discovery;
+pub mod local;
 pub mod queue;
+#[doc(hidden)]
+pub mod scratch;

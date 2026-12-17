@@ -50,6 +50,23 @@ pub fn create(state: &Path) -> Result<Scratch> {
     })
 }
 
+pub fn lock_file(state: &Path) -> Result<File> {
+    Ok(File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(state.join("parser.lock"))?)
+}
+
+pub fn recover_idle(state: &Path) -> Result<()> {
+    let lock = lock_file(state)?;
+    match lock.try_lock() {
+        Ok(()) => recover(state),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(()),
+        Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
+    }
+}
 pub fn recover(state: &Path) -> Result<()> {
     for entry in fs::read_dir(state)? {
         let entry = entry?;

@@ -193,9 +193,27 @@ impl Queue {
     }
 
     pub fn revoke(&mut self) -> Result<()> {
+        self.revoke_at(None)
+    }
+
+    pub(crate) fn revoke_if(&mut self, generation: &str) -> Result<()> {
+        let mut expected = [0; 16];
+        hex::decode_to_slice(generation, &mut expected)?;
+        self.revoke_at(Some(expected))
+    }
+
+    fn revoke_at(&mut self, generation: Option<[u8; 16]>) -> Result<()> {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(expected) = generation {
+            let current: bool = transaction.query_row(
+                "SELECT EXISTS (SELECT 1 FROM consent WHERE id = 1 AND generation = ?1)",
+                [expected.as_slice()],
+                |row| row.get(0),
+            )?;
+            ensure!(current, "folder grant changed");
+        }
         transaction.execute("DELETE FROM tasks", [])?;
         transaction.execute("DELETE FROM consent", [])?;
         transaction.commit()?;
@@ -225,6 +243,31 @@ impl Queue {
             pending,
             failed,
         })
+    }
+
+    pub(crate) fn snapshot(
+        &self,
+        expected: Option<&Permission>,
+    ) -> Result<(Status, Option<Summary>, Option<String>)> {
+        // Read consent and summary from the same point in time even if
+        // another process concurrently revokes the grant.
+        let transaction = self.connection.unchecked_transaction()?;
+        if let Some(permission) = expected {
+            ensure!(
+                self.permission_current(permission)?,
+                "scan permission changed"
+            );
+        }
+        let generation = transaction
+            .query_row("SELECT generation FROM consent WHERE id = 1", [], |row| {
+                row.get::<_, Vec<u8>>(0)
+            })
+            .optional()?
+            .map(hex::encode);
+        let status = self.status()?;
+        let summary = self.latest_summary()?;
+        transaction.commit()?;
+        Ok((status, summary, generation))
     }
 
     pub fn permission(&self) -> Result<Permission> {

@@ -1,0 +1,14 @@
+{
+  "identifier": "offline-queue",
+  "description": "Main window access to the local demo queue through native controls.",
+  "windows": ["main"],
+  "local": true,
+  "permissions": [
+    "allow-status",
+    "allow-choose-folder",
+    "allow-scan",
+    "allow-pause",
+    "allow-resume",
+    "allow-revoke"
+  ]
+}

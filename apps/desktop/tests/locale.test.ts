@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { dictionary, languages, selectLocale, type Locale } from "../src/locale.ts";
+
+test("explicit language wins over the system, which uses a supported base locale", () => {
+  assert.equal(selectLocale("uz", ["fr-CA"]), "uz");
+  assert.equal(selectLocale(null, ["ja", "pt-BR", "uz"]), "pt");
+  assert.equal(selectLocale("removed", ["de_DE"]), "de");
+  assert.equal(selectLocale("__proto__", []), "en");
+});
+
+test("every supported locale has distinct copy covering the same labels", () => {
+  const supported = Object.keys(languages) as Locale[];
+  assert.equal(supported.length, 8);
+  const english = dictionary("en");
+  for (const locale of supported) {
+    const copy = dictionary(locale);
+    assert.deepEqual(Object.keys(copy), Object.keys(english));
+    assert.ok(Object.values(copy).every((label) => label.trim()));
+    if (locale !== "en") assert.notEqual(copy.revokeHelp, english.revokeHelp);
+  }
+});

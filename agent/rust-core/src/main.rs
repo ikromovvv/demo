@@ -4,19 +4,23 @@ mod credentials;
 mod device;
 use std::env;
 use std::ffi::OsString;
-use std::fs::{self, DirBuilder};
+#[cfg(test)]
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use anyhow::{Result, bail};
-use demolens_core::discovery::{approved_folder, scan_granted};
-use demolens_core::queue::{Queue, Status, Summary};
+use anyhow::Result;
+use demolens_core::local::{
+    self, Action, LocalError, default_state_directory, open_queue, require_grant,
+};
+use demolens_core::queue::Summary;
+#[cfg(test)]
+use demolens_core::{local::private_subdirectory, queue::Queue, scratch};
 use parser_text::{ParserText, parser_text};
 
 mod handoff;
 mod parser_text;
-mod scratch;
 
 const HELP: &str = "demolens-local [--lang en|uz|ru|tr|es|pt|de|fr] <allow FOLDER|scan|status|pause|resume|revoke|parse-one PYTHON|link HTTPS_ORIGIN|whoami|unlink|forget-local|sync-one>";
 
@@ -121,9 +125,7 @@ fn copy(language: &str) -> Copy {
 
 #[derive(Debug)]
 enum UserError {
-    MissingPermission,
-    Paused,
-    RevokeFirst,
+    Local(LocalError),
     Parser(handoff::Failure),
 }
 
@@ -179,9 +181,9 @@ fn action_error(error: &UserError, language: &str, copy: &Copy) -> &'static str 
         ],
     };
     match error {
-        UserError::MissingPermission => texts[0],
-        UserError::Paused => texts[1],
-        UserError::RevokeFirst => texts[2],
+        UserError::Local(LocalError::MissingPermission) => texts[0],
+        UserError::Local(LocalError::Paused) => texts[1],
+        UserError::Local(LocalError::RevokeFirst) => texts[2],
         UserError::Parser(handoff::Failure::Busy) => copy.parser.busy,
         UserError::Parser(handoff::Failure::Runtime) => copy.parser.runtime,
         UserError::Parser(handoff::Failure::Processing) => copy.parser.processing,
@@ -222,72 +224,6 @@ fn parse(args: &[OsString]) -> Option<Command> {
     })
 }
 
-fn private_subdirectory(path: &Path) -> Result<()> {
-    #[cfg(unix)]
-    let created = {
-        use std::os::unix::fs::DirBuilderExt;
-        DirBuilder::new().mode(0o700).create(path)
-    };
-    #[cfg(not(unix))]
-    let created = DirBuilder::new().create(path);
-    match created {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(error.into()),
-    }
-    let metadata = fs::symlink_metadata(path)?;
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
-        bail!("invalid state directory");
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if metadata.file_attributes() & 0x400 != 0 {
-            bail!("redirected state directory");
-        }
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if metadata.mode() & 0o077 != 0 || metadata.uid() != unsafe { libc::geteuid() } {
-            bail!("state directory must be private");
-        }
-    }
-    Ok(())
-}
-
-fn default_state_directory() -> Result<PathBuf> {
-    let base =
-        dirs::data_local_dir().ok_or_else(|| anyhow::anyhow!("missing user data directory"))?;
-    fs::create_dir_all(&base)?;
-    let root = base.join("DemoLens");
-    private_subdirectory(&root)?;
-    let state = root.join("LocalQueue");
-    private_subdirectory(&state)?;
-    Ok(state.canonicalize()?)
-}
-
-fn overlaps(left: &Path, right: &Path) -> bool {
-    // Both paths are canonical. Windows folders can be addressed with case variants.
-    #[cfg(windows)]
-    let left_lower = PathBuf::from(left.to_string_lossy().to_lowercase());
-    #[cfg(windows)]
-    let right_lower = PathBuf::from(right.to_string_lossy().to_lowercase());
-    #[cfg(windows)]
-    let (left, right) = (left_lower.as_path(), right_lower.as_path());
-    left.starts_with(right) || right.starts_with(left)
-}
-
-fn require_grant(status: &Status) -> Result<()> {
-    if status.folder.is_none() {
-        return Err(UserError::MissingPermission.into());
-    }
-    if status.paused {
-        return Err(UserError::Paused.into());
-    }
-    Ok(())
-}
-
 fn summary_counts(title: &str, text: &ParserText, summary: &Summary) -> String {
     format!(
         "{title}\n{} {}\n{} {}",
@@ -295,55 +231,29 @@ fn summary_counts(title: &str, text: &ParserText, summary: &Summary) -> String {
     )
 }
 
-fn open_queue(state: &Path) -> Result<Queue> {
-    let database = state.join("queue.sqlite3");
-    match fs::symlink_metadata(&database) {
-        Ok(metadata) if !metadata.file_type().is_file() => bail!("invalid queue database"),
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
-        _ => {}
+fn local_error(error: anyhow::Error) -> anyhow::Error {
+    match error.downcast::<LocalError>() {
+        Ok(error) => UserError::Local(error).into(),
+        Err(error) => error,
     }
-    Queue::open(&database)
 }
 
 fn execute(command: Command, state: &Path, copy: &Copy) -> Result<String> {
-    if matches!(&command, Command::ParseOne(python) if !python.is_absolute()) {
-        return Err(UserError::Parser(handoff::Failure::Runtime).into());
-    }
-    let show_summary = matches!(&command, Command::Status);
-    let mut queue = open_queue(state)?;
-    match command {
+    let show_summary = matches!(command, Command::Status);
+    let action = match command {
         Command::Help => return Ok(HELP.to_owned()),
-        Command::Allow(folder) => {
-            let folder = approved_folder(&folder)?;
-            let resolved = folder.canonicalize()?;
-            if overlaps(&resolved, state) {
-                bail!("discovery folder overlaps queue storage");
-            }
-            if queue
-                .status()?
-                .folder
-                .is_some_and(|previous| previous != folder)
-            {
-                return Err(UserError::RevokeFirst.into());
-            }
-            queue.allow(&folder)?;
-        }
-        Command::Pause => queue.pause()?,
-        Command::Resume => queue.resume()?,
-        Command::Revoke => queue.revoke()?,
-        Command::Scan => {
-            handoff::recover_idle(state)?;
-            require_grant(&queue.status()?)?;
-            let permission = queue.permission()?;
-            let mut added = 0_u64;
-            scan_granted(&permission.folder, &permission.folder_id, |demo| {
-                added += u64::from(queue.enqueue(&permission, &demo)?);
-                Ok(())
-            })?;
-            return Ok(format!("{} {}", copy.added, added));
-        }
+        Command::Allow(folder) => Action::Allow(folder),
+        Command::Scan => Action::Scan,
+        Command::Status => Action::Status,
+        Command::Pause => Action::Pause,
+        Command::Resume => Action::Resume,
+        Command::Revoke => Action::Revoke,
         Command::ParseOne(python) => {
-            require_grant(&queue.status()?)?;
+            if !python.is_absolute() {
+                return Err(UserError::Parser(handoff::Failure::Runtime).into());
+            }
+            let mut queue = open_queue(state)?;
+            require_grant(&queue.status()?).map_err(local_error)?;
             let result = handoff::parse_one(&mut queue, state, &python, Duration::from_secs(300))
                 .map_err(UserError::Parser)?;
             return Ok(match result {
@@ -351,24 +261,31 @@ fn execute(command: Command, state: &Path, copy: &Copy) -> Result<String> {
                 None => copy.parser.empty.to_owned(),
             });
         }
-        Command::Status => {}
+    };
+    let snapshot = local::run_in(action, state).map_err(local_error)?;
+    if let Some(added) = snapshot.added {
+        return Ok(format!("{} {added}", copy.added));
     }
-    handoff::recover_idle(state)?;
-    let status = queue.status()?;
-    let access = if status.folder.is_none() {
+    let access = if !snapshot.granted {
         copy.revoked
-    } else if status.paused {
+    } else if snapshot.paused {
         copy.paused
     } else {
         copy.ready
     };
     let mut output = format!(
         "{}\n{} {}\n{} {}",
-        access, copy.pending, status.pending, copy.failed, status.failed
+        access, copy.pending, snapshot.pending, copy.failed, snapshot.failed
     );
-    if show_summary && let Some(summary) = queue.latest_summary()? {
-        output.push('\n');
-        output.push_str(&summary_counts(copy.parser.latest, &copy.parser, &summary));
+    if show_summary && let Some(summary) = snapshot.latest {
+        output.push_str(&format!(
+            "\n{}\n{} {}\n{} {}",
+            copy.parser.latest,
+            copy.parser.rounds,
+            summary.rounds,
+            copy.parser.highlights,
+            summary.highlights
+        ));
     }
     Ok(output)
 }
@@ -454,13 +371,13 @@ mod tests {
         let parse = || execute(Command::ParseOne(python.clone()), &state, &words);
         assert!(matches!(
             parse().unwrap_err().downcast_ref(),
-            Some(UserError::MissingPermission)
+            Some(UserError::Local(LocalError::MissingPermission))
         ));
         execute(Command::Allow(chosen.clone()), &state, &words)?;
         execute(Command::Pause, &state, &words)?;
         assert!(matches!(
             parse().unwrap_err().downcast_ref(),
-            Some(UserError::Paused)
+            Some(UserError::Local(LocalError::Paused))
         ));
         execute(Command::Resume, &state, &words)?;
 
@@ -543,7 +460,7 @@ mod tests {
         let scan_error = execute(Command::Scan, &state, &words).unwrap_err();
         assert!(matches!(
             scan_error.downcast_ref(),
-            Some(UserError::MissingPermission)
+            Some(UserError::Local(LocalError::MissingPermission))
         ));
         let allowed = execute(Command::Allow(first.clone()), &state, &words)?;
         assert!(allowed.starts_with(words.ready));
@@ -551,7 +468,7 @@ mod tests {
         let allow_error = execute(Command::Allow(second.clone()), &state, &words).unwrap_err();
         assert!(matches!(
             allow_error.downcast_ref(),
-            Some(UserError::RevokeFirst)
+            Some(UserError::Local(LocalError::RevokeFirst))
         ));
         assert_eq!(
             execute(Command::Scan, &state, &words)?,
@@ -571,7 +488,10 @@ mod tests {
         assert!(paused.starts_with(words.paused));
         assert!(paused.contains(&format!("{} 1", words.pending)));
         let scan_error = execute(Command::Scan, &state, &words).unwrap_err();
-        assert!(matches!(scan_error.downcast_ref(), Some(UserError::Paused)));
+        assert!(matches!(
+            scan_error.downcast_ref(),
+            Some(UserError::Local(LocalError::Paused))
+        ));
         assert!(execute(Command::Resume, &state, &words)?.starts_with(words.ready));
         let revoked = execute(Command::Revoke, &state, &words)?;
         assert!(revoked.starts_with(words.revoked));

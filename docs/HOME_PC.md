@@ -90,3 +90,9 @@ Docker Desktop profili uchun `API_URL` portini `18080` ga o‘zgartiring va agen
 API, worker va Beat bir xil sozlamalar bilan ishlashi kerak. Web build faqat shu domendagi `/api/v1` ni qabul qiladi. HTTPS proxy `/api/v1/` va `/media/` so‘rovlarini API’ga yuboradi. Xom fayl papkasini hech qachon ochiq ulashmang.
 
 S3 uchun private bucket, `S3_BUCKET`, `S3_ENDPOINT_URL`, `AWS_DEFAULT_REGION` va xizmat credential’lari kerak. Endpoint video ko‘radigan qurilmada ham ochilishi zarur. Standart havola muddati 900 soniya. Boshqa omborga o‘tishdan oldin fayllarni ayni kalitlar bilan ko‘chirib, hash va ruxsatlarni tekshiring. O‘chirish navbatini avval tugating. Rollback uchun eski ombor nusxasini saqlang. Testlar faqat alohida `demolens-test-` prefiksli bucket bilan `RUN_STORAGE_TESTS=1 python manage.py test matches.test_storage` orqali bajariladi.
+
+## Desktop oynasini tekshirish
+
+[Windows uchun build va ishga tushirish](../apps/desktop/README.md#run-locally). Eski Downloads kuzatuvchisini o‘chiring. Sinov uchun alohida papka tanlang. Avval tanlovni bekor qilib ruxsat berilmaganini tekshiring. So‘ng papkani tanlab ikki marta skan qiling. Takroriy demolar sonni oshirmasligi kerak. Katta faylda pauza qiling, davom ettiring, oynani qayta oching. CLI orqali parse-one ishlagach Yangilash tugmasini bosing. Raund va lavhalar sonini solishtiring.
+
+Ruxsatni bekor qilish oynasida Escape bilan qayting. Navbat saqlanishi kerak. Faqat sinov navbatida tasdiqlang. Lokal navbat va xulosalar o‘chadi, asl demolar va oldin serverga yuborilgan xulosalar qoladi.

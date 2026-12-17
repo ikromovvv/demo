@@ -54,7 +54,7 @@ fn absolute_folder_path(path: &Path) -> Result<PathBuf> {
 }
 
 pub fn scan(folder: &Path, visit: impl FnMut(Demo) -> Result<()>) -> Result<()> {
-    scan_internal(folder, None, visit)
+    scan_internal(folder, None, visit_only(visit))
 }
 
 /// Scan only the specific directory identified when a user granted access.
@@ -63,14 +63,44 @@ pub fn scan_granted(
     expected: &[u8],
     visit: impl FnMut(Demo) -> Result<()>,
 ) -> Result<()> {
-    scan_internal(folder, Some(expected), visit)
+    scan_internal(folder, Some(expected), visit_only(visit))
+}
+
+pub enum ScanEvent {
+    CheckPermission,
+    Demo(Demo),
+}
+
+/// Check permission before opening and during hashing of demo files.
+pub fn scan_granted_cancellable(
+    permission: &Permission,
+    event: impl FnMut(ScanEvent) -> Result<()>,
+) -> Result<()> {
+    scan_internal(&permission.folder, Some(&permission.folder_id), event)
+}
+
+fn visit_only(mut visit: impl FnMut(Demo) -> Result<()>) -> impl FnMut(ScanEvent) -> Result<()> {
+    move |event| match event {
+        ScanEvent::CheckPermission => Ok(()),
+        ScanEvent::Demo(demo) => visit(demo),
+    }
+}
+
+#[derive(Debug)]
+struct ScanInterrupted;
+
+impl std::fmt::Display for ScanInterrupted {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("scan interrupted")
+    }
 }
 
 fn scan_internal(
     folder: &Path,
     expected: Option<&[u8]>,
-    mut visit: impl FnMut(Demo) -> Result<()>,
+    mut event: impl FnMut(ScanEvent) -> Result<()>,
 ) -> Result<()> {
+    event(ScanEvent::CheckPermission)?;
     let path = absolute_folder_path(folder)?;
     let folder = platform::open_folder(&path).context("Open approved folder")?;
     if let Some(expected) = expected {
@@ -85,20 +115,31 @@ fn scan_internal(
             return Ok(());
         }
 
-        match read_demo(&folder, name, now, &mut buffer, None, |_| Ok(())) {
-            Ok(Some((size, sha256))) => visit(Demo {
+        event(ScanEvent::CheckPermission)?;
+        let mut bytes_since_check = 0;
+        let mut last_check = std::time::Instant::now();
+        let result = read_demo(&folder, name, now, &mut buffer, None, |block| {
+            bytes_since_check += block.len();
+            if bytes_since_check >= 1024 * 1024 || last_check.elapsed() >= Duration::from_millis(50)
+            {
+                event(ScanEvent::CheckPermission).context(ScanInterrupted)?;
+                bytes_since_check = 0;
+                last_check = std::time::Instant::now();
+            }
+            Ok(())
+        });
+        match result {
+            Ok(Some((size, sha256))) => event(ScanEvent::Demo(Demo {
                 path: file_path,
-                size,
                 sha256,
-            }),
-            Ok(None) => Ok(()),
+                size,
+            })),
+            Err(error) if error.downcast_ref::<ScanInterrupted>().is_some() => Err(error),
             // An individual file may disappear, be in use, or be inaccessible.
-            // A directory listing failure or callback error is returned to the caller.
-            Err(_) => Ok(()),
+            _ => Ok(()),
         }
     })
 }
-
 fn is_demo(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("dem"))
