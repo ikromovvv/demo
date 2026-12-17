@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { chatCoach, explainMatch, getMatchCoach, type ChatTurn, type Finding, type MatchCoach, type RoundCoachAnalysis } from "@/lib/api";
 import { useI18n, useT } from "@/lib/i18n";
 import { chooseCoachRound, coachEventTime, coachTimeFormat } from "@/lib/roundCoach";
+import { useRegionalFormats } from "@/lib/RegionalContext";
 import { useAccount } from "./AppShell";
 
 /** Localized text for an AI failure: the server sends a machine code; fall back to its own message. */
@@ -12,18 +13,47 @@ export function aiError(e: unknown, t: ReturnType<typeof useT>): string {
   return code && ["budget", "unavailable", "refused", "busy", "ai_unsafe"].includes(code) ? t(`ai.err.${code}` as never) : e instanceof Error ? e.message : t("ai.chatInterrupted");
 }
 
+function formatUsage(
+  t: ReturnType<typeof useT>,
+  regional: ReturnType<typeof useRegionalFormats>,
+  money: { spent_usd: number; budget_usd: number },
+) {
+  return t("ai.spent", {
+    s: regional.number(money.spent_usd, { minimumFractionDigits: 3, maximumFractionDigits: 3 }),
+    b: regional.number(money.budget_usd, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+  });
+}
+
 export function AiNote({ matchId, canExplain }: { matchId: string; canExplain: boolean }) {
   const t = useT();
   const { lang } = useI18n();
+  const regional = useRegionalFormats();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [money, setMoney] = useState<{ spent_usd: number; budget_usd: number } | null>(null);
   const [shaky, setShaky] = useState<string[]>([]);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
   if (!canExplain) return null;
-  const run = () => {
-    setBusy(true); setErr("");
-    explainMatch(matchId, lang).then((r) => { setText(r.text); setMoney(r); setShaky(r.ungrounded ?? []); }).catch((e) => setErr(aiError(e, t))).finally(() => setBusy(false));
+  const run = async () => {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setErr("");
+    try {
+      const result = await explainMatch(matchId, lang, controller.signal);
+      if (controller.signal.aborted) return;
+      setText(result.text);
+      setMoney(result);
+      setShaky(result.ungrounded ?? []);
+    } catch (error) {
+      if (!controller.signal.aborted) setErr(aiError(error, t));
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
   };
   return (
     <div className="mt-3 border-t border-line pt-3">
@@ -33,7 +63,7 @@ export function AiNote({ matchId, canExplain }: { matchId: string; canExplain: b
         <div aria-live="polite">
           <p className="whitespace-pre-wrap text-sm">{text}</p>
           {shaky.length > 0 && <p role="note" className="mt-1.5 text-xs text-warning">{t("ai.shaky", { n: shaky.join(", ") })}</p>}
-          <p className="mt-1.5 text-[11px] text-muted">{t("ai.label")}{money ? ` · ${t("ai.spent", { s: money.spent_usd.toFixed(3), b: money.budget_usd.toFixed(2) })}` : ""}</p>
+          <p className="mt-1.5 text-[11px] text-muted">{t("ai.label")}{money ? ` · ${formatUsage(t, regional, money)}` : ""}</p>
         </div>
       )}
     </div>
@@ -43,6 +73,7 @@ export function AiNote({ matchId, canExplain }: { matchId: string; canExplain: b
 export function CoachChat() {
   const t = useT();
   const { lang } = useI18n();
+  const regional = useRegionalFormats();
   const [turns, setTurns] = useState<(ChatTurn & { ungrounded?: string[] })[]>([]);
   const [msg, setMsg] = useState("");
   const [question, setQuestion] = useState("");
@@ -55,6 +86,19 @@ export function CoachChat() {
     active.current?.abort();
     active.current = null;
   }, []);
+
+  // Preserve completed turns and restore the draft without automatically paying for a retry.
+  const previousLanguage = useRef(lang);
+  useEffect(() => {
+    if (previousLanguage.current === lang) return;
+    previousLanguage.current = lang;
+    setErr("");
+    if (!active.current) return;
+    active.current.abort();
+    active.current = null;
+    setMsg(question);
+    setQuestion("");
+  }, [lang, question]);
 
   const stop = () => {
     active.current?.abort();
@@ -116,7 +160,7 @@ export function CoachChat() {
           : <button disabled={!msg.trim()} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t("ai.send")}</button>}
       </form>
       {question && <p id="chat-stop-note" className="mt-1.5 text-xs text-muted">{t("ai.chatStopNote")}</p>}
-      {money && <p className="mt-1.5 text-[11px] text-muted">{t("ai.label")} · {t("ai.spent", { s: money.spent_usd.toFixed(3), b: money.budget_usd.toFixed(2) })}</p>}
+      {money && <p className="mt-1.5 text-[11px] text-muted">{t("ai.label")} · {formatUsage(t, regional, money)}</p>}
     </section>
   );
 }
@@ -181,6 +225,7 @@ export function MatchCoachPanel({ matchId }: { matchId: string }) {
 
 function MatchCoachContent({ matchId }: { matchId: string }) {
   const t = useT();
+  const { lang } = useI18n();
   const [d, setD] = useState<MatchCoach | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -198,7 +243,7 @@ function MatchCoachContent({ matchId }: { matchId: string }) {
         <ul className="grid gap-2 md:grid-cols-2">{d.findings.map((f) => <FindingCard key={f.id} f={f} />)}</ul>
       ) : <p className="text-sm text-muted">{t("coach.nothing")}</p>}
       {!d.has_utility && <p className="mt-2 text-xs text-muted">{t("coach.noUtil")}</p>}
-      <AiNote matchId={matchId} canExplain={d.findings.length > 0} />
+      <AiNote key={lang} matchId={matchId} canExplain={d.findings.length > 0} />
       {d.round_analysis && <RoundCoach rounds={d.round_analysis} />}
     </section>
   );

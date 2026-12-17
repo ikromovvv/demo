@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import time
 from contextlib import closing
 
@@ -23,6 +24,7 @@ from .models import AiReport
 MAX_MESSAGE = 600
 MAX_HISTORY = 8
 MAX_HISTORY_CHARS = 1000
+LANG_TAG = re.compile(r"([a-z]{2})(?:-[a-z]{4})?(?:-(?:[a-z]{2}|[0-9]{3}))?", re.ASCII | re.I)
 PROGRESS_INTERVAL_SECONDS = 0.1
 UNSAFE_REPLY = "The AI answer was discarded because it did not follow the coaching rules. Try again."
 logger = logging.getLogger(__name__)
@@ -43,7 +45,17 @@ def _fail(e: gateway.AiError) -> Response:
 
 
 def _lang(request) -> str:
-    return "uz" if request.data.get("lang") == "uz" else "en"
+    value = request.data.get("lang", request.user.language)
+    match = LANG_TAG.fullmatch(value) if isinstance(value, str) else None
+    language = match[1].lower() if match else "en"
+    return language if language in prompts.LANGS else "en"
+
+
+def _checked_numbers(answer: str, evidence: str) -> list[str]:
+    verdict = grounding.check(answer, evidence)
+    if verdict["accusation"]:
+        raise ValidationError({"detail": UNSAFE_REPLY, "code": "ai_unsafe"})
+    return verdict["ungrounded"]
 
 
 def _money(request) -> dict:
@@ -82,17 +94,16 @@ class ExplainView(AiBase):
         key = hashlib.sha256(f"{lang}|{body}".encode()).hexdigest()
         saved = AiReport.objects.filter(user=request.user, match=match, lang=lang, input_hash=key).first()
         if saved:
-            return Response({"text": saved.text, "cached": True, "ungrounded": grounding.check(saved.text, body)["ungrounded"], **_money(request)})
+            ungrounded = _checked_numbers(saved.text, body)
+            return Response({"text": saved.text, "cached": True, "ungrounded": ungrounded, **_money(request)})
         try:
             c = gateway.complete(request.user, "explain", prompts.explain_system(lang),
                                  [{"role": "user", "content": prompts.EXPLAIN_TASK + "\n\nFindings (JSON):\n" + body}])
         except gateway.AiError as e:
             return _fail(e)
-        verdict = grounding.check(c.text, body)
-        if verdict["accusation"]:  # never show or cache an answer that accuses the player
-            raise ValidationError({"detail": UNSAFE_REPLY, "code": "ai_unsafe"})
+        ungrounded = _checked_numbers(c.text, body)
         AiReport.objects.update_or_create(user=request.user, match=match, lang=lang, input_hash=key, defaults={"text": c.text, "model": c.model[:48]})
-        return Response({"text": c.text, "cached": False, "ungrounded": verdict["ungrounded"], **_money(request)})
+        return Response({"text": c.text, "cached": False, "ungrounded": ungrounded, **_money(request)})
 
 
 def clean_history(raw) -> list[dict]:
@@ -142,10 +153,9 @@ class ChatView(AiBase):
         messages = history + [{"role": "user", "content": message}]
         body = json.dumps(context, sort_keys=True)
         system = prompts.chat_system(lang, body)
-        evidence = body + " " + message + " " + " ".join(m["content"] for m in history)
         if settings.AI_CHAT_STREAM_ENABLED and request.data.get("stream") is True:
             return StreamingHttpResponse(
-                self.stream(request, system, messages, evidence),
+                self.stream(request, system, messages, body),
                 content_type="application/x-ndjson; charset=utf-8",
                 headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
             )
@@ -153,14 +163,12 @@ class ChatView(AiBase):
             c = gateway.complete(request.user, "chat", system, messages, max_tokens=1500)
         except gateway.AiError as e:
             return _fail(e)
-        return Response(self.reply(request, c, evidence), status=status.HTTP_200_OK)
+        return Response(self.reply(request, c, body), status=status.HTTP_200_OK)
 
     @staticmethod
     def reply(request, c, evidence):
-        verdict = grounding.check(c.text, evidence)
-        if verdict["accusation"]:
-            raise ValidationError({"detail": UNSAFE_REPLY, "code": "ai_unsafe"})
-        return {"reply": c.text, "ungrounded": verdict["ungrounded"], **_money(request)}
+        ungrounded = _checked_numbers(c.text, evidence)
+        return {"reply": c.text, "ungrounded": ungrounded, **_money(request)}
 
     def stream(self, request, system, messages, evidence):
         yield _event("start")
@@ -173,6 +181,8 @@ class ChatView(AiBase):
                         if isinstance(item, gateway.Completion):
                             completion = item
                             break
+                        if type(item) is not int or item < 0:
+                            continue
                         now = time.monotonic()
                         if now - last_progress >= PROGRESS_INTERVAL_SECONDS:
                             last_progress = now

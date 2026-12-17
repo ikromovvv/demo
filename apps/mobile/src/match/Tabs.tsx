@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Text, View } from "react-native";
 import { orEmpty, type BuyType, type Clip, type Economy, type MatchCoach, type MatchDetail, type Utility } from "../api";
 import { Findings } from "../screens/Coach";
-import { Link, useAction } from "../kit";
+import { Link } from "../kit";
+import { MatchExplanation } from "./MatchExplanation";
 import { Button, c, F, Page, s, Tag, useApp, useScreenRefresh } from "../ui";
 import { createLiveRefresh } from "../liveRefresh";
 import { isNewClip, mapLabel, primaryMomentClips, score, weaponName, type ClipOptions } from "../logic";
@@ -21,8 +22,6 @@ export function CoachTab({ id }: { id: number }) {
 
 function MatchCoachContent({ id }: { id: number }) {
   const { api, t, lang } = useApp();
-  const [text, setText] = useState("");
-  const act = useAction();
   return (
     <Page get={async () => ({ coach: await api.call<MatchCoach>(`/matches/${id}/coach`), ai: await api.call<{ enabled: boolean }>("/ai/usage").catch(() => ({ enabled: false })) })} deps={[api, id]} inline>
       {({ coach, ai }) => (
@@ -31,12 +30,7 @@ function MatchCoachContent({ id }: { id: number }) {
           {coach.findings.length
             ? <Findings items={coach.findings} />
             : <Text style={s.muted}>{t("coach.noMatchFindings")}</Text>}
-          {ai.enabled && coach.findings.length > 0 && !text && <Button quiet disabled={act.busy} title={t(act.busy ? "thinking" : "explain")}
-            onPress={() => act.run(async () => {
-              setText((await api.call<{ text: string }>(`/ai/matches/${id}/explain`, { lang })).text);
-            })} />}
-          {act.note}
-          {!!text && <View style={s.card}><Text style={s.text}>{text}</Text><Text style={s.muted}>{t("aiNote")}</Text></View>}
+          {ai.enabled && coach.findings.length > 0 && <MatchExplanation key={lang} id={id} />}
         </>
       )}
     </Page>
