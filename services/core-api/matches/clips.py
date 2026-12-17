@@ -4,9 +4,11 @@ import hmac
 import logging
 import time
 from datetime import timedelta
+from threading import Lock
 
 from config.live_events import clip_changed, device_changed
 from config.media import clip_url
+from config.realtime import redis_client
 from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
@@ -32,6 +34,10 @@ logger = logging.getLogger(__name__)
 PAD_BEFORE_S, PAD_AFTER_S = 3, 2
 MAX_ACTIVE_PER_USER = 5
 DEVICE_ONLINE_WINDOW = timedelta(seconds=90)
+UHD_CAPABILITY_TTL = 90
+OPERATOR_UHD_KEY = "render-uhd:operators:v1"
+MAX_OPERATOR_UHD_AGENTS = 256
+_operator_uhd_lock = Lock()
 CLAIM_TIMEOUT = timedelta(minutes=15)  # a claimed job with no result and no sign of life after this is handed out again
 RENDER_OPERATOR_LAST_SEEN_KEY = "render-operator-last-seen"
 # An agent renders one job at a time and pings it every minute. So if the same agent asks for work while a job of its own has been
@@ -152,6 +158,99 @@ def _merge(segments: list[tuple[int, int]]) -> list[list[int]]:
     return out
 
 
+def _device_uhd_key(device_id: int) -> str:
+    return f"render-uhd:device:{device_id}"
+
+
+def _record_operator_uhd(agent: str, enabled: bool) -> None:
+    now = time.time()
+    expires = now + UHD_CAPABILITY_TTL
+    if settings.REDIS_URL:
+        key = cache.make_key(OPERATOR_UHD_KEY)
+        redis = redis_client(settings.REDIS_URL)
+        if not enabled:
+            redis.zrem(key, agent)
+            return
+        # A Redis transaction serializes changes from all API processes. Scores expire per agent.
+        with redis.pipeline(transaction=True) as pipe:
+            pipe.zremrangebyscore(key, "-inf", now)
+            pipe.zadd(key, {agent: expires})
+            pipe.zremrangebyrank(key, 0, -MAX_OPERATOR_UHD_AGENTS - 1)
+            pipe.expire(key, UHD_CAPABILITY_TTL)
+            pipe.execute()
+        return
+    # Without Redis, Django's default cache is process-local.
+    with _operator_uhd_lock:
+        current = cache.get(OPERATOR_UHD_KEY, {})
+        agents = {name: until for name, until in current.items() if until > now} if isinstance(current, dict) else {}
+        if enabled:
+            agents[agent] = expires
+            if len(agents) > MAX_OPERATOR_UHD_AGENTS:
+                del agents[min(agents, key=agents.__getitem__)]
+        else:
+            agents.pop(agent, None)
+        if agents != current:
+            cache.set(OPERATOR_UHD_KEY, agents, UHD_CAPABILITY_TTL)
+
+
+def _operator_uhd_available() -> bool:
+    if not settings.RENDER_AGENT_TOKEN:
+        return False
+    now = time.time()
+    if settings.REDIS_URL:
+        key = cache.make_key(OPERATOR_UHD_KEY)
+        return bool(redis_client(settings.REDIS_URL).zcount(key, f"({now}", "+inf"))
+    current = cache.get(OPERATOR_UHD_KEY, {})
+    return isinstance(current, dict) and any(until > now for until in current.values())
+
+
+def _record_uhd_capability(device, enabled: bool, *, agent: str = "") -> None:
+    if not settings.RENDER_UHD_PLANS or settings.RENDER_UHD_SURCHARGE == "":
+        return
+    try:
+        if device is None:
+            if agent:
+                _record_operator_uhd(agent, enabled)
+        elif enabled:
+            cache.set(_device_uhd_key(device.pk), True, UHD_CAPABILITY_TTL)
+        else:
+            cache.delete(_device_uhd_key(device.pk))
+    except Exception:
+        logger.warning("Could not update 4K render capability in cache.")
+
+
+def _available_uhd_surcharge(user) -> int | None:
+    surcharge = pricing.uhd_surcharge(user)
+    if surcharge is None:
+        return None
+    try:
+        if _operator_uhd_available():
+            return surcharge
+        ids = Device.objects.filter(user=user, revoked_at__isnull=True).values_list("pk", flat=True)
+        if any(value is True for value in cache.get_many([_device_uhd_key(pk) for pk in ids]).values()):
+            return surcharge
+    except Exception:
+        logger.warning("Could not read 4K render capability.")
+    return None
+
+
+def _require_uhd_available(user, options: dict) -> None:
+    if options["quality"] != pricing.UHD:
+        return
+    surcharge = _available_uhd_surcharge(user)
+    if surcharge is None:
+        raise ValidationError({"code": "uhd_unavailable", "detail": "4K rendering is unavailable on this account."})
+    if options["uhd_surcharge"] != surcharge:
+        raise ValidationError({"code": "uhd_price_changed", "detail": "Confirm the current 4K surcharge."})
+
+
+class RenderCapabilitiesView(APIView):
+    def get(self, request):
+        surcharge = _available_uhd_surcharge(request.user)
+        return Response({"uhd_available": surcharge is not None, "uhd_surcharge": surcharge},
+                        headers={"Cache-Control": "private, no-store"})
+
+
 class MatchClipsView(APIView):
     """GET: clips of a match.
     POST {kind: moment|round, round_number, steamid} or {kind: montage, rounds: [...], steamid}: queue (or return) a clip."""
@@ -163,7 +262,7 @@ class MatchClipsView(APIView):
     @transaction.atomic
     def post(self, request, match_id):
         # Serialize the duplicate check, queue limit and credit debit for this owner.
-        owner = User.objects.select_for_update().only("pk", "steam_id").get(pk=request.user.pk)
+        owner = User.objects.select_for_update().only("pk", "steam_id", "role").get(pk=request.user.pk)
         match = _visible_match(request, match_id)
         kind = request.data.get("kind")
         if kind not in Clip.Kind.values:
@@ -206,6 +305,8 @@ class MatchClipsView(APIView):
                                            options_key=okey, sources=sources).order_by("-created_at").first()
             duplicate = existing and existing.status != Clip.Status.FAILED
             if request.data.get("preview") or not duplicate:
+                if not duplicate:
+                    _require_uhd_available(owner, options)
                 estimate = montage.quote(request.data, owner.pk, sources, options, 0 if duplicate else price)
                 if estimate:
                     return Response(estimate)
@@ -253,6 +354,8 @@ class MatchClipsView(APIView):
                                             options_key=okey).order_by("-created_at").first())
         if existing and existing.status != Clip.Status.FAILED:
             return Response(ClipSerializer(existing).data)
+        if not sources:  # multi-match already validated before quote handling
+            _require_uhd_available(owner, options)
         active = Clip.objects.filter(requested_by=request.user, status__in=[Clip.Status.QUEUED, Clip.Status.RENDERING]).count()
         if active >= MAX_ACTIVE_PER_USER:
             raise ValidationError({"detail": f"At most {MAX_ACTIVE_PER_USER} clips can be in the queue at once."})
@@ -331,6 +434,7 @@ class ClaimView(AgentView):
         device = request.device
         if device:
             _touch_device(device, timezone.now())
+        _record_uhd_capability(device, request.data.get("uhd_v1") is True, agent=agent)
         job = self.claim_job(request, agent, device)
         if device is None:
             _record_render_heartbeat(RENDER_OPERATOR_LAST_SEEN_KEY)
@@ -344,6 +448,8 @@ class ClaimView(AgentView):
                                 **({"requested_by": device.user} if device else {})).update(status=Clip.Status.QUEUED)
             # Legacy agents would silently export the wrong style and charge the user.
             compatible = Clip.objects.all()
+            if request.data.get("uhd_v1") is not True:
+                compatible = compatible.filter(Q(options__quality__isnull=True) | ~Q(options__quality=pricing.UHD))
             if request.data.get("multi_match_v1") is not True:
                 compatible = compatible.filter(sources=[])
             if request.data.get("format_4_3") is not True:
@@ -388,6 +494,8 @@ class ClaimView(AgentView):
                 job = _capture(clip, clip.match, clip.segments or [[clip.start_tick, clip.end_tick]],
                                clip.player_name, clip.match.tickrate or 64)
             clip_changed(clip.requested_by_id)
+        if clip.options.get("quality") == pricing.UHD:
+            job["max_output_bytes"] = settings.CLIP_MAX_BYTES
         return {**job, "id": clip.id, "options": {**pricing.DEFAULTS, **clip.options}}
 
 
@@ -538,6 +646,8 @@ class AgentHeartbeatView(AgentView):
         os = str(d.get("os") or device.os)[:32]
         updated = Device.objects.filter(pk=device.pk, revoked_at__isnull=True).update(
             last_seen=now, version=version, os=os, health=health)
+        if updated:
+            _record_uhd_capability(device, d.get("uhd_v1") is True)
         if updated and (_was_offline(device, now) or version != device.version
                         or os != device.os or health.get("state") != (device.health or {}).get("state")):
             device_changed(device.user_id)

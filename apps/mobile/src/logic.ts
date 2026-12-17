@@ -152,7 +152,7 @@ export function duration(seconds: number | null | undefined): string {
 export const CLIP_FORMATS = ["16:9", "4:3", "4:3-stretched", "9:16", "1:1"] as const;
 export const CLIP_TEMPLATES = ["classic", "pulse", "cinema", "hype", "square"] as const;
 export type ClipTemplate = typeof CLIP_TEMPLATES[number];
-export interface ClipOptions { quality: "720p" | "1080p" | "1440p"; fps: 60 | 120; format: typeof CLIP_FORMATS[number]; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy"; victim_pov: boolean; weapon?: string; template?: ClipTemplate; beat?: boolean; broadcast_hud?: boolean }
+export interface ClipOptions { quality: "720p" | "1080p" | "1440p" | "2160p"; uhd_surcharge?: number; fps: 60 | 120; format: typeof CLIP_FORMATS[number]; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy"; victim_pov: boolean; weapon?: string; template?: ClipTemplate; beat?: boolean; broadcast_hud?: boolean }
 export const CLIP_HUD_MODES = ["game", "broadcast", "none"] as const;
 export type ClipHudMode = typeof CLIP_HUD_MODES[number];
 
@@ -178,7 +178,27 @@ export const EXTRA_COST = { quality: { "720p": 0, "1080p": 1, "1440p": 3 }, fps:
 /** Credits for a clip; the server's table (core-api matches/pricing.py) is the one that charges. */
 export type ClipKind = "moment" | "round" | "montage";
 const BASE_COST: Record<ClipKind, number> = { moment: 2, round: 3, montage: 4 };
-export const clipCost = (kind: ClipKind, o: ClipOptions): number => BASE_COST[kind] + EXTRA_COST.quality[o.quality] + EXTRA_COST.fps[o.fps]
+/** Read the account's current 4K price from the authenticated capability response. */
+export function availableUhdSurcharge(response: unknown): number | null {
+  if (!response || typeof response !== "object") return null;
+  const { uhd_available: available, uhd_surcharge: surcharge } = response as Record<string, unknown>;
+  return available === true && typeof surcharge === "number" && Number.isSafeInteger(surcharge) && surcharge >= 0
+    ? surcharge : null;
+}
+
+/** Only a 4K draft depends on the account's 4K surcharge. */
+export function effectiveUhdSurcharge(quality: ClipOptions["quality"], surcharge: number | null): number | null {
+  return quality === "2160p" ? surcharge : null;
+}
+
+/** Drop stored credit prices and apply only the amount supplied by the current session. */
+export function withUhdSurcharge(options: ClipOptions, surcharge: number | null): ClipOptions {
+  const { uhd_surcharge: _stored, ...clean } = options;
+  if (clean.quality !== "2160p") return clean;
+  return surcharge === null ? { ...clean, quality: "1080p" } : { ...clean, uhd_surcharge: surcharge };
+}
+
+export const clipCost = (kind: ClipKind, o: ClipOptions): number => BASE_COST[kind] + (o.quality === "2160p" ? o.uhd_surcharge ?? NaN : EXTRA_COST.quality[o.quality]) + EXTRA_COST.fps[o.fps]
   + (o.slowmo ? EXTRA_COST.slowmo : 0) + (o.victim_pov ? EXTRA_COST.victim_pov : 0) + EXTRA_COST.priority[o.priority];
 
 const WEAPONS: Record<string, string> = {

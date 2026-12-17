@@ -3,10 +3,14 @@
 import hashlib
 import json
 
+from django.conf import settings
 from rest_framework.exceptions import ValidationError
+
+from accounts.entitlements import PLANS, plan_of
 
 # quality -> (width, height, extra credits)
 QUALITY = {"720p": (1280, 720, 0), "1080p": (1920, 1080, 1), "1440p": (2560, 1440, 3)}
+UHD = "2160p"
 FPS = {60: 0, 120: 4}  # fps -> extra credits
 FORMATS = ("16:9", "4:3", "4:3-stretched", "9:16", "1:1")
 SLOWMO_COST = 1
@@ -16,6 +20,20 @@ BASE_COST = {"moment": 2, "round": 3, "montage": 4}
 DEFAULTS = {"quality": "1080p", "fps": 60, "format": "16:9", "hud": True, "xray": False, "slowmo": False,
             "priority": "standard", "template": "classic", "broadcast_hud": False, "beat": False, "shake": False, "freeze": False,
             "victim_pov": False}
+# Clip.credit_cost is a PositiveSmallIntegerField. Leave room for other options.
+MAX_UHD_SURCHARGE = 32767 - max(BASE_COST.values()) - max(FPS.values()) - SLOWMO_COST - VICTIM_POV_COST - max(
+    charge for _, charge in PRIORITY.values()
+)
+
+
+def uhd_surcharge(user) -> int | None:
+    plans = settings.RENDER_UHD_PLANS
+    if not set(plans).issubset(PLANS) or plan_of(user) not in plans:
+        return None
+    value = settings.RENDER_UHD_SURCHARGE
+    if isinstance(value, str) and len(value) <= 5 and value.isascii() and value.isdecimal():
+        value = int(value)
+    return value if type(value) is int and 0 <= value <= MAX_UHD_SURCHARGE else None
 
 
 def normalize(raw) -> dict:
@@ -23,14 +41,20 @@ def normalize(raw) -> dict:
     raw = {} if raw is None else raw
     if not isinstance(raw, dict):
         raise ValidationError({"options": "Must be an object."})
-    unknown = set(raw) - set(DEFAULTS)
+    unknown = set(raw) - set(DEFAULTS) - {"uhd_surcharge"}
     if unknown:
         raise ValidationError({"options": f"Unknown option(s): {', '.join(sorted(unknown))}."})
     o = {**DEFAULTS, **raw}
     if o["template"] not in ("classic", "pulse", "cinema", "hype", "square"):
         raise ValidationError({"options": "Unknown montage template."})
-    if not isinstance(o["quality"], str) or o["quality"] not in QUALITY:
-        raise ValidationError({"options": f"quality must be one of {', '.join(QUALITY)}."})
+    if not isinstance(o["quality"], str) or o["quality"] not in (*QUALITY, UHD):
+        raise ValidationError({"options": f"quality must be one of {', '.join((*QUALITY, UHD))}."})
+    if o["quality"] == UHD:
+        surcharge = raw.get("uhd_surcharge")
+        if type(surcharge) is not int or not 0 <= surcharge <= MAX_UHD_SURCHARGE:
+            raise ValidationError({"code": "uhd_price_changed", "detail": "Confirm the current 4K surcharge."})
+    elif "uhd_surcharge" in raw:
+        raise ValidationError({"options": "The 4K surcharge only applies to 2160p exports."})
     if type(o["fps"]) is not int or o["fps"] not in FPS:
         raise ValidationError({"options": f"fps must be one of {', '.join(map(str, FPS))}."})
     if o["format"] not in FORMATS:
@@ -52,7 +76,8 @@ def normalize(raw) -> dict:
 
 
 def cost(kind: str, o: dict) -> int:
-    return (BASE_COST[kind] + QUALITY[o["quality"]][2] + FPS[o["fps"]] + (SLOWMO_COST if o["slowmo"] else 0)
+    surcharge = o["uhd_surcharge"] if o["quality"] == UHD else QUALITY[o["quality"]][2]
+    return (BASE_COST[kind] + surcharge + FPS[o["fps"]] + (SLOWMO_COST if o["slowmo"] else 0)
             + (VICTIM_POV_COST if o["victim_pov"] else 0)
             + PRIORITY[o["priority"]][1])
 
@@ -62,6 +87,8 @@ def rank(o: dict) -> int:
 
 
 def key(o: dict) -> str:
+    if "uhd_surcharge" in o:
+        o = {k: v for k, v in o.items() if k != "uhd_surcharge"}
     # Keep the keys of existing classic exports to avoid charging twice on upgrade.
     if o.get("template", "classic") == "classic" and not any(o.get(k) for k in ("broadcast_hud", "beat", "shake", "freeze")):
         o = {k: v for k, v in o.items() if k not in ("template", "broadcast_hud", "beat", "shake", "freeze")}

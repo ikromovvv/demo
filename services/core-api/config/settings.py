@@ -171,6 +171,9 @@ DISCORD_REDIRECT_URI = os.environ.get("DISCORD_REDIRECT_URI", "")
 
 # Shared secret render agents send as "Authorization: Agent <token>". Empty disables the agent API.
 RENDER_AGENT_TOKEN = os.environ.get("RENDER_AGENT_TOKEN", "")
+# UHD is opt-in. Both eligible plan names and a surcharge must be supplied.
+RENDER_UHD_PLANS = tuple(plan.strip() for plan in os.environ.get("RENDER_UHD_PLANS", "").split(",") if plan.strip())
+RENDER_UHD_SURCHARGE = os.environ.get("RENDER_UHD_SURCHARGE", "")
 METRICS_TOKEN = os.environ.get("METRICS_TOKEN", "")  # Prometheus scrape token; the endpoint is closed while unset
 # Rendered clips can be large: allow uploads up to this size.
 CLIP_MAX_BYTES = int(os.environ.get("CLIP_MAX_BYTES", str(300 * 1024 * 1024)))  # optional: server-side Data API key, to read the CS2 SteamID

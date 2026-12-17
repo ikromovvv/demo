@@ -57,6 +57,27 @@ class MultiMatchTests(TestCase):
         params = {"agent": "pc", "multi_match_v1": True, "studio_v1": True, "format_4_3": True, **extra}
         return self.agent.post("/api/v1/render/claim", params, format="json", **AGENT).json()["job"]
 
+    @override_settings(RENDER_UHD_PLANS=("free",), RENDER_UHD_SURCHARGE="10", REDIS_URL=None)
+    def test_uhd_montage_price_bound_to_quote_and_works_only_on_capable_agents(self):
+        self.body["options"].update(quality="2160p", uhd_surcharge=10)
+        self.assertEqual(self.request(preview=True).json()["code"], "uhd_unavailable")
+        self.assertIsNone(self.claim(uhd_v1=True))
+        quote = self.request(preview=True).json()
+        self.assertEqual(quote["credit_cost"], 14)
+        self.assertEqual(self.balance(), self.initial)
+        with override_settings(RENDER_UHD_SURCHARGE="12"):
+            self.assertEqual(self.request(quote=quote["quote"]).json()["code"], "uhd_price_changed")
+            self.body["options"]["uhd_surcharge"] = 12
+            self.assertEqual(self.request(quote=quote["quote"]).json()["code"], "quote_required")
+            self.assertFalse(Clip.objects.exists())
+            self.assertEqual(self.balance(), self.initial)
+            booked = self.book()
+            self.assertEqual(booked["credit_cost"], 16)
+            self.assertEqual(self.balance(), self.initial - 16)
+        self.assertIsNone(self.claim(uhd_v1="true"))
+        self.assertIsNone(self.claim(uhd_v1=True, multi_match_v1=False))
+        self.assertEqual(self.claim(uhd_v1=True)["id"], booked["id"])
+
     def test_quote_then_one_charge_and_one_export(self):
         quote = self.request(preview=True).json()
         self.assertFalse(Clip.objects.exists())

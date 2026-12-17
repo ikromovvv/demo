@@ -26,6 +26,7 @@ import traceback
 import urllib.error
 import urllib.request
 import uuid
+from collections.abc import Iterable
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
@@ -53,7 +54,9 @@ def load_env() -> None:
 if __name__ == "__main__":
     load_env()
 
-from record_clip import CS2_EXE, HLAE_DIR, WORK_ROOT, RenderError, find_tool, join_clips, render_clip  # noqa: E402
+from record_clip import (  # noqa: E402
+    CS2_EXE, HLAE_DIR, WORK_ROOT, RenderError, find_tool, join_clips, output_size, render_clip, verify_video_size,
+)
 
 DEMO_CACHE = WORK_ROOT / "demos"
 OUT_DIR = WORK_ROOT / "out"
@@ -61,6 +64,7 @@ POLL_SECONDS = 5
 ALIVE_SECONDS = 60  # how often a job in progress tells the server it is still being worked on
 STATS_FILE = WORK_ROOT / "worker-stats.jsonl"
 DEMO_CACHE_MAX_BYTES = int(float(os.environ.get("DEMO_CACHE_MAX_GB", "30")) * 1024 ** 3)
+DEFAULT_CLIP_MAX_BYTES = 300 * 1024 * 1024
 
 
 def log(msg: str) -> None:
@@ -69,6 +73,13 @@ def log(msg: str) -> None:
 
 VERSION = "0.4.0"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
+
+
+def resolve_tool(name: str) -> str | None:
+    try:
+        return find_tool(name)
+    except (RenderError, OSError, KeyError):
+        return None
 
 
 def _post(url: str, body: dict, timeout: int = 30) -> dict:
@@ -85,9 +96,10 @@ def _error(e: urllib.error.HTTPError) -> str:
 
 
 class Api:
-    def __init__(self, base: str, token: str, agent: str):
+    def __init__(self, base: str, token: str, agent: str, *, uhd_v1: bool = False):
         self.base, self.agent = base.rstrip("/"), agent
         self.token = token  # operator shared token; empty = device mode
+        self.uhd_v1 = uhd_v1
         self.device: dict = {}
         if not token:
             self.device = self._load_device() or self._link_device()
@@ -143,7 +155,8 @@ class Api:
             self._refresh()
         return {"Authorization": f"Device {self.device['access']}"}
 
-    def _open(self, path: str, data: bytes | None = None, headers: dict | None = None, timeout: int = 60):
+    def _open(self, path: str, data: bytes | Iterable[bytes] | None = None,
+              headers: dict | None = None, timeout: int = 60):
         req = urllib.request.Request(self.base + path, data=data, headers={**self.headers, **(headers or {})},
                                      method="POST" if data is not None else "GET")
         try:
@@ -158,7 +171,7 @@ class Api:
     def heartbeat(self, state: str) -> None:
         if self.token:
             return
-        body = {"version": VERSION, "state": state}
+        body = {"version": VERSION, "state": state, "uhd_v1": self.can_render_uhd()}
         try:
             import psutil  # optional
 
@@ -174,7 +187,11 @@ class Api:
     def claim(self) -> dict | None:
         return self.post_json("/render/claim", {"agent": self.agent, "studio_v1": find_spec("PIL") is not None,
                                                "multi_match_v1": True, "format_4_3": True,
-                                               "stretched_v1": True, "victim_pov_v1": True, "square_v1": True})["job"]
+                                               "stretched_v1": True, "victim_pov_v1": True, "square_v1": True,
+                                               "uhd_v1": self.can_render_uhd()})["job"]
+
+    def can_render_uhd(self) -> bool:
+        return self.uhd_v1 and worker.uhd_disk_available(WORK_ROOT)
 
     def download_demo(self, job: dict, *, source_index: int | None = None) -> Path:
         sha, size = job["demo_sha256"], job["demo_size"]
@@ -213,11 +230,37 @@ class Api:
             parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="clip.mp4"\r\n'
                      f"Content-Type: video/mp4\r\n\r\n".encode())
-        parts.append(mp4.read_bytes())
-        parts.append(f"\r\n--{boundary}--\r\n".encode())
-        with self._open(f"/render/jobs/{job_id}/complete", b"".join(parts),
-                        {"Content-Type": f"multipart/form-data; boundary={boundary}"}, timeout=600):
-            pass
+        head = b"".join(parts)
+        tail = f"\r\n--{boundary}--\r\n".encode()
+        with mp4.open("rb") as source:
+            size = os.fstat(source.fileno()).st_size
+            headers = {"Content-Type": f"multipart/form-data; boundary={boundary}",
+                       "Content-Length": str(len(head) + size + len(tail))}
+
+            def body() -> Iterable[bytes]:
+                yield head
+                remaining = size
+                while remaining:
+                    chunk = source.read(min(remaining, 256 * 1024))
+                    if not chunk:
+                        raise OSError("Rendered video was truncated during upload")
+                    remaining -= len(chunk)
+                    yield chunk
+                yield tail
+
+            def send() -> None:
+                source.seek(0)
+                with self._open(f"/render/jobs/{job_id}/complete", body(), headers, timeout=600):
+                    pass
+
+            try:
+                send()
+            except urllib.error.HTTPError as error:
+                if self.token or error.code not in (401, 403):
+                    raise
+                error.close()
+                self._refresh()
+                send()
 
     def send_demo(self, path: Path, faceit_match_id: str) -> dict:
         """Stream a (possibly 200 MB) demo to the server without loading it into memory."""
@@ -373,6 +416,13 @@ def run_job(api: Api, job: dict) -> None:
             raise RenderError("montage has no sources")
         tick_s = 0.0
         options = job.get("options")
+        is_uhd = bool(options and options.get("quality") == "2160p")
+        if is_uhd:
+            if not api.can_render_uhd():
+                raise RenderError("This agent is not ready to render UHD")
+            max_bytes = job.get("max_output_bytes", DEFAULT_CLIP_MAX_BYTES)
+            if type(max_bytes) is not int or max_bytes <= 0:
+                raise RenderError("The UHD job has an invalid upload limit")
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix=f"clip-{job['id']}-", dir=OUT_DIR) as folder:
             work = Path(folder)
@@ -382,10 +432,9 @@ def run_job(api: Api, job: dict) -> None:
                 rate = source.get("tickrate") or 64
                 tick_s += sum(max(0, end - start) for start, end in segments) / rate
                 log(f"job {job['id']}: source {index + 1}/{len(sources)}, {source['player_name']}, {len(segments)} segment(s)")
-                capture = {}
+                capture = {"capture_root": work} if multi_match or is_uhd else {}
                 if multi_match:
                     demo = api.download_demo({**source, "id": job["id"]}, source_index=index)
-                    capture["capture_root"] = work
                 else:
                     demo = api.download_demo(job)
                 out = work / f"source-{index}.mp4"
@@ -398,6 +447,10 @@ def run_job(api: Api, job: dict) -> None:
                 log(f"job {job['id']}: joining {len(clips)} matches")
                 out = work / "montage.mp4"
                 seconds = join_clips(clips, out, options=options)
+            if is_uhd:
+                if out.stat().st_size > max_bytes:
+                    raise RenderError(f"UHD output exceeds the upload limit of {max_bytes} bytes")
+                verify_video_size(out, output_size("2160p", options.get("format", "16:9")))
             api.complete(job["id"], out, seconds)
         worker.record(STATS_FILE, job=job["id"], ok=True, wall_s=round(time.time() - t0, 1), video_s=round(seconds, 1), game_s=round(tick_s, 1),
                       options=job.get("options"))
@@ -477,17 +530,15 @@ def main() -> None:
             with urllib.request.urlopen(url, timeout=10) as r:
                 return r.status
 
-        def resolve_tool(name: str) -> str | None:
-            try:
-                return find_tool(name)
-            except (RenderError, OSError, KeyError):
-                return None
-
         checks = worker.preflight(
             cs2_exe=CS2_EXE, hlae_dir=HLAE_DIR, work_dir=WORK_ROOT,
             ffmpeg=resolve_tool("ffmpeg"), ffprobe=resolve_tool("ffprobe"),
             api_ready_url=f"{base}/ready", http_get=http_get,
         )
+        if os.environ.get("RENDER_UHD_ENABLED") == "1":
+            ready = worker.uhd_ready(WORK_ROOT, resolve_tool("ffmpeg"), resolve_tool("ffprobe"))
+            checks.append(("UHD render", ready, "Both orientations passed NVENC and disk checks" if ready else
+                           "Check UHD NVENC support, FFprobe and available disk space"))
         for name, ok, detail in checks:
             print(f"[{'ok' if ok else 'FAIL'}] {name}: {detail}")
         sys.exit(0 if all(ok for _, ok, _ in checks) else 1)
@@ -495,8 +546,13 @@ def main() -> None:
     if not lock:
         log("another DemoLens agent is already running on this computer; close it first")
         sys.exit(1)
+    uhd_v1 = False
+    if os.environ.get("RENDER_UHD_ENABLED") == "1":
+        uhd_v1 = worker.uhd_ready(WORK_ROOT, resolve_tool("ffmpeg"), resolve_tool("ffprobe"))
+        if not uhd_v1:
+            log("UHD disabled for this run: check UHD NVENC support, FFprobe and available disk space")
     api = Api(os.environ.get("API_URL", "http://localhost:8000/api/v1"), os.environ.get("RENDER_AGENT_TOKEN", ""),
-              os.environ.get("AGENT_NAME") or os.environ.get("COMPUTERNAME", "agent"))
+              os.environ.get("AGENT_NAME") or os.environ.get("COMPUTERNAME", "agent"), uhd_v1=uhd_v1)
     log(f"render agent '{api.agent}' polling {api.base} ({'operator token' if api.token else 'linked device'})")
     last_beat = 0.0
     stop = worker.Stop()

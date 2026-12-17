@@ -78,6 +78,7 @@ export class Api {
   matches = (signal?: AbortSignal) => this.call<{ results: MatchListItem[] }>("/matches", undefined, "GET", signal);
   matchesPage = (page: number) => this.call<{ results: MatchListItem[]; next: string | null }>(`/matches?page=${page}`);
   match = (id: number, signal?: AbortSignal) => this.call<MatchDetail>(`/matches/${id}`, undefined, "GET", signal);
+  renderCapabilities = (signal: AbortSignal) => this.call<unknown>("/render/capabilities", undefined, "GET", signal);
   clips = (id: number, signal?: AbortSignal) => this.call<Clip[]>(`/matches/${id}/clips`, undefined, undefined, signal);
   createMontage = (id: number, request: MontageRequest) => this.call<Clip>(`/matches/${id}/clips`, request);
   previewCrossMatchMontage = (request: CrossMatchMontageRequest) =>
@@ -98,7 +99,7 @@ export class Api {
 export type MontageTemplate = ClipTemplate;
 interface MontageEffects { template: MontageTemplate; beat: boolean; shake: boolean; freeze: boolean; broadcast_hud: boolean }
 type SavedClipOptions = Partial<ClipOptions & MontageEffects>;
-export interface MontageOptions extends MontageEffects { quality: "1080p"; fps: 60; format: ClipOptions["format"]; priority: "standard"; xray: false; slowmo: false;
+export interface MontageOptions extends MontageEffects { quality: "1080p" | "2160p"; uhd_surcharge?: number; fps: 60; format: ClipOptions["format"]; priority: "standard"; xray: false; slowmo: false;
   hud: boolean; victim_pov: boolean }
 export interface MontageRequest { kind: "montage"; rounds: number[]; steamid: string; options: MontageOptions }
 export interface MontageSource { match_id: number; rounds: number[] }

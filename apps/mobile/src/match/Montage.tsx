@@ -3,9 +3,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ApiError, type Clip, type MatchDetail, type MontageOptions, type MontageQuote, type MontageTemplate } from "../api";
 import type { Key } from "../i18n";
-import { CLIP_FORMATS, CLIP_TEMPLATES, day, EXTRA_COST, lockedClipFormat, mapLabel } from "../logic";
+import { CLIP_FORMATS, CLIP_TEMPLATES, clipCost, day, EXTRA_COST, lockedClipFormat, mapLabel } from "../logic";
 import { Link, Toggle } from "../kit";
 import { Button, c, F, Glow, Page, Pills, s, Tag, useApp } from "../ui";
+import { useRenderCapabilities } from "../useRenderCapabilities";
 import { Watch } from "../video";
 import { MontagePresets } from "./SavedMontageStyles";
 import { montagePresetKey } from "./montagePresets";
@@ -56,6 +57,11 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   const candidates = useMemo(() => montageRounds(match), [match]);
   const suggested = useMemo(() => autoMontageRounds(candidates), [candidates]);
   const [open, setOpen] = useState(initiallyOpen);
+  const token = api.token;
+  const [selection, setSelection] = useState<{ api: typeof api; token: typeof token; quality: MontageOptions["quality"] }>();
+  const quality = selection?.api === api && selection.token === token ? selection.quality : "1080p";
+  const surcharge = useRenderCapabilities(api, open);
+  const uhdSurcharge = quality === "2160p" ? surcharge : null;
   const [singleRounds, setSingleRounds] = useState(suggested);
   const [multiRounds, setMultiRounds] = useState(suggested);
   const [template, setTemplate] = useState<MontageTemplate>("classic");
@@ -74,7 +80,7 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   const [additional, setAdditional] = useState<AdditionalMatch[]>([]);
   const [picker, setPicker] = useState(false);
   const [page, setPage] = useState(1);
-  const [quote, setQuote] = useState<(MontageQuote & { requestKey: string }) | null>(null);
+  const [quote, setQuote] = useState<(MontageQuote & { requestKey: string; api: typeof api; token: typeof token }) | null>(null);
   const [expired, setExpired] = useState(false);
   const submitting = useRef(false);
 
@@ -97,14 +103,14 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   const beat = beatOverrides[template] ?? template === "hype";
   const lockedFormat = lockedClipFormat(template);
   const exportFormat = lockedFormat ?? format;
-  const request = montageRequest(match.mine.steamid, candidates, choices, { template, format, broadcast, beat, shake, freeze, victim_pov: victimPov });
+  const request = montageRequest(match.mine.steamid, candidates, choices, { template, format, broadcast, beat, shake, freeze, victim_pov: victimPov, uhdSurcharge });
   const sources = additional.map(({ match, rounds }) => ({ match_id: match.id, rounds }));
   const linkedPlayer = linkedSteamId === match.mine.steamid;
   const cross = multi && linkedPlayer ? crossMatchMontageRequest(request, match.id, sources) : null;
   const requestKey = cross ? JSON.stringify(cross) : "";
-  const estimate = requestKey && quote?.requestKey === requestKey ? quote : null;
+  const estimate = requestKey && quote?.requestKey === requestKey && quote.api === api && quote.token === token ? quote : null;
   const existing = multi ? undefined : existingMontage(clips, request);
-  const cost = multi ? estimate?.credit_cost : MONTAGE_CREDITS + (victimPov ? EXTRA_COST.victim_pov : 0);
+  const cost = multi ? estimate?.credit_cost : request ? clipCost("montage", request.options) : undefined;
   const short = cost !== undefined && cost > 0 && balance !== null && balance < cost;
   const total = choices.length + (multi ? sources.reduce((n, { rounds }) => n + rounds.length, 0) : 0);
   const remaining = MAX_MONTAGE_ROUNDS - total;
@@ -155,16 +161,20 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   };
 
   const preview = () => withBusy(async () => {
-    if (cross) setQuote({ ...await api.previewCrossMatchMontage(cross), requestKey });
+    if (!cross || !api.isCurrentToken(token)) return;
+    const value = await api.previewCrossMatchMontage(cross);
+    if (api.isCurrentToken(token)) setQuote({ ...value, requestKey, api, token });
   });
   const submit = () => withBusy(async () => {
-    if (!request || existing || short || (multi ? !cross || !estimate : expired)) return;
+    if (!api.isCurrentToken(token) || !request || existing || short || (multi ? !cross || !estimate : expired)) return;
     const clip = cross && estimate
       ? await api.createCrossMatchMontage(cross, estimate.quote)
       : await api.createMontage(match.id, request);
+    if (!api.isCurrentToken(token)) return;
     onQueued(clip);
     resetQuote();
     setBalanceVersion((version) => version + 1);
+    setSelection(undefined);
     setOpen(false);
   });
 
@@ -265,6 +275,14 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
                   value={format} onChange={(value) => { resetQuote(); setFormat(value); }} />
               </>
             )}
+            {surcharge !== null && (
+              <>
+                <Text style={s.bold}>{t("dlgQuality")}</Text>
+                <Pills<MontageOptions["quality"]>
+                  items={[{ id: "1080p", label: "1080p" }, { id: "2160p", label: surcharge ? `4K +${surcharge}` : "4K" }]}
+                  value={quality} onChange={(value) => { resetQuote(); setSelection({ api, token, quality: value }); }} />
+              </>
+            )}
             <Toggle label={t("m.beat")} value={beat} onChange={(value) => { resetQuote(); setBeatOverrides((overrides) => ({ ...overrides, [template]: value })); }} />
             <Toggle label={t("m.shake")} value={shake} onChange={(value) => { resetQuote(); setShake(value); }} />
             <Toggle label={t("m.freeze")} value={freeze} onChange={(value) => { resetQuote(); setFreeze(value); }} />
@@ -286,7 +304,7 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
             }} />
           <View style={styles.section}>
             <View style={styles.wrap}>
-              <Text style={styles.format}>{exportFormat === "4:3-stretched" ? t("format.stretched") : exportFormat} · 1080p · 60 fps</Text>
+              <Text style={styles.format}>{exportFormat === "4:3-stretched" ? t("format.stretched") : exportFormat} · {uhdSurcharge === null ? "1080p" : "4K"} · 60 fps</Text>
               {balance !== null && <Text style={s.muted}>{t("m.balance", { n: balance })}</Text>}
             </View>
             {((!multi && expired) || (error && !(multi && picker)) || (short && !existing)) && (
@@ -310,7 +328,7 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
                   onPress={() => void submit()} disabled={busy || !request || short || (!multi && expired)} />
               </>
             )}
-            <Button title={t("close")} quiet onPress={() => setOpen(false)} disabled={busy} />
+            <Button title={t("close")} quiet onPress={() => { setSelection(undefined); setOpen(false); }} disabled={busy} />
           </View>
         </>
       )}

@@ -81,3 +81,21 @@ placeholders until this number is known).
 Several workers at once (the claim endpoint already hands each worker a different job), automatic scaling, a worker-specific token
 per machine, Linux workers (HLAE is Windows only), a packaged installer, alerting when the worker is offline beyond the existing
 `/metrics` heartbeat.
+
+## Optional 2160p pilot
+
+Leave UHD off until the operator approves the eligible plans, additional credits and GPU budget. Upgrade the API, clients and agents before enabling it. Use a unique stable `AGENT_NAME` per operator machine. Agents sharing a name can withdraw each other's capacity. Deployments with multiple API processes need shared Redis.
+
+1. On a dedicated Windows pilot machine set `RENDER_UHD_ENABLED=1` and run `python agent.py --preflight`. The agent probes FFprobe and one NVENC frame each at 3840×2160 and 2160×3840 at 120 fps. The 20 GiB free-space check is a floor. Measure peak capture disk use before accepting longer jobs. Restart the agent after changing settings.
+2. On the API set `RENDER_UHD_PLANS` to the approved comma-separated subset of `free` and `pro`. Set `RENDER_UHD_SURCHARGE` to the approved nonnegative integer number of additional credits. No default price is supplied. Restart API processes. Wait for a capable agent to poll.
+3. Confirm the signed-in user's `GET /api/v1/render/capabilities` result. Verify a different account cannot use a private linked agent. Confirm that a stale price and an unavailable worker prevent a new charge. The availability window is 90 seconds. A worker must still report the boolean `uhd_v1` to claim the job.
+4. Start with one short licensed test clip. Verify the dimensions below, audio alignment, HUD, actual frame rate and duration. Then try a multi-match montage. Watch CPU, GPU memory, disk, queue latency, retries and refunds. The API upload cap still applies (300 MiB by default). Inspect the resulting MP4 locally before increasing the pilot scope.
+
+| Format | Expected output |
+|---|---|
+| Landscape or stretched 4:3 | 3840×2160 |
+| Native 4:3 | 2880×2160 |
+| Portrait | 2160×3840 |
+| Square | 2160×2160 |
+
+For rollback, unset the API plan allowlist first and restart API processes. Keep capable agents running until outstanding jobs have completed or been refunded. Only then disable the agent flag and restore older binaries. Preserve claim and credit records.

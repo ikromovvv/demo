@@ -219,8 +219,12 @@ export async function getMatch(id: string): Promise<MatchView> {
 }
 
 /* ---------- rendered POV clips ---------- */
+export const renderCapabilities = (token: string, signal: AbortSignal) =>
+  call<unknown>("/render/capabilities", { signal, headers: { Authorization: `Token ${token}` } });
+
 export interface ClipOptions {
-  quality: "720p" | "1080p" | "1440p";
+  quality: "720p" | "1080p" | "1440p" | "2160p";
+  uhd_surcharge?: number;
   fps: 60 | 120;
   format: "16:9" | "4:3" | "4:3-stretched" | "9:16" | "1:1";
   hud: boolean;

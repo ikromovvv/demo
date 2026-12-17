@@ -43,12 +43,13 @@ export function toggleMontageRound(selected: number[], round: number): number[] 
 }
 
 export function montageRequest(steamId: string | undefined, candidates: MontageRound[], selected: number[],
-  choices: { template: MontageTemplate; format?: MontageOptions["format"]; broadcast?: boolean; beat?: boolean; shake?: boolean; freeze?: boolean; victim_pov?: boolean }): MontageRequest | null {
+  choices: { template: MontageTemplate; format?: MontageOptions["format"]; broadcast?: boolean; beat?: boolean; shake?: boolean; freeze?: boolean; victim_pov?: boolean; uhdSurcharge?: number | null }): MontageRequest | null {
   const valid = new Set(candidates.map(({ round }) => round));
   const rounds = [...new Set(selected)].sort((a, b) => a - b);
   if (!steamId || !rounds.length || rounds.length > MAX_MONTAGE_ROUNDS || rounds.some((round) => !valid.has(round))) return null;
-  const { template, format = "16:9", broadcast = false, beat = template === "hype", shake = false, freeze = false, victim_pov = false } = choices;
-  const options = normalizeClipOptions<MontageOptions>({ quality: "1080p", fps: 60, format, priority: "standard",
+  const { template, format = "16:9", broadcast = false, beat = template === "hype", shake = false, freeze = false, victim_pov = false, uhdSurcharge = null } = choices;
+  const options = normalizeClipOptions<MontageOptions>({ quality: uhdSurcharge === null ? "1080p" : "2160p",
+    ...(uhdSurcharge === null ? {} : { uhd_surcharge: uhdSurcharge }), fps: 60, format, priority: "standard",
     xray: false, slowmo: false, template, beat, shake, freeze, broadcast_hud: broadcast, hud: !broadcast, victim_pov });
   return { kind: "montage", steamid: steamId, rounds, options };
 }
@@ -67,7 +68,7 @@ export function crossMatchMontageRequest(first: MontageRequest | null, matchId: 
 export function existingMontage(clips: Clip[], request: MontageRequest | null): Clip | undefined {
   if (!request) return;
   const { options, rounds, steamid } = request;
-  const keys = Object.keys(options) as (keyof MontageOptions)[];
+  const keys = (Object.keys(options) as (keyof MontageOptions)[]).filter((key) => key !== "uhd_surcharge");
   return clips.find((clip) => {
     if (clip.kind !== "montage" || clip.status === "failed" || clip.all_kills || clip.sources?.length || clip.options?.weapon || clip.steamid !== steamid) return false;
     if (clip.rounds.length !== rounds.length || !clip.rounds.every((round, index) => round === rounds[index])) return false;
@@ -78,5 +79,6 @@ export function existingMontage(clips: Clip[], request: MontageRequest | null): 
 
 export function repeatCrossMatchMontage(clip: Clip, options: ClipOptions): CrossMatchMontageRequest {
   if (!clip.sources?.length) throw new Error("No cross-match sources");
-  return { kind: "montage", steamid: clip.steamid, sources: clip.sources, options: normalizeClipOptions({ ...clip.options, ...options }) };
+  const { uhd_surcharge: _stored, ...saved } = clip.options;
+  return { kind: "montage", steamid: clip.steamid, sources: clip.sources, options: normalizeClipOptions({ ...saved, ...options }) };
 }

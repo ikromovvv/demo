@@ -146,7 +146,7 @@ def ffprobe_duration(path: Path, *, video_only: bool = False) -> float:
 
 
 # Web delivery bitrate cap by output height (the shorter side of the 16:9 recording)
-MAXRATE_MBIT = {720: 6, 1080: 10, 1440: 18}
+MAXRATE_MBIT = {720: 6, 1080: 10, 1440: 18, 2160: 36}
 WINDOWS_COMMAND_LIMIT = 32_767  # Includes the terminating NUL passed to CreateProcessW.
 
 
@@ -197,12 +197,23 @@ def join_takes(takes: list[tuple[Path, Path | None]], out: Path, fade: float = 0
     Portrait and square layouts preserve the wide gameplay unless an explicit cropped template is selected."""
     out_w, out_h = (size[1], size[0]) if vertical else size
     square = not vertical and out_w == out_h
+    uhd = min(size) >= 2160
     cmd = [find_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y"]
+    if uhd:
+        cmd += ["-filter_complex_threads", "2"]
     for video, wav in takes:
+        if uhd:
+            cmd += ["-threads", "2"]
         cmd += ["-i", str(video)]
         cmd += ["-i", str(wav)] if wav else ["-f", "lavfi", "-t", "3600", "-i", "anullsrc=r=48000:cl=stereo"]
     for overlay in overlays or []:
         cmd += ["-f", "concat", "-safe", "0", "-i", str(overlay)]
+    portrait_fill = f"scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h}"
+    if vertical and uhd:
+        # Crop at source resolution to avoid upscaling the full widescreen frame before discarding its edges.
+        crop_width = f"min(iw,2*trunc(ih*{out_w}/{out_h}/2))"
+        crop_height = f"min(ih,2*trunc(iw*{out_h}/{out_w}/2))"
+        portrait_fill = f"crop='{crop_width}':'{crop_height}',scale={out_w}:{out_h},setsar=1"
     filters, labels, impacts, total = [], [], [], 0.0
     for n, (video, _) in enumerate(takes):
         d = ffprobe_duration(video)
@@ -210,10 +221,10 @@ def join_takes(takes: list[tuple[Path, Path | None]], out: Path, fade: float = 0
         impacts.extend(total + at for at in beats)
         total += d
         if vertical and template == "hype":
-            filters.append(f"[{2 * n}:v]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h}[s{n}]")
+            filters.append(f"[{2 * n}:v]{portrait_fill}[s{n}]")
         elif vertical:
             filters.append(f"[{2 * n}:v]split=2[bg{n}][fg{n}];"
-                           f"[bg{n}]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},boxblur=30:6[b{n}];"
+                           f"[bg{n}]{portrait_fill},boxblur=30:6[b{n}];"
                            f"[fg{n}]scale={out_w}:-2[f{n}];[b{n}][f{n}]overlay=(W-w)/2:(H-h)/2[s{n}]")
         elif square:
             layout = square_layout(out_w, framed=template == "square", motion=bool(shake and beats))
@@ -282,7 +293,7 @@ def join_takes(takes: list[tuple[Path, Path | None]], out: Path, fade: float = 0
     return ffprobe_duration(out)
 
 
-QUALITY = {"720p": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440)}
+QUALITY = {"720p": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440), "2160p": (3840, 2160)}
 SLOW_BEFORE_S, SLOW_AFTER_S = 0.6, 0.9
 
 
@@ -298,6 +309,23 @@ def composition_size(quality: str, format: str) -> tuple[int, int]:
         side = QUALITY[quality][1]
         return side, side
     return QUALITY[quality] if format == "4:3-stretched" else frame_size(quality, format)
+
+
+def output_size(quality: str, format: str) -> tuple[int, int]:
+    width, height = composition_size(quality, format)
+    return (height, width) if format == "9:16" else (width, height)
+
+
+def verify_video_size(path: Path, expected: tuple[int, int]) -> None:
+    cmd = [find_tool("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+           "-of", "csv=p=0:s=x", str(path)]
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+    except subprocess.TimeoutExpired as error:
+        raise RenderError("Timed out checking the rendered video dimensions") from error
+    width, height = expected
+    if result.returncode or result.stdout.strip() != f"{width}x{height}":
+        raise RenderError(f"Rendered video dimensions do not match {width}x{height}")
 
 
 def impact_camera(beats: list[float], fps: int, size: tuple[int, int], *, punch: bool, shake: bool) -> str:
@@ -562,6 +590,13 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
             takes.append((videos[0], wavs[0] if wavs else None))
     if len(takes) != len(segs):
         raise RenderError(f"expected {len(segs)} recordings, got {len(takes)} in {rec_dir}")
+
+    if o["quality"] == "2160p":
+        for index, (video, _) in enumerate(takes, 1):
+            try:
+                verify_video_size(video, (width, height))
+            except RenderError as error:
+                raise RenderError(f"UHD capture {index} rejected: {error}") from error
 
     out.parent.mkdir(parents=True, exist_ok=True)
     victim_takes = {index: (sg["player"], sg["victim_tick"]) for index, sg in enumerate(segs) if "victim_tick" in sg}

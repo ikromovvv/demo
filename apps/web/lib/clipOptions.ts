@@ -24,8 +24,28 @@ export const DEFAULT_OPTIONS: ClipOptions = {
   victim_pov: false,
 };
 
+/** Read the account's current 4K price from the authenticated capability response. */
+export function availableUhdSurcharge(response: unknown): number | null {
+  if (!response || typeof response !== "object") return null;
+  const { uhd_available: available, uhd_surcharge: surcharge } = response as Record<string, unknown>;
+  return available === true && typeof surcharge === "number" && Number.isSafeInteger(surcharge) && surcharge >= 0
+    ? surcharge : null;
+}
+
+/** Only a 4K draft depends on the account's 4K surcharge. */
+export function effectiveUhdSurcharge(quality: ClipOptions["quality"], surcharge: number | null): number | null {
+  return quality === "2160p" ? surcharge : null;
+}
+
+/** Drop stored credit prices and apply only the amount supplied by the current session. */
+export function withUhdSurcharge(options: ClipOptions, surcharge: number | null): ClipOptions {
+  const { uhd_surcharge: _stored, ...clean } = options;
+  if (clean.quality !== "2160p") return clean;
+  return surcharge === null ? { ...clean, quality: "1080p" } : { ...clean, uhd_surcharge: surcharge };
+}
+
 export const clipCost = (kind: keyof typeof BASE_COST, o: ClipOptions) =>
-  BASE_COST[kind] + QUALITY_COST[o.quality] + FPS_COST[o.fps] + (o.slowmo ? SLOWMO_COST : 0) + (o.victim_pov ? VICTIM_POV_COST : 0) + PRIORITY_COST[o.priority];
+  BASE_COST[kind] + (o.quality === "2160p" ? o.uhd_surcharge ?? NaN : QUALITY_COST[o.quality]) + FPS_COST[o.fps] + (o.slowmo ? SLOWMO_COST : 0) + (o.victim_pov ? VICTIM_POV_COST : 0) + PRIORITY_COST[o.priority];
 
 /** What a user is about to record, before options are chosen. */
 export interface ClipTarget {

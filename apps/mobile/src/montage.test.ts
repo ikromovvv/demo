@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Api, type Clip, type MatchDetail } from "./api.ts";
-import { CLIP_DEFAULTS, CLIP_FORMATS, clipCost, clipHudMode, normalizeClipOptions, withClipHud } from "./logic.ts";
+import { CLIP_DEFAULTS, CLIP_FORMATS, clipCost, clipHudMode, normalizeClipOptions, withClipHud, availableUhdSurcharge, effectiveUhdSurcharge, withUhdSurcharge } from "./logic.ts";
 import { autoMontageRounds, crossMatchMontageRequest, existingMontage, MAX_MONTAGE_ROUNDS, MONTAGE_CREDITS, montageRequest, montageRounds, repeatCrossMatchMontage, toggleMontageRound } from "./match/montageOptions.ts";
 
 const player = { steamid: "me", kills: 20, deaths: 12, assists: 5, rating: 1.2 };
@@ -117,10 +117,11 @@ test("cross-match montage preserves group order and counts repeated round number
 });
 
 test("cross-match preview and confirmed submission post distinct payloads to the first match", async (t) => {
-  const first = montageRequest("me", [{ round: 1, types: ["ace"], score: 1 }], [1], { template: "classic", format: "4:3-stretched", victim_pov: true })!;
+  const first = montageRequest("me", [{ round: 1, types: ["ace"], score: 1 }], [1], { template: "classic", format: "4:3-stretched", victim_pov: true, uhdSurcharge: 7 })!;
   const request = crossMatchMontageRequest(first, 10, [{ match_id: 20, rounds: [1] }])!;
   assert.equal(request.options.format, "4:3-stretched");
   assert.equal(request.options.victim_pov, true);
+  assert.equal(request.options.uhd_surcharge, 7);
   const fetchCall = t.mock.method(globalThis, "fetch", async (_url, init) => Response.json(JSON.parse(init.body).preview
     ? { credit_cost: 8, duration_s: 25, quote: "signed" }
     : { id: 3, status: "queued", sources: request.sources, rounds: [] }));
@@ -186,4 +187,34 @@ test("re-editing broadcast HUD permits game HUD or no HUD and retains square for
   assert.deepEqual([none.hud, none.broadcast_hud], [false, false]);
   const broadcast = withClipHud(none, "broadcast");
   assert.deepEqual([broadcast.hud, broadcast.broadcast_hud], [false, true]);
+});
+
+test("4K option is priced by the current capability and remains explicit in the request and quote", () => {
+  assert.equal(availableUhdSurcharge({ uhd_available: true, uhd_surcharge: "7" }), null);
+  assert.equal(availableUhdSurcharge({ uhd_available: 1, uhd_surcharge: 7 }), null);
+  assert.equal(availableUhdSurcharge({ uhd_available: false, uhd_surcharge: 7 }), null);
+  assert.equal(availableUhdSurcharge({ uhd_available: true, uhd_surcharge: 0 }), 0);
+  const draft = { ...CLIP_DEFAULTS, quality: "2160p", uhd_surcharge: 1 } as const;
+  assert.deepEqual(withUhdSurcharge(draft, null), CLIP_DEFAULTS);
+  assert.equal(clipCost("moment", withUhdSurcharge(draft, 7)), 9);
+  const request = montageRequest("me", [{ round: 1, types: [], score: 1 }], [1], { template: "classic", uhdSurcharge: 0 });
+  assert.ok(request);
+  assert.equal(request.options.quality, "2160p");
+  assert.equal(request.options.uhd_surcharge, 0);
+  assert.equal(clipCost("montage", request.options), 4);
+  const cross = crossMatchMontageRequest(request, 10, [{ match_id: 20, rounds: [2] }]);
+  assert.ok(cross);
+  assert.equal(cross.options.uhd_surcharge, 0);
+  const restored = repeatCrossMatchMontage({ ...cross, sources: cross.sources } as Clip, CLIP_DEFAULTS);
+  assert.equal(restored.options.quality, "1080p");
+  assert.ok(!Object.hasOwn(restored.options, "uhd_surcharge"));
+});
+
+test("only 4K quotes depend on the delayed 4K capability price", () => {
+  for (const quality of ["720p", "1080p", "1440p"] as const) {
+    assert.equal(effectiveUhdSurcharge(quality, 7), effectiveUhdSurcharge(quality, null));
+  }
+  assert.equal(effectiveUhdSurcharge("2160p", null), null);
+  assert.equal(effectiveUhdSurcharge("2160p", 7), 7);
+  assert.equal(effectiveUhdSurcharge("2160p", 0), 0);
 });
