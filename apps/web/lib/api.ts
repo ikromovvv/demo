@@ -1,5 +1,6 @@
 "use client";
 
+import { readChatReply } from "./chatStream.ts";
 import type { HighlightInfo, KillEvent, MatchView, PlayerStat, RoundInfo, Side, TeamInfo } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
@@ -13,12 +14,15 @@ export const setToken = (t: string | null) => {
   window.dispatchEvent(new Event(SESSION_CHANGED));
 };
 
-export async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+function apiFetch(path: string, init: RequestInit) {
   const token = getToken();
-  const res = await fetch(`${API_URL}${path}`, {
+  return fetch(`${API_URL}${path}`, {
     ...init,
     headers: { ...(token ? { Authorization: `Token ${token}` } : {}), ...(init.headers ?? {}) },
   });
+}
+
+async function readJson<T>(res: Response): Promise<T> {
   const body = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) {
     // DRF returns {"field": ["msg", ...]} or {"non_field_errors": [...]} or {"detail": "..."}
@@ -34,6 +38,10 @@ export async function call<T>(path: string, init: RequestInit = {}): Promise<T> 
     });
   }
   return body as T;
+}
+
+export async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return readJson<T>(await apiFetch(path, init));
 }
 
 export const login = (username: string, password: string, otp?: string) =>
@@ -444,8 +452,19 @@ export const getAiUsage = () => call<AiMoney & { enabled: boolean; model: string
 export const explainMatch = (matchId: string, lang: string) =>
   call<{ text: string; cached: boolean; ungrounded?: string[] } & AiMoney>(`/ai/matches/${matchId}/explain`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang }) });
 export interface ChatTurn { role: "user" | "assistant"; content: string }
-export const chatCoach = (message: string, history: ChatTurn[], lang: string) =>
-  call<{ reply: string; ungrounded?: string[] } & AiMoney>("/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, history, lang }) });
+export async function chatCoach(
+  message: string, history: ChatTurn[], lang: string, signal: AbortSignal, onProgress: (characters: number) => void,
+) {
+  const response = await apiFetch("/ai/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json, application/x-ndjson" },
+    body: JSON.stringify({ message, history, lang, stream: true }),
+    redirect: "error",
+    signal,
+  });
+  if (!response.ok) await readJson<never>(response);
+  return readChatReply(response, onProgress);
+}
 
 /* ---------- rule-based coach (spec §5.8) ---------- */
 export interface Finding { id: string; kind: "issue" | "strength"; severity: number; confidence: "high" | "medium" | "low"; rounds: number[]; params: Record<string, number | string> }

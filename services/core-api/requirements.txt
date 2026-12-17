@@ -6,6 +6,7 @@ dj-database-url>=2.2
 psycopg[binary]>=3.2
 -e ../parser-worker
 zstandard>=0.22
-anthropic>=1
+anthropic>=2.21.0,<3
+httpx2>=2,<3
 pywebpush>=2
 django-storages[s3]>=1.14.4,<2

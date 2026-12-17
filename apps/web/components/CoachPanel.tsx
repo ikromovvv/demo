@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { chatCoach, explainMatch, getMatchCoach, type ChatTurn, type Finding, type MatchCoach, type RoundCoachAnalysis } from "@/lib/api";
 import { useI18n, useT } from "@/lib/i18n";
 import { chooseCoachRound, coachEventTime, coachTimeFormat } from "@/lib/roundCoach";
@@ -8,8 +8,8 @@ import { useAccount } from "./AppShell";
 
 /** Localized text for an AI failure: the server sends a machine code; fall back to its own message. */
 export function aiError(e: unknown, t: ReturnType<typeof useT>): string {
-  const code = (e as { code?: string }).code;
-  return code && ["budget", "unavailable", "refused", "busy", "ai_unsafe"].includes(code) ? t(`ai.err.${code}` as never) : (e as Error).message;
+  const code = (e as { code?: string })?.code;
+  return code && ["budget", "unavailable", "refused", "busy", "ai_unsafe"].includes(code) ? t(`ai.err.${code}` as never) : e instanceof Error ? e.message : t("ai.chatInterrupted");
 }
 
 export function AiNote({ matchId, canExplain }: { matchId: string; canExplain: boolean }) {
@@ -43,21 +43,54 @@ export function AiNote({ matchId, canExplain }: { matchId: string; canExplain: b
 export function CoachChat() {
   const t = useT();
   const { lang } = useI18n();
-  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [turns, setTurns] = useState<(ChatTurn & { ungrounded?: string[] })[]>([]);
   const [msg, setMsg] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [question, setQuestion] = useState("");
+  const [characters, setCharacters] = useState(0);
   const [err, setErr] = useState("");
   const [money, setMoney] = useState<{ spent_usd: number; budget_usd: number } | null>(null);
-  const send = () => {
+  const active = useRef<AbortController | null>(null);
+
+  useEffect(() => () => {
+    active.current?.abort();
+    active.current = null;
+  }, []);
+
+  const stop = () => {
+    active.current?.abort();
+    active.current = null;
+    setMsg(question);
+    setQuestion("");
+  };
+  const send = async () => {
     const q = msg.trim();
-    if (!q || busy) return;
-    setBusy(true); setErr(""); setMsg("");
-    const history = turns;
-    setTurns([...history, { role: "user", content: q }]);
-    chatCoach(q, history, lang)
-      .then((r) => { setTurns((h) => [...h, { role: "assistant", content: r.reply }]); setMoney(r); })
-      .catch((e) => { setErr(aiError(e, t)); setTurns(history); setMsg(q); })
-      .finally(() => setBusy(false));
+    if (!q || active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setQuestion(q);
+    setCharacters(0);
+    setErr("");
+    setMsg("");
+    try {
+      const history = turns.map(({ role, content }) => ({ role, content }));
+      const result = await chatCoach(q, history, lang, controller.signal, (count) => {
+        if (active.current === controller) setCharacters(count);
+      });
+      if (active.current !== controller) return;
+      setTurns([...turns, { role: "user", content: q }, {
+        role: "assistant", content: result.reply, ungrounded: result.ungrounded,
+      }]);
+      setMoney(result);
+    } catch (error) {
+      if (active.current !== controller) return;
+      setErr((error as { code?: string })?.code === "chat_stream_invalid" ? t("ai.chatInterrupted") : aiError(error, t));
+      setMsg(q);
+    } finally {
+      if (active.current === controller) {
+        active.current = null;
+        setQuestion("");
+      }
+    }
   };
   return (
     <section aria-labelledby="chat" className="card p-5">
@@ -65,16 +98,24 @@ export function CoachChat() {
       <p className="mb-3 text-xs text-muted">{t("ai.chatNote")}</p>
       <ul className="space-y-2" aria-live="polite">
         {turns.map((m, i) => (
-          <li key={i} className={`max-w-[85%] whitespace-pre-wrap rounded-xl px-3 py-2 text-sm ${m.role === "user" ? "ml-auto bg-primary/15" : "bg-elevated"}`}>{m.content}</li>
+          <li key={i} className={`max-w-[85%] whitespace-pre-wrap rounded-xl px-3 py-2 text-sm ${m.role === "user" ? "ml-auto bg-primary/15" : "bg-elevated"}`}>
+            {m.content}
+            {!!m.ungrounded?.length && <p className="mt-1.5 text-xs text-warning">{t("ai.shaky", { n: m.ungrounded.join(", ") })}</p>}
+          </li>
         ))}
-        {busy && <li className="text-sm text-muted">{t("ai.thinking")}</li>}
+        {question && <li className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-xl bg-primary/15 px-3 py-2 text-sm">{question}</li>}
       </ul>
       {err && <p role="alert" className="mt-2 text-sm text-error">{err}</p>}
-      <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <input value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={600} aria-label={t("ai.ask")} placeholder={t("ai.ask")}
+      {question && <p role="status" className="mt-2 text-sm text-muted">{characters
+        ? t("ai.chatProgress", { n: characters.toLocaleString(lang) }) : t("ai.thinking")}</p>}
+      <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        <input value={msg} onChange={(e) => setMsg(e.target.value)} readOnly={!!question} maxLength={600} aria-label={t("ai.ask")} placeholder={t("ai.ask")}
           className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-primary focus:outline-none" />
-        <button disabled={busy || !msg.trim()} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t("ai.send")}</button>
+        {question
+          ? <button type="button" onClick={stop} aria-describedby="chat-stop-note" className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">{t("ai.chatStop")}</button>
+          : <button disabled={!msg.trim()} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t("ai.send")}</button>}
       </form>
+      {question && <p id="chat-stop-note" className="mt-1.5 text-xs text-muted">{t("ai.chatStopNote")}</p>}
       {money && <p className="mt-1.5 text-[11px] text-muted">{t("ai.label")} · {t("ai.spent", { s: money.spent_usd.toFixed(3), b: money.budget_usd.toFixed(2) })}</p>}
     </section>
   );

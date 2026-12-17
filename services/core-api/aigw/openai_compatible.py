@@ -2,9 +2,11 @@
 
 import json
 import os
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from http.client import HTTPException
+from time import monotonic
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -12,6 +14,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from django.conf import settings
 
 from .gateway import AiBusy, AiError, AiUnavailable, Completion
+
+from .provider_stream import MAX_SECONDS, READ_SECONDS, StreamText, object_event, sse_events, valid_usage
 
 MAX_RESPONSE_BYTES = 256 * 1024
 
@@ -72,23 +76,8 @@ class OpenAICompatibleProvider:
             "store": False,
             "stream": False,
         }
-        request = Request(self.endpoint, json.dumps(payload).encode(), {
-            "Authorization": f"Bearer {self.key}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        })
-        try:
-            with build_opener(_NoRedirect).open(request, timeout=30) as response:
-                body = response.read(MAX_RESPONSE_BYTES + 1)
-        except HTTPError as exc:
-            exc.close()
-            if exc.code in (401, 403, 404):
-                raise AiUnavailable("The configured AI endpoint rejected the credential or model.") from exc
-            if exc.code in (408, 429) or exc.code >= 500:
-                raise AiBusy("The AI provider is busy; try again shortly.") from exc
-            raise AiError("The configured AI endpoint rejected the request.") from exc
-        except (OSError, HTTPException) as exc:
-            raise AiBusy("Could not reach the AI provider.") from exc
+        with self._open(payload, "application/json", 30) as response:
+            body = response.read(MAX_RESPONSE_BYTES + 1)
 
         try:
             if len(body) > MAX_RESPONSE_BYTES:
@@ -121,6 +110,90 @@ class OpenAICompatibleProvider:
             # The gateway can record verified usage before rejecting the answer.
             completion.invalid_response = True
         return completion
+
+    @contextmanager
+    def _open(self, payload, accept, timeout):
+        request = Request(self.endpoint, json.dumps(payload).encode(), {
+            "Authorization": f"Bearer {self.key}",
+            "Content-Type": "application/json",
+            "Accept": accept,
+        })
+        try:
+            with build_opener(_NoRedirect).open(request, timeout=timeout) as response:
+                yield response
+        except HTTPError as exc:
+            exc.close()
+            if exc.code in (401, 403, 404):
+                raise AiUnavailable("The configured AI endpoint rejected the credential or model.") from exc
+            if exc.code in (408, 429) or exc.code >= 500:
+                raise AiBusy("The AI provider is busy; try again shortly.") from exc
+            raise AiError("The configured AI endpoint rejected the request.") from exc
+        except (OSError, HTTPException) as exc:
+            raise AiBusy("Could not reach the AI provider.") from exc
+
+    def stream(self, *, model, system, messages, max_tokens, effort):
+        payload = {
+            "model": model,
+            "messages": [{"role": "system", "content": system}, *messages],
+            "max_completion_tokens": max_tokens,
+            "store": False,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        output = StreamText()
+        request_id, finish, completion = None, None, None
+        invalid, refusal, done = False, False, False
+        deadline = monotonic() + MAX_SECONDS
+        try:
+            with self._open(payload, "text/event-stream", READ_SECONDS) as response:
+                chunks = iter(lambda: response.read1(8192), b"")
+                for raw in sse_events(chunks, deadline):
+                    if raw == b"[DONE]":
+                        done = True
+                        break
+                    data = object_event(raw)
+                    if data.get("model") != self.served_model:
+                        raise AiError("The AI provider returned an unpriced response.")
+                    if request_id is None:
+                        request_id = data.get("id")
+                    elif data.get("id") != request_id:
+                        invalid = True
+                    choices = data.get("choices")
+                    usage = data.get("usage")
+                    if usage is not None:
+                        counts = (usage.get("prompt_tokens"), usage.get("completion_tokens")) if isinstance(usage, dict) else ()
+                        if completion is not None or len(counts) != 2 or not valid_usage(*counts):
+                            raise AiError("The AI provider returned invalid usage.")
+                        invalid |= choices != [] or finish is None
+                        completion = Completion(
+                            text=output.text, model=self.served_model,
+                            input_tokens=counts[0], output_tokens=counts[1],
+                            request_id=request_id if isinstance(request_id, str) else "",
+                            refused=refusal or finish != "stop",
+                        )
+                        continue
+                    try:
+                        if completion is not None or finish is not None:
+                            raise ValueError
+                        choice, = choices
+                        delta = choice["delta"]
+                        piece = delta.get("content")
+                        if piece is not None and not isinstance(piece, str):
+                            raise ValueError
+                        refusal |= bool(delta.get("refusal"))
+                        finish = choice.get("finish_reason")
+                        if piece and output.append(piece):
+                            yield output.characters
+                    except (AttributeError, KeyError, TypeError, ValueError):
+                        invalid = True
+        except AiError:
+            if completion is None:
+                raise
+            invalid = True
+        if completion is None:
+            raise AiError("The AI response ended without final usage.")
+        completion.invalid_response = invalid or output.exceeded or not done
+        yield completion
 
     def price(self, completion):
         total = self.input_rate * completion.input_tokens + self.output_rate * completion.output_tokens

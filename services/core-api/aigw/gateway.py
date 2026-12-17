@@ -8,6 +8,8 @@ Rules it enforces for every caller:
 Provider selection belongs to server configuration."""
 from __future__ import annotations
 
+import logging
+from contextlib import closing
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -81,6 +83,33 @@ class AnthropicProvider:
             self._client = anthropic.Anthropic(max_retries=2, timeout=90.0)
         return self._client
 
+    def stream(self, *, model, system, messages, max_tokens, effort):
+        import anthropic
+        import httpx2
+        from time import monotonic
+
+        from .provider_stream import MAX_SECONDS, READ_SECONDS, anthropic_events
+
+        deadline = monotonic() + MAX_SECONDS
+        try:
+            client = self.client.with_options(max_retries=0, timeout=READ_SECONDS)
+            # Streaming accounts for one provider call at the served model's rate.
+            with client.beta.messages.with_streaming_response.create(
+                model=model, max_tokens=max_tokens, system=system, messages=messages, stream=True,
+                output_config={"effort": effort},
+            ) as response:
+                yield from anthropic_events(response.iter_bytes(), response.headers.get("request-id", ""), deadline)
+        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as exc:
+            raise AiUnavailable("The AI provider rejected the credential.") from exc
+        except (anthropic.RateLimitError, anthropic.APIConnectionError, httpx2.RequestError) as exc:
+            raise AiBusy("Could not reach the AI provider.") from exc
+        except anthropic.APIStatusError as exc:
+            if exc.status_code >= 500:
+                raise AiBusy("The AI provider had a server error.") from exc
+            raise AiError("The AI provider rejected the request.") from exc
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise AiError("The AI provider returned an invalid response.") from exc
+
     def complete(self, *, model: str, system: str, messages: list[dict], max_tokens: int, effort: str) -> Completion:
         import anthropic
 
@@ -145,19 +174,52 @@ def budget(user=None) -> Decimal:
 
 def complete(user, kind: str, system: str, messages: list[dict], *, max_tokens: int = 1500, effort: str = "low", provider=None) -> Completion:
     """Run one call for `user`: budget check, provider call, usage row. Raises an AiError subclass on any failure."""
+    provider = _checked_provider(user, provider)
+    c = provider.complete(model=settings.AI_MODEL, system=system, messages=messages, max_tokens=max_tokens, effort=effort)
+    _save_usage(user, kind, provider, c)
+    return _validate_completion(c)
+
+
+def _checked_provider(user, provider):
     if not settings.AI_ENABLED:
         raise AiUnavailable("AI features are switched off on this server.")
     if month_spend(user) >= budget(user):
         raise BudgetExceeded("Your monthly AI allowance is used up.")
-    provider = provider or make_provider()
-    model = settings.AI_MODEL
-    c = provider.complete(model=model, system=system, messages=messages, max_tokens=max_tokens, effort=effort)
+    return provider or make_provider()
+
+
+def _save_usage(user, kind, provider, c):
     price = provider.price(c) if provider.name == "openai_compat" else cost_usd(c.model, c)
     AiUsage.objects.create(user=user, kind=kind, provider=provider.name, model=c.model[:48], input_tokens=c.input_tokens,
                            output_tokens=c.output_tokens, cache_read_tokens=c.cache_read_tokens, cache_write_tokens=c.cache_write_tokens,
                            cost_usd=price, request_id=c.request_id[:64], refused=c.refused or c.invalid_response)
+
+
+def _validate_completion(c):
     if c.invalid_response:
         raise AiError("The AI provider returned an invalid response.")
     if c.refused or not c.text:
         raise AiRefused("The AI could not answer this request.")
     return c
+
+
+def stream_complete(user, kind: str, system: str, messages: list[dict], *, max_tokens: int = 1500,
+                    effort: str = "low", provider=None):
+    """Yield cumulative character counts and then the accounted answer."""
+    provider = _checked_provider(user, provider)
+    recorded = False
+    try:
+        with closing(provider.stream(model=settings.AI_MODEL, system=system, messages=messages,
+                                     max_tokens=max_tokens, effort=effort)) as upstream:
+            for event in upstream:
+                if isinstance(event, Completion):
+                    _save_usage(user, kind, provider, event)
+                    recorded = True
+                    break
+                yield event
+            else:
+                raise AiError("The AI provider ended the response early.")
+        yield _validate_completion(event)
+    finally:
+        if not recorded:
+            logging.getLogger(__name__).warning("AI chat stream ended without final provider usage")
