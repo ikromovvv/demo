@@ -45,7 +45,8 @@ export class Api {
 
   async call<T>(path: string, body?: unknown, method?: string, signal?: AbortSignal): Promise<T> {
     const headers: Record<string, string> = { Accept: "application/json" };
-    if (this.token) headers.Authorization = `Token ${this.token}`;
+    const token = this.token;
+    if (token) headers.Authorization = `Token ${token}`;
     if (body !== undefined) headers["Content-Type"] = "application/json";
     const res = await fetch(`${this.base}${path}`, {
       method: method ?? (body === undefined ? "GET" : "POST"),
@@ -56,7 +57,7 @@ export class Api {
     });
     const data = res.status === 204 ? null : await res.json().catch(() => null);
     if (!res.ok) {
-      if (res.status === 401 && this.token) this.onExpired();
+      if (res.status === 401 && token && this.token === token && !signal?.aborted) this.onExpired();
       const first = data && typeof data === "object" ? Object.values(data)[0] : null;
       throw new ApiError(data?.detail ?? (Array.isArray(first) ? String(first[0]) : `HTTP ${res.status}`), res.status, data?.code);
     }

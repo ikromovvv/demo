@@ -7,7 +7,7 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | № | Ish | Hozirgi holat va keyingi tekshiruv |
 |---|---|---|
 | 1 | Mobil radar va heatmap | Lokal Expo eksporti o‘tdi. Litsenziyali radar va haqiqiy qurilma kerak. |
-| 2 | Mobil push | Ruxsat, tokenni bog‘lash va chiqishda bekor qilish |
+| 2 | Mobil push | Android va iOS uchun ixtiyoriy push, sessiyaga bog‘lash va bekor qilish qo‘shildi. EAS, FCM va APNs bilan qurilmada tekshirish ochiq. |
 | 3 | Mobil ijtimoiy kirish | Web va API orqali bir martalik kod va 2FA tekshiriladi. Mobil brauzer va ilovaga xavfsiz qaytish ochiq. |
 | 4 | Mobil akkaunt | Mobil 2FA, API kalitlari, webhooklar va akkauntni o‘chirish qo‘shildi. Telefonda sinash kerak. |
 | 5 | Mobil integratsiyalar | FACEIT import va Telegram ulanishi implementatsiya qilindi. Jonli xizmat va qurilma tekshiruvi ochiq. |

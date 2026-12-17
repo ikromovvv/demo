@@ -2,6 +2,13 @@ import { coach_en, coach_uz } from "./coachStrings.ts";
 import { more_en, more_uz } from "./more.ts";
 
 const uz = {
+  pushDeviceLimit: "Beshta sessiya bildirishnomalar uchun ro‘yxatdan o‘tgan. Boshqa sessiyadagi push bildirishnomasini o‘chiring.",
+  pushTitle: "Telefon bildirishnomalari", pushOn: "Bu sessiya bildirishnomalar uchun ro‘yxatdan o‘tgan.", pushOff: "Bu telefonda push bildirishnomalari o‘chiq.",
+  pushEnable: "Push bildirishnomalarini yoqish", pushDisable: "Push bildirishnomalarini o‘chirish", pushLoading: "Bildirishnoma holati yangilanmoqda…",
+  pushUnsupported: "Push bildirishnomalari o‘rnatilgan DemoLens ilovasida ishlaydi.",
+  pushUnconfigured: "Bu ilova versiyasida push xizmati sozlanmagan.", pushUnavailable: "Bu serverda yoki sessiyada push xizmati mavjud emas.",
+  pushDenied: "Bildirishnomalar uchun ruxsat berilmadi.", pushSystemDenied: "Bildirishnomalarga telefon sozlamalaridan ruxsat bering.",
+  pushOpenSettings: "Telefon sozlamalarini ochish", pushFailed: "Bildirishnoma holatini yangilab bo‘lmadi.",
   ...coach_uz, ...more_uz,
   server: "Server manzili", login: "Login", password: "Parol", code: "Autentifikator kodi", signIn: "Kirish", signOut: "Chiqish",
   loginLead: "CS2 demolaringiz tahlili, lavhalar va statistika.",
@@ -53,6 +60,13 @@ const uz = {
   "n.ticket_reply": "Yordam xizmati javob berdi", "n.new_login": "Yangi qurilmadan kirildi", "n.other": "Yangi xabar",
 };
 const en: typeof uz = {
+  pushDeviceLimit: "Five sessions are already registered. Disable push notifications in another session first.",
+  pushTitle: "Phone notifications", pushOn: "This session is registered for notifications.", pushOff: "Push notifications are off on this phone.",
+  pushEnable: "Enable push notifications", pushDisable: "Disable push notifications", pushLoading: "Updating notification status…",
+  pushUnsupported: "Push notifications are available in the installed DemoLens app.",
+  pushUnconfigured: "Push notifications are not configured for this app build.", pushUnavailable: "Push notifications are unavailable for this server or session.",
+  pushDenied: "Notification permission was denied.", pushSystemDenied: "Allow notifications in your phone settings.",
+  pushOpenSettings: "Open phone settings", pushFailed: "Could not update notification status.",
   ...coach_en, ...more_en,
   server: "Server address", login: "User name", password: "Password", code: "Authenticator code", signIn: "Sign in", signOut: "Sign out",
   loginLead: "CS2 demo analysis, highlights and stats.",

@@ -13,6 +13,7 @@ from .sessions import RevokeOthersView, SessionDetailView, SessionsView
 from .oauth import CallbackView as OAuthCallbackView, ProvidersView, StartView as OAuthStartView, UnlinkView as OAuthUnlinkView
 from .security import ChangePasswordView, ForgotPasswordView, ResetPasswordView, TwoFactorDisableView, TwoFactorEnableView, TwoFactorSetupView, TwoFactorStatusView
 from .push import PushConfigView, PushSubscribeView, PushUnsubscribeView
+from .mobile_push import MobilePushView
 from .emailverify import VerifyConfirmView, VerifyRequestView
 from .friend_feed import FriendFeedView
 from .friends import FriendAnswerView, FriendBlocksView, FriendBlockView, FriendDetailView, FriendRequestView, FriendsView
@@ -66,6 +67,7 @@ urlpatterns = [
     path("push/config", PushConfigView.as_view()),
     path("push/subscribe", PushSubscribeView.as_view()),
     path("push/unsubscribe", PushUnsubscribeView.as_view()),
+    path("push/mobile", MobilePushView.as_view()),
     path("email/verify-request", VerifyRequestView.as_view()),
     path("email/verify", VerifyConfirmView.as_view()),
     path("me/delete", DeleteAccountView.as_view()),

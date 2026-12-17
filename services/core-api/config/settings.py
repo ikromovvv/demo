@@ -136,6 +136,8 @@ FACEIT_IMPORTS_PER_HOUR_TOTAL = int(os.environ.get("FACEIT_IMPORTS_PER_HOUR_TOTA
 VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "")
 VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY", "")
 VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:admin@localhost")  # a contact the push services can reach; set a real one in production
+MOBILE_PUSH_ENABLED = os.environ.get("MOBILE_PUSH_ENABLED", "0") == "1"
+EXPO_ACCESS_TOKEN = os.environ.get("EXPO_ACCESS_TOKEN", "")
 
 # Telegram bot (create one with @BotFather). Off while the token is empty. The webhook secret protects POST /api/v1/telegram/webhook;
 # without a public URL use `manage.py telegram_poll` instead. Never commit these values.
