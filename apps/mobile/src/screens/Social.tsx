@@ -1,46 +1,26 @@
 /* Friends and teams. */
-import { useState } from "react";
-import { Text, View } from "react-native";
-import type { Friends as FriendsData, Invite, TeamAnalytics, TeamDetail, TeamRow } from "../api";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { ActivityIndicator, AppState, RefreshControl, ScrollView, Text, View } from "react-native";
+import type { Invite, TeamRow } from "../api";
 import { show } from "../logic";
+import { canCompareTeams, TeamReader, type TeamLoadProblem, type TeamSnapshot } from "../teamComparison";
+import { TeamComparison } from "./TeamComparison";
 import { confirm, Field, Head, Item, Link, Toggle, useAction } from "../kit";
 import { useNav } from "../nav";
 import { Button, c, Page, s, Tag, useApp } from "../ui";
 
-export function Friends() {
-  const { api, t } = useApp();
-  const [name, setName] = useState("");
-  const [done, setDone] = useState("");
-  const act = useAction();
-  return (
-    <Page get={() => api.call<FriendsData>("/auth/friends")} deps={[api]}>
-      {(d, reload) => (
-        <>
-          <Head title={t("friends")} />
-          <Field label={t("username")} value={name} onChangeText={setName} autoCapitalize="none" />
-          <Button title={t("add")} disabled={act.busy || !name.trim()} onPress={() => act.run(() => api.call("/auth/friends/request", { username: name.trim() }), () => { setName(""); setDone(t("sent")); reload(); })} />
-          {!!done && <Text style={s.muted}>{done}</Text>}
-          {act.note}
-          {d.incoming.length > 0 && <Text style={s.h2}>{t("incoming")}</Text>}
-          {d.incoming.map((r) => (
-            <Item key={r.id} title={r.name} sub={r.username} right={
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                <Link title={t("accept")} onPress={() => act.run(() => api.call(`/auth/friends/requests/${r.id}`, { accept: true }), reload)} />
-                <Link danger title={t("decline")} onPress={() => act.run(() => api.call(`/auth/friends/requests/${r.id}`, { accept: false }), reload)} />
-              </View>
-            } />
-          ))}
-          {d.friends.length === 0 && <Text style={s.muted}>{t("noFriends")}</Text>}
-          {d.friends.map((f) => (
-            <Item key={f.user_id} title={f.name} sub={f.username} right={<Link danger title={t("remove")} onPress={() => confirm(t("sure"), t("remove"), t("cancel"), () => act.run(() => api.call(`/auth/friends/${f.user_id}`, undefined, "DELETE"), reload))} />} />
-          ))}
-          {d.outgoing.length > 0 && <Text style={s.h2}>{t("outgoing")}</Text>}
-          {d.outgoing.map((r) => <Item key={r.id} title={r.username} right={<Link danger title={t("cancel")} onPress={() => act.run(() => api.call(`/auth/friends/${r.user_id}`, undefined, "DELETE"), reload)} />} />)}
-        </>
-      )}
-    </Page>
-  );
-}
+const teamUnavailable = {
+  en: "This team is unavailable or you don’t have access.",
+  uz: "Bu jamoa mavjud emas yoki uni koʻrishga ruxsatingiz yoʻq.",
+  es: "Este equipo no está disponible o no tienes acceso.",
+  tr: "Bu takım mevcut değil veya takıma erişiminiz yok.",
+  ru: "Команда недоступна или у вас нет к ней доступа.",
+  pt: "Esta equipe está indisponível ou você não tem acesso.",
+  de: "Dieses Team ist nicht verfügbar oder du hast keinen Zugriff.",
+  fr: "Cette équipe est indisponible ou vous n’y avez pas accès.",
+};
+
+export { Friends } from "./Friends";
 
 export function Teams() {
   const { api, t } = useApp();
@@ -77,14 +57,54 @@ export function Teams() {
   );
 }
 
+function TeamPage({ id, children }: { id: number; children: (data: TeamSnapshot, reload: () => void, revision: number) => ReactNode }) {
+  const { api, lang, t } = useApp();
+  const [reader] = useState(() => new TeamReader());
+  const [data, setData] = useState<TeamSnapshot | null>(null);
+  const [error, setError] = useState<TeamLoadProblem | null>(null);
+  const [revision, setRevision] = useState(0);
+  const reload = useCallback(() => {
+    setRevision((value) => value + 1);
+    setData(null);
+    setError(null);
+    void reader.read(api, id, setData, setError);
+  }, [api, id, reader]);
+  useEffect(() => {
+    reload();
+    const foreground = AppState.addEventListener("change", (state) => {
+      if (state === "active") reload();
+    });
+    return () => {
+      foreground.remove();
+      reader.invalidate();
+    };
+  }, [reader, reload]);
+  const message = error === "permission" ? teamUnavailable[lang] : t("offline");
+  return (
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.pad}
+      refreshControl={<RefreshControl refreshing={data === null && !error} onRefresh={reload} tintColor={c.primary} />}>
+      {data ? children(data, reload, revision) : <>
+        <Head title={t("teams")} />
+        {error ? <><Text style={s.error} accessibilityRole="alert">{message}</Text><Button quiet title={t("retry")} onPress={reload} /></>
+          : <ActivityIndicator color={c.primary} />}
+      </>}
+    </ScrollView>
+  );
+}
+
 export function Team({ id }: { id: number }) {
+  const { api, me } = useApp();
+  return <TeamScreen key={`${api.base}:${me.id}:${id}`} id={id} />;
+}
+
+function TeamScreen({ id }: { id: number }) {
   const { api, t } = useApp();
   const { back } = useNav();
   const [name, setName] = useState("");
   const act = useAction();
   return (
-    <Page get={async () => ({ team: await api.call<TeamDetail>(`/auth/teams/${id}`), stats: await api.call<TeamAnalytics>(`/auth/teams/${id}/analytics`).catch(() => null) })} deps={[api, id]}>
-      {({ team, stats }, reload) => {
+    <TeamPage id={id}>
+      {({ team, stats }, reload, revision) => {
         const owner = team.my_role === "owner";
         const member = (userId: number) => `/auth/teams/${id}/members/${userId}`;
         return (
@@ -92,6 +112,7 @@ export function Team({ id }: { id: number }) {
             <Head title={`[${team.tag}] ${team.name}`} />
             <View style={s.card}><Toggle label={t("share")} value={team.my_share_stats} onChange={(v) => act.run(() => api.call(member(team.my_user_id), { share_stats: v }, "PATCH"), reload)} /></View>
             {stats?.team && <View style={s.card}><Text style={s.bold}>{t("teamAvg")}</Text><Text style={s.mono}>{t("rating")} {show(stats.team.rating, 2)} · K/D {show(stats.team.kd, 2)} · ADR {show(stats.team.adr, 1)}</Text></View>}
+            {canCompareTeams(team.my_role) && <TeamComparison key={revision} team={team} stats={stats} refreshTeam={reload} />}
             {team.roster.map((r) => {
               const own = stats?.members.find((x) => x.user_id === r.user_id);
               return (
@@ -118,6 +139,6 @@ export function Team({ id }: { id: number }) {
           </>
         );
       }}
-    </Page>
+    </TeamPage>
   );
 }

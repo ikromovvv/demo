@@ -19,7 +19,9 @@ def _load_dotenv(path: Path) -> None:
         os.environ.setdefault(key.strip(), value.split(" #", 1)[0].strip().strip('"').strip("'"))
 
 
-_load_dotenv(BASE_DIR / ".env")
+# Local profiles and restore drills must not inherit services from a checkout.
+if os.environ.get("DJANGO_LOAD_DOTENV", "1") != "0":
+    _load_dotenv(BASE_DIR / ".env")
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-insecure-key" if DEBUG else "")
@@ -134,6 +136,8 @@ FACEIT_IMPORTS_PER_HOUR_TOTAL = int(os.environ.get("FACEIT_IMPORTS_PER_HOUR_TOTA
 VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "")
 VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY", "")
 VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:admin@localhost")  # a contact the push services can reach; set a real one in production
+MOBILE_PUSH_ENABLED = os.environ.get("MOBILE_PUSH_ENABLED", "0") == "1"
+EXPO_ACCESS_TOKEN = os.environ.get("EXPO_ACCESS_TOKEN", "")
 
 # Telegram bot (create one with @BotFather). Off while the token is empty. The webhook secret protects POST /api/v1/telegram/webhook;
 # without a public URL use `manage.py telegram_poll` instead. Never commit these values.
@@ -146,6 +150,7 @@ DEMO_RETENTION_DAYS = int(os.environ.get("DEMO_RETENTION_DAYS", "0"))
 
 # Steam OpenID (identity only). PUBLIC_API_URL is the realm Steam shows on its sign-in page.
 PUBLIC_API_URL = os.environ.get("PUBLIC_API_URL", "http://localhost:8000")
+MOBILE_SOCIAL_ENABLED = os.environ.get("MOBILE_SOCIAL_ENABLED", "0") == "1"
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000")
 STEAM_WEB_API_KEY = os.environ.get("STEAM_WEB_API_KEY", "")  # optional: persona names for new Steam users
 # FACEIT Connect (OAuth app from developers.faceit.com). Redirect URI: {PUBLIC_API_URL}/api/v1/auth/faceit/callback
@@ -166,6 +171,9 @@ DISCORD_REDIRECT_URI = os.environ.get("DISCORD_REDIRECT_URI", "")
 
 # Shared secret render agents send as "Authorization: Agent <token>". Empty disables the agent API.
 RENDER_AGENT_TOKEN = os.environ.get("RENDER_AGENT_TOKEN", "")
+# UHD is opt-in. Both eligible plan names and a surcharge must be supplied.
+RENDER_UHD_PLANS = tuple(plan.strip() for plan in os.environ.get("RENDER_UHD_PLANS", "").split(",") if plan.strip())
+RENDER_UHD_SURCHARGE = os.environ.get("RENDER_UHD_SURCHARGE", "")
 METRICS_TOKEN = os.environ.get("METRICS_TOKEN", "")  # Prometheus scrape token; the endpoint is closed while unset
 # Rendered clips can be large: allow uploads up to this size.
 CLIP_MAX_BYTES = int(os.environ.get("CLIP_MAX_BYTES", str(300 * 1024 * 1024)))  # optional: server-side Data API key, to read the CS2 SteamID
@@ -174,6 +182,8 @@ CORS_ALLOWED_ORIGINS = os.environ.get("CORS_ALLOWED_ORIGINS", "http://localhost:
 
 # Celery: real queue when REDIS_URL is set; otherwise run tasks inline (dev/tests).
 REDIS_URL = os.environ.get("REDIS_URL")
+REALTIME_ENABLED = os.environ.get("REALTIME_ENABLED", "0") == "1"
+REALTIME_CHANNEL = os.environ.get("REALTIME_CHANNEL", "demolens:live:v1")
 CELERY_BROKER_URL = REDIS_URL or "memory://"
 CELERY_TASK_ALWAYS_EAGER = os.environ.get("CELERY_TASK_ALWAYS_EAGER", "0" if REDIS_URL else "1") == "1"
 CELERY_TASK_EAGER_PROPAGATES = False
@@ -225,6 +235,30 @@ if not DEBUG:
 # AI gateway (docs/ROADMAP.md, Phase 5). Credentials are never stored here: the Anthropic SDK reads ANTHROPIC_API_KEY (or an
 # `ant auth login` profile) from the server's environment.
 AI_ENABLED = os.environ.get("AI_ENABLED", "1") == "1"
+AI_CHAT_STREAM_ENABLED = os.environ.get("AI_CHAT_STREAM_ENABLED", "0") == "1"
 AI_PROVIDER = os.environ.get("AI_PROVIDER", "anthropic")
 AI_MODEL = os.environ.get("AI_MODEL", "claude-opus-5-5")
 AI_MONTHLY_BUDGET_USD = float(os.environ.get("AI_MONTHLY_BUDGET_USD", "1.00"))  # per user, per calendar month
+
+# Optional private S3-compatible bucket. All processes must use the same backend.
+S3_BUCKET = os.environ.get("S3_BUCKET", "")
+CLIP_URL_TTL = int(os.environ.get("CLIP_URL_TTL", "900"))
+if not 1 <= CLIP_URL_TTL <= 3600:
+    raise RuntimeError("CLIP_URL_TTL must be between 1 and 3600 seconds")
+if S3_BUCKET:
+    endpoint = os.environ.get("S3_ENDPOINT_URL") or None
+    if endpoint and not DEBUG and not endpoint.startswith("https://"):
+        raise RuntimeError("Production S3_ENDPOINT_URL requires HTTPS")
+    STORAGES = {
+        "default": {
+            "BACKEND": "storages.backends.s3.S3Storage",
+            "OPTIONS": {
+                "bucket_name": S3_BUCKET, "endpoint_url": endpoint,
+                "region_name": os.environ.get("AWS_DEFAULT_REGION", "us-east-1"),
+                "signature_version": "s3v4", "file_overwrite": False,
+                "querystring_auth": True, "querystring_expire": CLIP_URL_TTL,
+                "max_memory_size": 8 * 1024 * 1024,
+            },
+        },
+        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    }

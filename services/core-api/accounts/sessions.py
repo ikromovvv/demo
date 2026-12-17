@@ -107,7 +107,8 @@ class RevokeOthersView(APIView):
         qs = LoginSession.objects.filter(user=request.user)
         if isinstance(request.auth, LoginSession):
             qs = qs.exclude(pk=request.auth.pk)
-        n = qs.delete()[0]
+        _, deleted = qs.delete()
+        n = deleted.get(LoginSession._meta.label, 0)
         if not isinstance(request.auth, Token):
             n += Token.objects.filter(user=request.user).delete()[0]
         return Response({"ended": n})

@@ -13,14 +13,50 @@ export const DEFAULT_OPTIONS: ClipOptions = {
   fps: 60,
   format: "16:9",
   hud: true,
+  broadcast_hud: false,
+  template: "classic",
+  beat: false,
+  shake: false,
+  freeze: false,
   xray: false,
   slowmo: false,
   priority: "standard",
   victim_pov: false,
 };
 
+export function localizedHudAvailable(response: unknown): boolean {
+  return !!response && typeof response === "object" && "localized_hud_available" in response
+    && response.localized_hud_available === true;
+}
+
+/** English and non-broadcast requests retain the legacy shape. */
+export function withHudLanguage(options: ClipOptions, language: ClipOptions["hud_lang"]): ClipOptions {
+  const { hud_lang: _previous, ...rest } = options;
+  return options.broadcast_hud && language && language !== "en" ? { ...rest, hud_lang: language } : rest;
+}
+
+/** Read the account's current 4K price from the authenticated capability response. */
+export function availableUhdSurcharge(response: unknown): number | null {
+  if (!response || typeof response !== "object") return null;
+  const { uhd_available: available, uhd_surcharge: surcharge } = response as Record<string, unknown>;
+  return available === true && typeof surcharge === "number" && Number.isSafeInteger(surcharge) && surcharge >= 0
+    ? surcharge : null;
+}
+
+/** Only a 4K draft depends on the account's 4K surcharge. */
+export function effectiveUhdSurcharge(quality: ClipOptions["quality"], surcharge: number | null): number | null {
+  return quality === "2160p" ? surcharge : null;
+}
+
+/** Drop stored credit prices and apply only the amount supplied by the current session. */
+export function withUhdSurcharge(options: ClipOptions, surcharge: number | null): ClipOptions {
+  const { uhd_surcharge: _stored, ...clean } = options;
+  if (clean.quality !== "2160p") return clean;
+  return surcharge === null ? { ...clean, quality: "1080p" } : { ...clean, uhd_surcharge: surcharge };
+}
+
 export const clipCost = (kind: keyof typeof BASE_COST, o: ClipOptions) =>
-  BASE_COST[kind] + QUALITY_COST[o.quality] + FPS_COST[o.fps] + (o.slowmo ? SLOWMO_COST : 0) + (o.victim_pov ? VICTIM_POV_COST : 0) + PRIORITY_COST[o.priority];
+  BASE_COST[kind] + (o.quality === "2160p" ? o.uhd_surcharge ?? NaN : QUALITY_COST[o.quality]) + FPS_COST[o.fps] + (o.slowmo ? SLOWMO_COST : 0) + (o.victim_pov ? VICTIM_POV_COST : 0) + PRIORITY_COST[o.priority];
 
 /** What a user is about to record, before options are chosen. */
 export interface ClipTarget {
@@ -28,5 +64,33 @@ export interface ClipTarget {
   round: number; // moment/round
   rounds: number[]; // montage
   steamid: string;
+  initialOptions?: Partial<ClipOptions>;
+  crossMatch?: boolean;
   allKills?: boolean; // montage of every kill, not only the detected highlights
+}
+
+export const MAX_MONTAGE_ROUNDS = 12;
+export const AUTO_MONTAGE_ROUNDS = 6;
+
+export function strongestRounds<T extends { round: number; score: number }>(moments: T[]): T[] {
+  const byRound = new Map<number, T>();
+  for (const moment of moments) {
+    const previous = byRound.get(moment.round);
+    if (!previous || moment.score > previous.score) byRound.set(moment.round, moment);
+  }
+  return [...byRound.values()].sort((a, b) => b.score - a.score || a.round - b.round);
+}
+
+export function withHud(options: ClipOptions, mode: "game" | "broadcast" | "none"): ClipOptions {
+  return { ...options, hud: mode === "game", broadcast_hud: mode === "broadcast" };
+}
+
+export function withTemplate(options: ClipOptions, template: ClipOptions["template"]): ClipOptions {
+  if (options.template === template) return normalizeClipOptions(options);
+  return normalizeClipOptions({ ...options, template, beat: template === "hype" });
+}
+
+export function normalizeClipOptions(options: ClipOptions): ClipOptions {
+  const format = options.template === "hype" ? "9:16" : options.template === "square" ? "1:1" : options.format;
+  return format === options.format ? options : { ...options, format };
 }

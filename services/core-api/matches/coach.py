@@ -8,14 +8,15 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.parsers import JSONParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .analytics import _mine, _visible
-from .models import Match, PlayerMatchStat
+from .models import CoachDrillCompletion, Match, MatchPositions, PlayerMatchStat, Round
+from .round_coach import EARLY_DEATH_S, early_death_rounds, round_evidence
 
-EARLY_DEATH_S = 25  # dying this soon after freeze time ends is the opening-duel/over-peek pattern
 RECURRING_MIN_MATCHES = 3
 RECURRING_SHARE = 0.4
 CAREER_MATCHES = 20
@@ -25,7 +26,8 @@ def _conf(sample: int, high: int, mid: int) -> str:
     return "high" if sample >= high else "medium" if sample >= mid else "low"
 
 
-def findings_for(match: Match, stat: PlayerMatchStat, rounds_list: list, util_all: dict | None, all_stats: list) -> list[dict]:
+def findings_for(match: Match, stat: PlayerMatchStat, rounds_list: list, util_all: dict | None, all_stats: list,
+                 *, early_rounds: set[int] | None = None) -> list[dict]:
     """The findings for one player in one match. `rounds_list` is the match's Round rows, `util_all` every player's utility
     summary keyed by steamid (None when the match has none), `all_stats` every player's stat row (for match averages)."""
     out: list[dict] = []
@@ -36,16 +38,17 @@ def findings_for(match: Match, stat: PlayerMatchStat, rounds_list: list, util_al
     n = max(stat.rounds, 1)
     if util_all is not None:
         utility = util_all.get(stat.steamid, {})
-        tb, flashes, hit = utility.get("team_blinded", 0), utility.get("flashes", 0), utility.get("enemies_blinded", 0)
+        tb, flashes, hit = utility.get("team_blinded"), utility.get("flashes", 0), utility.get("enemies_blinded")
         # Judged against the rest of the lobby, not an absolute number: on real FACEIT demos the typical player already
         # blinds ~7 teammates a game, so a fixed "3+" would flag everyone. Only a clear outlier is a finding.
-        rest = [u.get("team_blinded", 0) for sid, u in util_all.items() if sid != stat.steamid and u.get("flashes", 0) >= 3]
+        rest = [u["team_blinded"] for sid, u in util_all.items()
+                if sid != stat.steamid and u.get("team_blinded") is not None and u.get("flashes", 0) >= 3]
         base = sum(rest) / len(rest) if rest else None
-        if base is not None and tb >= 6 and tb >= 1.5 * max(base, 1):
+        if base is not None and tb is not None and utility.get("team_blind_s") is not None and tb >= 6 and tb >= 1.5 * max(base, 1):
             add("team_flash", "issue", 3 if tb >= 2 * max(base, 1) else 2, _conf(flashes, 8, 4), count=tb, seconds=utility.get("team_blind_s", 0), avg=round(base, 1))
-        if flashes >= 6 and hit / flashes < 0.5:
+        if hit is not None and flashes >= 6 and hit / flashes < 0.5:
             add("flash_waste", "issue", 2, _conf(flashes, 10, 6), flashes=flashes, blinded=hit)
-        elif flashes >= 6 and hit / flashes >= 1.0:
+        elif hit is not None and flashes >= 6 and hit / flashes >= 1.0:
             add("flash_good", "strength", 1, _conf(flashes, 10, 6), flashes=flashes, blinded=hit)
         others = [s for s in all_stats if s.steamid != stat.steamid and s.rounds]
         avg = sum(s.utility_damage / s.rounds for s in others) / len(others) if others else 0
@@ -59,14 +62,9 @@ def findings_for(match: Match, stat: PlayerMatchStat, rounds_list: list, util_al
             add("opening_losses", "issue", 2 if pct < 30 else 1, _conf(attempts, 8, 5), won=stat.opening_kills, lost=stat.opening_deaths, pct=pct)
         elif pct >= 60:
             add("entry_good", "strength", 1, _conf(attempts, 8, 5), won=stat.opening_kills, lost=stat.opening_deaths, pct=pct)
-    early = []
-    start = {r.number: r.start_tick for r in rounds_list}
-    for k in match.kills or []:
-        if k.get("victim") == stat.steamid and k.get("round") in start and (k["tick"] - start[k["round"]]) / (match.tickrate or 64) <= EARLY_DEATH_S:
-            early.append(k["round"])
+    early = early_death_rounds(match, stat.steamid, rounds_list) if early_rounds is None else early_rounds
     if len(early) >= 4:
         add("early_deaths", "issue", 2 if len(early) >= 6 else 1, _conf(stat.rounds, 24, 15), rounds=early, count=len(early), seconds=EARLY_DEATH_S)
-        out[-1]["rounds"] = sorted(early)[:12]
     if stat.kast_pct is not None:
         if stat.kast_pct < 60:
             add("low_kast", "issue", 2 if stat.kast_pct < 50 else 1, _conf(stat.rounds, 24, 15), kast=round(stat.kast_pct))
@@ -92,38 +90,98 @@ class MatchCoachView(APIView):
     """GET matches/<id>/coach → findings for the signed-in player in that match."""
 
     def get(self, request, match_id):
-        match = _visible(request, match_id)
-        stat = _mine(request.user).filter(match=match).first()
+        match = _visible(request, match_id, fields=("kills", "tickrate"))
+        stat = _mine(request.user).select_related(None).filter(match=match).first()
         if stat is None:
             raise NotFound("You are not in this match (link your Steam account to get coaching).")
-        return Response({"player": stat.name, "rounds": stat.rounds, "has_utility": bool(getattr(match, "positions", None) and "utility" in match.positions.data),
-                         "findings": _match_findings(match, stat)})
+        utility = MatchPositions.objects.filter(match=match).values_list("data__utility", flat=True).first()
+        util_all = utility if isinstance(utility, dict) else None
+        rounds = list(match.rounds.all())
+        analysis, early = round_evidence(match, stat.steamid, rounds)
+        findings = findings_for(match, stat, rounds, util_all, list(match.players.all()), early_rounds=early)
+        response = Response({"player": stat.name, "rounds": stat.rounds, "has_utility": util_all is not None,
+                             "findings": findings, "round_analysis": analysis})
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+
+def career_recommendations(user) -> dict:
+    """Find recurring patterns in the last 20 matches using bounded queries."""
+    stats = list(_mine(user).only(
+        "match__kills", "match__tickrate", "steamid", "rounds", "utility_damage",
+        "opening_kills", "opening_deaths", "kast_pct", "team_kills", "clutch_attempts", "clutch_wins", "adr",
+    ).order_by("-match__played_at", "-match__created_at", "-match_id")[:CAREER_MATCHES])
+    match_ids = {stat.match_id for stat in stats}
+    rounds_by_match = defaultdict(list)
+    rounds = Round.objects.filter(match_id__in=match_ids).order_by().only(
+        "match_id", "number", "start_tick", "end_tick",
+    )
+    for rnd in rounds:
+        rounds_by_match[rnd.match_id].append(rnd)
+
+    utility_by_match = {
+        match_id: utility for match_id, utility in
+        MatchPositions.objects.filter(match_id__in=match_ids).values_list("match_id", "data__utility")
+        if isinstance(utility, dict)
+    }
+    stats_by_match = defaultdict(list)
+    for stat in PlayerMatchStat.objects.filter(match_id__in=utility_by_match).order_by().only(
+        "match_id", "steamid", "rounds", "utility_damage",
+    ):
+        stats_by_match[stat.match_id].append(stat)
+
+    per = defaultdict(lambda: {"matches": [], "severity": 0, "kind": ""})
+    analysed = len(stats)
+    for stat in stats:
+        mid = stat.match_id
+        findings = findings_for(stat.match, stat, rounds_by_match[mid], utility_by_match.get(mid), stats_by_match[mid])
+        for finding in findings:
+            entry = per[finding["id"]]
+            entry["matches"].append(mid)
+            entry["severity"] += finding["severity"]
+            entry["kind"] = finding["kind"]
+    recurring = []
+    for fid, entry in per.items():
+        matches = len(entry["matches"])
+        if matches >= RECURRING_MIN_MATCHES and matches / analysed >= RECURRING_SHARE:
+            recurring.append({
+                "id": fid, "kind": entry["kind"], "matches": matches, "of": analysed,
+                "match_ids": entry["matches"][:10], "score": entry["severity"],
+            })
+    recurring.sort(key=lambda row: (row["kind"] != "issue", -row["score"], -row["matches"]))
+    issues = [row for row in recurring if row["kind"] == "issue"]
+    return {
+        "analysed": analysed, "enough_data": analysed >= RECURRING_MIN_MATCHES, "issues": issues,
+        "strengths": [row for row in recurring if row["kind"] == "strength"],
+        "plan": [{"id": row["id"], "matches": row["matches"], "of": row["of"]} for row in issues[:3]],
+    }
 
 
 class CareerCoachView(APIView):
-    """GET coach → what keeps coming back over the last matches, and a training plan built only from that.
-
-    An issue is 'recurring' when it appears in at least 3 matches and at least 40% of the analysed ones; a single bad
-    game never makes the plan. Each plan item carries the matches that triggered it so the player can open the evidence."""
-
     def get(self, request):
-        stats = list(_mine(request.user).order_by("-match__played_at", "-match__created_at", "-match_id")[:CAREER_MATCHES])
-        per = defaultdict(lambda: {"matches": [], "severity": 0, "kind": ""})
-        analysed = 0
-        for s in stats:
-            analysed += 1
-            for f in _match_findings(s.match, s):
-                e = per[f["id"]]
-                e["matches"].append(s.match_id)
-                e["severity"] += f["severity"]
-                e["kind"] = f["kind"]
-        recurring = []
-        for fid, e in per.items():
-            if len(e["matches"]) >= RECURRING_MIN_MATCHES and len(e["matches"]) / max(analysed, 1) >= RECURRING_SHARE:
-                recurring.append({"id": fid, "kind": e["kind"], "matches": len(e["matches"]), "of": analysed, "match_ids": e["matches"][:10],
-                                  "score": e["severity"]})
-        recurring.sort(key=lambda r: (r["kind"] != "issue", -r["score"], -r["matches"]))
-        issues = [r for r in recurring if r["kind"] == "issue"]
-        return Response({"analysed": analysed, "enough_data": analysed >= RECURRING_MIN_MATCHES,
-                         "issues": issues, "strengths": [r for r in recurring if r["kind"] == "strength"],
-                         "plan": [{"id": r["id"], "matches": r["matches"], "of": r["of"]} for r in issues[:3]]})
+        data = career_recommendations(request.user)
+        plan_ids = [row["id"] for row in data["plan"]]
+        completed = set(request.user.coach_drills.filter(drill__in=plan_ids).values_list("drill", flat=True))
+        data["completed_drills"] = [drill for drill in plan_ids if drill in completed]
+        return Response(data, headers={"Cache-Control": "private, no-store"})
+
+
+class CoachProgressView(APIView):
+    parser_classes = [JSONParser]
+
+    def post(self, request):
+        payload = request.data
+        if not isinstance(payload, dict) or set(payload) != {"id", "completed"}:
+            raise ValidationError({"detail": "Provide the drill ID and completion state."})
+        drill = payload["id"]
+        completed = payload["completed"]
+        if not isinstance(drill, str) or drill not in CoachDrillCompletion.Drill.values:
+            raise ValidationError({"id": "Unknown training drill."})
+        if type(completed) is not bool:
+            raise ValidationError({"completed": "Expected true or false."})
+
+        if completed:
+            CoachDrillCompletion.objects.get_or_create(user=request.user, drill=drill)
+        else:
+            request.user.coach_drills.filter(drill=drill).delete()
+        return Response({"id": drill, "completed": completed}, headers={"Cache-Control": "private, no-store"})

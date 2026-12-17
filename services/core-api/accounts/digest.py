@@ -3,17 +3,20 @@ the user's own time zone, only for people who played, never marketing. The numbe
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
 from django.core.mail import send_mail
 from django.db.models import Avg, Count, Q, Sum
 from django.utils import timezone
 
+from .emails import notification_language
+
 log = logging.getLogger(__name__)
 SEND_WEEKDAY, SEND_FROM_HOUR = 0, 9  # Monday, 09:00 local; a later hour that day still counts if the worker was down
 MIN_GAP = timedelta(days=6)
+SPANISH_DECIMAL_DOT = frozenset("419 BR BZ CU DO GT HN MX NI PA PE PR SV US".split())
 
 TEXT = {
     "en": {
@@ -35,6 +38,66 @@ TEXT = {
         "worst": "Eng qiyin match: {map}, reyting {rating} ({kills}/{deaths}): {url}",
         "off": "Bu haftalik xulosani oʻzingiz yoqqaningiz uchun olasiz. Oʻchirish uchun Sozlamalar:",
         "cta": "DemoLens'ni ochish",
+    },
+    "ru": {
+        "subject": "Ваша неделя в DemoLens. Матчей: {n}",
+        "head": "Ваша неделя в DemoLens ({a} — {b})",
+        "line": "Проанализировано матчей: {n}\nСредний рейтинг: {rating}{delta}\nK/D: {kd}   ADR: {adr}   Попадания в голову: {hs}%",
+        "delta": " ({sign}{d} к предыдущей неделе)",
+        "best": "Лучший матч: {map}, рейтинг {rating} ({kills}/{deaths}): {url}",
+        "worst": "Самый сложный матч: {map}, рейтинг {rating} ({kills}/{deaths}): {url}",
+        "off": "Вы получили эту сводку, потому что включили еженедельную рассылку. Отключить её можно в настройках:",
+        "cta": "Открыть DemoLens",
+    },
+    "tr": {
+        "subject": "DemoLens haftanız: {n} maç",
+        "head": "DemoLens haftanız ({a} – {b})",
+        "line": "Analiz edilen maç: {n}\nOrtalama puan: {rating}{delta}\nK/D: {kd}   ADR: {adr}   Kafa vuruşu: %{hs}",
+        "delta": " (önceki haftaya göre {sign}{d})",
+        "best": "En iyi maç: {map}, puan {rating} ({kills}/{deaths}): {url}",
+        "worst": "En zorlu maç: {map}, puan {rating} ({kills}/{deaths}): {url}",
+        "off": "Haftalık özeti etkinleştirdiğiniz için bu e-postayı alıyorsunuz. Özeti Ayarlar'dan kapatabilirsiniz:",
+        "cta": "DemoLens'i aç",
+    },
+    "es": {
+        "subject": "Tu semana en DemoLens · Partidas: {n}",
+        "head": "Tu semana en DemoLens ({a} – {b})",
+        "line": "Partidas analizadas: {n}\nValoración media: {rating}{delta}\nK/D: {kd}   ADR: {adr}   Disparos a la cabeza: {hs} %",
+        "delta": " ({sign}{d} respecto a la semana anterior)",
+        "best": "Mejor partida: {map}, valoración {rating} ({kills}/{deaths}): {url}",
+        "worst": "Partida más difícil: {map}, valoración {rating} ({kills}/{deaths}): {url}",
+        "off": "Recibes este resumen semanal porque lo activaste. Puedes desactivarlo en Ajustes:",
+        "cta": "Abrir DemoLens",
+    },
+    "pt": {
+        "subject": "Sua semana no DemoLens · Partidas: {n}",
+        "head": "Sua semana no DemoLens ({a} – {b})",
+        "line": "Partidas analisadas: {n}\nNota média: {rating}{delta}\nK/D: {kd}   ADR: {adr}   Tiros na cabeça: {hs}%",
+        "delta": " ({sign}{d} em relação à semana anterior)",
+        "best": "Melhor partida: {map}, nota {rating} ({kills}/{deaths}): {url}",
+        "worst": "Partida mais difícil: {map}, nota {rating} ({kills}/{deaths}): {url}",
+        "off": "Você recebe este resumo porque o ativou. Desative-o nas configurações:",
+        "cta": "Abrir DemoLens",
+    },
+    "de": {
+        "subject": "Deine Woche in DemoLens · Matches: {n}",
+        "head": "Deine Woche in DemoLens ({a} – {b})",
+        "line": "Analysierte Matches: {n}\nDurchschnittliches Rating: {rating}{delta}\nK/D: {kd}   ADR: {adr}   Kopftreffer: {hs} %",
+        "delta": " ({sign}{d} gegenüber der Vorwoche)",
+        "best": "Bestes Match: {map}, Rating {rating} ({kills}/{deaths}): {url}",
+        "worst": "Schwierigstes Match: {map}, Rating {rating} ({kills}/{deaths}): {url}",
+        "off": "Du erhältst diesen Wochenbericht, weil du ihn aktiviert hast. Du kannst ihn in den Einstellungen deaktivieren:",
+        "cta": "DemoLens öffnen",
+    },
+    "fr": {
+        "subject": "Votre semaine dans DemoLens · Matchs : {n}",
+        "head": "Votre semaine dans DemoLens ({a} – {b})",
+        "line": "Matchs analysés : {n}\nNote moyenne : {rating}{delta}\nK/D : {kd}   ADR : {adr}   Tirs à la tête : {hs} %",
+        "delta": " ({sign}{d} par rapport à la semaine précédente)",
+        "best": "Meilleur match : {map}, note {rating} ({kills}/{deaths}) : {url}",
+        "worst": "Match le plus difficile : {map}, note {rating} ({kills}/{deaths}) : {url}",
+        "off": "Vous recevez ce récapitulatif parce que vous l’avez activé. Désactivez-le dans les paramètres :",
+        "cta": "Ouvrir DemoLens",
     },
 }
 
@@ -67,18 +130,65 @@ def summary(user, now=None) -> dict | None:
     }
 
 
+def _digest_zone(user):
+    if user.timezone_auto:
+        return UTC
+    try:
+        return ZoneInfo(user.timezone or "UTC")
+    except (ValueError, ZoneInfoNotFoundError):
+        return UTC
+
+
 def render(user, s: dict) -> tuple[str, str]:
-    t = TEXT["uz" if user.language == "uz" else "en"]
+    lang = notification_language(user.language)
+    t = TEXT[lang]
     base = settings.FRONTEND_URL.rstrip("/")
+    zone = _digest_zone(user)
+    # The account's explicit region takes precedence over a region in the saved language tag.
+    region = (user.region or (user.language or "").partition("-")[2]).upper()
+    uses_decimal_comma = (
+        lang in {"ru", "tr", "pt", "fr"}
+        or (lang == "es" and region not in SPANISH_DECIMAL_DOT)
+        or (lang == "de" and region not in {"CH", "LI"})
+    )
+
+    def date(value):
+        local = value.astimezone(zone).date()
+        if lang == "es":
+            if region == "CL":
+                return local.strftime("%d-%m-%Y")
+            if region in {"PA", "PR"}:
+                return local.strftime("%m/%d/%Y")
+            return f"{local.day}/{local.month}/{local.year}"
+        if lang == "de":
+            return f"{local.day}.{local.month}.{local.year}"
+        if lang == "fr":
+            if region == "CA":
+                return local.isoformat()
+            if region == "CH":
+                return local.strftime("%d.%m.%Y")
+        if lang in {"pt", "fr"}:
+            return local.strftime("%d/%m/%Y")
+        # Russian and Turkish use day.month.year with numeric components.
+        return local.strftime("%d.%m.%Y") if lang in {"ru", "tr"} else local.isoformat()
+
+    def number(value):
+        return str(value).replace(".", ",") if uses_decimal_comma else str(value)
+
     delta = ""
     if s["delta"] is not None:
-        delta = t["delta"].format(sign="+" if s["delta"] >= 0 else "-", d=abs(s["delta"]))
-    lines = [t["head"].format(a=s["from"].date().isoformat(), b=s["to"].date().isoformat()), "",
-             t["line"].format(n=s["n"], rating=s["rating"] if s["rating"] is not None else "-", delta=delta, kd=s["kd"], adr=s["adr"], hs=s["hs"])]
+        delta = t["delta"].format(sign="+" if s["delta"] >= 0 else "-", d=number(abs(s["delta"])))
+    lines = [
+        t["head"].format(a=date(s["from"]), b=date(s["to"])),
+        "",
+        t["line"].format(n=s["n"], rating=number(s["rating"]) if s["rating"] is not None else "-",
+                         delta=delta, kd=number(s["kd"]), adr=number(s["adr"]), hs=s["hs"]),
+    ]
     for key in ("best", "worst"):
         m = s[key]
         if m:
-            lines += ["", t[key].format(map=m["map"], rating=m["rating"], kills=m["kills"], deaths=m["deaths"], url=f"{base}/matches/{m['match']}")]
+            lines += ["", t[key].format(map=m["map"], rating=number(m["rating"]), kills=m["kills"],
+                                         deaths=m["deaths"], url=f"{base}/matches/{m['match']}")]
     lines += ["", f"{t['cta']}: {base}/dashboard", "", "--", f"{t['off']} {base}/settings#notifications", ""]
     return t["subject"].format(n=s["n"]), "\n".join(lines)
 
@@ -86,10 +196,7 @@ def render(user, s: dict) -> tuple[str, str]:
 def due(user, now=None) -> bool:
     """Monday (or later that day) in the user's time zone, and not already sent in the last 6 days."""
     now = now or timezone.now()
-    try:
-        local = now.astimezone(ZoneInfo(user.timezone or "UTC"))
-    except Exception:  # noqa: BLE001  an unknown zone name falls back to UTC rather than blocking the digest
-        local = now.astimezone(ZoneInfo("UTC"))
+    local = now.astimezone(_digest_zone(user))
     if local.weekday() != SEND_WEEKDAY or local.hour < SEND_FROM_HOUR:
         return False
     return user.last_digest_at is None or now - user.last_digest_at >= MIN_GAP

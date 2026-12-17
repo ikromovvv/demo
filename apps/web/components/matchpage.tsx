@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, Clapperboard, Clock, Crosshair, Film, Flame, Scissors, Share2, Sparkles, Target, Zap } from "lucide-react";
 import { mapLabel, prettyTeam, sides } from "@/lib/data";
 import { useI18n, useT, type Key } from "@/lib/i18n";
 import { bestMoments, fmtDuration, MOMENT_LABEL, type Moment } from "@/lib/moments";
+import { AUTO_MONTAGE_ROUNDS, MAX_MONTAGE_ROUNDS, strongestRounds } from "@/lib/clipOptions";
 import type { MatchView } from "@/lib/types";
 import { ClipButton, MontageButton, RecordAllButton, useClips } from "./clips";
+import { Replay2D } from "./Replay2D";
 import { VerificationBadge } from "./match";
 
 /* ---------- abstract map backdrop (our own art, no Valve assets) ---------- */
@@ -120,15 +122,20 @@ const ACTIONS: { icon: typeof Film; title: Key; text: Key; accent?: boolean }[] 
 
 export function ActionCards({ m, me }: { m: MatchView; me: string }) {
   const t = useT();
-  const { enabled } = useClips();
+  const { enabled, linkedSteamId } = useClips();
   const myMoments = useMemo(() => (me ? bestMoments(m, me, t).filter((x) => x.isMine) : []), [m, me, t]);
   const myRounds = m.rounds.filter((r) => r.t_players.includes(me) || r.ct_players.includes(me)).map((r) => r.number);
   const [round, setRound] = useState<number>(myRounds[0] ?? 1);
   const canRecord = enabled && !!me && myRounds.length > 0;
   return (
-    <section aria-label={t("mp.tools")} className="grid gap-3 md:grid-cols-3">
-      {ACTIONS.map(({ icon: Icon, title, text, accent }) => title === "mp.a3t" && enabled && myMoments.length > 0 ? (
-        <MontageCard key={title} moments={myMoments} me={me} />
+    <section aria-label={t("mp.tools")} className={`grid gap-3 ${(enabled || m.isSample) && myMoments.length ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
+      {ACTIONS.map(({ icon: Icon, title, text, accent }) => title === "mp.a3t" && (enabled || m.isSample) && myMoments.length > 0 ? (
+        <MontageCard key={`${m.id}:${me}`} moments={myMoments} me={me} matchId={m.isSample ? undefined : m.id} />
+      ) : title === "mp.a3t" && enabled && linkedSteamId ? (
+        <article key={title} id="studio" className="flex flex-col items-start gap-3 rounded-2xl border border-cyan/30 bg-surface p-4">
+          <h3 className="font-semibold">{t("mont.studio")}</h3>
+          <CrossMatchButton />
+        </article>
       ) : title === "mp.a2t" && canRecord ? (
         <div key={title} className="flex flex-col gap-3 rounded-2xl border border-primary/50 bg-gradient-to-r from-deep/40 to-surface p-4">
           <div className="flex items-center gap-4">
@@ -166,44 +173,108 @@ export function ActionCards({ m, me }: { m: MatchView; me: string }) {
   );
 }
 
-/** Pick which of my moments go into one video; the render agent records them back to back. */
-function MontageCard({ moments, me }: { moments: Moment[]; me: string }) {
+function CrossMatchButton() {
   const t = useT();
-  const byRound = useMemo(() => {
-    const map = new Map<number, Moment>();
-    for (const mo of moments) if (!map.has(mo.round) || map.get(mo.round)!.score < mo.score) map.set(mo.round, mo);
-    return [...map.values()].sort((a, b) => a.round - b.round);
-  }, [moments]);
-  const [picked, setPicked] = useState<number[]>(() => byRound.map((mo) => mo.round));
-  const toggle = (r: number) => setPicked((p) => (p.includes(r) ? p.filter((x) => x !== r) : [...p, r].sort((a, b) => a - b)));
-  const seconds = byRound.filter((mo) => picked.includes(mo.round)).reduce((sum, mo) => sum + mo.seconds + 5, 0);
+  const { linkedSteamId, openDialog } = useClips();
+  if (!linkedSteamId) return null;
+  return <button type="button" onClick={() => openDialog({ kind: "montage", round: 0, rounds: [], steamid: linkedSteamId, crossMatch: true })}
+    className="inline-flex items-center gap-1.5 rounded-lg bg-elevated px-3 py-2 text-xs font-semibold ring-1 ring-line hover:ring-cyan">
+    <Film size={14} aria-hidden="true" /> {t("mont.multi")}
+  </button>;
+}
+
+/** Pick which of my moments go into one video; the render agent records them back to back. */
+function MontageCard({ moments, me, matchId }: { moments: Moment[]; me: string; matchId?: string }) {
+  const [previewRound, setPreviewRound] = useState<number | null>(null);
+  // A direct link can resolve before the hydrated match header reaches its final height.
+  useEffect(() => {
+    if (window.location.hash !== "#studio") return;
+    const frame = requestAnimationFrame(() => document.getElementById("studio")?.scrollIntoView());
+    return () => cancelAnimationFrame(frame);
+  }, [matchId]);
+  const t = useT();
+  const { openDialog } = useClips();
+  const ranked = useMemo(() => strongestRounds(moments), [moments]);
+  const byRound = useMemo(() => [...ranked].sort((a, b) => a.round - b.round), [ranked]);
+  const best = () => ranked.slice(0, AUTO_MONTAGE_ROUNDS).map((moment) => moment.round);
+  const [picked, setPicked] = useState<number[]>(best);
+  const selected = byRound.filter((moment) => picked.includes(moment.round));
+  const toggle = (round: number) => setPicked((previous) => previous.includes(round)
+    ? previous.filter((value) => value !== round)
+    : previous.length < MAX_MONTAGE_ROUNDS ? [...previous, round] : previous);
+  const preview = byRound.find((moment) => moment.round === previewRound);
+  const atLimit = selected.length >= MAX_MONTAGE_ROUNDS;
+  const seconds = selected.reduce((sum, moment) => sum + moment.seconds + 5, 0);
+  const rounds = selected.map((moment) => moment.round);
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-primary/50 bg-gradient-to-r from-deep/40 to-surface p-4">
-      <div className="flex items-center gap-4">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/20 text-primary ring-1 ring-primary/40">
-          <Scissors size={20} aria-hidden="true" />
-        </span>
-        <div className="min-w-0">
-          <p className="font-semibold">{t("mp.a3t")}</p>
-          <p className="text-sm text-muted">{t("mont.pick")}</p>
+    <article id="studio" className="scroll-mt-32 sm:scroll-mt-24 overflow-hidden rounded-2xl border border-cyan/30 bg-gradient-to-br from-[#102631] via-surface to-surface md:col-span-2">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-cyan/15 p-4 sm:p-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-cyan/15 text-cyan ring-1 ring-cyan/35">
+            <Scissors size={20} aria-hidden="true" />
+          </span>
+          <div>
+            <h3 className="text-lg font-bold">{t("mont.studio")}</h3>
+            <p className="text-sm text-muted">{t("mont.pick")}</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setPicked(best())} className="inline-flex items-center gap-2 rounded-lg border border-cyan/40 bg-cyan/10 px-3 py-2 text-sm font-semibold text-cyan hover:bg-cyan/20">
+            <Sparkles size={15} aria-hidden="true" /> {t("mont.auto")}
+          </button>
+          <button type="button" onClick={() => setPicked([])} disabled={!selected.length}
+            className="rounded-lg px-3 py-2 text-sm text-muted hover:bg-elevated disabled:opacity-50">{t("mont.clear")}</button>
         </div>
       </div>
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("mont.pick")}>
-        {byRound.map((mo) => {
-          const on = picked.includes(mo.round);
+      <div className="grid max-h-72 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2 overflow-y-auto p-4 sm:p-5" role="group" aria-label={t("mont.pick")}>
+        {byRound.map((moment) => {
+          const on = picked.includes(moment.round);
           return (
-            <button key={mo.round} type="button" aria-pressed={on} onClick={() => toggle(mo.round)}
-              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold ring-1 transition-colors ${on ? "bg-primary/25 text-ink ring-primary/60" : "bg-elevated text-muted ring-line hover:text-ink"}`}>
-              {on && <Check size={12} aria-hidden="true" />} R{mo.round} · {MOMENT_LABEL[mo.primary]}
+            <button key={moment.round} type="button" aria-pressed={on} disabled={!on && atLimit} onClick={() => toggle(moment.round)}
+              className={`flex min-h-11 min-w-0 items-center gap-2 rounded-lg border p-2 text-left text-xs font-semibold transition-colors disabled:opacity-45 ${on ? "border-cyan/50 bg-cyan/10 text-ink" : "border-line bg-elevated text-muted hover:border-cyan/50"}`}>
+              <span aria-hidden="true" className={`grid size-5 shrink-0 place-items-center rounded border ${on ? "border-cyan bg-cyan text-black" : "border-muted/60"}`}>
+                {on && <Check size={13} />}
+              </span>
+              <span className="font-mono">R{moment.round}</span>
+              <span className="truncate">{MOMENT_LABEL[moment.primary]}</span>
             </button>
           );
         })}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <MontageButton rounds={picked} steamid={me} />
-        <span className="text-xs text-muted">{t("mont.selected", { n: picked.length, s: seconds })}</span>
+      {matchId && (
+        <div className="space-y-3 px-4 pb-4 sm:px-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex flex-wrap items-center gap-2 text-sm">
+              {t("studio.inspect")}
+              <select value={previewRound ?? ""} className="rounded-lg border border-line bg-surface px-3 py-2"
+                onChange={(event) => setPreviewRound(Number(event.target.value) || null)}>
+                <option value="">{t("studio.choose")}</option>
+                {byRound.map((moment) => <option value={moment.round} key={moment.round}>R{moment.round} · {MOMENT_LABEL[moment.primary] ?? moment.primary}</option>)}
+              </select>
+            </label>
+            {preview && <button type="button" className="px-2 py-1 text-sm text-cyan" onClick={() => setPreviewRound(null)}>{t("clip.close")}</button>}
+          </div>
+          {preview && <Replay2D key={preview.round} matchId={matchId} rounds={[preview.round]} me={me}
+            previewTick={Math.min(...preview.highlights.map((h) => h.evidence_ticks[0] ?? h.start_tick))} />}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface/70 px-4 py-3 sm:px-5">
+        <div role="status">
+          <p className="text-sm font-semibold">{t("mont.selected", { n: rounds.length, s: seconds })}</p>
+          <p className="text-xs text-muted">{t(atLimit ? "mont.limit" : "mont.order", { n: MAX_MONTAGE_ROUNDS })}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={!rounds.length} onClick={() => openDialog({
+            kind: "montage", round: 0, rounds, steamid: me,
+            initialOptions: { template: "hype", format: "9:16", beat: true, hud: false, broadcast_hud: true },
+          })} className="inline-flex items-center gap-1.5 rounded-lg border border-fuchsia-400/50 bg-fuchsia-950/55 px-3 py-1.5 text-xs font-bold text-fuchsia-200 hover:bg-fuchsia-900/65 disabled:opacity-50">
+            <Zap size={14} aria-hidden="true" /> {t("studio.shortForm")}
+          </button>
+          <MontageButton rounds={rounds} steamid={me} makeLabel="mont.review" />
+          {matchId && <CrossMatchButton />}
+        </div>
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -227,12 +298,12 @@ export function MomentCard({ mo, rank }: { mo: Moment; rank: number }) {
   const big = mo.primary === "clutch" ? mo.tags.find((t) => /^1v\d$/.test(t)) ?? "CLUTCH" : MOMENT_LABEL[mo.primary];
   return (
     <article className={`group relative flex w-[290px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border bg-surface transition-colors hover:border-primary/70 ${mo.isMine ? "border-cyan/50" : "border-line"}`}>
-      <div className={`relative flex aspect-video flex-col bg-gradient-to-br ${st.grad} p-3`}>
+      <div className={`relative flex ${video?.options.format === "1:1" ? "aspect-square" : "aspect-video"} flex-col bg-gradient-to-br ${st.grad} p-3`}>
         {video && (
           <>
             {/* The finished clip is the card's preview: first frame as poster, plays muted on hover. */}
             <video src={`${video.url}#t=0.6`} muted loop playsInline preload="metadata" aria-hidden="true"
-              className="absolute inset-0 h-full w-full object-cover"
+              className={`absolute inset-0 h-full w-full ${video.options.format === "1:1" ? "bg-black object-contain" : "object-cover"}`}
               onMouseEnter={(e) => void e.currentTarget.play().catch(() => {})}
               onMouseLeave={(e) => { e.currentTarget.pause(); e.currentTarget.currentTime = 0.6; }} />
             <button type="button" onClick={() => play(video)} aria-label={t("clip.watch")}

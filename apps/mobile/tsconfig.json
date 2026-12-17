@@ -6,6 +6,7 @@
   },
   "exclude": [
     "node_modules",
-    "src/logic.test.ts"
+    "dist",
+    "src/**/*.test.ts"
   ]
 }

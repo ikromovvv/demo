@@ -24,7 +24,7 @@ class Highlight:
     end_tick: int
     label: str
     evidence_ticks: list[int] = field(default_factory=list)
-    detector: str = "rules-v1"
+    detector: str = "rules-v2"
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -45,7 +45,9 @@ def detect_highlights(match: MatchData, rules: dict | None = None) -> list[Highl
         by_round[k.round].append(k)
 
     for rnd in match.rounds:
-        rk = sorted(by_round.get(rnd.number, []), key=lambda x: x.tick)
+        # Stats may count exit frags. Highlight classification uses the active round only.
+        rk = sorted((k for k in by_round.get(rnd.number, []) if rnd.start_tick <= k.tick <= rnd.end_tick),
+                    key=lambda k: k.tick)
         enemy = [k for k in rk if k.is_enemy_kill]
         per_player: dict[str, list[Kill]] = defaultdict(list)
         for k in enemy:
@@ -53,7 +55,8 @@ def detect_highlights(match: MatchData, rules: dict | None = None) -> list[Highl
 
         for sid, ks in per_player.items():
             n = len(ks)
-            if n >= 5:
+            opponents = rnd.ct_players if _team_in_round(rnd, sid) == "T" else rnd.t_players
+            if len({k.victim for k in ks} & set(opponents)) >= 5:
                 out.append(_hl("ace", rnd.number, sid, ks, "ACE", pad))
             elif n == 4:
                 out.append(_hl("4k", rnd.number, sid, ks, "4K", pad))
@@ -77,17 +80,22 @@ def detect_highlights(match: MatchData, rules: dict | None = None) -> list[Highl
         if enemy:
             out.append(_hl("entry_frag", rnd.number, enemy[0].attacker, [enemy[0]], "Entry frag", pad))
             if rnd.winner:
-                winners_kills = [k for k in enemy if k.attacker_team == rnd.winner]
-                if winners_kills:
-                    last = winners_kills[-1]
-                    out.append(_hl("round_winner", rnd.number, last.attacker, [last], "Round-winning kill", pad))
+                alive = set(rnd.ct_players if rnd.winner == "T" else rnd.t_players)
+                for k in rk:
+                    if k.victim not in alive:
+                        continue
+                    alive.remove(k.victim)
+                    if not alive:
+                        if k.is_enemy_kill and k.attacker_team == rnd.winner:
+                            out.append(_hl("round_winner", rnd.number, k.attacker, [k], "Round-winning kill", pad))
+                        break
 
         for sid, x in _clutches(rnd, rk).items():
             if x < cfg["clutch_min_enemies"] or rnd.winner is None:
                 continue
             if _team_in_round(rnd, sid) != rnd.winner:
                 continue
-            ks = per_player.get(sid) or [k for k in rk if k.victim == sid] or rk[-1:]
+            ks = per_player.get(sid)
             if ks:
                 out.append(_hl("clutch", rnd.number, sid, ks, f"Clutch 1v{x}", pad))
 

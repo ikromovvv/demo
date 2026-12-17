@@ -25,3 +25,20 @@ class MediaRangeTests(SimpleTestCase):
             for bad in ("../secret", "missing.mp4"):
                 with self.assertRaises(Http404):
                     self.get(bad)
+
+    def test_only_signed_clip_urls_allow_ranges(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from .media import clip_url
+
+        with tempfile.TemporaryDirectory() as folder, override_settings(MEDIA_ROOT=folder, S3_BUCKET=""):
+            Path(folder, "clips").mkdir()
+            Path(folder, "clips/a.mp4").write_bytes(b"0123456789")
+            with patch("django.core.signing.time.time", return_value=1000):
+                url = clip_url(SimpleNamespace(file=SimpleNamespace(name="clips/a.mp4")))
+                response = self.client.get(url, HTTP_RANGE="bytes=2-4")
+                self.assertEqual((response.status_code, b"".join(response.streaming_content)), (206, b"234"))
+                self.assertEqual(self.client.get("/media/clips/a.mp4").status_code, 404)
+                self.assertEqual(self.client.get("/media/demos/private.dem").status_code, 404)
+                self.assertEqual(self.client.get(url.replace("a.mp4?", "b.mp4?")).status_code, 404)
+            self.assertEqual(self.client.get(url).status_code, 404)

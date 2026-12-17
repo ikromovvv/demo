@@ -14,6 +14,17 @@ The same `services/render-agent` code, started with `--worker`:
 The server already requeues a clip whose claim timed out, retries up to 3 times, refunds credits when it finally fails and records
 a heartbeat for `/api/v1/metrics`.
 
+## Verify operator activity
+
+Scrape `/api/v1/metrics` over HTTPS with the configured bearer token. Use shared Redis for all API processes. The gauge `demolens_render_operator_last_seen_seconds` reports seconds since any operator worker polled for work or renewed an active job. A value of `-1` means the cache has no observation, including after a cache reset. The existing `demolens_render_agent_last_seen_seconds` also counts polls from player devices.
+
+1. In staging, start a single idle operator worker. Confirm the operator age resets on an empty poll.
+2. Run a long export. Confirm the age resets during the job as the worker renews its claim.
+3. Stop the worker after it finishes. Leave a linked player device polling. The operator age should rise while the general poll age resets.
+4. Restart the worker and confirm the age resets. Measure poll and renewal intervals, then choose an alert threshold and test delivery to the on-call contact.
+
+One active worker can mask another worker's outage. Compare this gauge with queue age and stuck jobs to assess capacity. Remove dependent alert rules before rolling back the API. The cache key needs no migration.
+
 ## Open questions the owner must settle first (not technical)
 1. **Steam account.** CS2 must be installed and Steam signed in on the worker. Use a dedicated Steam account created for this
    purpose; never share a personal account. Check the Steam Subscriber Agreement and Valve's rules for automated/server-side use
@@ -39,9 +50,10 @@ a heartbeat for `/api/v1/metrics`.
    AGENT_NAME=gpu-1
    RENDER_WORK_DIR=D:\dl\work
    HLAE_DIR=D:\dl\hlae
-   CS2_EXE=D:\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe   # only if not in the default place
+   # Set CS2_EXE only for a custom installation.
+   CS2_EXE=D:\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe
    ```
-3. Check the machine: `python agent.py --preflight` prints `[ok]` or `[FAIL]` for GPU, ffmpeg NVENC, CS2, HLAE, work dir, free disk and
+3. Check the machine: `python agent.py --preflight` prints `[ok]` or `[FAIL]` for GPU, a one-frame FFmpeg NVENC encode, FFprobe, CS2, HLAE, work dir, free disk and
    API reachability, and exits non-zero if anything fails.
 4. Try one job by hand: request a clip on the site, run `python agent.py --worker --once`.
 5. Start at every sign-in: `python agent.py --worker --install-autostart` (per user, no admin rights).
@@ -69,3 +81,21 @@ placeholders until this number is known).
 Several workers at once (the claim endpoint already hands each worker a different job), automatic scaling, a worker-specific token
 per machine, Linux workers (HLAE is Windows only), a packaged installer, alerting when the worker is offline beyond the existing
 `/metrics` heartbeat.
+
+## Optional 2160p pilot
+
+Leave UHD off until the operator approves the eligible plans, additional credits and GPU budget. Upgrade the API, clients and agents before enabling it. Use a unique stable `AGENT_NAME` per operator machine. Agents sharing a name can withdraw each other's capacity. Deployments with multiple API processes need shared Redis.
+
+1. On a dedicated Windows pilot machine set `RENDER_UHD_ENABLED=1` and run `python agent.py --preflight`. The agent probes FFprobe and one NVENC frame each at 3840×2160 and 2160×3840 at 120 fps. The 20 GiB free-space check is a floor. Measure peak capture disk use before accepting longer jobs. Restart the agent after changing settings.
+2. On the API set `RENDER_UHD_PLANS` to the approved comma-separated subset of `free` and `pro`. Set `RENDER_UHD_SURCHARGE` to the approved nonnegative integer number of additional credits. No default price is supplied. Restart API processes. Wait for a capable agent to poll.
+3. Confirm the signed-in user's `GET /api/v1/render/capabilities` result. Verify a different account cannot use a private linked agent. Confirm that a stale price and an unavailable worker prevent a new charge. The availability window is 90 seconds. A worker must still report the boolean `uhd_v1` to claim the job.
+4. Start with one short licensed test clip. Verify the dimensions below, audio alignment, HUD, actual frame rate and duration. Then try a multi-match montage. Watch CPU, GPU memory, disk, queue latency, retries and refunds. The API upload cap still applies (300 MiB by default). Inspect the resulting MP4 locally before increasing the pilot scope.
+
+| Format | Expected output |
+|---|---|
+| Landscape or stretched 4:3 | 3840×2160 |
+| Native 4:3 | 2880×2160 |
+| Portrait | 2160×3840 |
+| Square | 2160×2160 |
+
+For rollback, unset the API plan allowlist first and restart API processes. Keep capable agents running until outstanding jobs have completed or been refunded. Only then disable the agent flag and restore older binaries. Preserve claim and credit records.

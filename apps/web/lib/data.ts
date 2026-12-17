@@ -1,4 +1,5 @@
 import sample from "@/data/sample-match.json";
+import { teamScore } from "./match-score";
 import type { T } from "./i18n";
 import type { KillEvent, MatchView, PlayerStat, Side, TeamInfo } from "./types";
 
@@ -46,19 +47,6 @@ export function sides(m: MatchView, me: string): { mine: TeamInfo; theirs: TeamI
 /** Strips FACEIT's "team_" prefix; translates the fallback names used when a demo has no clan names. */
 export const prettyTeam = (name: string, t?: T) =>
   t && (name === "team.yours" || name === "team.opp") ? t(name) : name.replace(/^team_/, "");
-
-/** Which side a player was on in a round, and the final score from their team's perspective. */
-export function teamScore(m: MatchView, steamid: string) {
-  let mine = 0;
-  let theirs = 0;
-  for (const r of m.rounds) {
-    const side: Side | null = r.t_players.includes(steamid) ? "T" : r.ct_players.includes(steamid) ? "CT" : null;
-    if (!side || !r.winner) continue;
-    if (r.winner === side) mine++;
-    else theirs++;
-  }
-  return { mine, theirs, won: mine > theirs };
-}
 
 export function teammates(m: MatchView, steamid: string): Set<string> {
   const first = m.rounds[0];

@@ -148,24 +148,70 @@ const TERMS: Record<"en" | "uz", Doc> = {
   },
 };
 
+const LABELS = {
+  en: { legal: "Legal", privacy: "Privacy Policy", terms: "Terms of Service" },
+  uz: { legal: "Huquqiy", privacy: "Maxfiylik siyosati", terms: "Foydalanish shartlari" },
+  ru: {
+    legal: "Правовая информация",
+    privacy: "Политика конфиденциальности",
+    terms: "Условия использования",
+    fallback: "Документ доступен на английском языке.",
+  },
+  tr: {
+    legal: "Yasal bilgiler",
+    privacy: "Gizlilik politikası",
+    terms: "Kullanım koşulları",
+    fallback: "Bu belge İngilizce olarak sunulmaktadır.",
+  },
+  es: {
+    legal: "Información legal",
+    privacy: "Política de privacidad",
+    terms: "Condiciones de servicio",
+    fallback: "Este documento está disponible en inglés.",
+  },
+  pt: {
+    legal: "Informações legais",
+    privacy: "Política de privacidade",
+    terms: "Termos de serviço",
+    fallback: "Este documento está disponível em inglês.",
+  },
+  de: {
+    legal: "Rechtliche Hinweise",
+    privacy: "Datenschutzerklärung",
+    terms: "Nutzungsbedingungen",
+    fallback: "Dieses Dokument ist auf Englisch verfügbar.",
+  },
+  fr: {
+    legal: "Informations légales",
+    privacy: "Politique de confidentialité",
+    terms: "Conditions d’utilisation",
+    fallback: "Ce document est disponible en anglais.",
+  },
+};
+
 export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
   const { lang } = useI18n();
-  const d = (kind === "privacy" ? PRIVACY : TERMS)[lang === "uz" ? "uz" : "en"];
-  const other = kind === "privacy" ? { href: "/terms", label: lang === "uz" ? "Foydalanish shartlari" : "Terms of Service" } : { href: "/privacy", label: lang === "uz" ? "Maxfiylik siyosati" : "Privacy Policy" };
+  const labels = LABELS[lang];
+  const documentLanguage = lang === "uz" ? "uz" : "en";
+  const d = (kind === "privacy" ? PRIVACY : TERMS)[documentLanguage];
+  const other = kind === "privacy" ? "terms" : "privacy";
   return (
     <div className="mx-auto min-h-dvh max-w-3xl px-4 py-8">
       <div className="flex items-center justify-between"><Logo href="/" /><LangSwitch /></div>
       <main id="main" className="mt-8">
-        <h1 className="text-3xl font-bold">{d.title}</h1>
-        <p className="mt-1 text-sm text-muted">{d.updated}</p>
-        <p role="note" className="mt-4 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning">{d.draft}</p>
-        {d.sections.map(([h, ps], i) => (
-          <section key={h} className="mt-6">
-            <h2 className="text-lg font-semibold">{i + 1}. {h}</h2>
-            {ps.map((p) => <p key={p} className="mt-2 text-sm leading-relaxed text-muted">{p}</p>)}
-          </section>
-        ))}
-        <p className="mt-10 border-t border-line pt-4 text-sm"><Link href={other.href} className="text-primary hover:underline">{other.label}</Link></p>
+        {"fallback" in labels && <p role="note" className="mb-4 text-sm text-muted">{labels.fallback}</p>}
+        <article lang={documentLanguage}>
+          <h1 className="text-3xl font-bold">{d.title}</h1>
+          <p className="mt-1 text-sm text-muted">{d.updated}</p>
+          <p role="note" className="mt-4 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning">{d.draft}</p>
+          {d.sections.map(([h, ps], i) => (
+            <section key={h} className="mt-6">
+              <h2 className="text-lg font-semibold">{i + 1}. {h}</h2>
+              {ps.map((p) => <p key={p} className="mt-2 text-sm leading-relaxed text-muted">{p}</p>)}
+            </section>
+          ))}
+        </article>
+        <p className="mt-10 border-t border-line pt-4 text-sm"><Link href={`/${other}`} className="text-primary hover:underline">{labels[other]}</Link></p>
       </main>
     </div>
   );
@@ -173,11 +219,11 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
 
 export function LegalLinks({ className = "" }: { className?: string }) {
   const { lang } = useI18n();
-  const uz = lang === "uz";
+  const labels = LABELS[lang];
   return (
-    <nav aria-label={uz ? "Huquqiy" : "Legal"} className={`flex justify-center gap-4 text-xs text-muted ${className}`}>
-      <Link href="/privacy" className="hover:text-ink">{uz ? "Maxfiylik siyosati" : "Privacy Policy"}</Link>
-      <Link href="/terms" className="hover:text-ink">{uz ? "Foydalanish shartlari" : "Terms of Service"}</Link>
+    <nav aria-label={labels.legal} className={`flex flex-wrap justify-center gap-4 text-xs text-muted ${className}`}>
+      <Link href="/privacy" className="hover:text-ink">{labels.privacy}</Link>
+      <Link href="/terms" className="hover:text-ink">{labels.terms}</Link>
     </nav>
   );
 }

@@ -1,8 +1,6 @@
 import hashlib
 
 from django.conf import settings
-from django.core.files.base import File
-from django.db import IntegrityError, transaction
 from django.db.models import Avg, Count, Q, Sum
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -13,9 +11,10 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from adminpanel import flags
+from .ingest import StorageQuota, ingest_demo
 from .models import Demo, DemoUpload, Highlight, Match, PlayerMatchStat
-from .serializers import DemoSerializer, HighlightSerializer, MatchDetailSerializer, MatchListSerializer
-from .tasks import process_demo
+from .serializers import DemoSerializer, HighlightSerializer, MatchDetailSerializer, MatchListSerializer, public_demo_error
+from .tasks import dispatch_demo
 
 CS2_DEMO_MAGIC = b"PBDEMS2\x00"
 
@@ -50,32 +49,13 @@ class DemoUploadView(APIView):
         if head != CS2_DEMO_MAGIC:
             raise ValidationError({"file": "Not a CS2 demo (bad header). CS:GO demos are not supported."})
 
-        from accounts.entitlements import storage_check
-
-        digest = _hash_upload(f)
-        full = storage_check(request.user, f.size)
-        if full and not DemoUpload.objects.filter(user=request.user, demo__sha256=digest).exists():  # re-sending a demo you already hold adds nothing
-            return Response({"code": "storage_quota", "detail": full}, status=status.HTTP_403_FORBIDDEN)
-        created = False
         try:
-            with transaction.atomic():
-                demo, created = Demo.objects.get_or_create(
-                    sha256=digest,
-                    defaults={"original_name": f.name[:255], "size_bytes": f.size, "file": File(f, name=f.name)},
-                )
-        except IntegrityError:  # concurrent upload of the same file
-            demo = Demo.objects.get(sha256=digest)
-        if not created and not demo.file:  # same bytes (hash matched): restore a file the retention job removed
-            f.seek(0)
-            demo.file.save(f.name, File(f), save=False)
-            demo.raw_retention_until = demo.retention_warned_at = None
-            demo.save(update_fields=["file", "raw_retention_until", "retention_warned_at"])
-        DemoUpload.objects.get_or_create(user=request.user, demo=demo)
-
-        if created or demo.status == Demo.Status.FAILED:
-            transaction.on_commit(lambda: process_demo.delay(demo.id))
-        demo.refresh_from_db()
-        return Response(DemoSerializer(demo).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+            result = ingest_demo(f, _hash_upload(f), f.size, f.name, [request.user.pk],
+                                 required_user_id=request.user.pk)
+        except StorageQuota as exc:
+            return Response({"code": "storage_quota", "detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        return Response(DemoSerializer(result.demo).data,
+                        status=status.HTTP_201_CREATED if result.created else status.HTTP_200_OK)
 
 
 class DemoViewSet(viewsets.ReadOnlyModelViewSet):
@@ -84,14 +64,27 @@ class DemoViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         return Demo.objects.filter(uploads__user=self.request.user).select_related("match").order_by("-created_at")
 
+    @action(detail=False, methods=["get"])
+    def progress(self, request):
+        """Batch status reads without fetching parser output or replay JSON."""
+        ids = request.query_params.get("ids", "").split(",")
+        if len(ids) > 50 or any(not (v.isascii() and v.isdecimal() and 0 < len(v) <= 19
+                                    and 0 < int(v) < 2**63) for v in ids):
+            raise ValidationError({"ids": "Select one to fifty demo IDs."})
+        rows = self.get_queryset().filter(pk__in=set(map(int, ids))).values(
+            "id", "status", "match__id",
+        )
+        return Response({"results": [{"id": r["id"], "status": r["status"], "error": public_demo_error(r["status"]),
+                                      "match_id": r["match__id"]} for r in rows]},
+                        headers={"Cache-Control": "private, no-store"})
+
     @action(detail=True, methods=["post"])
     def reprocess(self, request, pk=None):
         demo = self.get_object()
         if demo.status != Demo.Status.FAILED and not request.user.is_staff:
             raise ValidationError({"detail": "Only failed demos can be reprocessed."})
-        if demo.status != Demo.Status.FAILED:
-            Demo.objects.filter(pk=demo.pk).update(status=Demo.Status.DOWNLOADED)
-        process_demo.delay(demo.id)
+        if Demo.objects.filter(pk=demo.pk, status=demo.status).update(status=Demo.Status.DOWNLOADED):
+            dispatch_demo(demo.id)
         demo.refresh_from_db()
         return Response(DemoSerializer(demo).data)
 

@@ -1,10 +1,13 @@
 import hashlib
 import shutil
 import tempfile
+from datetime import timedelta
 from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
+from django.utils import timezone
+from kombu.exceptions import OperationalError
 from rest_framework.test import APIClient
 
 from accounts.models import User
@@ -87,6 +90,26 @@ class DemoFlowTests(TestCase):
         self.assertEqual(Demo.objects.count(), 1)
         self.assertEqual(parser.call_count, 1)  # parsed once
         self.assertEqual(len(bob.get("/api/v1/matches").json()["results"]), 1)
+
+    def test_upload_recovers_after_broker_dispatch_fails(self):
+        from .tasks import process_demo, recover_parses
+
+        client = self.client_for("alice")
+        with mock.patch.object(process_demo, "delay", side_effect=OperationalError("broker unavailable")):
+            self.assertEqual(self.upload(client).status_code, 201)
+        demo = Demo.objects.get()
+        self.assertEqual(demo.status, Demo.Status.DOWNLOADED)
+        self.assertEqual(recover_parses(), 0)
+
+        Demo.objects.filter(pk=demo.pk).update(created_at=timezone.now() - timedelta(minutes=2))
+        with mock.patch("matches.tasks.run_parser", side_effect=fake_result), mock.patch.object(
+            process_demo, "apply_async", side_effect=lambda args, **kwargs: process_demo(*args),
+        ) as dispatch:
+            self.assertEqual(recover_parses(), 1)
+            dispatch.assert_called_once_with(args=(demo.pk, 0), expires=60)
+        demo.refresh_from_db()
+        self.assertEqual(demo.status, Demo.Status.ANALYZED)
+        self.assertEqual(demo.attempts, 1)
 
     @mock.patch("matches.tasks.run_parser", side_effect=fake_result)
     def test_users_cannot_see_others_matches(self, _):

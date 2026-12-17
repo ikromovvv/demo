@@ -7,6 +7,7 @@ in MatchData.warnings instead of crashing or guessing.
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Optional
 
 from .schema import CT, T, Damage, Kill, MatchData, Player, Round
@@ -224,42 +225,62 @@ def economy_stats(p, rounds: list[Round]) -> list[dict]:
     return out
 
 
-def utility_stats(p, rounds: list[Round], events: dict) -> dict:
-    """Per player utility summary: {steamid: {smokes, flashes, hes, fires, enemies_blinded, enemy_blind_s,
-    team_blinded, team_blind_s}}. Throw counts come from the detonation events; blinds from `player_blind`, split into
-    enemy / teammate (self-blinds count as teammate) by the round roster at that tick."""
+def utility_stats(p, rounds: list[Round], events: dict, warnings: list[str] | None = None) -> dict:
+    """Count live-round blind events by victim relationship using that round's roster."""
     out: dict[str, dict] = {}
+    throws = {"smoke": "smokes", "flash": "flashes", "he": "hes", "fire": "fires"}
 
     def row(sid):
-        return out.setdefault(sid, {"smokes": 0, "flashes": 0, "hes": 0, "fires": 0, "enemies_blinded": 0,
-                                    "enemy_blind_s": 0.0, "team_blinded": 0, "team_blind_s": 0.0})
+        return out.setdefault(sid, dict.fromkeys(throws.values(), 0))
 
-    key = {"smoke": "smokes", "flash": "flashes", "he": "hes", "fire": "fires"}
     for lst in events.values():
         for e in lst:
-            if e["kind"] in key and e.get("steamid"):
-                row(e["steamid"])[key[e["kind"]]] += 1
+            if e["kind"] in throws and e.get("steamid"):
+                row(e["steamid"])[throws[e["kind"]]] += 1
     try:
         blinds = _records(p.parse_event("player_blind"))
+        if blinds and not {"tick", "attacker_steamid", "user_steamid", "blind_duration"} <= blinds[0].keys():
+            raise ValueError("Invalid player_blind fields")
     except Exception:  # noqa: BLE001
-        blinds = []
+        if warnings is not None:
+            warnings.append("flash effects unavailable: could not read player_blind events")
+        return out
+
+    counts = {"enemy": "enemies_blinded", "team": "team_blinded", "self": "self_blinded"}
+    fields = {**dict.fromkeys(counts.values(), 0), **{f"{group}_blind_s": 0.0 for group in counts}}
+    seen = set()
+
+    def side(sid, rnd):
+        t, ct = sid in rnd.t_players, sid in rnd.ct_players
+        return None if t == ct else T if t else CT
+
     for b in blinds:
-        rnd = _round_of(rounds, int(b["tick"]))
-        att, vic, dur = _sid(b.get("attacker_steamid")), _sid(b.get("user_steamid")), b.get("blind_duration")
-        if rnd is None or not att or not vic or dur is None or dur != dur or dur < MIN_BLIND_S:
+        att, vic = _sid(b.get("attacker_steamid")), _sid(b.get("user_steamid"))
+        try:
+            tick, dur = int(b["tick"]), float(b["blind_duration"])
+        except (KeyError, TypeError, ValueError, OverflowError):
             continue
-        side = lambda s: "T" if s in rnd.t_players else "CT" if s in rnd.ct_players else None  # noqa: E731
-        if side(att) is None or side(vic) is None:
+        rnd = _round_of(rounds, tick)
+        if rnd is None or not att or not vic or not math.isfinite(dur) or dur < MIN_BLIND_S:
             continue
+        attacker_side, victim_side = side(att, rnd), side(vic, rnd)
+        if attacker_side is None or victim_side is None:
+            continue
+        event = (tick, att, vic, dur)
+        if event in seen:
+            continue
+        seen.add(event)
+        group = "self" if att == vic else "team" if attacker_side == victim_side else "enemy"
         r = row(att)
-        if side(att) != side(vic):
-            r["enemies_blinded"] += 1
-            r["enemy_blind_s"] += float(dur)
-        else:
-            r["team_blinded"] += 1
-            r["team_blind_s"] += float(dur)
+        count, seconds = counts[group], f"{group}_blind_s"
+        r[count] = r.get(count, 0) + 1
+        r[seconds] = r.get(seconds, 0.0) + dur
+    for rnd in rounds:
+        for sid in set(rnd.t_players) | set(rnd.ct_players):
+            row(sid)
     for r in out.values():
-        r["enemy_blind_s"], r["team_blind_s"] = round(r["enemy_blind_s"], 1), round(r["team_blind_s"], 1)
+        for name, default in fields.items():
+            r[name] = round(r.get(name, default), 1) if name.endswith("_blind_s") else r.get(name, default)
     return out
 
 
@@ -408,7 +429,7 @@ def extract(path: str) -> MatchData:
         positions = sample_positions(p, rounds, set(players))
         if positions:
             positions["events"] = sample_events(p, rounds, positions)
-            positions["utility"] = utility_stats(p, rounds, positions["events"])
+            positions["utility"] = utility_stats(p, rounds, positions["events"], warnings)
             try:
                 positions["economy"] = economy_stats(p, rounds)
             except Exception as exc:  # noqa: BLE001  an extra of an extra

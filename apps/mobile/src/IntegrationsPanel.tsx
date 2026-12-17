@@ -1,0 +1,192 @@
+import { useEffect, useState } from "react";
+import { AppState, Linking, Text, View } from "react-native";
+import { history, importMatch, telegramStatus, telegramUnlink, telegramURL } from "./integrations";
+import { confirm, useAction } from "./kit";
+import { Button, Page, s, useApp } from "./ui";
+
+const strings = {
+  en: {
+    connected: "Telegram connected",
+    botUnavailable: "The bot is unavailable on this server.",
+    botHelp: (bot: string) => `Press Start in @${bot}, then return to the app.`,
+    connect: "Connect Telegram",
+    check: "Check connection",
+    heading: "Import from FACEIT",
+    linkFirst: "Link your FACEIT account on the website first.",
+    unavailable: "FACEIT is unavailable. You can upload a demo manually.",
+    noMatches: "No new matches to import.",
+    failed: "Import failed. Please retry.",
+    importing: "Importing…",
+    importMatch: "Import",
+    started: "Import started. Refresh shortly.",
+    existing: "Demo already imported.",
+    refresh: "Refresh",
+  },
+  uz: {
+    connected: "Telegram ulangan",
+    botUnavailable: "Serverda bot sozlanmagan.",
+    botHelp: (bot: string) => `@${bot} botida Start tugmasini bosing va ilovaga qayting.`,
+    connect: "Telegramni ulash",
+    check: "Holatni tekshirish",
+    heading: "FACEIT’dan import",
+    linkFirst: "Avval FACEIT akkauntingizni saytda ulang.",
+    unavailable: "FACEIT hozir mavjud emas. Demo faylini qo‘lda yuklashingiz mumkin.",
+    noMatches: "Import uchun yangi match yo‘q.",
+    failed: "Import amalga oshmadi. Qayta urining.",
+    importing: "Yuklanmoqda…",
+    importMatch: "Import",
+    started: "Import boshlandi. Birozdan keyin yangilang.",
+    existing: "Demo avval yuklangan.",
+    refresh: "Yangilash",
+  },
+  es: {
+    connected: "Telegram vinculado",
+    botUnavailable: "El bot no está disponible en este servidor.",
+    botHelp: (bot: string) => `Toca «Iniciar» en el chat de @${bot} y vuelve a la aplicación.`,
+    connect: "Vincular Telegram",
+    check: "Comprobar conexión",
+    heading: "Importar desde FACEIT",
+    linkFirst: "Primero vincula tu cuenta de FACEIT en el sitio web.",
+    unavailable: "FACEIT no está disponible. Puedes subir la demo manualmente.",
+    noMatches: "No hay partidas nuevas para importar.",
+    failed: "No se pudo importar. Vuelve a intentarlo.",
+    importing: "Importando…",
+    importMatch: "Importar",
+    started: "La importación empezó. Actualiza en unos instantes.",
+    existing: "La demo ya se importó.",
+    refresh: "Actualizar",
+  },
+  tr: {
+    connected: "Telegram bağlı",
+    botUnavailable: "Bot bu sunucuda kullanılamıyor.",
+    botHelp: (bot: string) => `@${bot} sohbetinde Başlat’a dokunun ve uygulamaya dönün.`,
+    connect: "Telegram’ı bağla",
+    check: "Bağlantıyı kontrol et",
+    heading: "FACEIT’ten içe aktar",
+    linkFirst: "Önce FACEIT hesabınızı web sitesinden bağlayın.",
+    unavailable: "FACEIT’e erişilemiyor. Demo dosyanızı elle yükleyebilirsiniz.",
+    noMatches: "İçe aktarılacak yeni maç yok.",
+    failed: "İçe aktarma başarısız oldu. Tekrar deneyin.",
+    importing: "İçe aktarılıyor…",
+    importMatch: "İçe aktar",
+    started: "İçe aktarma başladı. Birazdan yenileyin.",
+    existing: "Demo zaten içe aktarılmış.",
+    refresh: "Yenile",
+  },
+  ru: {
+    connected: "Telegram подключён",
+    botUnavailable: "Бот недоступен на этом сервере.",
+    botHelp: (bot: string) => `Нажмите Start у бота @${bot}, затем вернитесь в приложение.`,
+    connect: "Подключить Telegram",
+    check: "Проверить подключение",
+    heading: "Импорт из FACEIT",
+    linkFirst: "Сначала привяжите аккаунт FACEIT на сайте.",
+    unavailable: "FACEIT недоступен. Вы можете загрузить демо вручную.",
+    noMatches: "Новых матчей для импорта нет.",
+    failed: "Не удалось импортировать матч. Повторите попытку.",
+    importing: "Импорт…",
+    importMatch: "Импортировать",
+    started: "Импорт запущен. Обновите страницу через несколько секунд.",
+    existing: "Это демо уже импортировано.",
+    refresh: "Обновить",
+  },
+  pt: {
+    connected: "Telegram vinculado",
+    botUnavailable: "O bot está indisponível neste servidor.",
+    botHelp: (bot: string) => `Toque em Iniciar na conversa com @${bot} e volte ao aplicativo.`,
+    connect: "Vincular Telegram", check: "Verificar conexão", heading: "Importar do FACEIT",
+    linkFirst: "Primeiro, vincule sua conta do FACEIT no site.",
+    unavailable: "O FACEIT está indisponível. Você pode enviar a demo manualmente.",
+    noMatches: "Nenhuma partida nova para importar.", failed: "Não foi possível importar. Tente novamente.",
+    importing: "Importando…", importMatch: "Importar", started: "Importação iniciada. Atualize em instantes.",
+    existing: "A demo já foi importada.", refresh: "Atualizar",
+  },
+  de: {
+    connected: "Telegram verknüpft",
+    botUnavailable: "Der Bot ist auf diesem Server nicht verfügbar.",
+    botHelp: (bot: string) => `Tippe im Chat mit @${bot} auf Start und kehre zur App zurück.`,
+    connect: "Telegram verknüpfen", check: "Verbindung prüfen", heading: "Aus FACEIT importieren",
+    linkFirst: "Verknüpfe zuerst dein FACEIT-Konto auf der Website.",
+    unavailable: "FACEIT ist nicht verfügbar. Du kannst die Demo manuell hochladen.",
+    noMatches: "Keine neuen Matches zum Importieren.", failed: "Import fehlgeschlagen. Versuch es erneut.",
+    importing: "Wird importiert…", importMatch: "Importieren", started: "Import gestartet. Aktualisiere gleich die Ansicht.",
+    existing: "Die Demo wurde bereits importiert.", refresh: "Aktualisieren",
+  },
+  fr: {
+    connected: "Telegram associé",
+    botUnavailable: "Le bot est indisponible sur ce serveur.",
+    botHelp: (bot: string) => `Touchez Démarrer dans la discussion avec @${bot}, puis revenez à l’application.`,
+    connect: "Associer Telegram", check: "Vérifier la connexion", heading: "Importer depuis FACEIT",
+    linkFirst: "Associez d’abord votre compte FACEIT sur le site.",
+    unavailable: "FACEIT est indisponible. Vous pouvez importer la démo manuellement.",
+    noMatches: "Aucune nouvelle partie à importer.", failed: "Impossible d’importer la partie. Réessayez.",
+    importing: "Import en cours…", importMatch: "Importer", started: "Import lancé. Actualisez la liste dans un instant.",
+    existing: "La démo a déjà été importée.", refresh: "Actualiser",
+  },
+};
+
+export function TelegramPanel() {
+  const { api, lang, t } = useApp();
+  const copy = strings[lang];
+  const act = useAction();
+  const [revision, refresh] = useState(0);
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", state => { if (state === "active") refresh(n => n+1); });
+    return () => sub.remove();
+  }, []);
+  return <View style={s.card}>
+    <Text style={s.bold}>Telegram</Text>
+    <Page inline get={() => telegramStatus(api)} deps={[api, revision]} key={revision}>
+      {({ enabled, linked, bot }, reload) => <>
+        <Text style={s.muted}>{linked ? copy.connected : !enabled
+          ? copy.botUnavailable
+          : copy.botHelp(bot)}</Text>
+        {linked ? <Button quiet disabled={act.busy} title={t("disconnect")} onPress={() =>
+          confirm(t("sure"), t("disconnect"), t("cancel"), () => act.run(() => telegramUnlink(api), reload))} />
+        : enabled && <Button disabled={act.busy} title={copy.connect}
+          onPress={() => act.run(async () => Linking.openURL(await telegramURL(api, bot)))} />}
+        {enabled && !linked && <Button quiet title={copy.check} onPress={reload} />}
+      </>}
+    </Page>
+    {act.note}
+  </View>;
+}
+
+export function FaceitImports({ onRefresh }: { onRefresh: () => void }) {
+  const { api, lang, t, regional } = useApp();
+  const act = useAction();
+  const copy = strings[lang];
+  const [revision, refresh] = useState(0);
+  const [notice, setNotice] = useState<"started" | "existing" | null>(null);
+  const reload = () => { refresh(n => n + 1); onRefresh(); };
+  return <View style={s.card}>
+    <Text style={s.bold}>{copy.heading}</Text>
+    <Page key={revision} inline deps={[api]} get={() => history(api)}>
+      {({ linked, results, error }) => {
+        const pending = results.filter(m => !m.match_id);
+        return <>
+          {!linked ? <Text style={s.muted}>{copy.linkFirst}</Text>
+            : error ? <Text accessibilityRole="alert" style={s.error}>{copy.unavailable}</Text>
+            : pending.length === 0 ? <Text style={s.muted}>{copy.noMatches}</Text>
+            : pending.map(m => <View key={m.faceit_match_id} style={s.row}>
+              <View style={{flex:1}}>
+                <Text style={s.bold}>{[m.map, m.score?.join(" – ")].filter(Boolean).join(" · ")}</Text>
+                {!!m.finished_at && <Text style={s.muted}>{regional.date(m.finished_at * 1000)}</Text>}
+                {m.import_state === "failed" && <Text style={s.error}>{copy.failed}</Text>}
+              </View>
+              <Button quiet disabled={act.busy || m.import_state === "importing"} title={m.import_state === "importing"
+                ? copy.importing : m.import_state === "failed" ? t("retry") : copy.importMatch}
+                onPress={() => act.run(async () => {
+                  setNotice(null);
+                  const result = await importMatch(api, m.faceit_match_id);
+                  setNotice(result.state === "importing" ? "started" : "existing");
+                }, reload)} />
+            </View>)}
+          {linked && <Button quiet disabled={act.busy} title={copy.refresh} onPress={reload} />}
+        </>;
+      }}
+    </Page>
+    {!!notice && <Text style={s.muted}>{copy[notice]}</Text>}
+    {act.note}
+  </View>;
+}

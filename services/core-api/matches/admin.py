@@ -15,18 +15,19 @@ class DemoAdmin(admin.ModelAdmin):
     list_display = ("id", "original_name", "status", "source", "size_bytes", "attempts", "parser_version", "created_at")
     list_filter = ("status", "source", "parser_version")
     search_fields = ("original_name", "sha256")
-    readonly_fields = ("sha256", "created_at", "processed_at", "error")
+    readonly_fields = ("sha256", "created_at", "processed_at", "error", "parse_attempts", "parse_lease_until",
+                       "parse_retry_at", "parse_notification_pending")
     inlines = [UploadInline]
     actions = ["reprocess"]
 
     @admin.action(description="Reprocess selected demos with the current parser")
     def reprocess(self, request, queryset):
-        from .tasks import process_demo
+        from .tasks import dispatch_demo
 
         n = 0
         for demo in queryset:
             Demo.objects.filter(pk=demo.pk).update(status=Demo.Status.DOWNLOADED)
-            process_demo.delay(demo.pk)
+            dispatch_demo(demo.pk)
             n += 1
         self.message_user(request, f"Queued {n} demo(s) for reprocessing.", messages.SUCCESS)
 

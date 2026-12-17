@@ -3,15 +3,18 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronRight, Clapperboard, FileUp, Loader2, LogIn, XCircle } from "lucide-react";
-import { getDemo, getToken, importFaceitMatch, listDemos, listFaceitMatches, listMatches, type FaceitMatchDto, uploadDemo, type DemoDto, type MatchListDto } from "@/lib/api";
+import { demoProgress, getToken, importFaceitMatch, listDemos, listFaceitMatches, listMatches, type FaceitMatchDto, uploadDemo, type DemoDto, type MatchListDto } from "@/lib/api";
+import { DONE, mergeDemos, mergeHistory, nextPollDelay, refreshOnFocus } from "@/lib/progress";
+import { createLiveRefresh, subscribeLive } from "@/lib/live";
 import { mapLabel } from "@/lib/data";
+import { useRegionalFormats } from "@/lib/RegionalContext";
 import { useT, type T } from "@/lib/i18n";
 import { fmtDuration } from "@/lib/moments";
 import type { TeamInfo } from "@/lib/types";
 import { MapBackdrop } from "./matchpage";
 
 const CS2_MAGIC = "PBDEMS2\0";
-const DONE = new Set(["analyzed", "ready", "failed", "unavailable", "needs_attention"]);
+
 const CHIP: Record<string, string> = { ace: "ACE", "4k": "4K", clutch: "Clutch", "3k": "3K" };
 
 function StatusPill({ status }: { status: string }) {
@@ -39,15 +42,14 @@ interface CardData {
   sample?: boolean;
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const fmtDay = (d: Date) => `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
 
 function Wrap({ c, className, children }: { c: CardData; className: string; children: React.ReactNode }) {
   return c.pending ? <div className={className}>{children}</div> : <Link href={c.href} className={className}>{children}</Link>;
 }
 
-function MatchRow({ c }: { c: CardData }) {
+function MatchRow({ c, onImport }: { c: CardData; onImport: (id: string) => void }) {
   const t = useT();
+  const format = useRegionalFormats();
   const [a, b] = c.teams ?? [];
   const left = c.meTeam ?? a;
   const right = c.teams ? (left === a ? b : a) : undefined;
@@ -65,6 +67,7 @@ function MatchRow({ c }: { c: CardData }) {
     setHint("");
     setFetching(true);
     importFaceitMatch(id)
+      .then(() => onImport(id))
       .catch((e: Error & { code?: string }) => {
         if (e.code === "downloads_scope") {
           window.open(`https://www.faceit.com/en/cs2/room/${id}`, "_blank", "noopener,noreferrer");
@@ -91,7 +94,7 @@ function MatchRow({ c }: { c: CardData }) {
             {hint && <span role="status" className="max-w-[28rem] text-warning">{hint}</span>}
             {c.pending && <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-bold text-warning">{t("ml.noDemo")}</span>}
             {c.source && <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${c.source === "faceit" ? "bg-primary/15 text-primary" : "bg-elevated"}`}>{c.source === "faceit" ? "FACEIT" : t("ml.other")}</span>}
-            {time ? `${fmtDay(time)} · ${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}` : fmtDuration(c.duration, t)}
+            {time ? format.date(time, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : fmtDuration(c.duration, t)}
           </p>
         </div>
       </div>
@@ -141,42 +144,108 @@ export function MatchesClient() {
   const [drag, setDrag] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const t: T = useT();
+  const format = useRegionalFormats();
 
   const refresh = useCallback(() => {
-    listDemos().then((r) => setDemos(r.results)).catch(() => {});
-    listMatches().then((r) => setMatches(r.results)).catch(() => {});
-    listFaceitMatches().then((r) => setFaceit(r.results)).catch(() => {});
+    const token = getToken();
+    if (!token || document.hidden) return;
+    const current = () => getToken() === token;
+    listDemos().then((r) => { if (current()) setDemos((prev) => mergeDemos(prev, r.results)); }).catch(() => {});
+    listMatches().then((r) => { if (current()) setMatches(r.results); }).catch(() => {});
+    listFaceitMatches().then((r) => { if (current()) setFaceit((prev) => mergeHistory(prev, r)); }).catch(() => {});
   }, []);
 
   useEffect(() => {
     const ok = !!getToken();
     setAuthed(ok);
-    if (ok) refresh();
+    if (!ok) return;
+    refresh();
+    return refreshOnFocus(window, refresh);
   }, [refresh]);
 
-  // While FACEIT demos download, re-read the list: it flips to a normal row once analysis finishes.
-  const importing = faceit.some((f) => !f.match_id);
+  const onImport = (id: string) => {
+    setFaceit((items) => items.map((f) => f.faceit_match_id === id ? { ...f, import_state: "importing", import_error: "" } : f));
+  };
+  // Leave idle history alone. An accepted import moves from downloading to a local demo.
+  const importing = faceit.some((f) => !f.match_id && f.import_state === "importing");
   useEffect(() => {
     if (!importing) return;
-    const h = setInterval(() => {
-      listFaceitMatches().then((r) => setFaceit(r.results)).catch(() => {});
-      listMatches().then((r) => setMatches(r.results)).catch(() => {});
-      listDemos().then((r) => setDemos(r.results)).catch(() => {});
-    }, 10000);
-    return () => clearInterval(h);
-  }, [importing]);
+    let active = true;
+    let busy = false;
+    const tick = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const { results, error } = await listFaceitMatches();
+        if (!active || error) return;
+        const inFlight = new Set(results.filter((f) => f.import_state === "importing").map((f) => f.faceit_match_id));
+        const finished = faceit.some((f) => f.import_state === "importing" && !inFlight.has(f.faceit_match_id));
+        if (!finished) {
+          setFaceit(results);
+        } else {
+          const [nextDemos, nextMatches] = await Promise.all([listDemos(), listMatches()]);
+          if (active) {
+            setFaceit(results);
+            setMatches(nextMatches.results);
+            setDemos((prev) => mergeDemos(prev, nextDemos.results));
+          }
+        }
+      } catch { /* Retry on the next active tick. */ }
+      finally { busy = false; }
+    };
+    const timer = window.setInterval(tick, 10000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [importing, faceit]);
 
-  // Poll demos still processing (WebSocket progress comes later, spec §9.6)
+  const pendingIds = demos.filter((d) => !DONE.has(d.status)).map((d) => d.id).join(",");
   useEffect(() => {
-    const pending = demos.filter((d) => !DONE.has(d.status));
-    if (!pending.length) return;
-    const t = setTimeout(async () => {
-      const fresh = await Promise.all(pending.map((d) => getDemo(d.id).catch(() => d)));
-      setDemos((all) => all.map((d) => fresh.find((f) => f.id === d.id) ?? d));
-      if (fresh.some((d) => DONE.has(d.status))) listMatches().then((r) => setMatches(r.results)).catch(() => {});
-    }, 2000);
-    return () => clearTimeout(t);
-  }, [demos]);
+    const token = getToken();
+    if (!pendingIds || !token) return;
+    const ids = pendingIds.split(",").map(Number);
+    let cursor = 0;
+    let delay = 2000;
+    const previous = new Map<number, string>();
+    const updates = createLiveRefresh({
+      visible: () => !document.hidden && getToken() === token,
+      fallbackMs: 2000,
+      liveMs: 30_000,
+      async refresh(signal) {
+        try {
+          const batch = ids.slice(cursor, cursor + 50);
+          cursor = (cursor + batch.length) % ids.length;
+          const { results } = await demoProgress(batch, signal);
+          if (signal.aborted || getToken() !== token) return delay;
+          const changed = results.some((d) => previous.get(d.id) !== d.status);
+          results.forEach((d) => previous.set(d.id, d.status));
+          delay = nextPollDelay(delay, changed);
+          const byId = new Map(results.map((d) => [d.id, d]));
+          const checked = new Set(batch);
+          setDemos((all) => all.filter((d) => !checked.has(d.id) || byId.has(d.id))
+            .map((d) => byId.has(d.id) ? { ...d, ...byId.get(d.id) } : d));
+          if (results.some((d) => DONE.has(d.status))) refresh();
+          return delay;
+        } catch (error) {
+          const failure = error as { status?: number; retryAfter?: number };
+          delay = nextPollDelay(delay, false, failure);
+          if (failure?.status === 429) throw failure;
+          return delay;
+        }
+      },
+    });
+    const unsubscribe = subscribeLive((event) => updates.onLive(event, "demos"));
+    updates.wake();
+    document.addEventListener("visibilitychange", updates.wake);
+    return () => {
+      updates.close();
+      unsubscribe();
+      document.removeEventListener("visibilitychange", updates.wake);
+    };
+  }, [pendingIds, refresh]);
 
   async function handle(file: File | undefined) {
     if (!file) return;
@@ -230,7 +299,7 @@ export function MatchesClient() {
     .sort((x, y) => (new Date(y.date ?? 0).getTime() - new Date(x.date ?? 0).getTime()) * (order === "new" ? 1 : -1));
   const groups: { day: string; items: CardData[] }[] = [];
   for (const c of shown) {
-    const day = c.date ? fmtDay(new Date(c.date)) : "";
+    const day = c.date ? format.date(c.date, { dateStyle: "medium" }) : "";
     const g = groups[groups.length - 1];
     if (g && g.day === day) g.items.push(c); else groups.push({ day, items: [c] });
   }
@@ -253,6 +322,9 @@ export function MatchesClient() {
             <p className="font-semibold">{t("ml.drop")}</p>
             <p className="text-sm text-muted">{t("ml.dropX")}</p>
           </div>
+          {authed && <button type="button" onClick={refresh} className="rounded-lg px-3 py-2 text-sm font-semibold text-primary hover:bg-elevated">
+            {t("ml.refresh")}
+          </button>}
           <button onClick={() => input.current?.click()} disabled={busy}
             className="btn-primary rounded-xl px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
             {t("ml.choose")}
@@ -329,7 +401,7 @@ export function MatchesClient() {
                 <ChevronDown size={14} className={`transition-transform ${closed.has(g.day) ? "-rotate-90" : ""}`} aria-hidden="true" />
                 <b>{g.day}</b><span className="text-xs text-muted">· {t("ml.nGames", { n: g.items.length })}</span>
               </button>
-              {!closed.has(g.day) && g.items.map((c) => <MatchRow key={c.href} c={c}  />)}
+              {!closed.has(g.day) && g.items.map((c) => <MatchRow key={c.href} c={c} onImport={onImport} />)}
             </div>
           ))}
         </div>

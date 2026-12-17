@@ -13,9 +13,6 @@ import json
 import logging
 
 from django.core.cache import cache
-from django.core.files.storage import default_storage
-
-from matches.posters import poster_name
 from django.db import transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse
@@ -26,7 +23,8 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from .models import Team
+from .models import PendingFileDeletion, Team
+from .tasks import enqueue_deletions
 
 log = logging.getLogger(__name__)
 
@@ -36,7 +34,7 @@ def build_export(user) -> dict:
     from matches.analytics import _mine
     from matches.models import Clip, Demo, Highlight
 
-    from .models import User
+    from .models import User, UserBlock
     from .serializers import MeSerializer
 
     stats = list(_mine(user))
@@ -54,6 +52,7 @@ def build_export(user) -> dict:
         "clips": [{"match_id": c.match_id, "kind": c.kind, "round": c.round_number, "status": c.status, "created_at": c.created_at.isoformat()}
                   for c in Clip.objects.filter(requested_by=user)],
         "teams": [{"team": m.team.name, "role": m.role, "share_stats": m.share_stats} for m in user.team_memberships.select_related("team")],
+        "blocked_users": list(UserBlock.objects.filter(blocker=user).order_by("blocked__username").values_list("blocked__username", flat=True)),
         "friends": sorted(User.objects.filter(pk__in=friend_ids(user)).values_list("username", flat=True)),
         "notifications": [{"kind": n.kind, "data": n.data, "created_at": n.created_at.isoformat()} for n in user.notifications.all()],
         "registered_apps": [{"name": a.name, "redirect_uris": a.redirect_uris, "created_at": a.created_at.isoformat()} for a in user.oauth_apps.all()],
@@ -61,6 +60,8 @@ def build_export(user) -> dict:
         "api_keys": [{"name": k.name, "prefix": k.prefix, "scopes": k.scopes, "created_at": k.created_at.isoformat(), "revoked": k.revoked_at is not None}
                      for k in user.api_keys.all()],
         "webhooks": [{"url": w.url, "events": w.events, "active": w.active} for w in user.webhooks.all()],
+        "coach_drills": [{"id": row.drill, "completed_at": row.completed_at.isoformat()}
+                         for row in user.coach_drills.order_by("drill")],
         "ai_usage": [{"kind": a.kind, "model": a.model, "cost_usd": str(a.cost_usd), "at": a.created_at.isoformat()} for a in user.ai_usage.all()],
         "ai_reports": [{"match_id": r.match_id, "lang": r.lang, "text": r.text, "at": r.created_at.isoformat()} for r in user.ai_reports.all()],
     }
@@ -89,35 +90,37 @@ def blockers(user) -> list[str]:
 def delete_account(user) -> dict:
     """Delete `user` and what only they own. Returns counts for the response/log. Raises ValidationError on blockers."""
     from matches.models import Clip, Demo
+    from matches.posters import poster_name
 
     problems = blockers(user)
     if problems:
-        raise ValidationError({"detail": " ".join(problems)})
+        raise ValidationError({"detail": " ".join(problems), "code": "team_owner"})
     uid = user.pk
     files: list[str] = []
     with transaction.atomic():
-        mine = list(Demo.objects.filter(uploads__user=user))
+        mine = list(Demo.objects.select_for_update().filter(uploads__user=user).order_by('pk'))
         orphans = [d for d in mine if not d.uploads.exclude(user=user).exists()]
         for d in orphans:
             if d.file:
                 files.append(d.file.name)
         orphan_ids = [d.pk for d in orphans]
-        clips = Clip.objects.filter(Q(match__demo_id__in=orphan_ids) | Q(requested_by=user)).exclude(file="").exclude(file__isnull=True)
-        files += list(clips.values_list("file", flat=True))
+        # Wait for any concurrent completion before collecting MP4s and thumbnails.
+        clips = Clip.objects.select_for_update(of=("self",)).filter(
+            Q(match__demo_id__in=orphan_ids) | Q(requested_by=user)).order_by("pk")
+        for clip in clips.only("id", "file"):
+            if clip.file:
+                files.extend([clip.file.name, poster_name(clip.file.name)])
         Clip.objects.filter(requested_by=user).delete()  # clips I asked for in other people's matches are mine to remove
         Team.objects.filter(created_by=user).delete()  # solo teams only: blockers() refused the rest
         Demo.objects.filter(pk__in=orphan_ids).delete()  # cascades match, rounds, stats, highlights, positions, remaining clips
         user.delete()  # tokens, devices, keys, hooks, notifications, friends, AI rows cascade; stats in shared matches are unlinked
+        job_ids = enqueue_deletions(files)
     cache.delete(f"email-rate:{uid}")
-    failed = 0
-    for name in dict.fromkeys([*files, *(poster_name(n) for n in files if n.endswith(".mp4"))]):
-        try:
-            default_storage.delete(name)
-        except Exception:  # noqa: BLE001
-            failed += 1
-            log.exception("could not remove stored file %s while deleting account %s", name, uid)
-    log.info("account deleted", extra={"event": "account_deleted", "user_id": uid, "demos_removed": len(orphans), "files": len(files), "files_failed": failed})
-    return {"demos_removed": len(orphans), "demos_kept_for_others": len(mine) - len(orphans), "files_removed": len(files) - failed}
+    pending = PendingFileDeletion.objects.filter(pk__in=job_ids).count()
+    log.info("account deleted", extra={"event": "account_deleted", "user_id": uid, "demos_removed": len(orphans),
+                                       "files": len(job_ids), "files_pending": pending})
+    return {"demos_removed": len(orphans), "demos_kept_for_others": len(mine) - len(orphans),
+            "files_removed": len(job_ids) - pending, "files_pending": pending}
 
 
 class DeleteAccountView(APIView):
@@ -131,5 +134,5 @@ class DeleteAccountView(APIView):
         if str(request.data.get("username") or "").strip().lower() != u.username.lower():
             raise ValidationError({"username": "Type your username exactly to confirm."})
         if u.has_usable_password() and not u.check_password(str(request.data.get("password") or "")):
-            raise ValidationError({"password": "Wrong password."})
+            raise ValidationError({"password": "Wrong password.", "code": "invalid_password"})
         return Response(delete_account(u), status=status.HTTP_200_OK)

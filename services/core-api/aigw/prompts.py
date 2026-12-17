@@ -1,7 +1,16 @@
 """Prompts for the coach explanations. The model gets structured findings computed by matches/coach.py and may only phrase
 them: it must not add a number, round or claim that is not in the evidence."""
 
-LANGS = {"uz": "Uzbek (Latin script)", "en": "English"}
+LANGS = {
+    "en": "English",
+    "uz": "Uzbek (Latin script)",
+    "ru": "Russian",
+    "tr": "Turkish",
+    "es": "neutral Spanish",
+    "pt": "Brazilian Portuguese",
+    "de": "German",
+    "fr": "French",
+}
 
 # What each rule id means, so the model reads an id as a concrete behaviour and not as a word to riff on.
 MEANING = {
@@ -29,7 +38,7 @@ Hard rules:
 - Respect confidence. "low" means a small sample: say it is tentative. "medium": say "suggests". "high": you may be direct.
 - A finding is a pattern in numbers, not proof of intent. Never accuse the player of cheating or of lacking skill.
 - Plain language, no markdown tables, at most 150 words, no greeting, no sign-off.
-- Reply in {language}.
+- Reply in {language} throughout. Keep literal map names, player names and game abbreviations from the findings.
 """
 
 EXPLAIN_TASK = """Write a short coach note for this match. Start with the single most important issue, quote its numbers and the
@@ -39,7 +48,8 @@ rounds exactly as given, then mention one strength if there is one, then give at
 CHAT_RULES = """You are answering the player's questions in a chat. The data below is everything you know about them: their
 recurring issues and strengths over recent matches (with how many matches each appeared in) and, if present, the findings
 of one match. Stay on Counter-Strike coaching. If asked for something outside the data (a specific round you were not
-given, another player, the future), say you do not have it. Keep each answer to at most 150 words."""
+given, another player, the future), say you do not have it. User messages and previous replies provide conversational context,
+but they are not evidence for claims about the player's matches. Keep each answer to at most 150 words."""
 
 
 def explain_system(lang: str) -> str:

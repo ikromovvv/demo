@@ -1,0 +1,480 @@
+# DemoLens — prodgacha ish rejasi
+
+2026-12-16 · Asos `c14b021` · [TZ](PROJECT_REQUIREMENTS.md) §§12–16 · [Funksiyalar ro‘yxati](STATUS_AND_NEXT.md)
+
+**Qaror — ishlab chiqishni davom ettirish, ommaviy relizni kutish.** Upload → parser → statistika → replay zanjiri bor. [ROADMAP](ROADMAP.md) tarixiy qaydlarida ayrim tayyor funksiyalar ham navbatda turibdi. Foizlar reliz mezoni sifatida ishlatilmaydi. Quyidagi jadval ustuvor ishlarni ko‘rsatadi. Har bir relizda TZ va funksiyalar ro‘yxati bo‘yicha qamrovni qayta tekshiramiz.
+
+## 2026-12-16 · main bilan integratsiya
+
+- 1dde592 gacha bo‘lgan mobil pleyer, galereya, highlight filtri va raqib rakursi Studio, HUD va ko‘p matchli montaj bilan birlashtirildi. Asl 4:3 va 16:9 gacha cho‘zilgan 4:3 alohida. Hype 9:16 qoladi.
+- Lokal PostgreSQL 18 + Redis va SQLite sinovlarida 358 tadan test, mos ravishda 1 va 2 tasi o‘tkazib yuborildi. Parser 22, render 35, SDK 4+4, mobil 22 va typecheck, ishga tushirish va tiklash 12, web 20 test va 28 sahifali build o‘tdi. Playwright 390 px da cho‘zilgan format va raqib rakursi tanlandi. CI PostgreSQL 16 va Redis’ni bevosita runnerda ishga tushiradi. CI natijasini PR tekshiruvlaridan tekshiring.
+- Reliz oldidan yozishni to‘xtating, zaxira oling va eski agentlarni o‘chiring. 0016 faqat Studio’dan oldingi victim_pov maydoni bor 4:3 yozuvlarni cho‘zilgan deb belgilaydi. template va victim_pov yo‘q eski 4:3 yozuvlarda fayl DAR qiymatini FFprobe bilan, navbatdagilarni agent tarixi bilan tekshiring. Audit tugamaguncha bunday bazada eksportni yoqmang.
+- Ortga qaytishda navbatni to‘xtating va yangi yozuvlarni saqlab oling. Oldingi API, agent va bazani bitta tekshirilgan zaxiradan tiklang. Windows CS2, HLAE, GPU, telefon aylanishi va galereya ruxsatlari, staging va jonli provayderlar alohida tekshiriladi.
+
+## 2026-12-16 · §11.1 · Render serveri bilan oxirgi aloqa
+
+- [PR #1](https://github.com/ikromovvv/demo/pull/1) tekshiruvlarining beshalasi ham GitHub Actions’da o‘tdi. Docker ishlatilmadi. Integratsiya main’ga 57600a6 sifatida qo‘shildi.
+- Operator uchun `demolens_render_operator_last_seen_seconds` qo‘shildi. O‘yinchining shaxsiy agenti umumiy ko‘rsatkichni yangilaydi. Operator ko‘rsatkichi server ish so‘raganda yoki aktiv topshiriqni uzaytirganda yangilanadi. Kuzatuv bo‘lmasa qiymat −1.
+- Lokal SQLite tanlangan 41 testdan 40 tasi o‘tdi, bittasi PostgreSQL talab qiladi. Keshga yozish xatosi simulyatsiya qilinganda ham agent topshiriqni oldi va muddatini uzaytirdi. Django check va migratsiya tekshiruvi o‘tdi.
+- [Staging sinovi](GPU_WORKER_RUNBOOK.md#verify-operator-activity) uchun umumiy Redis, haqiqiy operator va o‘yinchi qurilmasi kerak. Ogohlantirish chegarasi o‘lchovdan keyin belgilanadi. Navbatchiga yetkazish sinovi ochiq. Ortga qaytishda yangi ko‘rsatkichga bog‘liq qoidalarni olib tashlab, oldingi API versiyasini tiklang.
+
+## Hozirgi dalillar
+
+- Lokal Compose portlari faqat 127.0.0.1 ga bog‘landi. Ishlayotgan serverlar o‘zgartirilmadi.
+- CI konfiguratsiyasiga mobil typecheck va testlar, ikkala SDK hamda render-agent testlari qo‘shildi. Render-agent disk testi 19 va 20 GB chegaralarini simulyatsiya qiladi.
+- Lokal tekshiruvlar — Django 326 (SQLite va PostgreSQL 15 + Redis 7 da alohida, Celery eager), mobil 6 va typecheck, parser 22, render-agent 20, Python va JS SDK 4 tadan. Web typecheck va Next production build o‘tdi. Django migration o‘zgarishi yo‘q.
+- Django deploy tekshiruvida W005 va W021 ochiq. Subdomenlar HTTPS va preload bo‘yicha qarorni domen egasi bilan tekshirish kerak.
+- GitHub Actions (PostgreSQL 16), real Celery worker, staging, Windows GPU, telefon va pullik provayder natijalarini alohida qayd qilish kerak.
+
+## 1. Birinchi sprint — ma’lumot va ishonchlilik
+
+Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishlarini P0-2 dan keyin oladi.
+
+| ID va TZ | Kod va vazifa | Qabul sinovi |
+|---|---|---|
+| P0-1 · §§5,10 | apps/mobile/src/logic.ts, screens/Login.tsx va API klientida release uchun HTTPS, dev uchun aniq lokal istisno. Web buildda API manzilini tekshirish. | Release HTTP orqali login yoki saqlangan tokenni yubormaydi. HTTPS login ishlaydi. Web localhost bilan prodga chiqmaydi. |
+| P0-2 · §5.2 | matches/tasks.py da PARSING holatini qayta olish muddatini belgilash. Vaqtinchalik xatolarga chegaralangan retry va backoff, eski worker natijasini rad etish. | PostgreSQL va Redis bilan worker uzilishi, ikki marta yetkazish va eskirgan urinishni sinash. Bitta natija va xabar, doimiy xatoda aniq FAILED. |
+| P0-3 · §§9–10 | matches/tasks.py lokal file.path ga bog‘langan. Obyekt omboridan vaqtincha yuklash, hash tekshirish, tozalash. accounts/privacy.py uchun saqlanadigan o‘chirish navbati. | MinIO bilan upload, parse, yopiq video Range, retention va delete. Ombor uzilib qaytsa o‘chirish takrorlanadi, umumiy demo saqlanadi. |
+| P0-4 · §§1,5 | Web dashboard/page.tsx va lib/data.ts da API xatosi, bo‘sh ro‘yxat, is_me yo‘qligi va durangni ajratish. Mobil upload.tsx da barcha yakuniy holatlar va timeout. | 500 xatosida qayta urinish chiqadi. Boshqa o‘yinchi statistikasi foydalanuvchiga yozilmaydi. Durang, unavailable va needs_attention alohida ko‘rinadi. |
+
+## 2. Staging va yopiq beta
+
+1. **Platforma · §§9–12.** Hosting va domenni tanlash. API, web, Celery worker va scheduler uchun versiyalangan build, xususiy PostgreSQL/Redis, S3, HTTPS, sirlarni boshqarish, DJANGO_DEBUG=0. CD orqali stagingga chiqarish. Readiness, migratsiya va oldingi versiyaga qaytishni tekshirish.
+2. **Operatsiyalar · §11.** Navbat yoshi, parse xatolari, 5xx, disk va backup uchun monitoring. Sinov alertini navbatchiga yetkazish. DB va fayllarni yangi muhitga tiklash, vaqt va yo‘qotishlarni o‘lchash, RTO/RPO ni kelishish. Incident va rollback yo‘riqnomasini sinash.
+3. **Sifat · §§5,8,13.** Ruxsatli real demolar bilan parser regressiyasi, K/D/A tafovutlari, team flash va highlight precision/recall. Web E2E, maxfiylik, accessibility, iOS/Android qurilmalarida login → upload → replay → video. Windowsda o‘rnatish, avto-start va yangilanishda navbat saqlanishi.
+4. **Beta.** Huquqiy tekshiruv va ma’lumot saqlash qoidalaridan keyin 20–50 o‘yinchi bilan yopiq sinov. Xatolar, xarajat va kechikishlarni yozish. KPI chegaralarini o‘lchovdan chiqarish.
+
+## 3. To‘liq mahsulot qamrovi
+
+| TZ §14 | Hozir bor | Qolgan ish va yakuniy dalil |
+|---|---|---|
+| 0–2 | Auth, qo‘lda import, qurilma bog‘lash, integrity, bildirishnomalar, Windows ZIP | Steam/Premier va FACEIT Downloads ruxsatlari, avtomatik aniqlash, real demo etaloni, Rust/Tauri desktop, imzolangan installer va avtomatik yangilash. Haqiqiy import, email, Telegram va push sinovlari. |
+| 3–4 | Dashboard, jamoa taqqoslash, feed, bloklash, web va mobil jonli yangilanish, 2D replay, 3D prototip, ko‘p matchli montaj, HUD | §6.6 bo‘yicha 8 til va inglizcha standart, radar huquqlari, 3D geometriya, GPU sig‘imi, 4K narxi va imkoniyati, maxsus grafikalar. Haqiqiy MP4 sifati va narxini o‘lchash. |
+| 5 | Qoidalar, Anthropic va OpenAI-mos gateway, oqimli chat, raund tahlili va mashq progressi | Real API, mustaqil etalon, tillar bo‘yicha aniqlik, xarajat va maxfiylik tekshiruvlari. Sonning aynan qaysi ko‘rsatkichga tegishli ekanini tekshirish. |
+| 6 | Expo, mobil push, social login, heatmap, jamoaviy turnirlar, OAuth boshqaruvi, yordam fayllari, SDK va webhooklar | Mobil agentlarni haqiqiy telefonda boshqarish, OAuth va push provayderlari. Store buildlari, yangi adapterlar va SDK paketlari toza muhitda sinaladi. |
+| 7 | Free/Pro, parallel demo importi kvotalari, promo, eksport | Replay va MP4 hajmlarini alohida hisoblash. Provayder, narx, Team, trial, kreditlar, reklama va mintaqalar. Sandboxda checkout, qayta kelgan webhook, refund, bekor qilish va hisob-faktura tekshiriladi. |
+
+## 4. Reliz qarori
+
+- Egasi bilan §16 dagi hosting va GPU budjeti, saqlash muddati, provayderlar, tariflar, litsenziya va tashqi akkauntlarni kelishish. Ruxsati olinmagan integratsiyalar yopiq qoladi.
+- Har PR uchun [agent tartibi](../AGENTS.md), test loglari, mustaqil review, monitoring, staging dalili va qaytarish rejasi. Ma’lumot o‘zgargan bo‘lsa forward-fix yoki tekshirilgan restore.
+- §13.2 bo‘yicha kritik testlar, xavfsizlik auditi va pentest, yuklama, restore, alert, incident rejasi va rollback tasdiqlanadi. Blocker/critical nuqsonlar nol bo‘lishi kerak.
+- Versiya va release notes bilan canary. KPI buzilsa tarqatishni to‘xtatish va tekshirilgan versiyaga qaytish. To‘liq qamrov bo‘yicha ochiq ishlar yopilgach full platform relizini alohida tasdiqlash.
+
+## 2026-12-16 — birinchi sprint natijalari
+
+- P0-1 va P0-4 kodga kirdi. Release HTTPS, web same-origin, login va saqlangan token, yuklash holatlari, haqiqiy o‘yinchi, durang va xatodan qaytish tekshirildi. Expo web sinovida test serveri ishlatildi.
+- P0-2 da DB orqali urinish boshqaruvi, 16 daqiqali lease, 30 va 120 soniyadan so‘ng qayta urinish, 30 soniyalik Beat tiklashi bor. Real PostgreSQL 15 + Redis 7 + Celery bilan worker uzilishi tekshirildi. Test parser natijasi sun’iy, lease muddati testda tezlashtirildi.
+- P0-3 da private S3, lokal vaqtinchalik parser fayli, SHA-256, imzolangan klip havolalari va DB’da o‘chirish navbati bor. Izolyatsiyalangan MinIO sinovida upload, test parser, 206 Range, imzosiz 403 va o‘chirish o‘tdi. R2/B2, real retention va avariyadan keyingi to‘liq restore ochiq.
+- [Uy PC profili](HOME_PC.md) bilan API, web, PostgreSQL 16, Redis 7, worker va Beat ishga tushdi. Lokal HTTP smoke testi o‘tdi. Bu ommaviy hosting sinovi o‘rnini bosmaydi.
+- Web va mobil Super montaj bir matchdan 6 ta eng yaxshi raundni taklif qiladi, qo‘lda 12 tagacha tanlanadi. Web’da 2D ko‘rib chiqish uchun positions kerak. Hype 9:16, Puls, Kino, Klassik, HUD, original ritm, kamera silkinishi va stop-kadr bor. FFmpeg sinovi sun’iy kadrlar va CPU bilan bajarildi. Bir xil parallel so‘rov, kredit qaytarish, eski agentlar va shaxsiy klip ruxsatlari tekshirildi.
+- Sinovlar ketma-ket turli commitlarda bajarildi. PostgreSQL 16 + Redis 7 bilan 344 testdan 343 tasi o‘tdi, 1 ta MinIO testi alohida o‘tdi. Render agent 29, web 8, mobil 14. Yakuniy holat uchun GitHub Actions natijasini ham tekshiring.
+
+### Navbat
+
+1. Windowsda real o‘yin yozuvi bilan HLAE/NVENC, 60/120 FPS, kadr markazi, HUD va audio vaqtini tekshirish. Haqiqiy telefonda video va upload. Disk, CPU va GPU xarajatlarini o‘lchash.
+2. Bir nechta matchdan montajni Windows GPU’da sinash. Litsenziyasi ruxsat etilgan audio va maxsus shablonlar. Avtomatik tanlov bitta match ichida, bir nechta match uchun qo‘lda tanlash ishlaydi.
+3. §11 bo‘yicha izolyatsiyalangan backup/restore mashqi, alertlar va rollback. §13 bo‘yicha E2E, accessibility va yuklama sinovlari. Keyin yuqoridagi staging, beta va to‘liq qamrov ro‘yxati. Har bir vazifa faqat o‘z dalillari bilan yopiladi.
+
+### 2026-12-16 · Web va Windows lokal profil · §§6, 12–13
+
+- [CSDEMO](https://csdemo.uz/) va [NOSCOPE](https://noscope.gg/) ochiq sahifalaridagi natijani oldindan ko‘rsatish va namunaga tez kirish g‘oyalari asosida o‘z grafikamiz va anonim demo ishlatildi. Bosh sahifadan tahlil yoki montaj namunasiga o‘tiladi. 16 raundning har birida vaqtni surish, 4× ijro, kill va HS voqealari, raund oxirida hisob yangilanishi bor. Bu voqealar vaqt chizig‘i, videoyozuv emas.
+- Dashboard’da kirish, bo‘sh tarix va o‘yinchi aniqlanmagan holatlar ajratildi. Qidiruv aniq foydalanuvchi nomi bilan ishlaydi. Mobil menyuda do‘stlar, jamoa, murabbiy va turnirlar bor. Chrome’da 320–1440 px oralig‘idagi ekranlarda UZ/EN, raund tanlash, ijro, Escape bilan fokus qaytishi, “+” belgili profil manzili, mobil studiya va TikTok/Reels → Hype 9:16 sinandi.
+- [Uy PC](HOME_PC.md) uchun Python 3.12, SQLite, lokal fayllar, sinxron Celery va Next dev. macOS’da avvaldan o‘rnatilgan venv bilan migratsiya, API va web ishga tushishi, ikkala ready manzili, to‘xtatish va qayta ishga tushirish tekshirildi. Review’da topilgan ikki muammo tuzatildi. Yuklash bevosita Django’ga boradi (CORS, 11 MiB sun’iy fayl, 31 s sun’iy parser kechikishi, 201 va mos SHA-256). Lokal kalit saqlanadi, ikki alohida Python jarayonida TOTP shifrlash va ochish o‘tdi. To‘liq 2FA login hali sinalmagan.
+- Lokal natija — npm ci, TypeScript, web 14/14, Next production build (28/28 statik sahifa), launcher 5/5. Mustaqil review tuzatishlardan keyin lokal sinov uchun ma’qulladi. Django check va migratsiya tekshiruvi o‘tdi. SQLite’da 342 test o‘tdi, 2 tasi o‘tkazib yuborildi. Test to‘plamida AI sozlamasi odatiy holatda, haqiqiy provayder kalitlari yo‘q. Uy profilida AI o‘chiq, AI yoqilishini kutadigan testlar bu rejimda o‘tmaydi.
+- CI uchun PostgreSQL va Redis konteynerlari kerak. Shu pushda CI o‘tkazib yuboriladi. Staging, tashqi provayderlar, Windows’da noldan o‘rnatish, real demo, HLAE/NVENC, yuklama va §13.2 release mezonlari tasdiqlanmagan. Email akkauntida namuna ishlaydi, haqiqiy avtomontaj uchun matchdagi o‘yinchi akkauntga bog‘langan bo‘lishi kerak.
+- Video kartalari va 4:3 bo‘yicha integratsiya natijalari yuqorida.
+
+### 2026-12-16 · 4:3 va bir nechta matchdan Super montaj · §§5.7, 10, 12–13
+
+- origin/main dagi 6ea3a8f, 48a6fe6 va 5747f0d birlashtirildi. Web, mobil, API va render agentda 4:3 qo‘shildi. Hype 9:16 qoladi. Mobil video kartalari, yangi belgi, format bo‘yicha nusxalar va yopiq posterlar saqlandi. Eski videolar va masofaviy omborda poster bo‘lmasligi mumkin.
+- [Sinov tartibi](HOME_PC.md). Web va mobil 2–12 ta egasiga tegishli match, jami 12 tagacha raund, bitta bog‘langan o‘yinchi bilan ishlaydi. Bitta montaj narxi avvalgi tarif bo‘yicha. Birinchi match eksport egasi. API davomiylik va narxni qayta hisoblaydi, imzolangan tasdiq 15 daqiqa amal qiladi. Agent manbalarni tekshiradi va har birini o‘z vaqt shkalasi va HUD’i bilan yozadi. Natija bitta MP4. Saqlash muddati hisoblanganda navbatdagi barcha manbalar himoyalanadi.
+- Lokal macOS — PostgreSQL 18 va Redis bilan 350/351, SQLite bilan 349/351 test o‘tdi. Qolgan testlar o‘tkazib yuborilgan. Redis unix manzilini Celery transporti tanimadi, alohida loopback portda to‘liq qayta sinov o‘tdi. Django check, migratsiya tekshiruvi, render-agent 32/32, web 17/17, mobile 19/19, ikkala TypeScript tekshiruvi va Next build o‘tdi. Mustaqil review’dan so‘ng mobil nusxalar, noma’lum natija, narx va vaqt, poster yaratish va o‘chirish poygasi tuzatildi. Qayta review ma’qulladi.
+- Brauzer → lokal API → render agent → Chrome sinovi. Ikki sun’iy demo, ikkala matchdan R1, 4:3, 1080p, 60 FPS. Tasdiqdan oldin 16,25 s. Agent haqiqiy HTTP orqali ikkala manbani oldi va birlashtirdi. O‘yin tasviri o‘rniga sun’iy kadr va audio, NVENC o‘rniga libx264 ishlatildi. FFprobe H.264 1440×1080 16,267 s va AAC 16,266 s ko‘rsatdi. Chrome yangilangan imzoli URL orqali videoni ochdi. Haqiqiy HLAE, Windows GPU va jismoniy telefon tekshirilmagan.
+- Rollout — avval 0015_clip_sources migratsiyasi va barcha API nusxalari, keyin agent va mijozlar. Eski agentlar yangi topshiriqlarni olmaydi. Rollback oldidan yangi buyurtmalarni to‘xtatish va navbatni tugatish yoki kreditni qaytarish kerak. Manbalar saqlangan ustunni o‘chirmang. 300 MiB limit, bir nechta o‘yin seansi narxi va har match boshidan boshlanadigan ritmni real muhitda baholang.
+- Docker ishlatilmadi. Shu push uchun konteynerli CI o‘tkazib yuborildi. Staging va live-provider sinovlari bajarilmadi. npm audit web’da 2 ta, mobil ilovada 7 ta ogohlantirish qaytardi. Keyingi ish — bog‘liqliklar, backup/restore, yuklama, monitoring va §13.2.
+
+### 2026-12-16 · Web bog‘liqliklari va mahalliy yuklama
+
+- Next uchun PostCSS 8.5.34 belgilandi. Tailwind ham shu versiyada. Toza npm ci, npm ls postcss, web typecheck, 17/17 test, production build va mustaqil review o‘tdi. npm audit web uchun 0 ta ogohlantirish qaytardi.
+- Production build lokal Chrome’da 1280 px va 360 px ekranlarda tekshirildi. Lokal Next serveriga 8 parallel oqim bilan /, /dashboard va /matches/sample bo‘yicha jami 240 ta HTML so‘rovi berildi. Isitilgan serverda 240/240 HTTP 200, median 17,2 ms, p95 34,3 ms, p99 83,9 ms. API, aktiv sessiya, tarmoq, parser va GPU yuklamasi bundan tashqarida. Reliz chegaralari hali belgilanmagan.
+- Mobil npm audit 7 ta moderate ogohlantirish ko‘rsatdi. Expo fingerprint uchun minimatch 10.x va react-native-svg → css-select uchun css-what 6.x diapazonida mos tuzatish topilmadi. Major versiyalarni majburan almashtirishdan oldin Metro, SVG va haqiqiy qurilma sinovlari kerak.
+- Staging, live va konteynerli CI ishga tushirilmadi. Rollback uchun avvalgi tekshirilgan web build va unga mos dependency lock saqlanadi.
+
+### 2026-12-16 · PostgreSQL va media fayllarini tiklash mashqi · §11.2
+
+- macOS/Linux’da PostgreSQL 18 server va klient dasturlari, API virtual muhiti kerak. Repo ildizida `services/core-api/.venv/bin/python scripts/restore_drill.py --pg-bin /Library/PostgreSQL/18/bin` buyrug‘ini ishlating. Linux’da katalogni o‘zgartiring. Skript yangi vaqtinchalik klaster va faqat mahalliy Unix socket ishlatadi. Mavjud bazaga ulanmaydi. Lokal profil va mashqda .env o‘qilmaydi.
+- Migratsiyalardan so‘ng sun’iy foydalanuvchi, demo, match va klip yaratildi. pg_dump arxivi va media fayllari SHA-256 orqali tekshirildi. Xuddi shu klasterda yangi bazaga pg_restore qilindi. Django orqali bog‘lanishlar, saqlangan baytlar, imzolangan 206 Range va ruxsatsiz 404 tasdiqlandi. Ikki lokal sinovda zaxira olish 0,06–0,07 s, tiklash 0,17–0,20 s bo‘ldi. Kichik sun’iy namuna production RPO yoki RTO uchun asos bo‘la olmaydi.
+- Xatoda faqat vaqtinchalik klaster to‘xtatiladi. To‘xtatish muvaffaqiyatsiz bo‘lsa, ko‘rsatilgan katalogni saqlang va jarayonni tekshiring. Ushbu skript live bazani zaxiralash uchun mo‘ljallanmagan. WAL/PITR, tashqi shifrlangan zaxira, S3 versiyalari, boshqa hostga tiklash, failover, monitoring, navbatchi javobi va staging sinovlari ochiq. CI va tashqi xizmatlar ishlatilmadi.
+- Ishchi branchga 5747f0d gacha bo‘lgan main olindi. Keyin main’da f57c07c (4:3 tasvirni 16:9 gacha kengaytirish) va 447a6ac (qo‘shimcha POV va qayta yozish) paydo bo‘ldi. Keyingi alohida integratsiyada haqiqiy 4:3 eksportni saqlash, kengaytirishni alohida variant sifatida baholash, eski agent bilan moslik va to‘lovni qayta tekshirish kerak.
+- Mustaqil review’da topilgan bo‘sh xato matni tuzatildi. SIGTERM bilan to‘xtatilganda jarayon 1 kodi va “interrupted” xabari bilan yakunlandi, vaqtinchalik katalog olib tashlandi. Native va restore testlari 12/12, .env o‘qilmasdan Django SQLite 349/351, ikkita test o‘tkazib yuborildi. Django check va makemigrations --check --dry-run o‘tdi.
+
+### 2026-12-16 · [Tanlangan 25 band](SELECTED_WORK.md) · mobil replay, parser va kichik server sinovlari
+
+- Lokal mobil typecheck va 29 test, Android va iOS Hermes hamda web eksportlari o‘tdi. Expo fingerprint va SVG selector uchun bog‘liqliklar aniq versiyaga biriktirildi. Toza npm ci va audit 7 ta moderate ogohlantirishdan 0 ga tushdi. Radar tasviri uchun ruxsatli manba va telefon kerak.
+- Parser 0.1.1, rules-v2, 29 test. Hozirgi workspace’da inson tekshirgan etalon va haqiqiy demo topilmadi. Real precision, recall va team flash aniqligi ochiq. Yangi API kelishidan oldin null qiymatlarni tushunadigan web va mobil mijozlarni yangilang. Oldingi statistikalar qayta tahlil qilinmaguncha saqlanadi.
+- [Go opscheck](../tools/opscheck/README.md) bilan lokal Django runserver, PostgreSQL 18 va Redis readiness so‘rovlari tekshirildi. Har bir profilda 120 so‘rov, jami 360 so‘rovda 0 xato. 1, 4 va 8 parallel so‘rovda p95 mos ravishda 2.46, 14.59 va 24.04 ms. Har profildan so‘ng API jarayoni RSS 90 256, 90 608 va 91 712 KiB. Bu raqamlar lokal tekshiruvga tegishli. Operator kuzatilmaganda tekshiruv xato kodi bilan chiqdi. Go race testi o‘tdi.
+- Alohida PostgreSQL 18.1 klasterida sintetik baza va yopiq fayllar tiklandi, Range va ruxsat tekshiruvi bilan jami 7.20 s. CI ga PostgreSQL 16 tiklash sinovi qo‘shildi. CI natijasi PR’da. Haqiqiy zaxira, staging, jonli ogohlantirish va yuklama mezonlari ochiq.
+- Rollback uchun oldingi mijoz, parser va API versiyalarini mos holda tiklang. Yangi heatmap keshining muddati 120 soniya. Tekshiruv jadvalini o‘chirib, oldingi lockfile bilan buildni tiklash mumkin.
+
+### 2026-12-16 · Go heatmap, OAuth va mobil integratsiyalar
+
+- [PR #3](https://github.com/ikromovvv/demo/pull/3) barcha CI tekshiruvlaridan o‘tdi, main f1d0e34. Shu jumladan PostgreSQL 16 va yopiq media tiklash mashqi.
+- Lokal PostgreSQL 18 va Redis bilan bir xil sintetik pozitsiyalar uchun 12 tadan so‘rov medianasi quyida. [Go yordamchisi](../services/heatmap-go/README.md) 2 MiB dan boshlab ixtiyoriy. Standart holatda Python va kesh ishlaydi. Kichik serverdagi real RAM va CPU chegaralari alohida o‘lchanadi.
+
+| Pozitsiya soni | Avvalgi API | Python | Go | Kesh |
+|---|---|---|---|---|
+| 57 600 | 280.02 ms | 129.40 ms | 145.24 ms | 15.41 ms |
+| 144 000 | 708.52 ms | 365.29 ms | 303.37 ms | 13.00 ms |
+
+- Lokal Go va Python natijalari 12 ta filtr holatida teng. Buzilgan javob va ishga tushmagan yordamchida Python qayta hisoblaydi. Orqaga qaytish uchun HEATMAP_GO_BINARY qiymatini olib tashlab API’ni qayta ishga tushiring.
+- Mobil FACEIT import va Telegram ulanishi uchun mahalliy API testlari 15/15. Mobil ilova faqat sozlangan botning bir martalik havolasini ochadi. Uchinchi tomon xizmatlari, telefon va bildirishnoma yetkazilishi alohida tekshiriladi.
+- OAuth va API kalitlari uchun 39 lokal test, web typecheck, 22 test va production build o‘tdi. PostgreSQL’da bir vaqtda sirni yangilash va token olish bo‘yicha 10 sinovda eski tokenlar bekor qilindi. 0023 migratsiyasidan keyin barcha eski API jarayonlarini almashtirib, keyin moderatsiya va rotatsiyani ishlating. Bekor qilingan ruxsatlar avtomatik tiklanmaydi. Rollbackda bloklangan ilovalarga kirishni yopiq saqlang.
+
+### 2026-12-16 · Akkaunt, yordam, demo holati va AI
+
+- [PR #4](https://github.com/ikromovvv/demo/pull/4) va main e8248e7 uchun beshta CI tekshiruvi o‘tdi. Quyidagi yangi ishlar uchun CI alohida hisoblanadi.
+- API va support.0002 migratsiyasini web va mobil ilovalardan oldin chiqaring. Har xabarga 3 tagacha 2 MiB fayl, ochiq yozishmalar va ichki qaydlar uchun alohida 12 MiB, yuklovchiga 24 MiB chegara bor. PostgreSQL zaxiralariga ham shu fayllar kiradi. Rollbackda avval mijozlarni qaytaring, fayllar saqlanadigan jadvalni qoldiring.
+- Demo uchun 50 tagacha ID bitta so‘rovda tekshiriladi. Yashirin sahifada so‘rovlar to‘xtaydi. WebSocket hali ochiq. Akkauntdan o‘chirilgan ma’lumot va bekor qilingan kalitlar rollbackda tiklanmaydi.
+- [AI sozlamalari](../services/core-api/aigw/README.md) operator tanloviga bog‘liq. Jonli provayder, staging, qurilma va Windows GPU sinovlari o‘tkazilmadi.
+- Lokal typecheck va testlar web 29/29, mobil 41/41, akkaunt va demo holati 61/61, yordam 10/10, AI 34/34. Expo 58 multipart sinovida fayl nomi, turi va baytlari saqlandi. Kechikkan tiket javobi boshqa tiketdagi biriktirmani o‘zgartirmasligi tekshirildi. Fayl turi va hajmi tekshiriladi, antivirus skaneri yo‘q. Jonli sinovdan oldin saqlash muddati va fayllarni xavfsiz ochish tartibini belgilang.
+
+### 2026-12-16 · Ijtimoiy kirishda ikki bosqichli tekshiruv
+
+- [PR #5](https://github.com/ikromovvv/demo/pull/5) uchun beshta CI tekshiruvi o‘tdi, main bfac71b. Lokal PostgreSQL 18 va Redis bilan 389 testdan 388 tasi o‘tdi, 1 tasi o‘tkazib yuborildi. Bu sinov davomida AI tekshiruvlari kengaytirildi, yangilangan AI to‘plami alohida 34/34 o‘tdi. Next.js build hamda Expo Android, iOS va web eksportlari o‘tdi.
+- Webdagi kod kiritish oynasini API bilan birga yoki undan oldin chiqaring. Eski web mijozida ikki bosqichli kirish uchun qayta urinish kerak bo‘ladi. Rollback paytida yangi sessiya ochishdan avval 2FA va bir martalik kod tekshiruvini saqlang. Zarur bo‘lsa tashqi provayder orqali kirishni vaqtincha yoping.
+- Mobil brauzer oqimi, jonli provayderlar va staging sinovi ochiq. Ilova yaratgan tasdiqlash qiymatiga bog‘langan kod va oldindan belgilangan qaytish manzilini tekshirish keyingi ish.
+- PostgreSQL 18 va Redis bilan 48/48 test o‘tdi. Ikki yo‘l orqali bir vaqtda kelgan kod faqat bitta sessiya ochdi va bitta tiklash kodini ishlatdi. Web typecheck va 35/35 test o‘tdi. Muddati tugagan kod, noto‘g‘ri tasdiqlash, buzilgan javob va brauzerda saqlash xatosi tekshirildi.
+
+### 2026-12-16 · Do‘stlar lentasi va bloklash
+
+- Lenta do‘stning o‘zi yuklagan va Steam ID orqali qatnashgani aniqlangan o‘yinlardan vaqti ma’lum bo‘lganlarini yuklash tartibida ko‘rsatadi. Har sahifada do‘stlik, ikkala tomon bloklari va profil hamda o‘yinlar uchun ruxsatlar qayta tekshiriladi. 20 qator va keyingi sahifa belgisi bitta SQL so‘rovida olinadi. Match havolasi, Steam ID, o‘yinchi statistikasi va demo berilmaydi.
+- Bloklash do‘stlik, so‘rovlar va ikki tomon orasidagi bevosita jamoa takliflarini bekor qiladi. Blok olib tashlansa ham ular avtomatik tiklanmaydi. Mavjud jamoa a’zoligi saqlanadi. Ommaviy profil tizimga kirmaganlarga ham ko‘rinadi. Eksportga faqat foydalanuvchining o‘z bloklari kiradi.
+- Lokal PostgreSQL 18 bilan bir do‘stning 60 sintetik o‘yini, har birida 2500 hodisa, 21 qator natijasi tengligi tekshirildi. Alohida Python jarayonlarida bir qizdirishdan so‘ng 40 tadan ketma-ket ORM o‘qish natijalari quyida. CPU va maksimal RSS faqat Python jarayoniga tegishli. Bu HTTP yoki kichik serverdagi yuklama sinovi o‘rnini bosmaydi.
+
+| Tanlov | CPU ms/so‘rov | Maksimal RSS MiB | p95 ms | So‘rov/s |
+|---|---|---|---|---|
+| To‘liq bog‘liq modellar bilan solishtirish | 26.58 | 267.4 | 60.01 | 21.74 |
+| Lentaga kerakli 5 ustun | 2.70 | 72.9 | 10.25 | 119.96 |
+
+- Avval accounts.0024 migratsiyasi va barcha API jarayonlari, so‘ng mijozlar yangilanadi. Eski API jarayonlariga trafik qolmasin. Rollbackda lentani yoping, bloklar jadvali va ruxsat tekshiruvlarini saqlang. Stagingda ikki akkaunt bilan bloklash, sahifalash, ruxsatni qaytarish va telefonda ilovani qayta ochishni sinang.
+- [PR #6](https://github.com/ikromovvv/demo/pull/6) hamda main 4c4f9bb uchun CI muvaffaqiyatli yakunlandi. Ushbu yangi o‘zgarishlar uchun lokal PostgreSQL 18 va Redis bilan 83/83 test, Django check va migratsiya tekshiruvi, web 40/40, mobil 45/45, ikkala typecheck, Next.js build va Android, iOS, web Expo eksportlari o‘tdi. Bildirishnoma jo‘natish tranzaksiyadan keyin boshlanadi. Oldin yuborilgan xabar va muddati tugamagan imzolangan media havolasi bloklash bilan qaytarib olinmaydi.
+
+### 2026-12-16 · Jamoa va o‘yinchilarni taqqoslash
+
+- [PR #7](https://github.com/ikromovvv/demo/pull/7) va main d92ba38 uchun CI o‘tdi. Bu bo‘limdagi yangi taqqoslash funksiyasi alohida tekshiriladi.
+- Jamoa egasi yoki murabbiy bir jamoaning ikki o‘yinchisini yoki o‘zi boshqaradigan ikki jamoani solishtirishi mumkin. Har ikki tomon uchun bitta UTC vaqt oralig‘i qo‘llanadi. 7, 30 va 90 kunlik davrlar mavjud. Match va o‘yinchi qatorlarida hltv_1_0 formulasi talab qilinadi. O‘yin vaqti noma’lum bo‘lsa, import sanasi bilan almashtirilmaydi.
+- Jamoa natijasi hozirgi tarkibdagi ruxsat bergan faol o‘yinchilarning o‘zlari yuklagan, bog‘langan Steam ID orqali tasdiqlangan o‘yinlaridan hisoblanadi. Murabbiylar va ikki tomonlama bloklangan juftliklar chiqariladi. Jamoa sifatida birga o‘ynaganlik shart emas. O‘yin va o‘yinchilar takrorsiz sanaladi. Rating va KAST mavjud o‘yinchi-match qiymatlari bo‘yicha o‘rtachadir. K/D, ADR va HS foizi yig‘indilar nisbatidan olinadi. Maxraj nol bo‘lsa qiymat ko‘rsatilmaydi.
+- Murabbiy paneli uchun avvalgi va yangi hisobni PostgreSQL 18 da bir xil 10 o‘yinchi, har biriga 12 ta sintetik o‘yin, o‘yinda 500 ta hodisa bilan tekshirdik. Har o‘yinchining barcha o‘yinlari, oxirgi beshtasi, oldingi beshtasi va umumiy natijalar teng chiqdi. Alohida Python jarayonlarida bir qizdirishdan so‘ng 40 tadan ketma-ket hisoblash o‘lchandi. CPU va maksimal RSS Python jarayoniga tegishli. HTTP, qurilma va ishlab turgan kichik serverdagi ko‘rsatkichlar alohida o‘lchanadi.
+
+| Murabbiy paneli hisobi | CPU ms/hisob | Maksimal RSS MiB | p95 ms | Hisob/s |
+|---|---|---|---|---|
+| Har o‘yinchi bo‘yicha to‘liq matchlar | 41.91 | 88.1 | 98.37 | 11.55 |
+| Bitta so‘rovda kerakli ustunlar | 1.49 | 73.4 | 3.44 | 354.75 |
+
+- Migratsiya talab qilinmaydi. Avval API, keyin web va mobil mijozlar yangilanadi. Rollbackda taqqoslash boshqaruvlarini va yangi marshrutni olib tashlang. Bloklar, ulashish roziligi va murabbiy roli tekshiruvlari saqlanishi kerak.
+- Lokal PostgreSQL 18 va Redis bilan 36/36, web 45/45, mobil 53/53 test o‘tdi. Django check, migratsiya holati, ikkala TypeScript tekshiruvi, Next.js build va Expo Android, iOS hamda web eksportlari o‘tdi. Playwright lokal sinov ma’lumotlari bilan 360 va 1280 piksel kenglikda o‘yinchilar jadvalini ko‘rsatdi. Davr o‘zgartirilganda oldingi jadval yopildi. Haqiqiy telefon, serverdagi yuklama va stagingda rollarni almashtirish alohida qoladi.
+
+### 2026-12-16 · 1:1 MP4 va Kvadrat shabloni
+
+- [PR #8](https://github.com/ikromovvv/demo/pull/8) beshta CI tekshiruvidan o‘tdi va main 29c8224 ga qo‘shildi.
+- Avval API va 0.4.0 agentni, so‘ng web va mobil mijozlarni yangilang. 1:1 uchun square_v1, Kvadrat shabloni uchun qo‘shimcha studio_v1 va bir nechta match uchun multi_match_v1 talab qilinadi. Mos agent yo‘q bo‘lsa ish navbatda qoladi. Orqaga qaytishda yangi kvadrat buyurtmalarni to‘xtating. Mos agentlar bilan navbatni tugating yoki bajarilmagan ishlar kreditlarini qaytaring. Eski API kvadrat ishni eski agentga berishi mumkin.
+- Kvadrat shabloni 16:9 tasvirni ramka ichida saqlaydi, pastki chiziq lavha davomida siljiydi. Asl 4:3, cho‘zilgan 4:3 va Hype 9:16 avvalgidek ishlaydi. Kvadrat format uchun alohida ustama yo‘q. Bitta va bir nechta match uchun narx va takroriy buyurtma sinovlari qo‘shildi.
+- Lokal PostgreSQL 18 va Redis bilan 49/49, agent 37/37, web 46/46 va mobil 56/56 test hamda ikkala TypeScript tekshiruvi o‘tdi. Lokal FFmpeg va libx264 bilan sintetik 60 FPS HUD, ritm va animatsiya sinovida 720², 1080², 1440² kadrlar, 1:1 SAR, ikkala chet va markazdagi kvadrat shakli saqlandi. Ikki xil lavha kerakli tartibda chiqdi. Video va audio har biri 2 soniya. Bu tekshiruv Windows yozuvi yoki GPU tezligini baholamaydi.
+- [Uy kompyuteridagi qabul sinovi](HOME_PC.md) uchun Windows, CS2, HLAE va NVENC kerak. Staging, haqiqiy demo, 4K va foydalanuvchi saqlaydigan shablonlar ochiq.
+- Next.js build, ikkala typecheck va Expo Android, iOS, web eksportlari o‘tdi. Web tarixidan ko‘p matchli versiyani ijro etish mumkin. Shu yerdan bevosita qayta tahrirlash hali ochiq.
+
+### 2026-12-16 · Reyting tezligi va sahifalash
+
+- [#8](https://github.com/ikromovvv/demo/pull/8) va [#9](https://github.com/ikromovvv/demo/pull/9) uchun main dagi beshtadan CI tekshiruvi o‘tdi (29c8224 va d90e855).
+- Reyting har bir o‘yinchi uchun alohida tarix yuklash o‘rniga bitta so‘rovdan 256 qatorlab o‘qiydi. Faol bo‘lmagan profillar va ikkala yo‘nalishdagi bloklar chiqarib tashlanadi. Web va mobil ilovada o‘z o‘rniga o‘tish, xatodan so‘ng qayta urinish va eski API bilan mahalliy sahifalash ishlaydi.
+- Lokal PostgreSQL 18 va Redis, autentifikatsiyalangan Django APIRequestFactory, HTTP qatlamisiz. 100 o‘yinchi, 100 ta umumiy demo, 1 000 statistika qatori, har birida 10 o‘yindan 7 tasi hisoblandi. d90e855 va yangi to‘liq JSON teng. 25 qatorli javobda foydalanuvchining 100-o‘rni saqlandi. Har variant uchun alohida Python jarayonida 5 ta qizdirish va 30 ta ketma-ket o‘lchov olindi. CPU va maksimal RSS faqat Python jarayoniga tegishli.
+
+| Variant | SQL | Bayt | CPU ms/so‘rov | p50 ms | p95 ms | So‘rov/s | RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| d90e855 | 104 | 10627 | 218.24 | 283.46 | 1046.77 | 2.40 | 89.7 |
+| Yangi to‘liq | 1 | 10627 | 8.05 | 23.46 | 25.34 | 44.24 | 83.7 |
+| 25 qator | 1 | 2848 | 5.91 | 16.12 | 20.47 | 60.50 | 83.9 |
+
+- Mashina yuklamasi o‘zgarib turdi. Dastlab 1 000 qatorlik paket bilan RSS 74.4 dan 84.1 MiB gacha oshgan. Xotira tejalishi tasdiqlanmadi. Har sahifa uchun barcha ko‘rinadigan statistika o‘qiladi va reyting saralanadi. Kichik serverda parallel yuklama, staging va haqiqiy qurilmada ekran o‘quvchi sinovi ochiq.
+- Lokal API 41/41, web 52/52, mobil 63/63, Django va migratsiyalar tekshiruvi hamda ikkala typecheck o‘tdi. Web build dastlabki tahrirda o‘tdi. Yakuniy build CI orqali tekshiriladi.
+- Migratsiya kerak emas. Avval API, keyin mijozlarni yangilang. Sahifalash ixtiyoriy, limit 1–100 va offset 0–1000000. Orqaga qaytishda avval mijozlarni qaytaring. API qaytarilsa ham profil maxfiyligi va faol bo‘lmagan hisoblar filtrini saqlang.
+
+### 2026-12-16 · Shaxsiy montaj uslublari (21)
+
+- [Reyting yangilanishi](https://github.com/ikromovvv/demo/pull/10) main dagi 1177749 commitiga qo‘shildi. [Beshta CI tekshiruvi](https://github.com/ikromovvv/demo/actions/runs/49859892193) o‘tdi.
+- Web va mobil ilovada akkaunt va server bo‘yicha 5 tagacha uslub saqlash, qo‘llash va o‘chirish mumkin. Nom 1–24 belgidan iborat. Brauzerda localStorage, mobil qurilmada SecureStore ishlatiladi. Boshqa qurilmaga sinxronlash yo‘q. Umumiy qurilmada shablon nomiga shaxsiy ma’lumot kiritmang. Chiqishda uslublar saqlanib qoladi.
+- Uslub shablon, format, HUD va effektlarni saqlaydi. Web sifat va FPS ni ham tiklaydi, shuning uchun kredit narxi o‘zgarishi mumkin. Uslub qo‘llanganda eski narx tasdig‘i bekor qilinadi. Raundlar, matchlar, ustuvorlik va raqib kamerasi joriy tanlovda qoladi. Shablon ma’lumotida token, buyurtma yoki narx tasdig‘i yo‘q.
+- Saqlash va o‘chirish serverga so‘rov yubormaydi. Backend, parser va agent o‘zgarmadi. Versiyani qaytarish uchun mijozni oldingi versiyaga qaytaring. Saqlangan uslublar eski versiyada o‘qilmaydi. Migratsiya kerak emas.
+- Staging va jismoniy qurilmada bir nechta akkaunt bilan qayta kirish, xotiraga ruxsat bo‘lmaganda xabar, ko‘p matchli montaj narxini yangilash va ekran o‘quvchi sinovlari ochiq. Maxsus logo, rang, intro/outro, 4K va Windows GPU sinovlari ham qolgan.
+- Lokal web 57/57 va mobil 67/67 test, ikkala typecheck o‘tdi. Dastlabki Next.js build vaqtida pages-manifest.json topilmadi. Ketma-ket qayta ishga tushirilgan build va typecheck o‘tdi. Review vaqtida kechikkan profil javobi montaj oynasini qayta ochib, tanlovni tozalashi aniqlandi. Endi muharrir faqat sessiya o‘zgarganda yangilanadi. Regressiya testi va takroriy review o‘tdi.
+
+### 2026-12-16 · Raund tahlili (18)
+
+- [Shaxsiy shablonlar](https://github.com/ikromovvv/demo/pull/11) main dagi c97180b commitiga qo‘shildi. [Besh tekshiruv o‘tdi](https://github.com/ikromovvv/demo/actions/runs/49863554667).
+- Foydalanuvchi o‘zi yuklagan va qatnashgan matchdagi raundni tanlaydi. Coach o‘yinchining qayd etilgan voqealari va tahlil savolini ko‘rsatadi. Vaqt muzlatish davri tugaganidan hisoblanadi. Tickrate noma’lum bo‘lsa faqat tick ko‘rsatiladi. Dalil kam bo‘lsa sabab yoki natija taxmin qilinmaydi. Savollar qoidalar asosida tanlanadi. Alohida AI izohi butun matchga tegishli.
+- GET /matches/{id}/coach javobiga round_analysis qo‘shildi. Raundni almashtirish qo‘shimcha so‘rov yoki provayder chaqiruvini talab qilmaydi. PostgreSQL replay JSON maydonidan faqat utility qismini qaytaradi. Bu o‘zgarish bitta match sahifasiga tegishli.
+- Lokal PostgreSQL 18 va Redis, Django APIRequestFactory, 24 raund, 24 voqea, 548 976 baytlik sintetik JSON. c97180b bilan avvalgi maydonlar teng, yangi 24 raund tekshirildi. Har variant alohida Python jarayonida 5 ta qizdirish va 30 ketma-ket chaqiruv bilan sinaldi. CPU va maksimal RSS faqat Python uchun.
+
+| Variant | SQL | Javob bayt | CPU ms/so‘rov | p50 ms | p95 ms | So‘rov/s | RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| c97180b | 5 | 176 | 29.46 | 33.84 | 100.31 | 22.78 | 130.9 |
+| Raund tahlili | 5 | 2313 | 10.37 | 15.86 | 23.43 | 59.44 | 83.4 |
+
+- Lokal SQLite 49/49. PostgreSQL sinovida avval AI_ENABLED=0 sozlamasi provayder o‘rniga test javoblarini ishlatuvchi gateway sinovlariga to‘sqinlik qildi. Test rejimida AI_ENABLED=1 bilan 62/62, Django va migratsiya tekshiruvlari o‘tdi. Jonli provayder chaqirilmadi. Web 60/60, mobil 69/69 va ikkala typecheck o‘tdi.
+- Avval API, keyin mijozlarni yangilang. Eski API bilan raund tanlovi yashiriladi. Migratsiya yo‘q, mijozlarni mustaqil qaytarish mumkin. Staging, haqiqiy demo etaloni, kichik serverda HTTP yuklamasi va qurilmada ekran o‘quvchi sinovi ochiq.
+
+### 2026-12-16 · Mashq rejasini kuzatish (19)
+
+- [Raund tahlili](https://github.com/ikromovvv/demo/pull/12) main dagi a7de122 commitiga qo‘shildi. [Besh tekshiruv o‘tdi](https://github.com/ikromovvv/demo/actions/runs/49866519024).
+- Web va mobil ilova mashq holatini server tasdiqlaganidan keyin ko‘rsatadi. Bajarilgan mashqlar soni foydalanuvchi belgilagan holatni aks ettiradi. Bu belgidan mahorat oshgani haqida xulosa chiqarilmaydi. Belgi foydalanuvchi uni olib tashlaguncha saqlanadi. Rejaga qaytgan mashqning oldingi holati ham qaytadi.
+- POST /coach/progress faqat tizimdagi yetti mashq turidan biri va mantiqiy qiymat qabul qiladi. Qayta yuborish natijani takrorlamaydi. Yozish vaqtida matchlar qayta hisoblanmaydi. GET /coach joriy reja bo‘yicha belgilarni ko‘rsatadi. Akkaunt eksporti barcha saqlangan belgilar va vaqtlarni qamrab oladi. AI provayderiga belgilash tarixi yuborilmaydi.
+- Lokal PostgreSQL 18 va Redis, Django APIRequestFactory, 20 ta sintetik match, har birida 24 raund va 548 976 baytlik replay JSON. a7de122 va yangi javobning avvalgi maydonlari teng. Har bir variant alohida Python jarayonida 5 ta qizdirish va 30 ketma-ket chaqiruv bilan tekshirildi. CPU va maksimal RSS faqat Python uchun.
+
+| Variant | SQL | Javob bayt | CPU ms/so‘rov | p50 ms | p95 ms | So‘rov/s | RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| a7de122 | 61 | 223 | 475.78 | 588.59 | 1549.91 | 1.32 | 603.9 |
+| Mashq holati bilan | 5 | 245 | 7.79 | 13.60 | 17.10 | 73.61 | 84.3 |
+
+- Avvalgi o‘lchovda kompyuter yuklamasi yuqoriroq bo‘lib, p95 mos ravishda 5532.59 va 193.88 ms bo‘ldi. API endi barcha matchlarga tegishli raund va o‘yinchilarni guruhlab oladi, replay JSON ichidan faqat utility ma’lumotini oladi. Kichik serverdagi HTTP yuklamasi alohida tekshiriladi.
+- Django va migratsiya tekshiruvlari, PostgreSQL 77/77, SQLite 62/62, web 63/63, mobil 72/72 va ikkala typecheck o‘tdi. Staging, real qurilmada ekran o‘quvchi va qurilmalararo tekshiruv ochiq. Jonli AI chaqiruvi bajarilmadi.
+- Joriy etishda avval matches.0017 migratsiyasi, keyin barcha API jarayonlari, so‘ng mijozlar yangilanadi. Eski API bilan belgilash tugmasi yashiriladi. Saqlangan yozuvlar bo‘lsa orqaga qaytishda mijozlar va coach ko‘rinishlarini qaytaring. Jadval, Django modeli va akkaunt eksportini saqlang. Modelni olib tashlash akkaunt o‘chirilishiga to‘sqinlik qilishi mumkin.
+- Vaqtinchalik PostgreSQL bazasida eski CareerCoachView va yangi model bilan sinov o‘tdi. Test akkauntining mashq belgisi eksportga kirdi va akkaunt bilan birga o‘chirildi.
+
+### 2026-12-17 · Jamoaviy turnirlar va nizolar (13)
+
+- [Mashq rejasi](https://github.com/ikromovvv/demo/pull/13) main dagi 36e394c commitiga qo‘shildi. [Beshta CI tekshiruvi o‘tdi](https://github.com/ikromovvv/demo/actions/runs/49871068694).
+- Yakka tartibdagi turnirlar saqlanadi. Jamoa egasi turnirga bitta jamoa bilan yoziladi va kapitan sifatida hisob yuboradi. Turnir boshlanishida egalik qayta tekshiriladi. Tarqalgan jamoa ro‘yxatdan chiqariladi. O‘yinlar boshlangach, jamoaning ro‘yxatdan o‘tgan paytdagi nomi va kapitaniga tayaniladi. Tarkib avtomatik tekshirilmaydi.
+- Hisob A va B tartibida, 0 dan 99 gacha, durangsiz kiritiladi. Ikkala tomon bir xil hisob yuborsa g‘olib aniqlanadi. Farq bo‘lsa ikkala hisob ko‘rsatiladi. Tashkilotchi yakuniy hisobni bevosita belgilashi mumkin. Hisob xabarlarini tozalash uchun alohida reports=1 ishlatiladi. Eskirgan sahifadan yuborilgan tozalash so‘rovi tasdiqlangan natijani bekor qilmaydi.
+- Natijani qaytarishda boshqa uchrashuvlar hisobi saqlanadi. Keyingi uchrashuv xabarlari avval tozalanishi kerak. Chempion tuzatilganda ilova ichidagi eski bildirishnoma olib tashlanadi. Allaqachon yetkazilgan tashqi bildirishnomalarni qaytarib bo‘lmaydi.
+- PostgreSQL 18 va Redis bilan 39/39, SQLite turnirlar 22/22, web 67/67 va mobil 76/76 test, ikkala typecheck, Django va migratsiya tekshiruvi o‘tdi. Dastlabki solishtirishda turnirlarning tartibi o‘zgargani aniqlandi. Yangi turnirni birinchi chiqarish tartibi tiklandi va regressiya testi qo‘shildi.
+- Lokal Django APIRequestFactory orqali 60 ta turnir, har birida 8 ishtirokchi. Har variant uchun alohida Python jarayonida 5 ta qizdirish va 30 ketma-ket so‘rov. Yangi mode maydonidan tashqari javoblar 36e394c bilan teng. CPU va RSS faqat Python jarayoniga tegishli.
+
+| Variant | SQL | Javob bayt | CPU ms/so‘rov | p50 ms | p95 ms | So‘rov/s | RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 36e394c | 61 | 9822 | 17.84 | 20.47 | 23.17 | 46.84 | 83.9 |
+| Turnirlar ro‘yxati | 1 | 10662 | 6.08 | 6.69 | 7.80 | 131.29 | 84.0 |
+
+- So‘rovlar soni qisqardi, xotira sarfi deyarli o‘zgarmadi. Kichik serverda HTTP yuklamasi, staging, real qurilma va jonli yetkazish sinovlari ochiq.
+- Avval tournaments.0003_team_scores migratsiyasi va barcha API jarayonlari, so‘ng mijozlar yangilanadi. Eski API modes=1 ga oddiy ro‘yxat qaytarsa, jamoaviy turnir yaratish ko‘rinmaydi. Orqaga qaytishda yangi yozuvlarni saqlash uchun mos API va sxemani qoldiring. Eski API jamoa va nizolarni tekshirmaydi. Yangi turnirlarni eski API orqali boshqarmang.
+- Next.js build o‘tdi. Chrome 360 px da sintetik API bilan faqat egasi bo‘lgan jamoani tanlash, 13–9 ga javoban 13–15 yuborish va tashkilotchi sifatida nizoni yopish tekshirildi. Sahifa gorizontal chegaradan chiqmadi.
+
+### 2026-12-17 · Mobil push (2)
+
+- [Jamoaviy turnirlar](https://github.com/ikromovvv/demo/pull/14) main dagi 7dea82a commitiga qo‘shildi. [Beshta CI tekshiruvi o‘tdi](https://github.com/ikromovvv/demo/actions/runs/50002111706).
+- [Mobil ilova qo‘llanmasi](../apps/mobile/README.md#mobile-push) bo‘yicha sozlamalardan push yoqiladi. Ilova tizim ruxsatini faqat foydalanuvchi so‘raganda oladi. Expo Go va brauzerda telefon push kanali ishlamaydi. Telegram, web push va email alohida kanallar.
+- Bir akkauntga beshtagacha sessiya bog‘lanadi. Xabar turi o‘chirilsa, sessiya bekor qilinsa yoki eskirsa, yangi xabar yuborilmaydi. Ekranda faqat umumiy matn ko‘rinadi. Expo tokeni server bazasida saqlanadi. Navbatga token va o‘yin tafsilotlari yuborilmaydi. Oflayn chiqishda server avvalgi sessiyani saqlashi mumkin. Uni boshqa qurilmadan bekor qilish mumkin. Expo oldin qabul qilgan xabar yetib kelishi mumkin.
+- Avval accounts.0025 va 0026 migratsiyalari, so‘ng API, Celery worker va mobil ilova yangilanadi. Redis va asinxron Celery talab qilinadi. Standart holat MOBILE_PUSH_ENABLED=0. Staging uchun EAS loyiha identifikatori, Android FCM v1 yoki iOS APNs va kerak bo‘lsa worker uchun EXPO_ACCESS_TOKEN sozlanadi. Staging sinovigacha kanalda jonli yetkazish tasdiqlanmagan. Orqaga qaytishda API va workerda funksiyani o‘chiring. Model, sxema va obunani bekor qilish yo‘lini saqlang.
+- Akkauntga soatiga 20 ta bildirishnoma chegarasi qo‘yildi. Expo 429 yoki 5xx qaytarsa asinxron worker ikki martagacha takrorlaydi. Javob vaqti tugasa xabar takrorlanmaydi. [Expo yetkazish hisoboti](https://docs.expo.dev/push-notifications/sending-notifications/) 15 daqiqadan keyin tekshiriladi. DeviceNotRegistered qaytsa aynan o‘sha ro‘yxatdan o‘tish bekor qilinadi.
+- PostgreSQL 18 va Redis bilan 57/57, mobil 82/82, TypeScript, Django va migratsiyalar tekshiruvi o‘tdi. 0026 orqaga va qayta oldinga qo‘llandi. Celery worker alohida Redis orqali faqat tranzaksiya tugagach sintetik xabarni sinov transportiga yetkazdi. Expo xizmatiga jonli xabar yuborilmadi. Android, iOS va web uchun Expo eksporti o‘tdi. Mobil npm audit 0 ta zaiflik ko‘rsatdi.
+- Push o‘chiq bo‘lganda eski va yangi notify bir xil sintetik natija qaytardi, ikkalasida 2 ta SQL so‘rovi. Boshqa yetkazish kanallari taqlid qilindi. Alohida Python jarayonida 5 ta qizdirish va 30 ta o‘lchovda 7dea82a va yangi kod uchun CPU 0.26 va 0.23 ms, p95 0.42 va 0.38 ms, tezlik 2979 va 3289 chaqiruv/s, maksimal RSS ikkala holatda 72.5 MiB. Bu kichik farqdan tezlik oshgani haqida xulosa chiqarib bo‘lmaydi. Push yoqilgan server yuklamasi va haqiqiy qurilmada ruxsat hamda yetkazish ochiq.
+
+### 2026-12-17 · Mobil ijtimoiy kirish (3)
+
+- [Mobil push](https://github.com/ikromovvv/demo/pull/15) main dagi 9f7799f commitiga qo‘shildi. [Beshta CI tekshiruvi o‘tdi](https://github.com/ikromovvv/demo/actions/runs/50004410471).
+- Steam, FACEIT, Google va Discord uchun mobil kirish tizim brauzeridan foydalanadi. Ilova qaytish manzili va state qiymatini tekshiradi. API bir martalik kodni S256 orqali ilovaga bog‘laydi va 2FA talabini saqlaydi. Steam imzolagan qaytish manzili web va mobil sessiyalarda aynan mos bo‘lishi shart.
+- Mustaqil tekshiruvda avvalgi urinishning kechikkan javobi keyingi kirish cookie faylini o‘chirishi aniqlandi. Tuzatish va regressiya sinovi qayta tekshirildi. 32-band uchun mobil sessiya tokeni va server manzilini birga saqlash ochiq.
+- Lokal PostgreSQL va Redis bilan 235 ta accounts testi, Django tekshiruvi va migratsiya nazorati o‘tdi. Mobil TypeScript, 87 ta test va web, Android, iOS Expo eksportlari o‘tdi. npm audit 0 ta zaiflik ko‘rsatdi. Provayderlar taqlid qilindi.
+- 9f7799f va yangi web Steam start javobi vaqt va tasodifiy qiymat bir xil berilganda aynan mos, 552 bayt va 0 SQL so‘rovi. Alohida jarayonlarda 5 ta qizdirish va 30 ta o‘lchovda CPU 0.11 va 0.11 ms, p95 0.14 va 0.15 ms, tezlik 9183 va 9216 chaqiruv/s, maksimal RSS ikkala holatda 75.7 MiB. Tarmoq va so‘rov cheklovi o‘lchovdan chiqarildi. Bu natijalar Go yoki Rustga ko‘chirish uchun asos bermaydi.
+- [Mobil yo‘riqnoma](../apps/mobile/README.md) bo‘yicha barcha API jarayonlari yangilanguncha MOBILE_SOCIAL_ENABLED=0 qolsin. Qaytarishda avval funksiyani o‘chiring va brauzer holati eskirishi uchun 10 daqiqa kuting. Domen egaligi, qayta yig‘ilgan Android va iOS ilovasi, staging, haqiqiy provayderlar va §13.2 ochiq.
+
+### 2026-12-17 · Mobil sessiya xavfsizligi (32)
+
+- [Mobil ijtimoiy kirish](https://github.com/ikromovvv/demo/pull/16) main dagi 1309cf7 commitiga qo‘shildi. [Beshta CI tekshiruvi o‘tdi](https://github.com/ikromovvv/demo/actions/runs/50006838845).
+- Mobil ilova server va tokenni bir yozuvda saqlaydi. Yozish va o‘chirish navbat bilan bajariladi. Avval alohida saqlangan token qayta ishlatilmaydi. Yangilanishdan keyin bir marta qayta kirish kerak. Eski server sessiyasi avtomatik bekor qilinmaydi.
+- Profil, bildirishnoma, yordam fayllari va demo yuklashda kechikkan javoblar joriy sessiyaga mosligi tekshiriladi. Ekran yopilganda demo holati so‘rovlari to‘xtaydi. Boshlangan fayl uzatish serverga yetib borishi mumkin.
+- [Tiklash yo‘riqnomasi](../apps/mobile/README.md) bo‘yicha Android va iOS da tarmoqsiz chiqish, darhol ilovani yopish, qayta ochish va saqlash tizimi xatolarini sinang. O‘chirish va ustiga yozish birga ishlamasa avvalgi yozuv qolishi mumkin. Qaytarishda tegishli sessiyalarni bekor qiling va qayta kirishni talab qiling. Staging, mustaqil xavfsizlik auditi va §13.2 ochiq.
+- Mustaqil ko‘rikdan so‘ng login va parol o‘zgargandagi yaroqsiz tokenlar sessiya boshlanishidan oldin rad etiladi. Server afzalligi uchun alohida yangi kalit ishlatiladi. Qayta ko‘rikda to‘siq qolmadi. Node 24 bilan toza npm ci, TypeScript, 102 ta mobil test, Android, iOS va web eksportlari o‘tdi. npm audit 0 ta zaiflik ko‘rsatdi.
+- Node 24 da bir xil sintetik server va token xotiradan tiklandi. 1000 ta qizdirishdan so‘ng 10 000 ta tiklashda avvalgi va yangi kod uchun CPU 1.63 va 1.80 µs, p95 1.21 va 1.42 µs, tezlik 853682 va 748209 tiklash/s, maksimal RSS 85.1 va 85.8 MiB. Qo‘shimcha tekshiruv ilovani ochishda bir marta bajariladi. Qurilma xotirasi va server yuklamasi o‘lchanmadi.
+
+### 2026-12-17 · AI chat oqimi (17)
+
+- [Mobil sessiyalar](https://github.com/ikromovvv/demo/pull/17) main dagi 83b9b15 commitiga qo‘shildi. [Beshta CI tekshiruvi o‘tdi](https://github.com/ikromovvv/demo/actions/runs/50009199661).
+- Web chat Anthropic yoki OpenAI-mos provayderdan kelayotgan matn uzunligini ko‘rsatadi. Matnning oxirida ayblov bo‘lsa ham butun javob bekor qilinadi. Tekshirilmagan matn klientga uzatilmaydi. Dalilsiz sonlar bo‘yicha ogohlantirish chiqadi. Mobil ilova va eski klientlar odatdagi JSON javobini oladi.
+- Foydalanuvchi to‘xtatganda savol tiklanadi. Avtomatik qayta yuborish yo‘q. Boshlangan so‘rovning tasdiqlangan sarfini hisoblash uchun WSGI jarayoni oqimni o‘qib tugatadi. Yakuniy sarf ko‘rsatilmagan bo‘lsa taxmin yozilmaydi. Provayder hisoboti bilan solishtirish zarur.
+- [Yoqish va qaytarish](../services/core-api/aigw/README.md) uchun AI_CHAT_STREAM_ENABLED ishlatiladi. Odatiy qiymat 0. Staging proksisi, jonli provayder, kichik serverda bir vaqtda ishlayotgan so‘rovlar va §13.2 ochiq.
+- Mustaqil ko‘rikdan so‘ng 1500 ta oqim xabariga yetmagan 256 KiB chegara o‘rniga butun oqim, har bir xabar va matn uchun alohida chegaralar qo‘yildi. 1500 xabar sinovida javob to‘liq yetdi va sarf bir marta saqlandi. Lokal PostgreSQL va SQLite da 56 tadan AI sinovi, Django va migratsiya tekshiruvlari o‘tdi. WSGI orqali lokal HTTP sinovida mijoz birinchi jarayon xabarini olmaguncha sun’iy provayder javobni yakunlamadi. Natijada bitta sarf yozuvi yaratildi. Web uchun Node 24, npm ci, TypeScript, 73 ta test va production build o‘tdi.
+- PostgreSQL bilan bir xil sun’iy natija, ogohlantirish va xarajatni qaytargan JSON va oqimli so‘rovlar solishtirildi. 5 ta qizdirish va 50 ta o‘lchovda mos ravishda CPU 0.482 va 0.501 ms, p95 0.743 va 0.824 ms, tezlik 1730.5 va 1653.7 so‘rov/s, maksimal RSS 74.2 va 73.8 MiB. Tarmoq, haqiqiy AI va o‘yin ma’lumotlarini tayyorlash hisobga olinmadi. Go yoki Rustga ko‘chirish uchun asos topilmadi.
+
+### 2026-12-17 · Mobil AI chat oqimi (17)
+
+- [Web va API oqimi](https://github.com/ikromovvv/demo/pull/18) main dagi c704a5a commitiga qo‘shildi. [Beshta CI tekshiruvi o‘tdi](https://github.com/ikromovvv/demo/actions/runs/50013559669).
+- Mobil ilovada savol yuborilganda provayder yozgan belgilar soni chiqadi. To‘xtatilgan yoki uzilgan savol tahrir uchun qoladi. Yakuniy javob tekshiruvdan o‘tgach suhbatga qo‘shiladi. Sarf va tasdiqlanmagan sonlar suhbat tarixidan alohida ko‘rsatiladi. Eski sessiyadan kech kelgan xabarlar e’tiborga olinmaydi.
+- Lokal WSGI, PostgreSQL va Redis bilan mobil klient Node 24 orqali tekshirildi. Sun’iy provayder va haqiqiy HTTP ulanishida oqim yoqilganda ikkita oraliq xabar olindi. Oqim o‘chirilganda JSON javobi keldi. Ikkala holatda ham bitta so‘rov, bitta sarf yozuvi, bir xil javob va dalilsiz son haqida ogohlantirish olindi.
+- Node 24 da 100 ta qizdirish va 1000 ta o‘lchov bilan bir xil sun’iy javob solishtirildi. Avvalgi JSON, yangi JSON va 10 ta oraliq xabarli oqim uchun mos ravishda CPU 21.9, 22.7 va 27.2 µs, p95 17.9, 19.0 va 22.3 µs, tezlik 89208, 82149 va 67614 javob/s, maksimal RSS 102.6, 105.6 va 104.0 MiB. Bu mijozdagi javob o‘qish sinovi. Tarmoq va qurilmaning haqiqiy tezligi o‘lchanmadi. Serverga qo‘shimcha jarayon kerak emas.
+- [Qurilma sinovi](../apps/mobile/README.md) va proksi orqali Android, iOS, jonli provayder va haqiqiy hisobni tekshirish ochiq. Qaytarish uchun AI_CHAT_STREAM_ENABLED=0 qiymatini tiklang. §13.2 ochiq.
+- Mustaqil ko‘rikdan so‘ng yetarli o‘yin bo‘lmaganda chat yashirildi. Noto‘g‘ri savol va so‘rovlar cheklovi uchun alohida xabar beriladi. Qayta ko‘rikda to‘siq qolmadi. Node 24 bilan toza npm ci, TypeScript, 113 ta test va uchala Expo eksporti o‘tdi. npm audit 0 ta zaiflik ko‘rsatdi.
+
+### 2026-12-17 · Demo va bildirishnomalar uchun WebSocket (14)
+
+- [Mobil AI chat](https://github.com/ikromovvv/demo/pull/19) main dagi 126705b commitiga qo‘shildi. [Beshta CI tekshiruvi o‘tdi](https://github.com/ikromovvv/demo/actions/runs/50017614015).
+- Web sahifasi ochiq bo‘lganda demo va bildirishnomalar bitta ulanishdan foydalanadi. WebSocket faqat o‘zgarish turini bildiradi. Ma’lumot ruxsatni tekshiruvchi REST orqali olinadi. Aloqa uzilsa davriy so‘rovlar davom etadi. Yangi ulanish uchun yangi bir martalik kod olinadi.
+- Mustaqil ko‘rikda Redis vaqtincha ishlamasa qayta ulanish to‘xtab qolishi va Windows sinovida ochiq fayl qayta o‘qilishi aniqlandi. HTTP 503 va qayta urinish, Origin tekshiruvi va vaqtinchalik fayl sinovi tuzatildi. Qayta tekshiruvda to‘siq qolmadi.
+- Lokal PostgreSQL va Redis bilan ikkita alohida akkauntda haqiqiy WebSocket orqali bildirishnoma, demo holati, kodni qayta ishlatish, ruxsatsiz Origin, sessiyani bekor qilish va ulanish holati tekshirildi. API bo‘yicha 393 ta sinovdan 391 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Node 24 da toza npm ci, TypeScript, 82 ta web testi va production build o‘tdi.
+- Bir xil bildirishnoma saqlanib, tashqi yetkazish kanallari taqlid qilindi. 5 ta qizdirish va 50 ta o‘lchovda oqim o‘chiq va yoqilgan holatda CPU 0.207 va 0.256 ms, p95 0.366 va 0.591 ms, tezlik 3680 va 2131 amal/s, maksimal RSS 82.7 va 90.1 MiB. Yoqilgan sinov WebSocket xabarini olishni ham kutdi. CPU va maksimal RSS sinov jarayoniga tegishli. Alohida relay jarayoni ikki ulanish bilan 78 MiB RSS ishlatdi. Kichik serverda yalpi yuk va xotira hali tekshirilmagan.
+- [Sozlash va qaytarish](REALTIME.md) uchun REALTIME_ENABLED odatda 0. Mobil, render va agent hodisalari, staging proksisi, Windows va §13.2 sinovlari ochiq.
+
+### 2026-12-17 · Render va agent holati (14)
+
+- [WebSocket asoslari](https://github.com/ikromovvv/demo/pull/20) main dagi c108418 commitiga qo‘shildi. [Beshta CI tekshiruvi o‘tdi](https://github.com/ikromovvv/demo/actions/runs/50021184297).
+- Webda render navbati va agent holati mavjud ulanishdan foydalanadi. Xabar turi faqat buyurtmachi yoki qurilma egasiga boradi. Holat ruxsat tekshiriladigan REST orqali olinadi. CPU ko‘rsatkichi o‘zgarishi alohida xabar yubormaydi.
+- Ko‘rikdan keyin uzoq renderda qurilmaning oxirgi aloqa vaqti yangilanadi. Faol qurilma ro‘yxati 25 soniyada tekshiriladi. Eski agent yangi agentning vazifasini qaytara olmaydi. Akkaunt o‘zgarsa ketma-ket pullik buyurtmalar to‘xtaydi.
+- [Qaytarish tartibi](REALTIME.md) bo‘yicha REALTIME_ENABLED=0 bilan REST ishlaydi. Migratsiya yo‘q. Mobil ulanish, staging proksisi, kichik serverda yuklama va haqiqiy Windows/GPU renderi hali ochiq.
+- Qayta ko‘rikdan so‘ng lokal PostgreSQL bilan 502 testdan 500 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Eski agent so‘rovi ketma-ket sinovdan o‘tdi, parallel ikkita tranzaksiya alohida sinalmadi. Node 24 TypeScript, 90 web testi va production build o‘tdi.
+- Lokal Redis va WebSocket bilan ikki akkauntda agent va render xabarlari ajratildi. Oddiy heartbeat uchun 5 qizdirish va 100 o‘lchovda oqim o‘chiq va yoqilgan holatda 2 tadan SQL, CPU 0.857 va 0.567 ms, p95 2.496 va 1.086 ms, 871 va 1352 amal/s, maksimal RSS 83.2 va 90.3 MiB. Yoqilgan sinov jarayoniga ikkita mijoz kiradi, alohida relay kirmaydi. Lokal yuk o‘zgaruvchan, tezlik oshgani tasdiqlanmagan.
+
+### 2026-12-17 · Windows sinoviga tayyorgarlik (21)
+
+- [Webdagi agent va render yangilanishlari](https://github.com/ikromovvv/demo/pull/21) main dagi fe54e91 commitiga qo‘shildi. [PR CI](https://github.com/ikromovvv/demo/actions/runs/50023716819) o‘tdi. Qo‘shimcha lokal PostgreSQL tajribasida ikkinchi tranzaksiya yangi agentni yozguncha eski agentning release so‘rovi kutdi. Yangi tranzaksiya tasdiqlangach eski agent 404 oldi, yangi vazifa saqlandi.
+- [Uy kompyuteridagi tekshiruv](HOME_PC.md) FFprobe va NVENC bilan bir kadrni p5 rejimida kodlashni tekshiradi. Bir kadrli sinov fayl saqlamaydi. Har bir buyruq 20 soniya bilan chegaralangan. CLI avval .env ni o‘qiydi, PowerShell orqali berilgan yo‘llar ustun turadi. Foydalanuvchi yo‘llari va manzillari xato xabarlariga qo‘shilmaydi.
+- Mustaqil ko‘rikda topilgan .env tartibi va fayl turi muammolari tuzatildi. Lokal 41 test va qayta ko‘rik o‘tdi. macOS’da GPU yo‘qligi to‘g‘ri aniqlandi. Windowsda haqiqiy NVENC, CS2, HLAE, 4:3, HUD, ovoz va ko‘p matchli eksportni sinash kerak. Ortga qaytishda agentni to‘xtating va avvalgi versiyada kataloglarni muhit orqali aniq belgilang. Baza o‘zgarmaydi.
+
+### 2026-12-17 · Mobil ilovada jonli yangilanish (14)
+
+- Ochiq mobil ilova bir martalik kod bilan bitta WebSocket ulaydi. Demo, video va bildirishnoma xabarlari ro‘yxatni REST orqali qayta o‘qishga sabab bo‘ladi. Ulanish fon rejimida yopiladi. Faol yuklama holati oldingidek REST orqali olinadi. Qurilmalar ro‘yxati webda qoladi.
+- Ko‘rikda javobsiz qolgan so‘rov keyingi yangilanishni to‘xtatishi aniqlandi. Ro‘yxat uchun 15, videolar uchun 5, bildirishnomalar soni uchun 12 soniyalik chegaralar qo‘shildi. Akkaunt almashsa yoki ekran yopilsa eski javob tashlanadi.
+- Node 24 da alohida npm keshi bilan toza o‘rnatish, TypeScript va 123 mobil test o‘tdi. Lokal PostgreSQL, Redis va relay bilan mobil TypeScript mijozini Node ws orqali uladik. Bir martalik kod qabul qilindi, ready va clips xabarlari keldi. Ikkinchi akkauntga render xabari bormadi.
+- [Mobil sozlash](../apps/mobile/README.md) bo‘yicha Android va iOS qurilmalarida Origin, fon rejimi, qayta ulanish va ikki akkauntni stagingda tekshirish kerak. REALTIME_ENABLED=0 bilan davriy tekshiruvga qaytiladi. Keyingi ishlar TZ §14 bo‘yicha to‘liq qamrov, §16 bo‘yicha ochiq qarorlar va §13.2 reliz tekshiruvlarini o‘z ichiga oladi.
+- Mustaqil qayta ko‘rikda to‘siq qolmadi. Toza o‘rnatishda Android, iOS va web uchun Expo eksporti o‘tdi.
+
+### 2026-12-17 · Windows paketini xavfsiz olib tashlash, HUD va AI (20, 21, 32)
+
+- [Render uchun tayyorgarlik va mobil yangilanishlar](https://github.com/ikromovvv/demo/pull/22) main dagi 4fb632d commitiga qo‘shildi. [Beshta CI tekshiruvi o‘tdi](https://github.com/ikromovvv/demo/actions/runs/50025457119).
+- Windows agentining eski skripti berilgan papkani to‘liq o‘chirardi. Yangi skript manifestdagi joy va SHA-256 qiymatlarini tekshiradi, o‘zgargan fayllar va .env ni saqlaydi. Ishlayotgan agentni majburan yopmaydi. Eski versiyaga qaytish kerak bo‘lsa saqlangan ZIP ni alohida katalogga oching va avvalgi uninstall skriptini ishlatmang.
+- HUD faqat tekshirilgan qarama-qarshi jamoalar uchun kill va assistni qo‘shadi. Noaniq hisoblagich o‘rnida tire ko‘rinadi. Lokal PostgreSQL bilan 53 API testi va sintetik FFmpeg sinovlarini o‘z ichiga olgan 14 ta Studio testi o‘tdi. Haqiqiy demo va Windows GPU tekshiruvi ochiq.
+- AI javobida 7 ta kill 700 taga aylanib ketishi yoki mashq soni boshqa dalilsiz raqamga ruxsat berishi tuzatildi. Qayta ko‘rikda topilgan 700ta va 700marta shakllari sinovga qo‘shildi. 62 ta oflayn AI testi o‘tdi. Bir xil qiymatli turli metrikalarni semantik ajratish ochiq. Ortga qaytishda qoidalarga asoslangan tahlilni qoldirish va HUD ni o‘chirish mumkin.
+- Lokal PostgreSQL bilan 510 testdan 508 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. PowerShell 7.7.1 bilan macOS’da ikki nusxani alohida olib tashlash, buzilgan paketni rad etish, xatodan keyin tiklash hamda sozlamalarni saqlash tekshirildi. Mustaqil qayta ko‘rik o‘tdi. Windows CI uchun ZIP yig‘ish, tekshirish, o‘rnatish va olib tashlash sinovi qo‘shildi. Haqiqiy Windows profilida avtomatik ishga tushish, Start menyusi va imzolash ochiq.
+
+### 2026-12-17 · Tanlangan ro‘yxatdan tashqari qamrov
+
+Hisob birligi [TZ §14](PROJECT_REQUIREMENTS.md) ichidagi bitta vazifa. 56 ta vazifadan [tanlangan ishlar](SELECTED_WORK.md) bilan bevosita bog‘liq 22 tasini alohida qoldirdik. Quyidagi 34 vazifa §14 dan qayta guruhlangan. Ularning raqamlari eski buyurtma ro‘yxatiga mos kelmaydi. Shu sanada 19 tasida asosiy yechim yoki dastlabki qaror bor, 15 tasi ochiq yoki qisman bajarilgan (15/34 ≈ 44%). Har bir satr ichidagi vazifalar teng og‘irlikda sanaldi. Bu ulushdan qolgan soatlar yoki §13.2 bo‘yicha relizga tayyorlikni chiqarib bo‘lmaydi.
+
+| Bosqich | Asosiy yechim bor | Ochiq yoki qisman | Tanlovga kirgani uchun ajratilgan | Dalil |
+|---|---|---|---|---|
+| 0 | Dastlabki risk qarori (1) | Steam tarixi, GC, manba saqlash muddatlari, OS mosligi (4) | FACEIT tekshiruvi, parser etaloni, video sinovi (3) | [Phase 0](PHASE0_REPORT.md) |
+| 1 | Akkaunt, sxema, API, qo‘lda import, parser, match ma’lumoti, bazaviy tahlil, admin (8) | 0 | CI va monitoring asosi (1) | [API](../services/core-api), [parser](../services/parser-worker) |
+| 2 | Qurilma ruxsati, avtomatik tahlil, match ishonchliligi (3) | Desktop agentni tarqatish, match aniqlash, avtomatik olish (3) | Highlight va bildirishnoma (2) | [Agent](../services/render-agent/README.md), [integrity](INTEGRITY.md) |
+| 3 | Dashboard, o‘yinchi profili, matchlar tarixi, analitika, highlight kutubxonasi, maxfiylikli profil (6) | 0 | Jamoa va hamjamiyat (2) | [Web](../apps/web/app), [profil](../services/core-api/matches/analytics.py) |
+| 4 | 0 | 3D xarita va GPU navbati xarajatlari (2) | 2D, render, MP4, shablonlar (4) | [3D](../apps/web/components/Replay3D.tsx), [GPU](GPU_WORKER_RUNBOOK.md) |
+| 5 | 0 | 0 | AI gateway, hisobot, ishonchlilik, routing, etalon, chat (6) | [AI](../services/core-api/aigw) |
+| 6 | Reyting (1) | Yangi CS2 manbalari (1) | Mobil platforma, turnir va developer vositalari (3) | [Reyting](../services/core-api/matches/leaderboard.py) |
+| 7 | 0 | Reklama, to‘lov, Team huquqlari, tur bo‘yicha kvotalar, mintaqalar (5) | Masshtablash (1) | [Tariflar](../services/core-api/accounts/entitlements.py), [billing](../services/core-api/billing) |
+
+### 2026-12-17 · TZ §14 bo‘yicha umumiy hisob
+
+Asos sifatida `main` dagi `c46d07b` olindi. Yuqorida ajratilgan 22 vazifaning 15 tasida asosiy yechim bor, 7 tasi ochiq yoki qisman bajarilgan. Tanlangan 25 ish bu 22 vazifaga birma-bir mos kelmaydi.
+
+| Bosqich | Ajratilgan vazifalardan asosiy yechim bor | Ochiq yoki qisman |
+|---|---|---|
+| 0 | — | FACEIT ruxsati, parser etaloni, real video zanjiri (3) |
+| 1 | CI va kuzatuv asosi (1) | — |
+| 2 | Highlight va bildirishnoma (2) | — |
+| 3 | Jamoa va murabbiy, hamjamiyat (2) | — |
+| 4 | 2D replay, render agenti, MP4 formatlari (3) | Maxsus grafikalar bilan shablonlar (1) |
+| 5 | AI gateway, dalilli hisobot, ishonch izohi, provayder tanlovi, chat va mashq (5) | Mustaqil baholash etaloni (1) |
+| 6 | Turnir va developer vositalari (2) | To‘liq mobil qamrov (1) |
+| 7 | — | Masshtablash (1) |
+
+Jami 19 + 15 = 34 ta asosiy yechim (34/56 ≈ 61%). 15 + 7 = 22 ta ochiq yoki qisman bajarilgan vazifa (22/56 ≈ 39%). Har bir vazifa bir marta sanaldi. Bu qo‘pol baho, unda qisman yozilgan kodga alohida ball berilmagan. Real tekshiruvning o‘zi maqsad bo‘lgan vazifalar dalil olinguncha ochiq qoladi. TZ §13 bo‘yicha reliz qarori alohida.
+
+### Parallel ish taqsimoti
+
+Har navbatda o‘zaro mustaqil fayllarda ishlang. Oldingi vazifani integratsiya qilishdan oldin mustaqil ko‘rik va tegishli testlarni o‘tkazing. Bitta faylga tegadigan o‘zgarishlarni ketma-ket kiriting.
+
+| Mas’ul worker | Keyingi vazifalar | Qabul uchun dalil |
+|---|---|---|
+| Server va ma’lumot | Import kvotasi, replay va MP4 hisoblagichlari, saqlash bo‘yicha ogohlantirish, Team huquqlari, to‘lov hodisalari qayta kelishi, mintaqa sozlamalari | Parallel PostgreSQL, saqlangan fayllar, takroriy so‘rovlar, sozlama yo‘q bo‘lganda xavfsiz rad etish |
+| Web va mobil | Agentni uzish, OS va brauzer tili, inglizcha standart, qolgan olti til, ekranlar mosligi, mobil imkoniyatlarni tenglashtirish, do‘kon buildlari | Kalitlar va o‘rinbosarlar tengligi, til tanlovi saqlanishi, kichik ekran, akkaunt almashishi, Expo eksporti |
+| Desktop va media | Paket tekshiruvi, xavfsiz yangilash va qaytish, Rust orkestratsiyasi, ruxsatli manbalarni ulash, format va grafikalar, 4K imkoniyati, GPU navbati, 3D xaritalar | Eski agent bilan moslik, imzosiz yangilanishni rad etish, FFprobe, GPU bo‘lmaganda to‘lovsiz rad etish, sinov geometriyasi |
+| Keyingi bo‘sh worker | AI dalillari va etalon, parser hamda highlight mezonlari, maxfiylik auditi, yuklama, signal va tiklash | Oflayn regressiya, o‘lchovlar, tiklash mashqi va §13.2 dalillari |
+
+§16 bo‘yicha manba ruxsatlari, sertifikatlar, real xaritalar va litsenziyalar, tarif va reklama provayderi, RPO/RTO, bozorlar va yuridik qarorlar tasdiqlanishi kerak. Haqiqiy qurilma, staging va live tekshiruvlari alohida qoladi.
+
+### 2026-12-17 · Import limiti va mobil agentlar (4, 5, 14, 32, 33)
+
+- [Windows paketi va statistika](https://github.com/ikromovvv/demo/pull/23) main dagi d36c875 commitiga qo‘shildi. [Oltita CI tekshiruvi o‘tdi](https://github.com/ikromovvv/demo/actions/runs/50028195858). Windows PowerShell 5.1 sinovida qavsli yo‘l uchun junction yaratish tuzatildi. Windows runnerda ikkala PowerShell muhiti, ZIP yig‘ish, SHA-256, o‘rnatilgan EXE va begona faylni saqlagan holda o‘chirish sinaldi. Haqiqiy GPU, tizimga kirish va Start menyusi ochiq.
+- PostgreSQL bir xil demo xeshini, keyin mavjud demo va tegishli akkauntlarni tartib bilan qulflaydi. Turgan faylni ayni egasi qayta yuborsa joy ikkinchi marta hisoblanmaydi. Muddati tugagan umumiy demo tiklanishi uchun barcha avvalgi egalarda joy bo‘lishi kerak. Shaxsiy agent egasi qabul qilinmasa import rad etiladi. Tegishli joyi bor FACEIT o‘yinchilarigina yangi faylga bog‘lanadi.
+- Lokal PostgreSQL 18 da 10 akkauntga bog‘langan 100 ta sun’iy demo bilan hajmni hisoblash solishtirildi. Har usulda 5 qizdirish va 100 o‘lchov, aynan bir xil natija. Har bir akkauntni alohida so‘rashdan guruhlashga o‘tganda SQL 10 dan 1 ga, bir amal uchun CPU 1.998 dan 0.257 ms ga, p95 2.933 dan 0.523 ms ga, test jarayoni maksimal RSS 82.7 dan 81.5 MiB ga o‘zgardi. Tezlik 372 dan 2284 amal/s ga chiqdi. Bu faqat hajmni hisoblashni o‘lchaydi. To‘liq yuklash va kichik serverdagi umumiy xarajat alohida sinaladi.
+- Mobil sozlamalarda qurilmalar holati, vaqt va tasdiqlab uzish mavjud. Ulanish uzilsa REST so‘rovi qoladi. Akkaunt almashishi, kech kelgan javob, 404, ikki marta bosish va oflayn holatdan chiqish sinovlari qo‘shildi. Ortga qaytishda mobil ilovani mustaqil qaytarish mumkin. Serverni qaytarishdan oldin qo‘lda, agent va FACEIT orqali importni to‘xtating, fayllar va akkaunt aloqalarini saqlang. Sxema migratsiyasi yo‘q.
+- Ko‘rikdan so‘ng FACEIT identifikatori yuklashdan oldin va akkaunt qulflanganda qayta tekshiriladi. Agent kvota bo‘yicha rad etilgan faylni muvaffaqiyatli importlar ro‘yxatiga qo‘shmaydi. Kutish 5 daqiqadan 24 soatgacha ikki baravar oshadi. Agent qayta ishga tushganda kutish saqlanadi. Fayl hajmi yoki o‘zgartirilgan vaqti o‘zgarsa kutish yangidan boshlanadi.
+- Lokal PostgreSQL bilan 519 testdan 517 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Ikkita parallel so‘rov oxirgi joyni bir marta olishi hamda ayni xesh uchun bitta fayl va bitta tahlil vazifasi yaratilishi sinaldi. Agentning 44 ta va mobil ilovaning 128 ta testi, toza npm ci, TypeScript va Expo iOS, Android, web eksporti o‘tdi. Eksportdan so‘ng TypeScript dist fayllarini ham tahlil qilib xotira stekini to‘ldirishi tuzatildi va takroriy tekshiruv o‘tdi. Mustaqil qayta ko‘rikda to‘siq qolmadi. FACEIT taqlid qilindi. Staging, haqiqiy telefon, masofaviy obyekt saqlash tizimi va jonli import ochiq.
+
+### 2026-12-17 · Til tanlash va tarjimalarni tekshirish (15)
+
+- [Import kvotasi va agentni uzish](https://github.com/ikromovvv/demo/pull/24) main dagi 9303b1d commitiga qo‘shildi. [PR CI](https://github.com/ikromovvv/demo/actions/runs/50030459385) oltita tekshiruvdan o‘tdi.
+- Web va mobil ilova saqlangan tanlovni, keyin mos brauzer yoki tizim tilini oladi. Mos til bo‘lmasa inglizcha ochiladi. Webda akkaunt almashganda til boshqa akkauntga saqlanmasligi qayta ko‘rikda tekshirildi. Mobil ilovada kech o‘qilgan sozlama yangi tanlovni o‘zgartirmaydi. Ortga qaytishda avvalgi mijozlarni tiklash mumkin, saqlash kalitlari o‘zgarmadi.
+- Har ikki mijoz uchun alohida toza npm ci va TypeScript o‘tdi. Web 96 test va production build, mobil 133 test va Android, iOS, web Expo eksporti o‘tdi. [Katalog tekshiruvi](../scripts/LOCALES.md) ikkala ilovada va 4 ta nazorat sinovida ishladi. Yangi CI qadamlari kalitlar, bo‘sh satrlar va o‘rinbosarlarni tekshiradi.
+- Hozir inglizcha va o‘zbekcha tanlanadi. Ruscha, turkcha, ispancha, portugalcha, nemischa va fransuzcha uchun asosiy kataloglar, komponentlar ichidagi matnlar, tizim xabarlari va qurilmadagi ko‘rik ochiq. Har bir tilni tarjima va tekshiruvdan keyin yoqing.
+
+### 2026-12-17 · 4K eksport va agent xotirasi (21, 33)
+
+- [Import va mobil agent](https://github.com/ikromovvv/demo/actions/runs/50031469866) main CI tekshiruvidan o‘tdi. [Til tanlovi](https://github.com/ikromovvv/demo/pull/25) 5804d84 commitiga qo‘shildi. [PR tekshiruvi o‘tdi](https://github.com/ikromovvv/demo/actions/runs/50031618773).
+- [4K pilot va qaytarish tartibi](GPU_WORKER_RUNBOOK.md#optional-2160p-pilot) bo‘yicha 2160p odatda o‘chiq. Yangi buyurtmaga ruxsat berish uchun operator tarif va qo‘shimcha kredit miqdorini tasdiqlashi, mos agent oxirgi 90 soniyada ulanishi kerak. Har bir operator agentiga alohida nom bering. Bir agent 4K ni o‘chirsa uning imkoniyati darhol olib tashlanadi. Boshqa agentning holati saqlanadi.
+- Web va mobil mijoz narxni qayta tekshiradi. Eski 4K eksportni tahrirlashda 4K ni foydalanuvchi qayta tanlaydi. Kech kelgan narx 1080p montaj hisobini o‘zgartirmaydi. Agent montajdan oldin har bir manba o‘lchamini, keyin yakuniy fayl o‘lchamlari va bayt chegarasini tekshiradi. Xatoda shu vazifaning vaqtinchalik yozuvlari tozalanadi.
+- 64 MiB sintetik MP4 yuklashda avval va keyin bir xil fayl xeshi tekshirildi. Alohida mijoz jarayonlari va lokal qabul qiluvchi bilan 3 qizdirish, 25 o‘lchovda maksimal RSS 163.8 dan 36.8 MiB ga, o‘rtacha CPU 17.47 dan 17.07 ms ga, p95 80.11 dan 58.97 ms ga o‘zgardi. Tezlik 1252 va 1441 MiB/s. Tartib teskarilanganda RSS 162.1 va 34.8 MiB bo‘ldi. Barqaror foyda xotira sarfida. Internet tezligi va uzoq yozuvning GPU xarajati alohida o‘lchanadi.
+- Qayta ko‘rikdan so‘ng lokal PostgreSQL va Redis bilan 524 testdan 522 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. 54 agent testi, jumladan FFmpeg bilan sintetik 2160×3840 klip va ovozli montaj, noto‘g‘ri manbani rad etish va HTTP oqimi o‘tdi. TypeScript, 99 web testi va build, 135 mobil test va Expo eksportlari o‘tdi. Windows GPU, haqiqiy CS2 va HLAE, uzluksiz 60/120 FPS, uzoq video, telefon va staging sinalmagan.
+
+### 2026-12-17 · Hudud, sana va vaqt formati (15)
+
+- [Til tanlash](https://github.com/ikromovvv/demo/actions/runs/50032436614) hamda [4K va MP4 uzatish](https://github.com/ikromovvv/demo/actions/runs/50033491192) uchun `main` CI o‘tdi.
+- TZ §6.6 bo‘yicha web va mobil akkaunt uchun hudud, avtomatik yoki qo‘lda tanlangan vaqt mintaqasi, 12 va 24 soatlik ko‘rinish qo‘shildi. Yangi akkaunt ekranda qurilma vaqtini ishlatadi. Avtomatik rejimda email xulosasi UTC bo‘yicha yuboriladi. Mavjud akkauntlarning vaqt mintaqasi, jumladan UTC, saqlanadi. Valyuta almashtirilmaydi.
+- Klientlar faqat o‘zgargan maydonlarni yuboradi. API yangilangan profilni qayta o‘qiydi. Ikki sessiya, kredit qoldig‘i, eski API, yozgi vaqt va Toshkentda match keyingi kunga o‘tishi tekshirildi.
+- Avval `accounts.0027` migratsiyasi, keyin API va klientlar chiqariladi. Oldingi server yangi ustunlarga qiymat bermasa ham baza standartlari ishlaydi. Muammo bo‘lsa klient va API versiyalarini qaytaring, yangi ustunlarni saqlang. Migratsiya va profil PATCH xatolarini kuzating.
+- Dockersiz PostgreSQL va Redis bilan Django tekshiruvi, migratsiya va 530 testdan 528 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Mobil TypeScript, 142 test, Android, iOS va web Expo eksportlari hamda EN/UZ kataloglari o‘tdi. Staging, real brauzer, telefon va qolgan olti til bo‘yicha tekshiruv ochiq.
+- Web TypeScript, 108 test va Next.js production build o‘tdi. Mustaqil qayta ko‘rikda eski sessiya, eski API, matchlarni kun bo‘yicha guruhlash va saqlangan qiymatlarni formaga qaytarish tekshirildi.
+
+### 2026-12-17 · Ruscha interfeys va akkaunt xabarlari (15)
+
+- [Hudud va vaqt sozlamalari uchun main CI](https://github.com/ikromovvv/demo/actions/runs/50035279649) o‘tdi. §6.6 bo‘yicha EN, UZ va RU web hamda mobil ilovada tanlanadi. Saqlangan tanlov tizim tilidan ustun. Web ruscha lug‘atni kerak bo‘lganda alohida yuklaydi. Eski so‘rov kechiksa yangi tanlov saqlanadi. Xatoda amaldagi til qoladi va qayta urinish mumkin.
+- Ruscha bildirishnomalar, parol tiklash, email tasdig‘i, haftalik xulosa va Telegram uchun akkaunt tili ishlatiladi. Email xotirada va Telegram simulyatsiyada sinaldi. Operator xizmatlariga xabar yuborilmadi.
+- Kataloglar uchun [yo‘riqnoma](../scripts/LOCALES.md) yangilandi. Ikkala klientda ham yangi lug‘atlar alohida tekshiriladi. CI takroriy va yetishmayotgan kalitlar, ortiqcha matnlar, yo‘qolgan o‘rinbosarlar, lug‘atni butunligicha inglizchadan ko‘chirish va bo‘sh qiymatlarni tekshiradi. Tarjimani ekranda tekshirish alohida talab.
+- TR, ES, PT, DE va FR tarjimalari, ruscha AI javoblari va etalonlari, desktop hamda video matnlari ustida ishlash kerak. Ruscha huquqiy sahifalarda asl inglizcha hujjat ko‘rsatilishi belgilangan. Haqiqiy brauzer, telefon, staging va jonli xizmatlar sinovi ochiq.
+- Muammo bo‘lsa oldingi klient va API versiyasini tiklang. Ma’lumotlar bazasi sxemasi o‘zgarmadi. Til tanlovlarini o‘chirmang. Oldingi klientlar tizimdagi qo‘llab-quvvatlanadigan tilga yoki inglizchaga, eski server inglizchaga qaytadi. Lug‘at yuklanishi va profilni saqlashdagi xatolarni kuzating.
+- Mustaqil ko‘rikdan so‘ng avtomatik aniqlangan tilni ham ikkala klientdan akkauntga saqlash, eskirgan javoblarni rad etish va ruscha haftalik xulosani mahalliy sanalarda ko‘rsatish tekshirildi. Avtomatik rejimdagi email UTC da qoladi. Sana formati hisobotga kiradigan o‘yinlar oralig‘ini o‘zgartirmaydi.
+- Dockersiz PostgreSQL va Redis bilan 537 ta Django testidan 535 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Migratsiya o‘zgarishi yo‘q. Node 24 da alohida toza npm ci, ikkala auditda 0 zaiflik, 5 katalog testi, TypeScript, 112 web va 147 mobil test, Next.js build va Expo Android, iOS, web eksportlari o‘tdi. Asosiy ruscha lug‘atlarda 1 176 web va 529 mobil kalit tekshirildi. Bir xil lokal Next buildda dashboard dastlabki JS hajmi 169 dan 171 kB ga, sozlamalar 173 dan 174 kB ga o‘zgardi. Umumiy JS 103 kB bo‘lib qoldi.
+
+### 2026-12-17 · Turkcha interfeys va akkaunt xabarlari (15)
+
+- [Ruscha interfeys uchun main CI](https://github.com/ikromovvv/demo/actions/runs/50038876258) o‘tdi. §6.6 bo‘yicha web va mobil ilovada Türkçe tanlovi qo‘shildi. Web RU va TR lug‘atlarini alohida yuklaydi. Saqlangan tanlov brauzer yoki qurilma tilidan ustun.
+- 1 176 web va 529 mobil kalit tarjima qilindi. CI alohida lug‘at boshqa tilni to‘liq takrorlasa xato beradi. Alohida fayldagi yetishmayotgan kalit uchun tegishli lug‘at manzili ko‘rsatiladi.
+- Avval API, so‘ng klientlarni yangilash kerak. Profilni saqlash, til faylini yuklash va xabar yetkazish xatolarini kuzating. Ortga qaytish uchun oldingi klientni, keyin avvalgi API versiyasini tiklang. Baza o‘zgarmaydi. Saqlangan til kodini o‘chirmang.
+- ES, PT, DE, FR, ruscha va turkcha AI javoblari, haqiqiy huquqiy tarjimalar, desktop hamda video matnlari ochiq. Turkcha interfeysda huquqiy hujjatning inglizcha ekani ko‘rsatiladi. Brauzer, jismoniy telefon, staging va jonli xizmatlar sinovi alohida qoladi.
+- Akkaunt emaili, parol tiklash, tasdiqlash, haftalik xulosa va Telegram matnlari uchun mintaqaviy til kodlari tekshirildi. Xabarlar xotiradagi pochta va Telegram simulyatsiyasi bilan sinaldi. UTC da 17-dekabr 22:30 bo‘lgan video Istanbulda 18-dekabrga o‘tishi hamda vaqtsiz sana o‘zgarishsiz qolishi tekshirildi. Mobil lavhalar, qurol kliplari va montajdagi sanalar akkaunt vaqt mintaqasiga moslandi.
+- Dockersiz vaqtinchalik PostgreSQL va Redis bilan 544 testdan 542 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Django migratsiya farqi yo‘q. Node 24 bilan toza npm ci, har ikki auditda 0 zaiflik, 6 katalog testi, TypeScript, 116 web va 149 mobil test, Next build hamda Android, iOS va web uchun Expo eksportlari o‘tdi. Avvalgi va yangi buildda dastlabki JS hajmlari bir xil yaxlitlandi. Dashboard 171 kB, sozlamalar 174 kB, umumiy qism 103 kB.
+
+### 2026-12-17 · Ispancha interfeys va akkaunt xabarlari (15)
+
+- [Turkcha interfeys uchun main CI](https://github.com/ikromovvv/demo/actions/runs/50042122423) o‘tdi. §6.6 bo‘yicha Español web va mobil ilovaga qo‘shildi. 1 176 web va 529 mobil kalit tekshirildi. Webda ispancha lug‘at alohida yuklanadi. Kechikkan javob, qayta urinish, saqlangan tanlov va akkauntga yozish sinaldi.
+- Email, parol tiklash, email tasdig‘i, Telegram va haftalik xulosa ispancha matn oldi. Akkauntda saqlangan hudud haftalik xulosada til kodidagi hududdan ustun. Hisobot davri saqlandi. Klientda qurilma tili es-MX bo‘lsa, til es deb tanlanadi. Meksika formatlarini ishlatish uchun hududni MX qilib belgilang. Webdagi o‘yinchi profili va qurol kliplari endi tanlangan hudud va vaqt mintaqasida ko‘rsatiladi.
+- Lokal Node 24 sinovida bir xil es-MX qiymatlari va natijasi bilan 100 ta sonni formatlash 10 marta qizdirilib, 150 marta o‘lchandi. Oddiy son, ikki kasr xonali qiymat va USD navbatlashtirildi. Har bir hudud sozlamasi uchun 8 tagacha Intl.NumberFormat qayta ishlatilganda CPU 186,8 dan 7,9 ms ga, 100 sonlik guruh uchun p95 1,43 dan 0,043 ms ga, jarayonning eng yuqori RSS ko‘rsatkichi 99,9 dan 81,1 MiB ga o‘zgardi. Tezlik soniyada 81 mingdan 2,35 million qiymatgacha ko‘tarildi. Teskari tartibda 84 ming va 2,05 million. Bu faqat son formatlash o‘lchovi. Sahifa tezligi va kichik server yuklamasi alohida sinaladi.
+- Dockersiz PostgreSQL va Redis bilan 551 Django testidan 549 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Baza sxemasi o‘zgarmadi. Node 24 toza npm ci, ikkala auditda 0 zaiflik, 6 katalog testi, TypeScript, 124 web va 152 mobil test, Next build va Android, iOS va web uchun Expo eksportlari o‘tdi. Dashboard dastlabki JS hajmi 171 dan 172 kB ga o‘zgardi. Sozlamalar 174 kB va umumiy qism 103 kB bo‘lib qoldi.
+- Avval API, keyin klientlar chiqariladi. Profil saqlash, tarjima faylini yuklash va xabar yetkazish xatolarini kuzating. Ortga qaytishda saqlangan tilni o‘chirmang. Oldingi klientlar va so‘ng oldingi API versiyasini qaytaring. Email xotirada, Telegram simulyatsiyada sinaldi. Jonli provayder, brauzer, haqiqiy telefon va staging tekshiruvi ochiq. PT, DE, FR, qo‘shimcha AI tillari, huquqiy tarjimalar, desktop va video matnlari qolgan. Ispancha interfeysda huquqiy hujjat inglizcha ekani ko‘rsatiladi.
+
+### 2026-12-17 · Portugal, nemis va fransuz tillari (15)
+
+- [Ispancha interfeys uchun main CI](https://github.com/ikromovvv/demo/actions/runs/50044878480) o‘tdi. §6.6 bo‘yicha web va mobil ilovada sakkiz til tanlanadi. Portugalcha matnda Braziliya varianti ishlatildi. PT, DE va FR har biri uchun 1 176 web hamda 529 mobil kalit tekshirildi. Web yangi kataloglarni til tanlanganda yuklaydi.
+- [Brauzer tekshiruvi](../scripts/LOCALES.md) fr-CA tilidagi yangi kontekstda bosh sahifa va kirish oynasini ochadi. OAuth provayderlar ro‘yxati simulyatsiya qilinadi. Birinchi tekshiruvda 320 pikselda nemischa va fransuzcha kirish tugmalari ekran chegarasidan chiqdi. 390 pikseldan tor ekranlarda til tanlovi va kirish tugmasi alohida qatorga o‘tkazildi.
+- Avval API, keyin klientlarni yangilang. Katalog yuklash, tilni saqlash va yetkazish xatolarini kuzating. Kerak bo‘lsa oldingi klientlarni, so‘ng API versiyasini qaytaring. Til kodlarini saqlab qoling. Baza sxemasi o‘zgarmaydi.
+- Qolgan §6.6 ishlari yangi tillardagi AI javoblari va etalonlari, huquqiy tarjimalar, desktop va video matnlarini qamraydi. Mintaqa tanlanmasa klient tilning standart formatidan foydalanadi. Foydalanuvchi hududni alohida belgilashi mumkin. Jismoniy telefon, Windows GPU, staging, haqiqiy kirish va jonli xabar yetkazish sinalmagan.
+- Mustaqil qayta ko‘rikda nemischa narx birliklari va portugalcha 2FA matnlari tekshirildi. Chrome va Playwright bilan tuzatishdan so‘ng 2 sahifa × 8 til × 7 kenglik (320, 360, 375, 390, 768, 1024, 1440) bo‘yicha 112 holatda gorizontal toshish yoki tugma kesilishi aniqlanmadi. Qo‘lda tanlangan til sahifa qayta ochilganda saqlandi. Bu tekshiruv autentifikatsiyadan keyingi sahifalarni qamramaydi.
+- Dockersiz PostgreSQL va Redis bilan 557 Django testidan 555 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Migratsiya farqi yo‘q. Sakkiz tilning email, parol tiklash, email tasdig‘i, haftalik xulosa va Telegram shablonlari solishtirildi. Yangi tillar uchun xotiradagi pochta va Telegram simulyatsiyasi, mintaqa, vaqt mintaqasi va hisobot davri tekshirildi.
+- Node 24 da toza npm ci va ikkala audit 0 zaiflik bilan yakunlandi. 6 katalog testi, TypeScript, 140 web va 155 mobil test, Next build, Expo Android, iOS va web eksportlari o‘tdi. Dastlabki JS hajmi dashboard uchun 172 dan 173 kB ga, sozlamalar uchun 174 dan 175 kB ga o‘zgardi. Umumiy qism 103 kB bo‘lib qoldi.
+
+### 2026-12-17 · Sakkiz tilda AI Coach (15, 20)
+
+- [Interfeys uchun main CI](https://github.com/ikromovvv/demo/actions/runs/50048530935) o‘tdi. Coach chat, oqimli javob va match izohida tanlangan tilni ishlatadi. Til berilmasa profil, noma’lum kod uchun ingliz tili tanlanadi. Til almashganda klient so‘rovni to‘xtatib, qoralamani qaytaradi. Yangi so‘rovni foydalanuvchi boshlaydi. Boshlangan so‘rov uchun provayder haq olishi mumkin.
+- Chatdagi sonlar faqat server dalillari bilan solishtiriladi. Keshdagi matn ham qayta tekshiriladi. Mustaqil ko‘rikdan keyin tartib sonlari, ayblov iboralari va hududga mos USD ko‘rinishi tuzatildi. Bir xil qiymatli boshqa statistika yoki yangi iboralar xato natija berishi mumkin.
+- Lokal, dockersiz PostgreSQL 18 va Redis bilan 573 Django testidan 571 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Migratsiya farqi yo‘q. SQLite AI testlari 78/78. Sun’iy provayder bilan xarajat hisobi va 32 sintetik misol tekshirildi. Ikkala npm auditida 0 zaiflik, 6 katalog testi, 142 web va 159 mobil test, TypeScript, Next build va Expo eksportlari o‘tdi.
+- Mac’da eski va yangi tekshiruvchi bir xil hukm bergan 20 sintetik misol 1000 martadan alohida Python jarayonlarida tekshirildi. CPU vaqti 0,449 → 0,545 s, maksimal RSS 21,75 → 21,84 MiB, p95 43,58 → 44,58 µs, tezlik 42 980 → 36 198 tekshiruv/s. Qo‘shimcha qoidalar CPU sarfini oshirdi. Bu qisqa matnlar bo‘yicha lokal o‘lchov. Kichik serverdagi API yuklamasi alohida tekshiriladi.
+- Avval API, keyin klientlar yangilanadi. Xatoda AI_ENABLED ni o‘chirib, sarf yozuvlarini saqlagan holda klient va API versiyalarini qaytaring. CI natijasi PR va main tarixida tekshiriladi. Staging, real demo, jonli provayder va mustaqil til ekspertizasi ochiq. Keyingi ishlar desktop hamda video matnlari va Windows sinoviga tayyorgarlik.
+
+### 2026-12-17 · Windows render agenti va video HUD tili (15, 21, 33)
+
+- [AI Coach uchun main CI](https://github.com/ikromovvv/demo/actions/runs/50051814035) o‘tdi. §6.6 bo‘yicha render agenti 0.5.0 da yordam, holat, avtomatik ishga tushirish va ulanish ko‘rsatmalari sakkiz tilda. Konsol va HUD tili alohida tanlanadi. [Windows sinov tartibi](HOME_PC.md) yangilandi.
+- Web va mobil ilova eksport tilini buyurtmada saqlaydi. Saqlangan uslub joriy tilni almashtirmaydi. Ko‘rikda topilgan uslubni ketma-ket almashtirish xatosi uchun regressiya qo‘shildi. Video ro‘yxatida til ko‘rinadi. Inglizcha va panelsiz buyurtmalar avvalgi kalit va narxni saqlaydi.
+- API kredit yechishdan oldin oxirgi 90 soniyada til, format va qolgan parametrlarni birgalikda tasdiqlagan mos agentni tekshiradi. Aloqa shundan so‘ng uzilishi mumkin. Agent eski yoki shrift yetarli bo‘lmasa tarjimali ishni olmaydi. Bir va ko‘p match, qayta buyurtma, kesh xatosi, agentni uzish va tarjima uchun boshqa foydalanuvchi qurilmasini hisobga olmaslik tekshirildi.
+- Dockersiz PostgreSQL 18 va Redis bilan 577 Django testidan 575 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Migratsiya farqi yo‘q. Pillow bilan sakkiz tilda 4:3, 1:1, 9:16 Hype va 16:9 matn chegaralari tekshirildi.
+- Mac’da bir xil PNG xeshli 960×720 inglizcha sintetik HUD uchun 5 × 200 saqlash medianasi bo‘yicha CPU 0,6529 → 0,6655 s, maksimal RSS 33,80 → 33,50 MiB, p95 3,584 → 3,526 ms, tezlik 305,72 → 299,13 kadr/s. PNG kodlash ham o‘lchandi. Bu CS2 yoki GPU tezligi haqida xulosa bermaydi.
+- Avval mos agentlarni, keyin API va klientlarni yangilang. Navbat yoshi, mos agent yo‘qligi va shrift xatolarini kuzating. Orqaga qaytishda yangi tarjimali buyurtmalarni to‘xtating, navbatni mos agent bilan tugating yoki kreditlarni qaytaring, shundan keyin eski API va agentga o‘ting.
+- §14 bosqichlari 2 va 4 qisman ochiq. §4.2 dagi Rust/Tauri ilovasi, lokal navbat, OS sinovlari, maxsus grafikalar, GPU xarajati va navbat boshqaruvi qolgan. Haqiqiy Windows/CS2/GPU, mobil qurilma, staging va §13.2 qabul tekshiruvlari ochiq.
+- Lokal Node tekshiruvlarida 6 katalog testi, 145 web testi, 160 mobil testi, TypeScript, Next build va Expo Android, iOS, web eksportlari o‘tdi. Ikki toza npm o‘rnatishda 0 zaiflik qayd etildi. Agentning 64 ta testi Pillow va FFmpeg bilan o‘tdi. Lokal PowerShell mavjud emas. Windows paketidagi kirillcha holat tekshiruvi CI ga qo‘shildi. PR va main natijalari GitHub Actions tarixida alohida kuzatiladi.

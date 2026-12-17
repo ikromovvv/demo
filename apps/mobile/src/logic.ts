@@ -1,24 +1,37 @@
+import type { Clip } from "./api.ts";
+
 /* Pure helpers: no React Native imports, so they run under `node --test`. */
 
 export interface Team { name: string; players: string[]; score: number }
 export interface Row { steamid: string; name: string; kills: number; deaths: number; assists: number; damage: number; rounds: number; rating?: number | null }
 
-/** "http://192.168.1.5:8000" or ".../api/v1/" -> ".../api/v1". Returns null when it is not a usable address. */
-export function apiBase(input: string): string | null {
-  let s = input.trim().replace(/\/+$/, "");
-  if (!s) return null;
-  if (!/^[a-z]+:\/\//i.test(s)) s = `http://${s}`;
-  const m = /^(https?):\/\/([^/\s?#@]+)(\/[^\s?#]*)?$/i.exec(s);
-  if (!m) return null;
-  return `${m[1].toLowerCase()}://${m[2]}${m[3] && m[3] !== "/" ? m[3] : "/api/v1"}`;
+function localHost(host: string): boolean {
+  if (host === "localhost" || host === "[::1]") return true;
+  if (!/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)) return false;
+  const [a, b] = host.split(".").map(Number);
+  return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
 }
 
-/** True for plain http to something that is not on the local network: the password would cross the internet unencrypted. */
-export function insecureRemote(base: string): boolean {
-  const m = /^http:\/\/(\[[^\]]*\]|[^:/]+)/i.exec(base);
-  if (!m) return false;
-  const h = m[1].toLowerCase();
-  return !(h === "localhost" || h === "[::1]" || h.endsWith(".local") || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d/.test(h));
+type ServerAddress = { base: string; error?: never } | { base?: never; error: "badServer" | "httpsRequired" };
+
+export function serverAddress(input: string, development = typeof __DEV__ !== "undefined" && __DEV__): ServerAddress {
+  const value = input.trim();
+  const match = /^(?:(https?):\/\/)?(\[[\da-f:.]+\]|[a-z\d.-]+)(:\d+)?(\/[^\s?#\\]*)?$/i.exec(value);
+  if (!match) return { error: "badServer" };
+  const [, scheme, host, port = "", path = ""] = match;
+  if (!host.startsWith("[") && (host.length > 253 || host.split(".").some((label) => !/^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label)))) {
+    return { error: "badServer" };
+  }
+  try {
+    const local = localHost(host.toLowerCase());
+    const protocol = scheme?.toLowerCase() ?? (development && local ? "http" : "https");
+    const url = new URL(`${protocol}://${host}${port}${path}`);
+    if (url.port === "0" || (!host.startsWith("[") && url.hostname !== host.toLowerCase())) return { error: "badServer" };
+    if (url.protocol === "http:" && (!development || !local || !localHost(url.hostname))) return { error: "httpsRequired" };
+    return { base: `${url.origin}${url.pathname.replace(/\/+$/, "") || "/api/v1"}` };
+  } catch {
+    return { error: "badServer" };
+  }
 }
 
 /** Score from the player's side first; `won` is null for a draw or when we do not know which team is theirs. */
@@ -46,14 +59,13 @@ export const mapLabel = (map: string): string => {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const day = (iso: string): string => { const d = new Date(iso); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`; };
-export const clock = (iso: string): string => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
 /** Newest first, cut into one group per calendar day. */
-export function byDay<T extends { created_at: string; played_at: string | null }>(items: T[]): { day: string; items: T[] }[] {
+export function byDay<T extends { created_at: string; played_at: string | null }>(items: T[], formatDay = day): { day: string; items: T[] }[] {
   const at = (x: T) => x.played_at ?? x.created_at;
   const out: { day: string; items: T[] }[] = [];
   for (const item of [...items].sort((a, b) => +new Date(at(b)) - +new Date(at(a)))) {
-    const d = day(at(item));
+    const d = formatDay(at(item));
     const last = out[out.length - 1];
     if (last && last.day === d) last.items.push(item); else out.push({ day: d, items: [item] });
   }
@@ -116,15 +128,87 @@ export function isNewClip(id: number, readyAt: string | null, seen: ReadonlySet<
   return !!readyAt && !seen.has(id) && now - Date.parse(readyAt) < NEW_HOURS * 3600_000;
 }
 
-export const duration = (seconds: number | null | undefined): string => (seconds ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}` : "");
+export function primaryMomentClips(clips: Clip[], steamid: string | undefined, rounds: ReadonlySet<number>): Map<number, Clip> {
+  const primary = new Map<number, Clip>();
+  for (const clip of clips) {
+    if (clip.kind !== "moment" || clip.options?.weapon || clip.steamid !== steamid || !rounds.has(clip.round_number)) continue;
+    const previous = primary.get(clip.round_number);
+    const ready = clip.status === "ready";
+    const previousReady = previous?.status === "ready";
+    if (!previous || (ready && !previousReady) || (ready === previousReady && clip.id > previous.id)) {
+      primary.set(clip.round_number, clip);
+    }
+  }
+  return primary;
+}
 
-export interface ClipOptions { quality: "720p" | "1080p" | "1440p"; fps: 60 | 120; format: "16:9" | "4:3" | "9:16"; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy"; victim_pov: boolean; weapon?: string }
+export function duration(seconds: number | null | undefined): string {
+  if (!seconds) return "";
+  const rounded = Math.round(seconds);
+  return `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, "0")}`;
+}
+
+export const CLIP_FORMATS = ["16:9", "4:3", "4:3-stretched", "9:16", "1:1"] as const;
+export const CLIP_TEMPLATES = ["classic", "pulse", "cinema", "hype", "square"] as const;
+export type ClipTemplate = typeof CLIP_TEMPLATES[number];
+export interface ClipOptions { quality: "720p" | "1080p" | "1440p" | "2160p"; uhd_surcharge?: number; fps: 60 | 120; format: typeof CLIP_FORMATS[number]; hud: boolean; xray: boolean; slowmo: boolean; priority: "fast" | "standard" | "economy"; victim_pov: boolean; weapon?: string; template?: ClipTemplate; beat?: boolean; broadcast_hud?: boolean; hud_lang?: import("./i18n.ts").Lang }
+export const CLIP_HUD_MODES = ["game", "broadcast", "none"] as const;
+export type ClipHudMode = typeof CLIP_HUD_MODES[number];
+
+export function clipHudMode(options: ClipOptions): ClipHudMode {
+  return options.broadcast_hud ? "broadcast" : options.hud ? "game" : "none";
+}
+
+export function withClipHud(options: ClipOptions, mode: ClipHudMode): ClipOptions {
+  return { ...options, hud: mode === "game", broadcast_hud: mode === "broadcast" };
+}
+
+export function lockedClipFormat(template: ClipTemplate | undefined): ClipOptions["format"] | null {
+  return template === "hype" ? "9:16" : template === "square" ? "1:1" : null;
+}
+
+export function normalizeClipOptions<T extends ClipOptions>(options: T): Omit<T, "format"> & Pick<ClipOptions, "format"> {
+  const format = lockedClipFormat(options.template);
+  return format && format !== options.format ? { ...options, format } : options;
+}
+
 export const CLIP_DEFAULTS: ClipOptions = { quality: "1080p", fps: 60, format: "16:9", hud: true, xray: false, slowmo: false, priority: "standard", victim_pov: false };
 export const EXTRA_COST = { quality: { "720p": 0, "1080p": 1, "1440p": 3 }, fps: { 60: 0, 120: 4 }, slowmo: 1, victim_pov: 2, priority: { fast: 3, standard: 0, economy: 0 } } as const;
 /** Credits for a clip; the server's table (core-api matches/pricing.py) is the one that charges. */
 export type ClipKind = "moment" | "round" | "montage";
 const BASE_COST: Record<ClipKind, number> = { moment: 2, round: 3, montage: 4 };
-export const clipCost = (kind: ClipKind, o: ClipOptions): number => BASE_COST[kind] + EXTRA_COST.quality[o.quality] + EXTRA_COST.fps[o.fps]
+export function localizedHudAvailable(response: unknown): boolean {
+  return !!response && typeof response === "object" && "localized_hud_available" in response
+    && response.localized_hud_available === true;
+}
+
+/** English and non-broadcast requests retain the legacy shape. */
+export function withHudLanguage(options: ClipOptions, language: ClipOptions["hud_lang"]): ClipOptions {
+  const { hud_lang: _previous, ...rest } = options;
+  return options.broadcast_hud && language && language !== "en" ? { ...rest, hud_lang: language } : rest;
+}
+
+/** Read the account's current 4K price from the authenticated capability response. */
+export function availableUhdSurcharge(response: unknown): number | null {
+  if (!response || typeof response !== "object") return null;
+  const { uhd_available: available, uhd_surcharge: surcharge } = response as Record<string, unknown>;
+  return available === true && typeof surcharge === "number" && Number.isSafeInteger(surcharge) && surcharge >= 0
+    ? surcharge : null;
+}
+
+/** Only a 4K draft depends on the account's 4K surcharge. */
+export function effectiveUhdSurcharge(quality: ClipOptions["quality"], surcharge: number | null): number | null {
+  return quality === "2160p" ? surcharge : null;
+}
+
+/** Drop stored credit prices and apply only the amount supplied by the current session. */
+export function withUhdSurcharge(options: ClipOptions, surcharge: number | null): ClipOptions {
+  const { uhd_surcharge: _stored, ...clean } = options;
+  if (clean.quality !== "2160p") return clean;
+  return surcharge === null ? { ...clean, quality: "1080p" } : { ...clean, uhd_surcharge: surcharge };
+}
+
+export const clipCost = (kind: ClipKind, o: ClipOptions): number => BASE_COST[kind] + (o.quality === "2160p" ? o.uhd_surcharge ?? NaN : EXTRA_COST.quality[o.quality]) + EXTRA_COST.fps[o.fps]
   + (o.slowmo ? EXTRA_COST.slowmo : 0) + (o.victim_pov ? EXTRA_COST.victim_pov : 0) + EXTRA_COST.priority[o.priority];
 
 const WEAPONS: Record<string, string> = {

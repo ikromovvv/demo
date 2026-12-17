@@ -1,11 +1,13 @@
 "use client";
 
+import { useRegionalFormats } from "@/lib/RegionalContext";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Play } from "lucide-react";
 import { getHighlightLibrary, getToken, setHighlightFeedback, type LibraryHighlight } from "@/lib/api";
 import { mapLabel } from "@/lib/data";
 import { useT } from "@/lib/i18n";
+import { ClipPlayer } from "@/components/clips";
 import { WeaponKills } from "@/components/WeaponKills";
 
 // Entry frags and round-winning kills happen every round; "all" shows the notable ones, the rest sit behind their own tab.
@@ -14,6 +16,7 @@ const ORDER = ["ace", "4k", "clutch", "3k", "multi_kill", "wallbang", "noscope",
 
 export default function HighlightsPage() {
   const t = useT();
+  const format = useRegionalFormats();
   const [rows, setRows] = useState<LibraryHighlight[] | null>(null);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [type, setType] = useState("all");
@@ -27,7 +30,7 @@ export default function HighlightsPage() {
     const timer = window.setInterval(() => { load().catch(() => {}); }, 10_000); // a video recorded meanwhile appears by itself
     return () => window.clearInterval(timer);
   }, []);
-  const list = useMemo(() => (rows ?? []).filter((h) => (type === "all" ? !ROUTINE.includes(h.type) : h.type === type) && (!onlyClips || h.clip_url)), [rows, type, onlyClips]);
+  const list = useMemo(() => (rows ?? []).filter((h) => (type === "all" ? !ROUTINE.includes(h.type) : h.type === type) && (!onlyClips || h.clip_id != null)), [rows, type, onlyClips]);
   if (err) return <p className="card p-6 text-muted">{t("an.signin")}</p>;
   if (!rows) return <p className="card p-6 text-muted" aria-live="polite">{t("mp.loading")}</p>;
   const types = ORDER.filter((k) => counts[k]);
@@ -49,7 +52,7 @@ export default function HighlightsPage() {
         </label>
       </header>
 
-      <WeaponKills>
+      <WeaponKills onlyClips={onlyClips}>
       <div role="tablist" aria-label={t("hl.filter")} className="flex flex-wrap gap-2 text-sm">
         {["all", ...types].map((k) => (
           <button key={k} role="tab" aria-selected={type === k} onClick={() => setType(k)}
@@ -67,9 +70,9 @@ export default function HighlightsPage() {
               <p className="font-semibold">{h.label}</p>
               <span className="rounded-md bg-elevated px-2 py-0.5 font-mono text-[11px] text-muted">R{h.round}</span>
             </div>
-            <p className="text-sm text-muted">{mapLabel(h.map)} · {new Date(h.at).toLocaleDateString()} · {t("hl.kills", { n: h.kills })}</p>
+            <p className="text-sm text-muted">{mapLabel(h.map)} · {format.date(h.at, { dateStyle: "medium" })} · {t("hl.kills", { n: h.kills })}</p>
             <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
-              {h.clip_url && (
+              {h.clip_id != null && (
                 <button onClick={() => setPlaying(h)} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary/85">
                   <Play size={14} aria-hidden="true" /> {t("clip.watch")}{h.clip_seconds ? ` · ${Math.round(h.clip_seconds)}s` : ""}
                 </button>
@@ -90,11 +93,8 @@ export default function HighlightsPage() {
 
       </WeaponKills>
 
-      {playing?.clip_url && (
-        <div role="dialog" aria-modal="true" aria-label={playing.label} className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4" onClick={() => setPlaying(null)}>
-          <video src={playing.clip_url} controls autoPlay className="max-h-[85vh] max-w-full rounded-xl" onClick={(e) => e.stopPropagation()} />
-        </div>
-      )}
+      {playing?.clip_id != null && <ClipPlayer key={playing.clip_id} matchId={String(playing.match_id)}
+        clipId={playing.clip_id} title={playing.label} onClose={() => setPlaying(null)} />}
     </div>
   );
 }

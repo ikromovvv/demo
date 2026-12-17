@@ -1,11 +1,20 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { DEFAULT_LANG, LANGUAGE_STORAGE_KEY, LANGS, persistLanguage, resolveLanguage, syncAccountLanguage, type Lang, type LanguageSaveResult } from "./locale";
+import { getToken } from "./sessionToken";
+
+export { DEFAULT_LANG, LANGS, type Lang } from "./locale";
 
 /* English is the source of truth; every other language must have every key (type-checked). */
 const en = {
   // shell
   "nav.dashboard": "Dashboard",
+  "nav.shortDashboard": "Home",
+  "nav.shortMatches": "Matches",
+  "nav.shortHighlights": "Clips",
+  "nav.shortAnalytics": "Stats",
+  "nav.shortLeaderboard": "Ranks",
   "nav.matches": "Matches",
   "nav.highlights": "Highlights",
   "nav.coach": "AI Coach",
@@ -61,7 +70,7 @@ const en = {
   "pw.send": "Send the link", "pw.sent": "If an account uses that address, a link is on its way. Check your inbox and spam folder.", "pw.back": "Back to sign in",
   "pw.resetTitle": "Choose a new password", "pw.new": "New password", "pw.resetDone": "Password changed. All your other sessions were signed out.", "pw.resetBad": "This link is invalid or has expired. Ask for a new one.", "pw.save": "Save password",
   "pw.current": "Current password", "pw.change": "Change password", "pw.changed": "Password changed. Other devices were signed out.", "pw.title": "Security", "pw.noPassword": "This account signs in with Steam or FACEIT and has no password.",
-  "2fa.title": "Two-factor sign-in", "2fa.lead": "Ask for a 6-digit code from an authenticator app (Google Authenticator, Aegis, 1Password…) when signing in with a password.",
+  "2fa.title": "Two-factor sign-in", "2fa.lead": "Require a six-digit code from your authenticator app or a recovery code when signing in.",
   "2fa.on": "Two-factor sign-in is on. Recovery codes left: {n}.", "2fa.off": "Two-factor sign-in is off.", "2fa.start": "Turn on", "2fa.scan": "Add this key to your authenticator app, then type the 6-digit code it shows.",
   "2fa.secret": "Key", "2fa.openApp": "Open in authenticator app", "2fa.code": "Code", "2fa.confirm": "Confirm and turn on", "2fa.recoveryTitle": "Save your recovery codes",
   "2fa.recoveryLead": "Each code works once if you lose your phone. They are shown only now: store them somewhere safe.", "2fa.saved": "I saved them", "2fa.disable": "Turn off",
@@ -84,9 +93,22 @@ const en = {
   "tn.format": "Format", "tn.f.single": "Single elimination", "tn.f.double": "Double elimination", "tn.f.groups": "Groups + playoff", "tn.fh.single": "One defeat and you are out.", "tn.fh.double": "You are out after two defeats. If the losers-bracket player wins the grand final, one more match decides it.", "tn.fh.groups": "Everyone in a group plays everyone; the top two of each group go to a playoff. At least 6 players.", "tn.group": "Group {g}", "tn.s.playoff": "Playoff", "tn.s.winners": "Winners bracket", "tn.s.losers": "Losers bracket", "tn.s.final": "Grand final", "tn.grandFinal": "Grand final", "tn.reset": "Deciding match", "tn.standings": "Group standings", "tn.player": "Player", "tn.wins": "Wins", "tn.losses": "Losses", "tn.need": "At least {n} players are needed to start.",
   "tn.undo": "Undo result", "tn.confirmUndo": "Take this result back? The players will need a new result for this match.",
   "cs.signIn": "Sign in to DemoLens to decide whether this application may read your data.", "cs.title": "{app} wants to read your data", "cs.by": "by {name}", "cs.wants": "It will be able to see:", "cs.sc.profile:read": "Your user name, FACEIT nickname and join date", "cs.sc.matches:read": "Your analysed matches and your result in each", "cs.sc.stats:read": "Your career statistics", "cs.note": "Read only. You will be sent to {host}. You can disconnect it in Settings at any time.", "cs.allow": "Allow", "cs.deny": "Deny", "cn.title": "Connected applications", "cn.none": "No application can read your data.", "cn.disconnect": "Disconnect", "ap.title": "Your applications (OAuth 2.0)", "ap.help": "Let other players use your app with their DemoLens data, with their consent.", "ap.name": "Application name", "ap.uri": "Redirect URI (https://…, spaces between several)", "ap.confidential": "Has a server that can keep a secret", "ap.create": "Register", "ap.secretNow": "Copy the client secret now. It is not shown again.", "ap.delete": "Delete", "ap.confirmDelete": "Delete this application? Everyone who connected it is disconnected.",
+  "ap.edit": "Edit", "ap.editing": "Edit {name}", "ap.save": "Save changes", "ap.cancel": "Cancel", "ap.rotate": "Rotate client secret", "ap.confirmRotate": "Rotate the client secret? Everyone who connected the app will need to authorize it again.", "ap.disabled": "Disabled by staff", "ap.error": "The application could not be updated.",
   "push.title": "Notifications on this device", "push.help": "Get the events ticked below as browser notifications on this computer or phone, even when DemoLens is closed. You can turn it off any time.", "push.on": "Turn on", "push.off": "Turn off", "push.denied": "The browser blocked notifications. Allow them for this site in the browser settings and try again.", "ve.title": "Confirm your email", "ve.working": "Checking the link…", "ve.ok": "Your email address is confirmed.", "ve.bad": "This link is invalid or has expired. Request a new one in Settings.", "ve.toSettings": "Go to Settings",
   "ve.need": "Confirm your email address to get notifications by email.", "ve.send": "Send confirmation email", "ve.sent": "Sent. Open the link in the email (valid 2 days).", "ve.noEmail": "This account has no email address, so email notifications are not available.", "ve.verified": "Email confirmed",
-  "nav.tournaments": "Tournaments", "tn.lead": "Run or join a single-elimination bracket. The organiser reports the results.",
+  "nav.tournaments": "Tournaments", "tn.lead": "Create or join a tournament. Report scores and follow the bracket.",
+  "tn.mode": "Participants", "tn.solo": "Solo", "tn.team": "Team", "tn.teamEntries": "Registered teams",
+  "tn.maxTeams": "Team places", "tn.teams": "{n} / {max} teams", "tn.joinTeam": "Join with a team",
+  "tn.chooseTeam": "Your team", "tn.teamPlaceholder": "Choose a team you own", "tn.retryTeams": "Could not load teams. Try again",
+  "tn.noOwnedTeams": "You need to own a team to register it.", "tn.needTeams": "At least {n} teams are needed to start.",
+  "tn.teamGroups": "Teams play each other in their group. The top two in each group advance to the playoff. At least 6 teams.",
+  "tn.score.pending": "Awaiting opponent confirmation", "tn.score.disputed": "Score disputed", "tn.score.final": "Final score",
+  "tn.scoreFor": "Side {side} score for {name}", "tn.invalidScore": "Enter two different scores from 0 to 99.",
+  "tn.reportScore": "Report score", "tn.confirmScore": "Confirm score", "tn.disputeScore": "Submit a different score",
+  "tn.resolveScore": "Set final score", "tn.confirmResolve": "Finalize the score {a}–{b} and advance the bracket?",
+  "tn.clearReports": "Clear reports", "tn.confirmClearReports": "Clear the score reports for this match?",
+  "tn.clearFixtureReports": "Clear score reports for {a} and {b}",
+  "tn.refresh": "Refresh", "tn.working": "Saving…", "tn.loadFailed": "Could not load the tournament data.",
   "tn.create": "New tournament", "tn.name": "Name", "tn.desc": "Description (optional)", "tn.max": "Max players", "tn.make": "Create",
   "tn.all": "All", "tn.mine": "Mine", "tn.empty": "No tournaments yet.", "tn.players": "{n} / {max} players", "tn.by": "by {name}",
   "tn.st.open": "Open", "tn.st.running": "Running", "tn.st.finished": "Finished", "tn.st.cancelled": "Cancelled",
@@ -100,14 +122,31 @@ const en = {
   "fr.lead": "Friends can see the parts of your profile you set to Friends, and appear with you on the leaderboard.", "fr.add": "Add friend",
   "fr.sent": "Request sent.", "fr.nowFriends": "You are now friends.", "fr.addByName": "Add by username", "fr.username": "Username", "fr.send": "Send request",
   "fr.requests": "Requests for you", "fr.sentTitle": "Waiting for an answer", "fr.list": "Your friends", "fr.none": "No friends yet.",
+  "fr.loading": "Loading friends…", "fr.actionFailed": "The change could not be confirmed. Check the current list and try again.",
+  "fr.loadFailed": "Could not load this list.", "fr.retry": "Retry", "fr.block": "Block", "fr.unblock": "Unblock",
+  "fr.blocks": "Blocked accounts", "fr.noneBlocked": "You haven’t blocked any accounts.",
+  "fr.blockByName": "Block by username", "fr.blockConfirm": "Block @{username}?",
+  "fr.blockHelp": "Blocking removes your friendship and pending requests.", "fr.blocked": "@{username} was blocked.",
+  "fr.unblocked": "@{username} was unblocked.", "fr.activity": "Friend activity", "fr.feedLoading": "Loading activity…",
+  "fr.noActivity": "No shared friend activity yet.", "fr.loadMore": "Load more activity", "fr.played": "Played {map}",
   "fr.accept": "Accept", "fr.decline": "Decline", "fr.cancel": "Cancel", "fr.remove": "Remove", "fr.view": "Profile",
   "nav.teams": "Teams",
   "nav.analytics": "Analytics",
   "nav.leaderboard": "Leaderboard",
   "nav.settings": "Settings",
   "nav.pro": "Upgrade to Pro",
-  "shell.search": "Search player, team, match…",
-  "shell.searchLabel": "Search player, team or match",
+  "shell.search": "Username…",
+  "shell.invalidName": "Enter a valid username.",
+  "pp.error": "Could not load this profile. Please try again.",
+  "land.timeline": "Round timeline",
+  "land.how": "How it works",
+  "land.step1": "Upload a demo",
+  "land.step2": "Choose a round",
+  "land.step3": "Edit your clip",
+  "land.hint1": "Upload a .dem file from your computer.",
+  "land.hint2": "See results and highlights for each round.",
+  "land.hint3": "Choose a style and frame the action for Reels.",
+  "shell.searchLabel": "Open a public player profile by username",
   "shell.notifications": "Notifications",
   "notif.analysis_done": "Your {map} match has been analysed.", "notif.highlight": "{label} found in round {round} of your {map} match.",
   "notif.video_ready": "Your clip ({map}) is ready.", "notif.video_failed": "Your clip ({map}) could not be rendered; credits were refunded.",
@@ -131,6 +170,9 @@ const en = {
   "lang.label": "Language",
 
   // landing
+  "studio.inspect": "Preview in 2D", "studio.choose": "Select round",
+  "studio.try": "Try the editor",
+  "studio.preview": "Preview only. Upload your own demo to render a video.",
   "land.home": "Home",
   "land.analyze": "Analyze",
   "land.coach": "Coach",
@@ -138,10 +180,10 @@ const en = {
   "land.community": "Community",
   "land.search": "Search",
   "land.tagline": "Analyze. Relive. Improve.",
-  "land.h1a": "CS2 Analytics",
-  "land.h1b": "Powered",
-  "land.h1c": "by AI",
-  "land.lead": "Demo analysis, highlights, team insights and a personal AI coach — all in one platform.",
+  "land.h1a": "Your CS2 match.",
+  "land.h1b": "Your",
+  "land.h1c": "best plays.",
+  "land.lead": "Upload a demo to see your round stats, pick the best moments and cut a vertical video for TikTok or Reels.",
   "land.upload": "Upload Demo",
   "land.sample": "See a sample analysis",
   "land.trust": "We never ask for your Steam password. Profiles are private by default.",
@@ -175,6 +217,13 @@ const en = {
   "cb.failed": "Sign-in failed",
   "cb.retry": "Try again",
   "cb.signing": "Signing you in…",
+  "cb.verify": "Verify your sign-in",
+  "cb.otpInvalid": "That code didn’t match. Try a current authenticator code or a recovery code.",
+  "cb.otpLocked": "Too many attempts. Wait 15 minutes before starting sign-in again.",
+  "cb.expired": "This sign-in link has expired or has already been used. Start sign-in again.",
+  "cb.providerFailed": "The sign-in provider could not complete the request.",
+  "cb.exchangeRetry": "Could not complete sign-in. Try again.",
+  "cb.exchangeRestart": "Could not save your sign-in. Start sign-in again.",
   "faceit.login": "Sign in with FACEIT",
   "faceit.redirecting": "Redirecting to FACEIT…",
   "faceit.notConfigured": "FACEIT sign-in isn't set up on this server yet (FACEIT_CLIENT_ID is missing).",
@@ -198,6 +247,21 @@ const en = {
   "set.link": "Link Steam account",
   "set.privacy": "Your SteamID is private by default and never shown publicly without your consent.",
   "set.language": "Interface language",
+  "regional.title": "Region and time",
+  "regional.autoZone": "Use device time zone",
+  "regional.digestUtc": "Email digests use UTC while device time is enabled.",
+  "regional.timeZone": "Time zone",
+  "regional.region": "Country or region code",
+  "regional.regionHelp": "Two letters, such as UZ. Leave empty to use the language default.",
+  "regional.clock": "Time format",
+  "regional.defaultClock": "Language default",
+  "regional.h12": "12 hours",
+  "regional.h23": "24 hours",
+  "regional.save": "Save regional settings",
+  "regional.saved": "Regional settings saved.",
+  "regional.badRegion": "Enter a two-letter country code or leave it empty.",
+  "regional.badZone": "Enter a time zone such as Asia/Tashkent.",
+  "regional.failed": "Could not save regional settings.",
   "set.signOut": "Sign out",
 
   // planned sections
@@ -212,10 +276,14 @@ const en = {
   "an.career": "Career", "an.entry": "Entry success", "an.clutch": "Clutches won", "an.util": "Utility damage / round", "an.maps": "By map",
   "an.map": "Map", "an.matches": "Matches", "an.winrate": "Win rate", "an.win": "win", "an.loss": "loss", "an.draw": "draw",
   "an.range": "{lo} – {hi}", "an.small": "Few matches on a map make its numbers noisy; treat them as a hint, not a verdict.",
-  "lb.rule": "Players ranked by average rating over matches that count. A match counts when it is verified (fully or partly), its integrity risk is low and no reviewer flagged it. Need {n} counted matches to be listed.",
+  "lb.rule": "Players are ranked by average rating. Fully or partly verified matches count if risk is low or a reviewer cleared them. Flagged matches are excluded. You need {n} counted matches to appear.",
   "lb.you": "Your standing", "lb.counted": "{n} of your matches count.", "lb.needs": "{n} more counted match(es) needed to appear on the board.",
   "lb.left": "{n} match(es) left out", "lb.unverified": "{n} unverified", "lb.risk": "{n} held for review (risk)", "lb.flagged": "{n} flagged",
-  "lb.private": "Your stats are private, so only you see yourself here.", "lb.player": "Player", "lb.empty": "Nobody is listed yet.",
+  "lb.private": "Your stats are shared according to your privacy settings.", "lb.player": "Player", "lb.empty": "Nobody is listed yet.",
+  "lb.myRank": "Rank #{n}", "lb.unranked": "Unranked", "lb.jump": "Go to my position",
+  "lb.loading": "Loading leaderboard…", "lb.failed": "Could not load the leaderboard.", "lb.retry": "Retry",
+  "lb.pagination": "Leaderboard pages", "lb.prev": "Previous", "lb.next": "Next", "lb.range": "{from}–{to} of {total}",
+  "lb.rank": "Rank", "lb.unavailable": "Unavailable", "lb.scroll": "Scroll the table to see more stats.",
   "hl.lead": "{n} highlights of yours across all matches. Thumbs up/down teaches the detector what counts.", "hl.onlyClips": "Only with a finished clip",
   "hl.filter": "Highlight type", "hl.all": "All ({n})", "hl.empty": "No highlights of yours yet. Analyze a match that you played in.", "hl.kills": "{n} kill(s)",
   "hl.open": "Open match", "hl.rate": "Was this detected correctly?", "hl.correct": "Correct", "hl.wrong": "Wrong",
@@ -228,6 +296,17 @@ const en = {
   "tm.roleOf": "Role of {name}", "tm.hidden": "stats not shared", "tm.removeConfirm": "Remove {name} from the team?", "tm.remove": "Remove", "tm.leave": "Leave",
   "tm.share": "Share my stats with the team's owner and coaches", "tm.inviteTitle": "Invite a player", "tm.username": "Username", "tm.roleLabel": "Role", "tm.invite": "Invite",
   "tm.pending": "pending", "tm.cancel": "cancel", "tm.dash": "Coach dashboard", "tm.dashHelp": "Career numbers per member. Form compares the last 5 matches with the 5 before; a drop of 0.2 rating is flagged as a prompt to talk, not a verdict.",
+  "cmp.title": "Compare performance", "cmp.intro": "Use shared stats from matches with a known play time in the selected window.",
+  "cmp.players": "Players", "cmp.teams": "Teams", "cmp.kind": "Compare", "cmp.period": "Time window", "cmp.days": "{n} days",
+  "cmp.leftPlayer": "First player", "cmp.rightPlayer": "Second player", "cmp.rightTeam": "Other team", "cmp.choose": "Choose…",
+  "cmp.run": "Compare", "cmp.loading": "Loading comparison…", "cmp.retry": "Retry",
+  "cmp.noPlayers": "At least two players must share stats with this team’s coaches.", "cmp.noTeams": "You must own or coach another team to compare teams.",
+  "cmp.loadingTeams": "Loading other teams…", "cmp.teamError": "Could not load the list of teams.",
+  "cmp.rosterError": "Could not load the list of eligible players.", "cmp.forbidden": "Comparison is no longer available. Check your team role and the sharing settings.",
+  "cmp.failed": "Could not load the comparison. Try again.", "cmp.noMatches": "No qualifying matches for {name} in this window.",
+  "cmp.metric": "Metric", "cmp.games": "Distinct matches", "cmp.contributors": "Contributing players", "cmp.unavailable": "Unavailable",
+  "cmp.window": "{start} to {end} (UTC)", "cmp.formula": "Rating uses HLTV 1.0.", "cmp.ratingOther": "Rating formula: {formula}",
+  "cmp.counts": "Match counts use distinct matches. Contributor counts include only players with qualifying matches.",
   "tm.form": "Form", "tm.attention": "check in", "tm.avg": "Team average (players)",
   "rp.title": "2D replay", "rp.replay": "Replay", "rp.heat": "Heatmap", "rp.none": "No position data for this match (it was analysed before positions were recorded).",
   "rp.alt": "Top-down view of player positions", "rp.round": "Round", "rp.play": "Play", "rp.pause": "Pause", "rp.seek": "Position in round", "rp.speed": "Speed",
@@ -240,9 +319,30 @@ const en = {
   "rp.utilNone": "No utility data for this match (analysed before it was recorded).",
   "coach.title": "Coach", "coach.note": "Rule-based: every tip below comes from numbers in your matches, with the rounds or counts behind it. It is not an AI chat and it never guesses.",
   "coach.matchTitle": "Coach notes for this match", "coach.nothing": "Nothing stood out in this match.", "coach.noUtil": "This match was analysed before utility was recorded, so utility tips are skipped.",
+  "coach.round.title": "Round review",
+  "coach.round.choose": "Choose a round",
+  "coach.round.label": "Round {n}",
+  "coach.round.events": "Your recorded events",
+  "coach.round.seconds": "{n} s after round start",
+  "coach.round.tick": "Tick {n}",
+  "coach.round.event.kill": "Kill",
+  "coach.round.event.death": "Death",
+  "coach.round.event.assist": "Assist",
+  "coach.round.review.early_death": "Replay the moments before your early death. What was happening around you?",
+  "coach.round.review.multi_kill": "Replay the moments around these kills. What was happening when they were recorded?",
+  "coach.round.review.review": "Replay the moments before these events. What information shaped your decisions?",
+  "coach.round.review.insufficient": "There are too few recorded events for you to review this round.",
   "coach.conf.high": "solid sample", "coach.conf.medium": "some data", "coach.conf.low": "small sample", "coach.rounds": "Rounds", "coach.drill": "Try",
   "coach.plan": "Your training plan", "coach.issues": "Keeps coming back", "coach.strengths": "Consistent strengths", "coach.none": "Nothing recurring yet.",
   "coach.inMatches": "in {n} of {of} matches", "coach.examples": "Matches", "coach.needMore": "Coaching needs at least 3 analysed matches; you have {n}.",
+  "coach.progress.count": "{n} of {total} practices marked complete",
+  "coach.progress.checkLabel": "Practice complete",
+  "coach.progress.checkbox": "Practice complete · {name}",
+  "coach.progress.saving": "Saving practice progress…",
+  "coach.progress.saved": "Practice progress saved.",
+  "coach.progress.failed": "Could not save practice progress.",
+  "coach.progress.loadFailed": "Could not load your coach plan.",
+  "coach.progress.retry": "Try again",
   "coach.noPlan": "No problem repeated often enough in your last {n} matches to make a plan. One bad game is not a pattern.",
   "coach.team_flash.t": "You flash your own team more than most", "coach.team_flash.x": "You blinded {count} teammates ({seconds} s in total); the rest of the lobby averaged {avg}.", "coach.team_flash.d": "Throw flashes from behind cover so they pop away from your teammates' view; call \"flashing\" before a pop-flash.",
   "coach.flash_waste.t": "Many flashes blind nobody", "coach.flash_waste.x": "{blinded} enemies blinded from {flashes} flashes.", "coach.flash_waste.d": "Practice 3 pop-flash lineups per site in a workshop map, and flash only when a teammate is ready to swing.",
@@ -256,9 +356,12 @@ const en = {
   "coach.team_kills.t": "Team kills", "coach.team_kills.x": "{count} team kill(s) in this match.", "coach.team_kills.d": "Check your crosshair before spraying through a teammate's smoke or corner.",
   "coach.clutch_good.t": "Reliable in clutches", "coach.clutch_good.x": "{won} of {attempts} clutches won.", "coach.clutch_good.d": "",
   "coach.adr_good.t": "High damage output", "coach.adr_good.x": "ADR {adr}.", "coach.adr_good.d": "",
-  "ai.err.ai_unsafe": "The AI answer was discarded because it did not follow the coaching rules. Try again.", "ai.shaky": "Check these numbers against the findings above, they are not in the data: {n}.", "ai.explain": "Explain with AI", "ai.thinking": "Thinking…", "ai.label": "Written by AI from the findings above; it adds no new facts",
+  "ai.err.ai_unsafe": "The AI answer was discarded because it did not follow the coaching rules. Try again.", "ai.shaky": "Check these numbers against the findings above, they are not in the data: {n}.", "ai.explain": "Explain match findings with AI", "ai.thinking": "Thinking…", "ai.label": "Written by AI from the findings above; it adds no new facts",
   "ai.spent": "this month ${s} of ${b}", "ai.chatTitle": "Ask the coach", "ai.chatNote": "Answers use only your analysed matches (recurring issues and strengths). No demo files or personal details are sent.",
   "ai.ask": "Ask about your play…", "ai.send": "Send",
+  "ai.chatProgress": "Preparing your answer · {n} characters generated", "ai.chatStop": "Stop",
+  "ai.chatStopNote": "Usage may still count toward your allowance after you stop.",
+  "ai.chatInterrupted": "The coaching response was interrupted. Your question is ready to send again.",
   "ai.err.budget": "You have used this month's AI allowance. The rule-based coach above still works.",
   "ai.err.unavailable": "AI is not set up on this server yet. The rule-based coach above still works.",
   "ai.err.refused": "The AI could not answer that. Try rephrasing.", "ai.err.busy": "The AI is busy right now. Try again in a minute.",
@@ -269,6 +372,15 @@ const en = {
 
   // dashboard
   "dash.welcome": "Welcome back, {name}",
+  "dash.welcomeGeneric": "Welcome back",
+  "dash.error": "The dashboard could not load.",
+  "dash.retry": "Retry",
+  "dash.signedOut": "Sign in to see your matches.",
+  "dash.signIn": "Sign in",
+  "dash.empty": "You have no analyzed matches yet.",
+  "dash.noIdentity": "Your player identity is unavailable for this match.",
+  "dash.scoreUnavailable": "Match score unavailable",
+  "common.draw": "DRAW",
   "dash.lead": "Let's analyze your games and improve your CS2 performance.",
   "dash.upload": "Upload Demo",
   "dash.keyStats": "Key stats",
@@ -366,13 +478,89 @@ const en = {
   "dlg.settings": "Recording settings", "dlg.extras": "Extras", "dlg.soon": "Soon",
   "dlg.hud": "HUD", "dlg.hudX": "Minimap, money, health and weapon", "dlg.xray": "X-ray", "dlg.xrayX": "Teammate outlines through walls",
   "dlg.slowmo": "Kill slow-motion", "dlg.slowmoX": "Time slows down around every kill",
-  "dlg.keys": "Keyboard keys", "dlg.voice": "Voice chat", "dlg.opp": "Victim's view", "dlg.oppX": "After each kill, the same kill through the victim's eyes", "dlg.tg": "Send to Telegram",
+  "dlg.keys": "Keyboard keys", "dlg.voice": "Voice chat", "dlg.opp": "Victim's view", "dlg.oppX": "Replay up to 10 eligible kills per match from the victim’s perspective.", "dlg.tg": "Send to Telegram",
   "dlg.q720": "HD", "dlg.q1080": "Full HD", "dlg.q1440": "QHD", "dlg.f60": "Standard", "dlg.f120": "Smoother",
-  "dlg.h169": "YouTube, Telegram", "dlg.h916": "Instagram, TikTok", "dlg.h43": "Stretched, full screen", "wp.filter": "Weapon", "wp.moments": "Moments", "wp.all": "All in one video", "wp.record": "Record", "wp.queued": "In the queue", "wp.rendering": "Recording", "wp.noDemo": "Demo removed",
+  "dlg.h169": "YouTube, Telegram", "dlg.h916": "Instagram, TikTok", "dlg.h43": "Native 4:3 output", "dlg.stretch43": "4:3 stretched", "dlg.h43stretched": "4:3 gameplay stretched to 16:9", "wp.filter": "Weapon", "wp.moments": "Moments", "wp.all": "All in one video", "wp.record": "Record", "wp.queued": "In the queue", "wp.rendering": "Recording", "wp.noDemo": "Demo removed",
   "dlg.speed": "Recording speed", "dlg.fast": "Fast", "dlg.std": "Standard", "dlg.eco": "Economy", "dlg.ecoX": "Last in the queue",
   "dlg.cost": "Cost", "dlg.balance": "Balance", "dlg.start": "Start recording", "dlg.noCredits": "Not enough credits",
   "dlg.free": "Free",
   "rec.all": "Record all my moments ({n} · {p} credits)", "rec.confirm": "Queue {n} moment clips for {p} credits?", "rec.nocredit": "Not enough credits",
+  "mont.studio": "Super Montage",
+  "mont.multi": "Multi-match montage",
+  "mont.multiSources": "Match order and rounds",
+  "mont.multiHelp": "Pick highlight rounds from 2–12 of your matches. Up to 12 rounds total. Rounds play in order within each match. The video is saved under the first match.",
+  "mont.multiMatch": "Uploaded match",
+  "mont.multiChoose": "Choose a match",
+  "mont.multiMore": "Load older matches",
+  "mont.multiLoading": "Loading your matches…",
+  "mont.multiNonePage": "No matches for this player on this page.",
+  "mont.multiNone": "No analyzed uploads for this player.",
+  "mont.multiLoadError": "Could not load the matches or rounds.",
+  "mont.multiNoRounds": "This player has no highlight rounds in this match.",
+  "mont.multiCount": "{m} matches · {n} rounds",
+  "mont.multiUp": "Move match earlier",
+  "mont.multiDown": "Move match later",
+  "mont.multiRemove": "Remove match",
+  "mont.multiQuote": "Check price",
+  "mont.multiQuoteChanged": "Check the current price and duration before rendering.",
+  "mont.multiExpired": "One of the source demos has expired. Upload it again or remove that match.",
+  "mont.multiWorking": "Please wait…",
+  "mont.multiConfirm": "Confirm and render",
+  "mont.multiDuration": "Source footage before effects · {s}s",
+  "mont.auto": "Pick top moments",
+  "mont.clear": "Clear",
+  "mont.review": "Review montage",
+  "mont.order": "Plays in round order · up to {n} rounds",
+  "mont.limit": "Limit of {n} rounds reached",
+  "preset.title": "My presets",
+  "preset.hint": "Save up to 5 presets in this browser. Resolution and FPS may change the credit cost.",
+  "preset.select": "Saved preset",
+  "preset.choose": "Choose a preset",
+  "preset.name": "Preset name",
+  "preset.apply": "Apply",
+  "preset.delete": "Delete",
+  "preset.confirmDelete": "Delete the preset “{name}”?",
+  "preset.save": "Save",
+  "preset.invalid": "Enter a name of 1–24 characters.",
+  "preset.duplicate": "That preset name is already in use.",
+  "preset.limit": "You can save up to 5 presets.",
+  "preset.saved": "Preset saved.",
+  "preset.deleted": "Preset deleted.",
+  "preset.applied": "Preset applied. Check the updated credit cost.",
+  "preset.unavailable": "This browser could not access saved presets.",
+  "studio.style": "Editing style",
+  "studio.hype": "Hype 9:16",
+  "studio.hypeHint": "Kill zooms, fast cuts and vivid color",
+  "studio.hypeVertical": "Hype exports in 9:16 for TikTok, Reels and Shorts.",
+  "studio.square": "Square 1:1",
+  "studio.squareHint": "Full gameplay framed for square social posts",
+  "studio.squareLocked": "Square exports in 1:1 with the full gameplay view.",
+  "dlg.h11": "Square video with the full gameplay view",
+  "studio.shake": "Camera shake", "studio.freeze": "Freeze frame", "studio.fx": "Impact effects",
+  "studio.beat": "Original beat",
+  "studio.beatHint": "Synth rhythm with an accent on kills.",
+  "studio.shortForm": "TikTok / Reels",
+  "studio.versions": "Export history ({n})",
+  "studio.failed": "Render failed",
+  "studio.playbackError": "This export could not load. Refresh its link to try again.",
+  "studio.refreshLink": "Refresh link",
+  "studio.classic": "Classic",
+  "studio.classicHint": "Original colors and clean cuts",
+  "studio.pulse": "Pulse",
+  "studio.pulseHint": "Fast cuts and kill accents",
+  "studio.cinema": "Cinema",
+  "studio.cinemaHint": "Cinematic color and soft fades",
+  "studio.overlay": "On-screen HUD",
+  "studio.broadcast": "Tournament HUD",
+  "hud.language": "HUD language",
+  "hud.agent": "Connect an updated render agent to use other languages.",
+  "studio.broadcastHint": "Match score and player information over your POV.",
+  "studio.clean": "No HUD",
+  "studio.cleanHint": "Clean footage for your own edit.",
+  "studio.example": "HUD layout preview",
+  "studio.advanced": "Export and capture settings",
+  "studio.remix": "Remix",
+  "studio.roundCount": "{n} selected rounds",
   "mont.make": "Create montage", "mont.title": "Montage", "mont.pick": "Pick the moments to include",
   "mont.selected": "{n} moments · ~{s}s", "mont.all": "All my kills",
   "mp.hs": "Headshot",
@@ -408,6 +596,7 @@ const en = {
   "ml.yours": "Your matches",
   "ml.all": "All", "ml.faceit": "FACEIT", "ml.other": "Other", "ml.map": "Map", "ml.allMaps": "All maps", "ml.sort": "Sort",
   "ml.newest": "Newest", "ml.oldest": "Oldest", "ml.nGames": "{n} games", "ml.colKda": "K / D / A", "ml.colRating": "Rating",
+  "ml.refresh": "Refresh matches",
   "ml.colMap": "Map", "ml.colScore": "Score", "ml.colClips": "Clips", "ml.colMoments": "Moments", "ml.empty": "No matches here yet.", "ml.noDemo": "Demo not imported", "ml.download": "Download demo", "ml.fallbackHint": "Automatic download is not enabled yet. FACEIT opened in a new tab: download the demo there (your PC agent imports it by itself), or drop the file in the upload box above.", "ml.uploadIt": "Open on FACEIT", "ml.agentHint": "Click “Download demo” there; the DemoLens agent on your PC picks the file up from Downloads and imports it.", "ml.importing": "Downloading…", "ml.retry": "Retry",
   "ml.sample": "SAMPLE",
   "ml.rounds": "{n} rounds",
@@ -424,6 +613,11 @@ export type Key = keyof typeof en;
 
 const uz: Record<Key, string> = {
   "nav.dashboard": "Bosh panel",
+  "nav.shortDashboard": "Asosiy",
+  "nav.shortMatches": "Matchlar",
+  "nav.shortHighlights": "Kliplar",
+  "nav.shortAnalytics": "Tahlil",
+  "nav.shortLeaderboard": "Reyting",
   "nav.matches": "Matchlar",
   "nav.highlights": "Lavhalar",
   "nav.coach": "AI murabbiy",
@@ -479,7 +673,7 @@ const uz: Record<Key, string> = {
   "pw.send": "Havolani yuborish", "pw.sent": "Agar bu manzil bilan akkaunt boʻlsa, havola yoʻlda. Pochta va spam jildini tekshiring.", "pw.back": "Kirishga qaytish",
   "pw.resetTitle": "Yangi parol tanlang", "pw.new": "Yangi parol", "pw.resetDone": "Parol oʻzgardi. Boshqa barcha seanslaringizdan chiqarildingiz.", "pw.resetBad": "Havola yaroqsiz yoki muddati tugagan. Yangisini soʻrang.", "pw.save": "Parolni saqlash",
   "pw.current": "Joriy parol", "pw.change": "Parolni oʻzgartirish", "pw.changed": "Parol oʻzgardi. Boshqa qurilmalardan chiqarildingiz.", "pw.title": "Xavfsizlik", "pw.noPassword": "Bu akkaunt Steam yoki FACEIT orqali kiradi, parol yoʻq.",
-  "2fa.title": "Ikki bosqichli kirish", "2fa.lead": "Parol bilan kirishda autentifikator ilovasidagi (Google Authenticator, Aegis, 1Password…) 6 xonali kod soʻralsin.",
+  "2fa.title": "Ikki bosqichli kirish", "2fa.lead": "Kirishda autentifikator ilovasidagi olti xonali kod yoki tiklash kodi so‘ralsin.",
   "2fa.on": "Ikki bosqichli kirish yoqilgan. Qolgan tiklash kodlari: {n}.", "2fa.off": "Ikki bosqichli kirish oʻchiq.", "2fa.start": "Yoqish", "2fa.scan": "Bu kalitni autentifikator ilovangizga qoʻshing, soʻng u koʻrsatgan 6 xonali kodni yozing.",
   "2fa.secret": "Kalit", "2fa.openApp": "Autentifikator ilovasida ochish", "2fa.code": "Kod", "2fa.confirm": "Tasdiqlash va yoqish", "2fa.recoveryTitle": "Tiklash kodlarini saqlang",
   "2fa.recoveryLead": "Telefonni yoʻqotsangiz, har bir kod bir marta ishlaydi. Ular faqat hozir koʻrsatiladi: xavfsiz joyda saqlang.", "2fa.saved": "Saqladim", "2fa.disable": "Oʻchirish",
@@ -502,9 +696,22 @@ const uz: Record<Key, string> = {
   "tn.format": "Format", "tn.f.single": "Bir magʻlubiyatgacha", "tn.f.double": "Ikki magʻlubiyatgacha", "tn.f.groups": "Guruhlar + pley-off", "tn.fh.single": "Bir marta yutqazsangiz, chiqasiz.", "tn.fh.double": "Ikki marta yutqazsangiz chiqasiz. Katta finalda quyi toʻrdan kelgan oʻyinchi yutsa, yana bitta hal qiluvchi oʻyin oʻtkaziladi.", "tn.fh.groups": "Guruhda hamma bir-biri bilan oʻynaydi, har guruhdan ikkitasi pley-offga chiqadi. Kamida 6 oʻyinchi.", "tn.group": "{g} guruhi", "tn.s.playoff": "Pley-off", "tn.s.winners": "Yuqori toʻr", "tn.s.losers": "Quyi toʻr", "tn.s.final": "Katta final", "tn.grandFinal": "Katta final", "tn.reset": "Hal qiluvchi oʻyin", "tn.standings": "Guruh jadvali", "tn.player": "Oʻyinchi", "tn.wins": "Gʻalaba", "tn.losses": "Magʻlubiyat", "tn.need": "Boshlash uchun kamida {n} oʻyinchi kerak.",
   "tn.undo": "Natijani bekor qilish", "tn.confirmUndo": "Bu natija bekor qilinsinmi? Bu oʻyinga yangi natija kiritish kerak boʻladi.",
   "cs.signIn": "Bu ilova maʼlumotingizni oʻqishiga ruxsat berish-bermaslikni hal qilish uchun DemoLens’ga kiring.", "cs.title": "{app} maʼlumotingizni oʻqimoqchi", "cs.by": "muallif: {name}", "cs.wants": "U quyidagilarni koʻra oladi:", "cs.sc.profile:read": "Foydalanuvchi nomi, FACEIT taxallusi va roʻyxatdan oʻtgan sana", "cs.sc.matches:read": "Tahlil qilingan matchlaringiz va ulardagi natijangiz", "cs.sc.stats:read": "Umumiy statistikangiz", "cs.note": "Faqat oʻqish. Siz {host} manziliga yuborilasiz. Istalgan payt Sozlamalarda uzishingiz mumkin.", "cs.allow": "Ruxsat berish", "cs.deny": "Rad etish", "cn.title": "Ulangan ilovalar", "cn.none": "Maʼlumotingizni hech qaysi ilova oʻqiy olmaydi.", "cn.disconnect": "Uzish", "ap.title": "Sizning ilovalaringiz (OAuth 2.0)", "ap.help": "Boshqa oʻyinchilar ilovangizdan oʻz DemoLens maʼlumoti bilan, oʻz roziligi asosida foydalansin.", "ap.name": "Ilova nomi", "ap.uri": "Redirect URI (https://…, bir nechta boʻlsa orasida boʻsh joy)", "ap.confidential": "Maxfiy kalitni saqlay oladigan serveri bor", "ap.create": "Roʻyxatdan oʻtkazish", "ap.secretNow": "Client secretni hozir nusxalab oling. U qayta koʻrsatilmaydi.", "ap.delete": "Oʻchirish", "ap.confirmDelete": "Ilova oʻchirilsinmi? Uni ulaganlarning barchasi uziladi.",
+  "ap.edit": "Tahrirlash", "ap.editing": "{name} ilovasini tahrirlash", "ap.save": "Oʻzgarishlarni saqlash", "ap.cancel": "Bekor qilish", "ap.rotate": "Maxfiy kalitni yangilash", "ap.confirmRotate": "Maxfiy kalit yangilansinmi? Ilovani ulagan barcha foydalanuvchilar qaytadan ruxsat berishi kerak.", "ap.disabled": "Administrator oʻchirib qoʻygan", "ap.error": "Ilovani yangilab boʻlmadi.",
   "push.title": "Shu qurilmada bildirishnomalar", "push.help": "Quyida belgilangan voqealarni shu kompyuter yoki telefonda brauzer bildirishnomasi sifatida oling, DemoLens yopiq boʻlsa ham. Istalgan payt oʻchirish mumkin.", "push.on": "Yoqish", "push.off": "Oʻchirish", "push.denied": "Brauzer bildirishnomalarni bloklagan. Brauzer sozlamalarida bu sayt uchun ruxsat berib, qayta urinib koʻring.", "ve.title": "Emailni tasdiqlang", "ve.working": "Havola tekshirilmoqda…", "ve.ok": "Email manzilingiz tasdiqlandi.", "ve.bad": "Havola yaroqsiz yoki muddati tugagan. Sozlamalardan yangisini soʻrang.", "ve.toSettings": "Sozlamalarga oʻtish",
   "ve.need": "Email orqali bildirishnoma olish uchun email manzilingizni tasdiqlang.", "ve.send": "Tasdiqlash xatini yuborish", "ve.sent": "Yuborildi. Xatdagi havolani oching (2 kun amal qiladi).", "ve.noEmail": "Bu akkauntda email manzil yoʻq, shuning uchun email bildirishnomalari mavjud emas.", "ve.verified": "Email tasdiqlangan",
-  "nav.tournaments": "Turnirlar", "tn.lead": "Bir marta yutqazgan chiqib ketadigan setkada turnir oʻtkazing yoki qatnashing. Natijalarni tashkilotchi kiritadi.",
+  "nav.tournaments": "Turnirlar", "tn.lead": "Turnir yarating yoki unga qo‘shiling. Hisobni yuboring va setkani kuzating.",
+  "tn.mode": "Ishtirokchilar", "tn.solo": "Yakka", "tn.team": "Jamoa", "tn.teamEntries": "Ro‘yxatdan o‘tgan jamoalar",
+  "tn.maxTeams": "Jamoalar uchun joy", "tn.teams": "{n} / {max} jamoa", "tn.joinTeam": "Jamoa bilan qatnashish",
+  "tn.chooseTeam": "Jamoangiz", "tn.teamPlaceholder": "O‘zingiz boshqaradigan jamoani tanlang", "tn.retryTeams": "Jamoalar yuklanmadi. Qayta urinish",
+  "tn.noOwnedTeams": "Ro‘yxatdan o‘tkazish uchun jamoa egasi bo‘lishingiz kerak.", "tn.needTeams": "Boshlash uchun kamida {n} jamoa kerak.",
+  "tn.teamGroups": "Jamoalar o‘z guruhidagi raqiblar bilan o‘ynaydi. Har guruhdan eng yaxshi ikki jamoa pley-offga chiqadi. Kamida 6 jamoa kerak.",
+  "tn.score.pending": "Raqib tasdig‘i kutilmoqda", "tn.score.disputed": "Hisob bo‘yicha nizo bor", "tn.score.final": "Yakuniy hisob",
+  "tn.scoreFor": "{side} tomon, {name} hisobi", "tn.invalidScore": "0 dan 99 gacha ikkita har xil hisob kiriting.",
+  "tn.reportScore": "Hisobni yuborish", "tn.confirmScore": "Hisobni tasdiqlash", "tn.disputeScore": "Boshqa hisobni yuborish",
+  "tn.resolveScore": "Yakuniy hisobni belgilash", "tn.confirmResolve": "{a}–{b} hisobini tasdiqlab, setkani davom ettirasizmi?",
+  "tn.clearReports": "Yuborilgan hisoblarni o‘chirish", "tn.confirmClearReports": "Bu match uchun yuborilgan hisoblar o‘chirilsinmi?",
+  "tn.clearFixtureReports": "{a} va {b} matchi uchun yuborilgan hisoblarni o‘chirish",
+  "tn.refresh": "Yangilash", "tn.working": "Saqlanmoqda…", "tn.loadFailed": "Turnir ma’lumotlarini yuklab bo‘lmadi.",
   "tn.create": "Yangi turnir", "tn.name": "Nomi", "tn.desc": "Tavsif (ixtiyoriy)", "tn.max": "Eng koʻp oʻyinchi", "tn.make": "Yaratish",
   "tn.all": "Hammasi", "tn.mine": "Meniki", "tn.empty": "Hozircha turnir yoʻq.", "tn.players": "{n} / {max} oʻyinchi", "tn.by": "tashkilotchi: {name}",
   "tn.st.open": "Roʻyxat ochiq", "tn.st.running": "Davom etmoqda", "tn.st.finished": "Tugagan", "tn.st.cancelled": "Bekor qilingan",
@@ -518,14 +725,31 @@ const uz: Record<Key, string> = {
   "fr.lead": "Doʻstlar profilingizning “Doʻstlar” deb belgilangan qismlarini koʻra oladi va reytingda siz bilan birga koʻrinadi.", "fr.add": "Doʻst qoʻshish",
   "fr.sent": "Soʻrov yuborildi.", "fr.nowFriends": "Endi doʻstsiz.", "fr.addByName": "Foydalanuvchi nomi bilan qoʻshish", "fr.username": "Foydalanuvchi nomi", "fr.send": "Soʻrov yuborish",
   "fr.requests": "Sizga kelgan soʻrovlar", "fr.sentTitle": "Javob kutilmoqda", "fr.list": "Doʻstlaringiz", "fr.none": "Hozircha doʻstlar yoʻq.",
+  "fr.loading": "Do‘stlar yuklanmoqda…", "fr.actionFailed": "O‘zgarishni tasdiqlab bo‘lmadi. Joriy ro‘yxatni tekshirib, qayta urinib ko‘ring.",
+  "fr.loadFailed": "Ro‘yxatni yuklab bo‘lmadi.", "fr.retry": "Qayta urinish", "fr.block": "Bloklash", "fr.unblock": "Blokdan chiqarish",
+  "fr.blocks": "Bloklangan akkauntlar", "fr.noneBlocked": "Hozircha bloklangan akkauntlar yo‘q.",
+  "fr.blockByName": "Foydalanuvchi nomi bo‘yicha bloklash", "fr.blockConfirm": "@{username} bloklansinmi?",
+  "fr.blockHelp": "Bloklasangiz, do‘stlik va kutilayotgan so‘rovlar bekor qilinadi.", "fr.blocked": "@{username} bloklandi.",
+  "fr.unblocked": "@{username} blokdan chiqarildi.", "fr.activity": "Do‘stlar faolligi", "fr.feedLoading": "Faollik yuklanmoqda…",
+  "fr.noActivity": "Hozircha do‘stlar ulashgan faollik yo‘q.", "fr.loadMore": "Ko‘proq faollikni yuklash", "fr.played": "{map} xaritasida o‘ynadi",
   "fr.accept": "Qabul qilish", "fr.decline": "Rad etish", "fr.cancel": "Bekor qilish", "fr.remove": "Oʻchirish", "fr.view": "Profil",
   "nav.teams": "Jamoalar",
   "nav.analytics": "Tahlil",
   "nav.leaderboard": "Reyting",
   "nav.settings": "Sozlamalar",
   "nav.pro": "Proʻga oʻtish",
-  "shell.search": "Oʻyinchi, jamoa, match qidirish…",
-  "shell.searchLabel": "Oʻyinchi, jamoa yoki match qidirish",
+  "shell.search": "Foydalanuvchi nomi…",
+  "shell.invalidName": "Foydalanuvchi nomini to‘g‘ri kiriting.",
+  "pp.error": "Profilni ochib bo‘lmadi. Qayta urinib ko‘ring.",
+  "land.timeline": "Raund voqealari",
+  "land.how": "Qanday ishlaydi?",
+  "land.step1": "Demo yuklang",
+  "land.step2": "Raundni tanlang",
+  "land.step3": "Klipni tayyorlang",
+  "land.hint1": "Kompyuterdan .dem faylini tanlang.",
+  "land.hint2": "Har bir raund natijasi va muhim lahzalarini ko‘ring.",
+  "land.hint3": "Uslubni tanlang va kadrni Reels uchun moslang.",
+  "shell.searchLabel": "Ochiq profilni foydalanuvchi nomi orqali topish",
   "shell.notifications": "Bildirishnomalar",
   "notif.analysis_done": "{map} matchingiz tahlil qilindi.", "notif.highlight": "{map} matchingizning {round}-raundida {label} topildi.",
   "notif.video_ready": "Klipingiz ({map}) tayyor.", "notif.video_failed": "Klipingizni ({map}) yozib boʻlmadi; kreditlar qaytarildi.",
@@ -548,6 +772,9 @@ const uz: Record<Key, string> = {
   "shell.skip": "Asosiy qismga oʻtish",
   "lang.label": "Til",
 
+  "studio.inspect": "2D ko‘rish", "studio.choose": "Raundni tanlang",
+  "studio.try": "Montajni sinash",
+  "studio.preview": "Bu namuna. Video yaratish uchun o‘z demo faylingizni yuklang.",
   "land.home": "Bosh sahifa",
   "land.analyze": "Tahlil",
   "land.coach": "Murabbiy",
@@ -555,10 +782,10 @@ const uz: Record<Key, string> = {
   "land.community": "Hamjamiyat",
   "land.search": "Qidirish",
   "land.tagline": "Tahlil qil. Qayta koʻr. Oʻsib bor.",
-  "land.h1a": "CS2 tahlili",
-  "land.h1b": "sunʼiy",
-  "land.h1c": "intellekt bilan",
-  "land.lead": "Demo tahlili, eng zoʻr lavhalar, jamoa statistikasi va shaxsiy AI murabbiy — hammasi bitta platformada.",
+  "land.h1a": "CS2 matchingiz.",
+  "land.h1b": "Eng zo‘r",
+  "land.h1c": "lahzalar.",
+  "land.lead": "Demo yuklang, har bir raundni tahlil qiling va eng yaxshi lahzalardan TikTok yoki Reels uchun video yarating.",
   "land.upload": "Demo yuklash",
   "land.sample": "Namuna tahlilni koʻrish",
   "land.trust": "Steam parolingizni hech qachon soʻramaymiz. Profillar odatda yopiq.",
@@ -590,6 +817,13 @@ const uz: Record<Key, string> = {
   "cb.failed": "Kirib boʻlmadi",
   "cb.retry": "Qayta urinish",
   "cb.signing": "Kirilmoqda…",
+  "cb.verify": "Kirishni tasdiqlang",
+  "cb.otpInvalid": "Kod mos kelmadi. Joriy autentifikator kodini yoki tiklash kodini kiriting.",
+  "cb.otpLocked": "Urinishlar soni oshib ketdi. 15 daqiqadan keyin kirishni qaytadan boshlang.",
+  "cb.expired": "Kirish havolasining muddati tugagan yoki u ishlatilgan. Kirishni qaytadan boshlang.",
+  "cb.providerFailed": "Kirish provayderi so‘rovni yakunlay olmadi.",
+  "cb.exchangeRetry": "Kirishni yakunlab bo‘lmadi. Qayta urinib ko‘ring.",
+  "cb.exchangeRestart": "Kirish seansini saqlab bo‘lmadi. Kirishni qaytadan boshlang.",
   "faceit.login": "FACEIT orqali kirish",
   "faceit.redirecting": "FACEITʼga yoʻnaltirilmoqda…",
   "faceit.notConfigured": "FACEIT orqali kirish bu serverda hali sozlanmagan (FACEIT_CLIENT_ID yoʻq).",
@@ -612,6 +846,21 @@ const uz: Record<Key, string> = {
   "set.link": "Steam akkauntini ulash",
   "set.privacy": "SteamIDʼingiz odatda yopiq va roziligingizsiz hech kimga koʻrsatilmaydi.",
   "set.language": "Interfeys tili",
+  "regional.title": "Hudud va vaqt",
+  "regional.autoZone": "Qurilmaning vaqt mintaqasidan foydalanish",
+  "regional.digestUtc": "Qurilma vaqti yoqilganda email xabarnomalari UTC vaqti bo‘yicha yuboriladi.",
+  "regional.timeZone": "Vaqt mintaqasi",
+  "regional.region": "Mamlakat yoki hudud kodi",
+  "regional.regionHelp": "UZ kabi ikki harf kiriting. Tilga mos standart uchun bo‘sh qoldiring.",
+  "regional.clock": "Soat formati",
+  "regional.defaultClock": "Tilga mos standart",
+  "regional.h12": "12 soat",
+  "regional.h23": "24 soat",
+  "regional.save": "Hudud sozlamalarini saqlash",
+  "regional.saved": "Hudud sozlamalari saqlandi.",
+  "regional.badRegion": "Ikki harfli mamlakat kodini kiriting yoki maydonni bo‘sh qoldiring.",
+  "regional.badZone": "Asia/Tashkent kabi vaqt mintaqasini kiriting.",
+  "regional.failed": "Hudud sozlamalarini saqlab bo‘lmadi.",
   "set.signOut": "Chiqish",
 
   "plan.back": "Bosh panelga qaytish",
@@ -625,10 +874,14 @@ const uz: Record<Key, string> = {
   "an.career": "Karyera", "an.entry": "Entry muvaffaqiyati", "an.clutch": "Yutilgan clutchlar", "an.util": "Utility zarar / raund", "an.maps": "Xaritalar boʻyicha",
   "an.map": "Xarita", "an.matches": "Matchlar", "an.winrate": "Gʻalaba %", "an.win": "gʻalaba", "an.loss": "magʻlubiyat", "an.draw": "durang",
   "an.range": "{lo} – {hi}", "an.small": "Xaritada matchlar kam boʻlsa raqamlar beqaror boʻladi: buni ishora deb oling, hukm deb emas.",
-  "lb.rule": "Oʻyinchilar hisobga olinadigan matchlardagi oʻrtacha reyting boʻyicha tartiblanadi. Match (toʻliq yoki qisman) tasdiqlangan, yaxlitlik xavfi past va tekshiruvchi belgilamagan boʻlsa hisobga olinadi. Roʻyxatga kirish uchun {n} ta hisoblangan match kerak.",
+  "lb.rule": "O‘yinchilar o‘rtacha reyting bo‘yicha tartiblanadi. To‘liq yoki qisman tasdiqlangan match xavfi past bo‘lsa yoki tekshiruvchi ruxsat bergan bo‘lsa, hisoblanadi. Bayroqlangan matchlar chiqarib tashlanadi. Ro‘yxatga kirish uchun {n} ta hisoblangan match kerak.",
   "lb.you": "Sizning oʻrningiz", "lb.counted": "Matchlaringizdan {n} tasi hisobga olinadi.", "lb.needs": "Reytingda koʻrinish uchun yana {n} ta hisoblangan match kerak.",
   "lb.left": "{n} ta match chetda qoldi", "lb.unverified": "{n} ta tasdiqlanmagan", "lb.risk": "{n} ta koʻrib chiqish uchun ushlab turilgan (xavf)", "lb.flagged": "{n} ta belgilangan",
-  "lb.private": "Statistikangiz yopiq, shuning uchun bu yerda faqat oʻzingiz koʻrinasiz.", "lb.player": "Oʻyinchi", "lb.empty": "Hozircha hech kim roʻyxatda yoʻq.",
+  "lb.private": "Statistikangiz maxfiylik sozlamalaringizga ko‘ra ulashiladi.", "lb.player": "Oʻyinchi", "lb.empty": "Hozircha hech kim roʻyxatda yoʻq.",
+  "lb.myRank": "{n}-o‘rin", "lb.unranked": "Reytingga kirmagan", "lb.jump": "O‘z o‘rnimga o‘tish",
+  "lb.loading": "Reyting yuklanmoqda…", "lb.failed": "Reytingni yuklab bo‘lmadi.", "lb.retry": "Qayta urinish",
+  "lb.pagination": "Reyting sahifalari", "lb.prev": "Oldingi", "lb.next": "Keyingi", "lb.range": "{total} tadan {from}–{to}",
+  "lb.rank": "O‘rin", "lb.unavailable": "Ma’lumot yo‘q", "lb.scroll": "Boshqa ko‘rsatkichlarni ko‘rish uchun jadvalni yon tomonga suring.",
   "hl.lead": "Barcha matchlardagi {n} ta lahzangiz. 👍/👎 detektorga nimani lahza deb hisoblashni oʻrgatadi.", "hl.onlyClips": "Faqat tayyor klipi borlar",
   "hl.filter": "Lahza turi", "hl.all": "Hammasi ({n})", "hl.empty": "Sizning lahzangiz hali yoʻq. Oʻzingiz oʻynagan matchni tahlil qiling.", "hl.kills": "{n} ta kill",
   "hl.open": "Matchni ochish", "hl.rate": "Toʻgʻri aniqlanganmi?", "hl.correct": "Toʻgʻri", "hl.wrong": "Notoʻgʻri",
@@ -641,6 +894,17 @@ const uz: Record<Key, string> = {
   "tm.roleOf": "{name} roli", "tm.hidden": "statistika ulashilmagan", "tm.removeConfirm": "{name} jamoadan chiqarilsinmi?", "tm.remove": "Chiqarish", "tm.leave": "Chiqib ketish",
   "tm.share": "Statistikamni jamoa egasi va murabbiylariga koʻrsatish", "tm.inviteTitle": "Oʻyinchini taklif qilish", "tm.username": "Foydalanuvchi nomi", "tm.roleLabel": "Rol", "tm.invite": "Taklif qilish",
   "tm.pending": "kutilmoqda", "tm.cancel": "bekor qilish", "tm.dash": "Murabbiy paneli", "tm.dashHelp": "Har bir aʼzoning karyera raqamlari. Form oxirgi 5 matchni undan oldingi 5 ta bilan solishtiradi; reyting 0.2 ga tushsa, bu suhbatga chaqiruv sifatida belgilanadi, hukm sifatida emas.",
+  "cmp.title": "Natijalarni taqqoslash", "cmp.intro": "Tanlangan davrda o‘ynalgan va vaqti ma’lum matchlardan ulashilgan statistikani ko‘ring.",
+  "cmp.players": "O‘yinchilar", "cmp.teams": "Jamoalar", "cmp.kind": "Taqqoslash turi", "cmp.period": "Davr", "cmp.days": "{n} kun",
+  "cmp.leftPlayer": "Birinchi o‘yinchi", "cmp.rightPlayer": "Ikkinchi o‘yinchi", "cmp.rightTeam": "Boshqa jamoa", "cmp.choose": "Tanlang…",
+  "cmp.run": "Taqqoslash", "cmp.loading": "Taqqoslash yuklanmoqda…", "cmp.retry": "Qayta urinish",
+  "cmp.noPlayers": "Kamida ikki o‘yinchi jamoa murabbiylari bilan statistikasini ulashishi kerak.", "cmp.noTeams": "Jamoalarni taqqoslash uchun boshqa jamoada ham ega yoki murabbiy bo‘lishingiz kerak.",
+  "cmp.loadingTeams": "Boshqa jamoalar yuklanmoqda…", "cmp.teamError": "Jamoalar ro‘yxatini yuklab bo‘lmadi.",
+  "cmp.rosterError": "Mos o‘yinchilar ro‘yxatini yuklab bo‘lmadi.", "cmp.forbidden": "Taqqoslashga ruxsat yo‘q. Jamoadagi rolingiz va ulashish sozlamalarini tekshiring.",
+  "cmp.failed": "Taqqoslashni yuklab bo‘lmadi. Qayta urinib ko‘ring.", "cmp.noMatches": "Bu davrda {name} uchun mos match yo‘q.",
+  "cmp.metric": "Ko‘rsatkich", "cmp.games": "Matchlar", "cmp.contributors": "O‘yinchilar", "cmp.unavailable": "Ma’lumot yo‘q",
+  "cmp.window": "{start} dan {end} gacha (UTC)", "cmp.formula": "Reyting HLTV 1.0 bo‘yicha hisoblanadi.", "cmp.ratingOther": "Reyting formulasi: {formula}",
+  "cmp.counts": "Har bir match bir marta sanaladi. Faqat mos matchlarda qatnashgan o‘yinchilar hisoblanadi.",
   "tm.form": "Form", "tm.attention": "gaplashing", "tm.avg": "Jamoa oʻrtachasi (oʻyinchilar)",
   "rp.title": "2D replay", "rp.replay": "Replay", "rp.heat": "Issiqlik xaritasi", "rp.none": "Bu match uchun pozitsiya ma'lumoti yo'q (pozitsiyalar yozilishidan oldin tahlil qilingan).",
   "rp.alt": "Oʻyinchilar pozitsiyalarining yuqoridan koʻrinishi", "rp.round": "Raund", "rp.play": "Boshlash", "rp.pause": "Toʻxtatish", "rp.seek": "Raund ichidagi oʻrin", "rp.speed": "Tezlik",
@@ -653,9 +917,30 @@ const uz: Record<Key, string> = {
   "rp.utilNone": "Bu match uchun utility ma'lumoti yoʻq (yozilishidan oldin tahlil qilingan).",
   "coach.title": "Murabbiy", "coach.note": "Qoidalarga asoslangan: quyidagi har bir maslahat matchlaringizdagi raqamlardan chiqqan va ortida raundlar yoki sonlar turibdi. Bu AI chat emas va hech qachon taxmin qilmaydi.",
   "coach.matchTitle": "Shu match uchun murabbiy izohlari", "coach.nothing": "Bu matchda alohida ajralib turgan narsa topilmadi.", "coach.noUtil": "Bu match utility yozilishidan oldin tahlil qilingan, shuning uchun utility maslahatlari tashlab ketildi.",
+  "coach.round.title": "Raund tahlili",
+  "coach.round.choose": "Raundni tanlang",
+  "coach.round.label": "{n}-raund",
+  "coach.round.events": "Sizga oid qayd etilgan voqealar",
+  "coach.round.seconds": "Raund boshidan {n} s",
+  "coach.round.tick": "{n}-tik",
+  "coach.round.event.kill": "Raqibni yo‘q qilish",
+  "coach.round.event.death": "Halok bo‘lish",
+  "coach.round.event.assist": "Yordam",
+  "coach.round.review.early_death": "Raund boshida halok bo‘lishingizdan oldingi lahzalarni qayta ko‘ring. Atrofingizda nimalar sodir bo‘layotgan edi?",
+  "coach.round.review.multi_kill": "Raqiblar yo‘q qilingan lahzalarni qayta ko‘ring. O‘sha paytda nimalar sodir bo‘lgan?",
+  "coach.round.review.review": "Bu voqealardan oldingi lahzalarni qayta ko‘ring. Qarorlaringizga qaysi ma’lumot ta’sir qildi?",
+  "coach.round.review.insufficient": "Bu raundni tahlil qilish uchun sizga oid qayd etilgan voqealar yetarli emas.",
   "coach.conf.high": "yetarli namuna", "coach.conf.medium": "ozgina ma'lumot", "coach.conf.low": "kam namuna", "coach.rounds": "Raundlar", "coach.drill": "Sinab koʻring",
   "coach.plan": "Sizning mashq rejangiz", "coach.issues": "Qayta-qayta takrorlanadi", "coach.strengths": "Barqaror kuchli tomonlar", "coach.none": "Hozircha takrorlanayotgan narsa yoʻq.",
   "coach.inMatches": "{of} ta matchdan {n} tasida", "coach.examples": "Matchlar", "coach.needMore": "Murabbiy uchun kamida 3 ta tahlil qilingan match kerak; sizda {n} ta.",
+  "coach.progress.count": "{total} ta mashqdan {n} tasi bajarilgan deb belgilandi",
+  "coach.progress.checkLabel": "Mashq bajarildi",
+  "coach.progress.checkbox": "Mashq bajarildi · {name}",
+  "coach.progress.saving": "Mashq holati saqlanmoqda…",
+  "coach.progress.saved": "Mashq holati saqlandi.",
+  "coach.progress.failed": "Mashq holatini saqlab bo‘lmadi.",
+  "coach.progress.loadFailed": "Mashq rejangizni yuklab bo‘lmadi.",
+  "coach.progress.retry": "Qayta urinish",
   "coach.noPlan": "Oxirgi {n} ta matchda reja tuzishga yetadigan darajada takrorlangan muammo yoʻq. Bitta yomon oʻyin qonuniyat emas.",
   "coach.team_flash.t": "Oʻz jamoangizni koʻpchilikdan koʻproq ko'r qilasiz", "coach.team_flash.x": "{count} ta jamoadoshni ko'r qildingiz (jami {seconds} s); lobbining qolgani o'rtacha {avg} ta.", "coach.team_flash.d": "Flashni to'siq ortidan, jamoadoshlar ko'rish chizig'idan uzoqqa pop qiling; pop-flashdan oldin \"flashing\" deb ayting.",
   "coach.flash_waste.t": "Ko'p flash hech kimni ko'r qilmayapti", "coach.flash_waste.x": "{flashes} ta flashdan {blinded} dushman ko'r bo'ldi.", "coach.flash_waste.d": "Workshop xaritada har sayt uchun 3 ta pop-flash lineup mashq qiling va flashni faqat jamoadosh chiqishga tayyor bo'lganda tashlang.",
@@ -669,9 +954,12 @@ const uz: Record<Key, string> = {
   "coach.team_kills.t": "Jamoadosh o'ldirish", "coach.team_kills.x": "Bu matchda {count} ta jamoadosh o'ldirildi.", "coach.team_kills.d": "Jamoadoshning tutuni yoki burchagi orqali otishdan oldin nishonni tekshiring.",
   "coach.clutch_good.t": "Clutchlarda ishonchli", "coach.clutch_good.x": "{attempts} ta clutchdan {won} tasi yutildi.", "coach.clutch_good.d": "",
   "coach.adr_good.t": "Zarar yuqori", "coach.adr_good.x": "ADR {adr}.", "coach.adr_good.d": "",
-  "ai.err.ai_unsafe": "AI javobi murabbiylik qoidalariga mos kelmagani uchun tashlab yuborildi. Qayta urinib koʻring.", "ai.shaky": "Bu raqamlarni yuqoridagi topilmalar bilan solishtirib koʻring, ular maʼlumotda yoʻq: {n}.", "ai.explain": "AI bilan tushuntirish", "ai.thinking": "Oʻylayapman…", "ai.label": "Yuqoridagi topilmalar asosida AI yozgan; yangi fakt qoʻshmaydi",
+  "ai.err.ai_unsafe": "AI javobi murabbiylik qoidalariga mos kelmagani uchun tashlab yuborildi. Qayta urinib koʻring.", "ai.shaky": "Bu raqamlarni yuqoridagi topilmalar bilan solishtirib koʻring, ular maʼlumotda yoʻq: {n}.", "ai.explain": "Match xulosalarini AI bilan tushuntirish", "ai.thinking": "Oʻylayapman…", "ai.label": "Yuqoridagi topilmalar asosida AI yozgan; yangi fakt qoʻshmaydi",
   "ai.spent": "bu oy ${s} / ${b}", "ai.chatTitle": "Murabbiydan soʻrang", "ai.chatNote": "Javoblar faqat tahlil qilingan matchlaringizga (takrorlanayotgan muammolar va kuchli tomonlar) tayanadi. Demo fayllar va shaxsiy maʼlumotlar yuborilmaydi.",
   "ai.ask": "Oʻyiningiz haqida soʻrang…", "ai.send": "Yuborish",
+  "ai.chatProgress": "Javob tayyorlanmoqda · {n} ta belgi yozildi", "ai.chatStop": "Toʻxtatish",
+  "ai.chatStopNote": "Toʻxtatsangiz ham sarf oylik limitingizga qoʻshilishi mumkin.",
+  "ai.chatInterrupted": "Murabbiy javobi uzildi. Savolingizni qayta yuborishingiz mumkin.",
   "ai.err.budget": "Bu oylik AI limitingiz tugadi. Yuqoridagi qoidaga asoslangan murabbiy ishlayveradi.",
   "ai.err.unavailable": "AI bu serverda hali sozlanmagan. Yuqoridagi qoidaga asoslangan murabbiy ishlayveradi.",
   "ai.err.refused": "AI bunga javob bera olmadi. Boshqacha soʻrab koʻring.", "ai.err.busy": "AI hozir band. Bir daqiqadan keyin qayta urinib koʻring.",
@@ -681,6 +969,15 @@ const uz: Record<Key, string> = {
   "plan.pro.t": "DemoLens Pro", "plan.pro.x": "Toʻlov tizimi ataylab hali qurilmagan. Asosiy tahlil adolatli foydalanish doirasida bepul qoladi.",
 
   "dash.welcome": "Xush kelibsiz, {name}",
+  "dash.welcomeGeneric": "Xush kelibsiz",
+  "dash.error": "Boshqaruv panelini yuklab boʻlmadi.",
+  "dash.retry": "Qayta urinish",
+  "dash.signedOut": "Matchlaringizni koʻrish uchun tizimga kiring.",
+  "dash.signIn": "Tizimga kirish",
+  "dash.empty": "Hali tahlil qilingan matchlaringiz yoʻq.",
+  "dash.noIdentity": "Bu matchda sizning oʻyinchi profilingiz aniqlanmadi.",
+  "dash.scoreUnavailable": "Match hisobi mavjud emas",
+  "common.draw": "DURANG",
   "dash.lead": "Oʻyinlaringizni tahlil qilib, CS2ʼdagi natijangizni oshiraylik.",
   "dash.upload": "Demo yuklash",
   "dash.keyStats": "Asosiy koʻrsatkichlar",
@@ -776,13 +1073,89 @@ const uz: Record<Key, string> = {
   "dlg.settings": "Yozuv sozlamalari", "dlg.extras": "Qoʻshimcha", "dlg.soon": "Tez kunda",
   "dlg.hud": "HUD", "dlg.hudX": "Minikarta, pul, jon va qurol", "dlg.xray": "Rentgen", "dlg.xrayX": "Jamoadoshlar konturi devor ortidan",
   "dlg.slowmo": "Killʼlar sekin harakatda", "dlg.slowmoX": "Har bir killʼ atrofida vaqt sekinlashadi",
-  "dlg.keys": "Klaviatura tugmalari", "dlg.voice": "Ovozli chat", "dlg.opp": "Raqib nigohidan", "dlg.oppX": "Har bir killdan keyin oʻsha holat oʻlgan oʻyinchi koʻzi bilan", "dlg.tg": "Telegramʼga yuborish",
+  "dlg.keys": "Klaviatura tugmalari", "dlg.voice": "Ovozli chat", "dlg.opp": "Raqib nigohidan", "dlg.oppX": "Har bir matchda mos kelgan killlardan 10 tagachasi oʻlgan oʻyinchi nigohidan takrorlanadi.", "dlg.tg": "Telegramʼga yuborish",
   "dlg.q720": "HD", "dlg.q1080": "Full HD", "dlg.q1440": "QHD", "dlg.f60": "Standart", "dlg.f120": "Yanada ravon",
-  "dlg.h169": "YouTube, Telegram", "dlg.h916": "Instagram, TikTok", "dlg.h43": "Choʻzilgan, butun ekran", "wp.filter": "Qurol", "wp.moments": "Lahzalar", "wp.all": "Hammasi bitta video", "wp.record": "Yozish", "wp.queued": "Navbatda", "wp.rendering": "Yozilyapti", "wp.noDemo": "Demo oʻchirilgan",
+  "dlg.h169": "YouTube, Telegram", "dlg.h916": "Instagram, TikTok", "dlg.h43": "Asl 4:3 format", "dlg.stretch43": "Choʻzilgan 4:3", "dlg.h43stretched": "4:3 oʻyin tasviri 16:9 gacha choʻziladi", "wp.filter": "Qurol", "wp.moments": "Lahzalar", "wp.all": "Hammasi bitta video", "wp.record": "Yozish", "wp.queued": "Navbatda", "wp.rendering": "Yozilyapti", "wp.noDemo": "Demo oʻchirilgan",
   "dlg.speed": "Yozib olish tezligi", "dlg.fast": "Tez", "dlg.std": "Standart", "dlg.eco": "Tejamkor", "dlg.ecoX": "Navbatning oxirida",
   "dlg.cost": "Narxi", "dlg.balance": "Balans", "dlg.start": "Yozishni boshlash", "dlg.noCredits": "Kreditlar yetarli emas",
   "dlg.free": "Bepul",
   "rec.all": "Barcha lahzalarimni yozish ({n} · {p} kredit)", "rec.confirm": "{n} ta lahza klipi {p} kreditga navbatga qo'yilsinmi?", "rec.nocredit": "Kredit yetarli emas",
+  "mont.studio": "Super montaj",
+  "mont.multi": "Bir nechta matchdan montaj",
+  "mont.multiSources": "Matchlar tartibi va raundlar",
+  "mont.multiHelp": "O‘zingizning 2–12 ta matchingizdan jami 12 tagacha lahzali raund tanlang. Har match ichida raundlar ketma-ket ijro etiladi. Video birinchi matchga saqlanadi.",
+  "mont.multiMatch": "Yuklangan match",
+  "mont.multiChoose": "Matchni tanlang",
+  "mont.multiMore": "Avvalgi matchlarni yuklash",
+  "mont.multiLoading": "Matchlaringiz yuklanmoqda…",
+  "mont.multiNonePage": "Bu sahifada ushbu o‘yinchining matchlari yo‘q.",
+  "mont.multiNone": "Bu o‘yinchining yuklangan va tahlil qilingan matchlari yo‘q.",
+  "mont.multiLoadError": "Matchlar yoki raundlarni yuklab bo‘lmadi.",
+  "mont.multiNoRounds": "Bu matchda ushbu o‘yinchining alohida lahzalari yo‘q.",
+  "mont.multiCount": "{m} ta match · {n} ta raund",
+  "mont.multiUp": "Matchni oldinga surish",
+  "mont.multiDown": "Matchni orqaga surish",
+  "mont.multiRemove": "Matchni olib tashlash",
+  "mont.multiQuote": "Narxni tekshirish",
+  "mont.multiQuoteChanged": "Yozishdan oldin joriy narx va davomiylikni tekshiring.",
+  "mont.multiExpired": "Manba demolardan birining saqlash muddati tugagan. Uni qayta yuklang yoki matchni tanlovdan olib tashlang.",
+  "mont.multiWorking": "Kuting…",
+  "mont.multiConfirm": "Tasdiqlash va yozish",
+  "mont.multiDuration": "Effektlargacha lavhalar davomiyligi · {s} s",
+  "mont.auto": "Eng yaxshi lahzalarni tanlash",
+  "mont.clear": "Tanlovni tozalash",
+  "mont.review": "Montajni ko‘rib chiqish",
+  "mont.order": "Raundlar tartibida ijro etiladi · {n} tagacha raund",
+  "mont.limit": "{n} ta raund chegarasiga yetildi",
+  "preset.title": "Mening shablonlarim",
+  "preset.hint": "Bu brauzerda 5 tagacha shablon saqlash mumkin. Video sifati va FPS kredit narxiga ta’sir qilishi mumkin.",
+  "preset.select": "Saqlangan shablon",
+  "preset.choose": "Shablonni tanlang",
+  "preset.name": "Shablon nomi",
+  "preset.apply": "Qo‘llash",
+  "preset.delete": "O‘chirish",
+  "preset.confirmDelete": "“{name}” shablonini o‘chirasizmi?",
+  "preset.save": "Saqlash",
+  "preset.invalid": "1–24 belgidan iborat nom kiriting.",
+  "preset.duplicate": "Bu nomli shablon bor.",
+  "preset.limit": "5 tagacha shablon saqlash mumkin.",
+  "preset.saved": "Shablon saqlandi.",
+  "preset.deleted": "Shablon o‘chirildi.",
+  "preset.applied": "Shablon qo‘llandi. Yangilangan kredit narxini tekshiring.",
+  "preset.unavailable": "Brauzer shablonlar xotirasiga kira olmadi.",
+  "studio.style": "Montaj uslubi",
+  "studio.hype": "Hype 9:16",
+  "studio.hypeHint": "Kill paytida zum, tez o‘tishlar va yorqin ranglar",
+  "studio.hypeVertical": "Hype TikTok, Reels va Shorts uchun 9:16 formatda eksport qiladi.",
+  "studio.square": "Kvadrat 1:1",
+  "studio.squareHint": "Ijtimoiy tarmoqlar uchun kvadrat ramkadagi to‘liq o‘yin tasviri",
+  "studio.squareLocked": "Kvadrat shablon to‘liq o‘yin tasvirini 1:1 formatda eksport qiladi.",
+  "dlg.h11": "To‘liq o‘yin tasviri bilan kvadrat video",
+  "studio.shake": "Kamera silkinishi", "studio.freeze": "Kadrni to‘xtatish", "studio.fx": "Kill effektlari",
+  "studio.beat": "Original ritm",
+  "studio.beatHint": "Kill paytida urg‘u beradigan sintezlangan ritm.",
+  "studio.shortForm": "TikTok / Reels",
+  "studio.versions": "Eksportlar tarixi ({n})",
+  "studio.failed": "Render bajarilmadi",
+  "studio.playbackError": "Eksportni yuklab bo‘lmadi. Qayta urinish uchun havolani yangilang.",
+  "studio.refreshLink": "Havolani yangilash",
+  "studio.classic": "Klassik",
+  "studio.classicHint": "Asl ranglar va sodda o‘tishlar",
+  "studio.pulse": "Puls",
+  "studio.pulseHint": "Tez o‘tishlar va kill urg‘ulari",
+  "studio.cinema": "Kino",
+  "studio.cinemaHint": "Kino ranglari va yumshoq o‘tishlar",
+  "studio.overlay": "Ekrandagi HUD",
+  "studio.broadcast": "Turnir HUDʼi",
+  "hud.language": "HUD tili",
+  "hud.agent": "Boshqa tillar uchun yangilangan render agentini ulang.",
+  "studio.broadcastHint": "POV ustida match hisobi va o‘yinchi ma’lumoti.",
+  "studio.clean": "HUDʼsiz",
+  "studio.cleanHint": "O‘z montajingiz uchun toza tasvir.",
+  "studio.example": "HUD joylashuvi namunasi",
+  "studio.advanced": "Eksport va yozib olish sozlamalari",
+  "studio.remix": "Qayta montaj",
+  "studio.roundCount": "{n} ta tanlangan raund",
   "mont.make": "Montaj yaratish", "mont.title": "Montaj", "mont.pick": "Montajga kiradigan lahzalarni tanlang",
   "mont.selected": "{n} ta lahza · ~{s} s", "mont.all": "Barcha killʼlarim",
   "mp.hs": "Headshot",
@@ -817,6 +1190,7 @@ const uz: Record<Key, string> = {
   "ml.yours": "Sizning matchlaringiz",
   "ml.all": "Hammasi", "ml.faceit": "FACEIT", "ml.other": "Boshqa", "ml.map": "Xarita", "ml.allMaps": "Barcha xaritalar", "ml.sort": "Saralash",
   "ml.newest": "Eng yangi", "ml.oldest": "Eng eski", "ml.nGames": "{n} ta oʻyin", "ml.colKda": "K / D / A", "ml.colRating": "Reyting",
+  "ml.refresh": "Matchlarni yangilash",
   "ml.colMap": "Xarita", "ml.colScore": "Hisob", "ml.colClips": "Kliplar", "ml.colMoments": "Lahzalar", "ml.empty": "Bu yerda hali oʻyin yoʻq.", "ml.noDemo": "Demo import qilinmagan", "ml.download": "Demoni yuklash", "ml.fallbackHint": "Avtomatik yuklash hali yoqilmagan. FACEIT yangi oynada ochildi: demoni oʻsha yerdan yuklab oling (kompyuteringizdagi agent oʻzi import qiladi) yoki faylni yuqoridagi yuklash maydoniga tashlang.", "ml.uploadIt": "FACEIT’da ochish", "ml.agentHint": "U yerda “Download demo” ni bosing: kompyuteringizdagi DemoLens agenti faylni Downloads’dan olib, o‘zi import qiladi.", "ml.importing": "Yuklanmoqda…", "ml.retry": "Qayta urinish",
   "ml.sample": "NAMUNA",
   "ml.rounds": "{n} raund",
@@ -829,64 +1203,167 @@ const uz: Record<Key, string> = {
   "ml.parsing": "Yuklandi. Tahlil qilinmoqda…",
 };
 
-export const LANGS = { uz: "Oʻzbekcha", en: "English" } as const;
-export type Lang = keyof typeof LANGS;
-const DICTS: Record<Lang, Record<Key, string>> = { en, uz };
-const STORAGE = "demolens.lang";
-export const DEFAULT_LANG: Lang = "uz";
+type Catalog = Record<Key, string>;
+const BUILT_IN = { en, uz };
+const LAZY_CATALOGS = {
+  ru: async () => (await import("./locales/ru")).ru,
+  tr: async () => (await import("./locales/tr")).tr,
+  es: async () => (await import("./locales/es")).es,
+  pt: async () => (await import("./locales/pt")).pt,
+  de: async () => (await import("./locales/de")).de,
+  fr: async () => (await import("./locales/fr")).fr,
+} satisfies Record<Exclude<Lang, keyof typeof BUILT_IN>, () => Promise<Catalog>>;
 
 export type T = (key: Key, vars?: Record<string, string | number>) => string;
 
-export function translate(lang: Lang, key: Key, vars?: Record<string, string | number>) {
-  let s = DICTS[lang][key] ?? en[key];
+function translate(catalog: Catalog, key: Key, vars?: Record<string, string | number>) {
+  let s = catalog[key] ?? en[key];
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
   return s;
 }
 
-const Ctx = createContext<{ lang: Lang; setLang: (l: Lang) => void; t: T }>({
+const Ctx = createContext<{
+  lang: Lang;
+  requested: Lang;
+  loadFailed: boolean;
+  setLang: (l: Lang) => void;
+  saveAccountLanguage: () => Promise<LanguageSaveResult>;
+  t: T;
+}>({
   lang: DEFAULT_LANG,
+  requested: DEFAULT_LANG,
+  loadFailed: false,
   setLang: () => {},
-  t: (k, v) => translate(DEFAULT_LANG, k, v),
+  saveAccountLanguage: async () => "failed",
+  t: (k, v) => translate(en, k, v),
 });
 
 export function LangProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(DEFAULT_LANG);
+  const [{ lang, catalog }, setLanguage] = useState<{ lang: Lang; catalog: Catalog }>({ lang: DEFAULT_LANG, catalog: en });
+  const [requested, setRequested] = useState<Lang>(DEFAULT_LANG);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const selection = useRef(0);
+  const writes = useRef(Promise.resolve());
+
+  const queueAccountLanguage = useCallback((next: Lang, token: string, attempt: number) => {
+    const pending = writes.current.then(() => syncAccountLanguage(
+      next,
+      () => attempt === selection.current && getToken() === token ? token : null,
+      () => import("./api"),
+    ));
+    writes.current = pending.then(() => {});
+    return pending;
+  }, []);
+
+  const saveAccountLanguage = useCallback(async (): Promise<LanguageSaveResult> => {
+    try {
+      const token = getToken();
+      if (!token) return "failed";
+      persistLanguage(lang, (selected) => window.localStorage.setItem(LANGUAGE_STORAGE_KEY, selected));
+      const attempt = selection.current;
+      const result = await queueAccountLanguage(lang, token, attempt);
+      return attempt === selection.current && getToken() === token ? result : "stale";
+    } catch {
+      return "failed";
+    }
+  }, [lang, queueAccountLanguage]);
+
+  const select = useCallback(async (next: Lang, save: boolean) => {
+    const attempt = ++selection.current;
+    let token: string | null = null;
+    try { if (save) token = getToken(); } catch { /* Storage may be restricted. */ }
+    setRequested(next);
+    setLoadFailed(false);
+    let nextCatalog: Catalog;
+    try {
+      nextCatalog = next === "en" || next === "uz" ? BUILT_IN[next] : await LAZY_CATALOGS[next]();
+    } catch {
+      if (attempt === selection.current) setLoadFailed(true);
+      return;
+    }
+    if (attempt !== selection.current) return;
+    setLanguage({ lang: next, catalog: nextCatalog });
+    if (!save) return;
+    persistLanguage(next, (selected) => window.localStorage.setItem(LANGUAGE_STORAGE_KEY, selected));
+    if (token) void queueAccountLanguage(next, token, attempt);
+  }, [queueAccountLanguage]);
 
   useEffect(() => {
-    const saved = localStorage.getItem(STORAGE);
-    if (saved && saved in LANGS) setLangState(saved as Lang);
-  }, []);
+    const preferences = navigator.languages?.length ? navigator.languages : [navigator.language];
+    void select(resolveLanguage(() => window.localStorage.getItem(LANGUAGE_STORAGE_KEY), preferences), false);
+    return () => { ++selection.current; };
+  }, [select]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
 
-  const setLang = useCallback((l: Lang) => {
-    setLangState(l);
-    localStorage.setItem(STORAGE, l);
-    // Keep the account's language in step (best effort; the UI works without it).
-    import("./api").then(({ getToken, updateMe }) => {
-      if (getToken()) updateMe({ language: l }).catch(() => {});
-    });
-  }, []);
-
-  const t = useCallback<T>((k, v) => translate(lang, k, v), [lang]);
-  return <Ctx.Provider value={{ lang, setLang, t }}>{children}</Ctx.Provider>;
+  const setLang = useCallback((next: Lang) => { void select(next, true); }, [select]);
+  const t = useCallback<T>((k, v) => translate(catalog, k, v), [catalog]);
+  return <Ctx.Provider value={{ lang, requested, loadFailed, setLang, saveAccountLanguage, t }}>{children}</Ctx.Provider>;
 }
 
 export const useI18n = () => useContext(Ctx);
 export const useT = () => useContext(Ctx).t;
 
-export function LangSwitch({ className = "" }: { className?: string }) {
-  const { lang, setLang, t } = useI18n();
+const LOAD_ERRORS: Record<Lang, string> = {
+  en: "The language could not load. Try again.",
+  uz: "Til yuklanmadi. Qayta urinib ko‘ring.",
+  ru: "Не удалось загрузить язык. Попробуйте ещё раз.",
+  tr: "Dil yüklenemedi. Yeniden deneyin.",
+  es: "No se pudo cargar el idioma. Vuelve a intentarlo.",
+  pt: "Não foi possível carregar o idioma. Tente de novo.",
+  de: "Die Sprache konnte nicht geladen werden. Versuche es erneut.",
+  fr: "Impossible de charger la langue. Réessayez.",
+};
+
+const ACCOUNT_LANGUAGE_COPY = {
+  en: { save: "Save language to account", saved: "Account language saved.", failed: "Could not save the account language." },
+  uz: { save: "Tilni akkauntga saqlash", saved: "Akkaunt tili saqlandi.", failed: "Akkaunt tilini saqlab bo‘lmadi." },
+  ru: { save: "Сохранить язык в аккаунте", saved: "Язык аккаунта сохранён.", failed: "Не удалось сохранить язык аккаунта." },
+  tr: { save: "Dili hesaba kaydet", saved: "Hesap dili kaydedildi.", failed: "Hesap dili kaydedilemedi." },
+  es: { save: "Guardar idioma en la cuenta", saved: "Se guardó el idioma de la cuenta.", failed: "No se pudo guardar el idioma de la cuenta." },
+  pt: { save: "Salvar idioma na conta", saved: "Idioma da conta salvo.", failed: "Não foi possível salvar o idioma da conta." },
+  de: { save: "Sprache im Konto speichern", saved: "Kontosprache gespeichert.", failed: "Die Kontosprache konnte nicht gespeichert werden." },
+  fr: { save: "Enregistrer la langue du compte", saved: "Langue du compte enregistrée.", failed: "Impossible d’enregistrer la langue du compte." },
+} satisfies Record<Lang, Record<"save" | "saved" | "failed", string>>;
+
+function AccountLanguageSave({ lang, save }: { lang: Lang; save: () => Promise<LanguageSaveResult> }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<LanguageSaveResult | null>(null);
+  const copy = ACCOUNT_LANGUAGE_COPY[lang];
+  async function submit() {
+    setBusy(true);
+    setResult(null);
+    try {
+      setResult(await save());
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <div role="group" aria-label={t("lang.label")} className={`flex rounded-full border border-line bg-surface/70 p-0.5 text-xs ${className}`}>
-      {(Object.keys(LANGS) as Lang[]).map((l) => (
-        <button key={l} type="button" lang={l} aria-pressed={lang === l} title={LANGS[l]} onClick={() => setLang(l)}
-          className={`rounded-full px-2.5 py-1 font-semibold uppercase ${lang === l ? "bg-primary text-white" : "text-muted hover:text-ink"}`}>
-          {l}
-        </button>
-      ))}
+    <div>
+      <button type="button" disabled={busy} aria-busy={busy} onClick={() => void submit()}
+        className="mt-2 rounded-lg border border-line px-3 py-1.5 text-sm hover:border-primary/60 disabled:opacity-50">
+        {copy.save}
+      </button>
+      {result === "saved" && <p role="status" className="mt-1 text-sm text-success">{copy.saved}</p>}
+      {result === "failed" && <p role="alert" className="mt-1 text-sm text-error">{copy.failed}</p>}
+    </div>
+  );
+}
+
+export function LangSwitch({ className = "", accountSave = false }: { className?: string; accountSave?: boolean }) {
+  const { lang, requested, loadFailed, setLang, saveAccountLanguage, t } = useI18n();
+  return (
+    <div className={className}>
+      <select aria-label={t("lang.label")} aria-busy={requested !== lang && !loadFailed}
+        className="max-w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-xs"
+        value={requested} onChange={(event) => setLang(event.target.value as Lang)}>
+        {(Object.keys(LANGS) as Lang[]).map((l) => <option key={l} value={l} lang={l}>{LANGS[l]}</option>)}
+      </select>
+      {accountSave && requested === lang && !loadFailed && <AccountLanguageSave key={lang} lang={lang} save={saveAccountLanguage} />}
+      {loadFailed && <button type="button" className="block text-xs text-error" onClick={() => setLang(requested)}>{LOAD_ERRORS[lang]}</button>}
     </div>
   );
 }

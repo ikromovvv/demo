@@ -77,7 +77,7 @@ def test_utility_stats_counts_throws_and_splits_blinds_by_side():
             return pd.DataFrame([
                 {"attacker_steamid": "1", "user_steamid": "2", "blind_duration": 2.5, "tick": 150},   # enemy
                 {"attacker_steamid": "1", "user_steamid": "3", "blind_duration": 1.2, "tick": 150},   # teammate
-                {"attacker_steamid": "1", "user_steamid": "1", "blind_duration": 0.8, "tick": 170},   # self -> teammate bucket
+                {"attacker_steamid": "1", "user_steamid": "1", "blind_duration": 0.8, "tick": 170},   # self is a separate bucket
                 {"attacker_steamid": "1", "user_steamid": "2", "blind_duration": 0.2, "tick": 170},   # too short, ignored
                 {"attacker_steamid": "1", "user_steamid": "2", "blind_duration": 3.0, "tick": 5000},  # outside a live round
             ])
@@ -85,7 +85,42 @@ def test_utility_stats_counts_throws_and_splits_blinds_by_side():
     u = utility_stats(P(), [rnd], events)["1"]
     assert (u["flashes"], u["smokes"]) == (2, 1)
     assert (u["enemies_blinded"], u["enemy_blind_s"]) == (1, 2.5)
-    assert (u["team_blinded"], u["team_blind_s"]) == (2, 2.0)
+    assert (u["team_blinded"], u["team_blind_s"]) == (1, 1.2)
+    assert (u["self_blinded"], u["self_blind_s"]) == (1, 0.8)
+
+
+def test_blinds_follow_side_swap_and_deduplicate_identical_rows():
+    from demolens_parser.extract import utility_stats
+
+    first = Round(1, 100, 900, "T", t_players=["1", "2"], ct_players=["3"])
+    second = Round(2, 1000, 1900, "CT", t_players=["3"], ct_players=["1", "2"])
+
+    def blind(tick, victim, duration):
+        return {"tick": tick, "attacker_steamid": "1", "user_steamid": victim, "blind_duration": duration}
+
+    class P:
+        def parse_event(self, name):
+            return pd.DataFrame([blind(150, "2", 0.5), blind(150, "2", 0.5), blind(1050, "2", 0.6),
+                                 blind(1100, "3", 1.0), blind(1200, "3", float("inf")), blind(1300, "4", 1.0)])
+
+    stats = utility_stats(P(), [first, second], {})
+    assert (stats["1"]["team_blinded"], stats["1"]["team_blind_s"]) == (2, 1.1)
+    assert stats["1"]["enemies_blinded"] == 1
+    assert stats["2"]["team_blinded"] == 0
+
+
+def test_unreadable_blinds_preserve_throw_counts_and_report_missing_metrics():
+    from demolens_parser.extract import utility_stats
+
+    class P:
+        def parse_event(self, name):
+            raise ValueError("Missing event")
+
+    warnings = []
+    stats = utility_stats(P(), [], {"1": [{"kind": "flash", "steamid": "1"}]}, warnings)
+    assert stats["1"]["flashes"] == 1
+    assert "team_blinded" not in stats["1"]
+    assert warnings == ["flash effects unavailable: could not read player_blind events"]
 
 
 def test_economy_reads_each_side_at_freeze_end_and_ignores_other_players():

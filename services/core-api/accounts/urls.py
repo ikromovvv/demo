@@ -1,9 +1,10 @@
 from django.urls import path
 
+from .comparisons import TeamComparisonView
 from .teams import (MyInvitesView, TeamAnalyticsView, TeamDetailView, TeamInviteCancelView, TeamInviteView, TeamMemberView,
                     TeamsView)
 from .apikeys import ApiKeyDetailView, ApiKeysView, ApiKeyUsageView
-from .provider import AppDetailView, AppsView, AuthorizeView, ConnectedAppsView, ConnectedAppView
+from .provider import AppDetailView, AppsView, AuthorizeView, ConnectedAppsView, ConnectedAppView, RotateAppSecretView
 from .webhooks import WebhookDeliveriesView, WebhookDetailView, WebhooksView, WebhookTestView
 from .entitlements import EntitlementsView
 from .privacy import DeleteAccountView, ExportView
@@ -12,8 +13,11 @@ from .sessions import RevokeOthersView, SessionDetailView, SessionsView
 from .oauth import CallbackView as OAuthCallbackView, ProvidersView, StartView as OAuthStartView, UnlinkView as OAuthUnlinkView
 from .security import ChangePasswordView, ForgotPasswordView, ResetPasswordView, TwoFactorDisableView, TwoFactorEnableView, TwoFactorSetupView, TwoFactorStatusView
 from .push import PushConfigView, PushSubscribeView, PushUnsubscribeView
+from .mobile_auth import MobileLaunchView, MobileProvidersView, MobileStartView
+from .mobile_push import MobilePushView
 from .emailverify import VerifyConfirmView, VerifyRequestView
-from .friends import FriendAnswerView, FriendDetailView, FriendRequestView, FriendsView
+from .friend_feed import FriendFeedView
+from .friends import FriendAnswerView, FriendBlocksView, FriendBlockView, FriendDetailView, FriendRequestView, FriendsView
 from .devices import (DeviceApproveView, DeviceCodeView, DeviceDetailView, DeviceRefreshView, DevicesView,
                       DeviceTokenView)
 from .faceit import FaceitCallbackView, FaceitStartView, FaceitUnlinkView
@@ -21,6 +25,9 @@ from .steam import SteamCallbackView, SteamExchangeView, SteamStartView, SteamUn
 from .views import LoginView, LogoutView, MeView, NotificationPrefsView, NotificationsView, RegisterView
 
 urlpatterns = [
+    path("mobile/providers", MobileProvidersView.as_view()),
+    path("mobile/start", MobileStartView.as_view()),
+    path("mobile/launch", MobileLaunchView.as_view()),
     path("steam/start", SteamStartView.as_view()),
     path("steam/callback", SteamCallbackView.as_view()),
     path("steam/exchange", SteamExchangeView.as_view()),
@@ -64,12 +71,14 @@ urlpatterns = [
     path("push/config", PushConfigView.as_view()),
     path("push/subscribe", PushSubscribeView.as_view()),
     path("push/unsubscribe", PushUnsubscribeView.as_view()),
+    path("push/mobile", MobilePushView.as_view()),
     path("email/verify-request", VerifyRequestView.as_view()),
     path("email/verify", VerifyConfirmView.as_view()),
     path("me/delete", DeleteAccountView.as_view()),
     path("entitlements", EntitlementsView.as_view()),
     path("apps", AppsView.as_view()),
     path("apps/<int:pk>", AppDetailView.as_view()),
+    path("apps/<int:pk>/rotate-secret", RotateAppSecretView.as_view()),
     path("authorize", AuthorizeView.as_view()),
     path("connected-apps", ConnectedAppsView.as_view()),
     path("connected-apps/<int:app_id>", ConnectedAppView.as_view()),
@@ -77,6 +86,9 @@ urlpatterns = [
     path("api-keys/<int:pk>", ApiKeyDetailView.as_view()),
     path("api-keys/<int:pk>/usage", ApiKeyUsageView.as_view()),
     path("friends", FriendsView.as_view()),
+    path("friends/feed", FriendFeedView.as_view()),
+    path("friends/blocks", FriendBlocksView.as_view()),
+    path("friends/blocks/<int:user_id>", FriendBlockView.as_view()),
     path("friends/request", FriendRequestView.as_view()),
     path("friends/requests/<int:pk>", FriendAnswerView.as_view()),
     path("friends/<int:user_id>", FriendDetailView.as_view()),
@@ -87,6 +99,7 @@ urlpatterns = [
     path("teams/<int:team_id>/invites/<int:invite_id>", TeamInviteCancelView.as_view()),
     path("teams/<int:team_id>/members/<int:user_id>", TeamMemberView.as_view()),
     path("teams/<int:team_id>/analytics", TeamAnalyticsView.as_view()),
+    path("teams/<int:team_id>/compare", TeamComparisonView.as_view()),
     path("notifications", NotificationsView.as_view()),
     path("notifications/prefs", NotificationPrefsView.as_view()),
 ]

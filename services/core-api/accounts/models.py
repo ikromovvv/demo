@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from django.utils import timezone
 
 
 class User(AbstractUser):
@@ -41,6 +42,15 @@ class User(AbstractUser):
     show_steam_id = models.BooleanField(default=False)  # §10.2: public only with consent
     language = models.CharField(max_length=5, default="en")
     timezone = models.CharField(max_length=64, default="UTC")
+    timezone_auto = models.BooleanField(default=True, db_default=True)
+    region = models.CharField(max_length=2, blank=True, default="", db_default="")
+
+    class HourCycle(models.TextChoices):
+        AUTO = "auto", "Automatic"
+        H12 = "h12", "12-hour"
+        H23 = "h23", "24-hour"
+
+    hour_cycle = models.CharField(max_length=4, choices=HourCycle.choices, default=HourCycle.AUTO, db_default="auto")
     # Privacy-first: private by default, granular per surface (§5.9, §10.2)
     profile_visibility = models.CharField(max_length=10, choices=Visibility.choices, default=Visibility.PRIVATE)
     match_visibility = models.CharField(max_length=10, choices=Visibility.choices, default=Visibility.PRIVATE)
@@ -156,6 +166,19 @@ class Friendship(models.Model):
         ]
 
 
+class UserBlock(models.Model):
+    """A block owned by one user. Its visibility restrictions apply to both directions."""
+    blocker = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="blocks_sent")
+    blocked = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="blocks_received")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["blocker", "blocked"], name="uniq_user_block"),
+            models.CheckConstraint(condition=~models.Q(blocker=models.F("blocked")), name="user_block_not_self"),
+        ]
+
+
 API_SCOPES = ("profile:read", "matches:read", "stats:read")
 
 
@@ -195,6 +218,12 @@ class OAuthApp(models.Model):
     secret_hash = models.CharField(max_length=64, blank=True)
     redirect_uris = models.JSONField(default=list)
     created_at = models.DateTimeField(auto_now_add=True)
+    disabled = models.BooleanField(default=False, db_default=False)
+
+    def invalidate_authorizations(self):
+        """Remove pending codes and issued grants while the caller holds the app row lock."""
+        OAuthCode.objects.filter(app=self).delete()
+        self.grants.all().delete()
 
 
 class OAuthGrant(models.Model):
@@ -296,6 +325,16 @@ class LoginSession(models.Model):
     last_seen = models.DateTimeField()
 
 
+class MobilePushSubscription(models.Model):
+    """One opt-in Expo installation bound to one sign-in session."""
+
+    session = models.OneToOneField(
+        LoginSession, on_delete=models.CASCADE, related_name="mobile_push_subscription",
+    )
+    token = models.CharField(max_length=200, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class KnownDevice(models.Model):
     """Browser+OS combinations this account has signed in from: the basis of the new-device alert."""
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="known_devices")
@@ -320,3 +359,11 @@ class OAuthIdentity(models.Model):
             models.UniqueConstraint(fields=["provider", "subject"], name="one_identity_per_provider_account"),
             models.UniqueConstraint(fields=["user", "provider"], name="one_identity_per_provider_per_user"),
         ]
+
+
+class PendingFileDeletion(models.Model):
+    """Durable work item. No foreign key to the account that just disappeared."""
+    name = models.CharField(max_length=1024, unique=True)
+    attempts = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    next_try = models.DateTimeField(default=timezone.now, db_index=True)

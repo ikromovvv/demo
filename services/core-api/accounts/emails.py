@@ -4,6 +4,7 @@ Text is rendered here in the user's language from the same kind + parameters the
 from __future__ import annotations
 
 import logging
+import re
 
 from django.conf import settings
 from django.core.cache import cache
@@ -49,7 +50,129 @@ TEXT = {
         "_open": "DemoLens'da ochish", "_off": "Bu xat email bildirishnomalari yoqilgani uchun keldi. Ularni o'chirish yoki voqealarni tanlash:",
         "_subject": "DemoLens: {text}",
     },
+    "ru": {
+        "analysis_done": "Анализ вашего матча на карте {map} завершён.",
+        "highlight": "Лучший момент «{label}» в раунде {round} вашего матча на карте {map}.",
+        "video_ready": "Ваш клип на карте {map} готов.",
+        "video_failed": "Не удалось создать клип на карте {map}. Кредиты возвращены.",
+        "team_invite": "Вас пригласили в команду {team}. Роль: {role}.",
+        "friend_request": "У вас запрос в друзья от пользователя {who}.",
+        "demo_expiring": "После {date} будут удалены исходные файлы демо: {n}. Анализ, статистика и повторы сохранятся. Для повторного анализа или создания клипов загрузите исходные файлы заново.",
+        "tournament_start": "Турнир «{name}» начался. Ваша турнирная сетка готова.",
+        "tournament_end": "Турнир «{name}» завершён. Победитель: {winner}.",
+        "pro_ended": "Срок подписки Pro истёк. Ваши данные сохранены. Для новых загрузок действуют лимиты бесплатного тарифа. Продлить подписку можно на странице Pro.",
+        "ticket_reply": "Служба поддержки ответила на обращение «{subject}». Откройте обращение, чтобы прочитать ответ.",
+        "new_login": "В ваш аккаунт вошли с устройства {device} (IP {ip}). Если это были не вы, завершите другие сеансы и смените пароль в настройках.",
+        "appeal_accepted": "Ваша апелляция по матчу на карте {map} принята. Отметка с матча снята.",
+        "appeal_rejected": "Ваша апелляция по матчу на карте {map} рассмотрена и отклонена. Откройте матч, чтобы прочитать комментарий проверяющего.",
+        "_open": "Открыть в DemoLens",
+        "_off": "Вы получили это письмо, потому что включили уведомления по электронной почте. Отключить их или выбрать события можно в настройках:",
+        "_subject": "DemoLens: {text}",
+    },
+    "tr": {
+        "analysis_done": "{map} haritasındaki maçınız analiz edildi.",
+        "highlight": "{map} haritasındaki maçınızın {round}. raundunda öne çıkan an: {label}.",
+        "video_ready": "{map} haritasındaki klibiniz hazır.",
+        "video_failed": "{map} haritasındaki klibiniz oluşturulamadı. Kredileriniz iade edildi.",
+        "team_invite": "{team} takımına davet edildiniz. Rol: {role}.",
+        "friend_request": "{who} size arkadaşlık isteği gönderdi.",
+        "demo_expiring": "{n} ham demo dosyanız {date} tarihinden sonra kaldırılacak. Analiz, istatistik ve tekrar verileriniz saklanır. Yeniden analiz veya yeni klip için dosyayı tekrar yükleyin.",
+        "tournament_start": "{name} turnuvası başladı. Eşleşmeleriniz hazır.",
+        "tournament_end": "{name} turnuvası sona erdi. Kazanan: {winner}.",
+        "pro_ended": "Pro aboneliğiniz sona erdi. Verileriniz saklanır. Yeni yüklemelerde Ücretsiz planın sınırları geçerlidir. Aboneliğinizi Pro sayfasından uzatabilirsiniz.",
+        "ticket_reply": "Destek ekibi “{subject}” başlıklı talebinize yanıt verdi. Yanıtı okumak için talebi açın.",
+        "new_login": "Hesabınıza {device} cihazından giriş yapıldı (IP: {ip}). Bu giriş size ait değilse Ayarlar'dan diğer oturumları kapatın ve parolanızı değiştirin.",
+        "appeal_accepted": "{map} haritasındaki maçla ilgili itirazınız kabul edildi. Maçtaki işaret kaldırıldı.",
+        "appeal_rejected": "{map} haritasındaki maçla ilgili itirazınız incelendi ve reddedildi. İnceleme notunu okumak için maçı açın.",
+        "_open": "DemoLens'te aç",
+        "_off": "E-posta bildirimleri açık olduğu için bu mesajı alıyorsunuz. Bildirimleri kapatmak veya olayları seçmek için Ayarlar'ı açın:",
+        "_subject": "DemoLens: {text}",
+    },
+    "es": {
+        "analysis_done": "Se completó el análisis de tu partida en {map}.",
+        "highlight": "Se detectó «{label}» en la ronda {round} de tu partida en {map}.",
+        "video_ready": "Tu clip de {map} está listo.",
+        "video_failed": "No se pudo renderizar tu clip de {map}. Se devolvieron tus créditos.",
+        "team_invite": "Te invitaron al equipo {team} con el rol {role}.",
+        "friend_request": "{who} te envió una solicitud de amistad.",
+        "demo_expiring": "Se eliminarán {n} de tus archivos originales de demo después del {date}. Se conservarán el análisis, las estadísticas y las repeticiones. Vuelve a subir el archivo para analizar la partida otra vez o crear clips nuevos.",
+        "tournament_start": "El torneo {name} ya empezó. Tu cuadro del torneo está listo.",
+        "tournament_end": "Terminó el torneo {name}. Ganador: {winner}.",
+        "pro_ended": "Tu suscripción Pro terminó. Tus datos se conservan. Las nuevas cargas se ajustan a los límites del plan gratuito. Puedes renovar tu suscripción desde la página de Pro.",
+        "ticket_reply": "El equipo de soporte respondió a tu solicitud «{subject}». Ábrela para leer la respuesta.",
+        "new_login": "Se inició sesión en tu cuenta desde {device} (IP: {ip}). Si no fuiste tú, cierra las demás sesiones y cambia tu contraseña desde Ajustes.",
+        "appeal_accepted": "Se aceptó tu apelación sobre la partida en {map}. Se retiró la marca de la partida.",
+        "appeal_rejected": "Se revisó y se rechazó tu apelación sobre la partida en {map}. Abre la partida para leer la nota de revisión.",
+        "_open": "Abrir en DemoLens",
+        "_off": "Recibes este mensaje porque activaste las notificaciones por correo. Puedes desactivarlas o elegir qué eventos te interesa recibir en Ajustes:",
+        "_subject": "DemoLens: {text}",
+    },
+    "pt": {
+        "analysis_done": "Sua partida em {map} foi analisada.",
+        "highlight": "{label} na rodada {round} da sua partida em {map}.",
+        "video_ready": "Seu clipe de {map} está pronto.",
+        "video_failed": "Não foi possível renderizar seu clipe de {map}. Os créditos foram devolvidos.",
+        "team_invite": "Você recebeu um convite para entrar em {team} como {role}.",
+        "friend_request": "{who} enviou um pedido de amizade.",
+        "demo_expiring": "Arquivos brutos de demo a remover após {date}: {n}. A análise, as estatísticas e o replay ficam disponíveis. Para refazer a análise ou criar clipes, envie o arquivo novamente.",
+        "tournament_start": "O torneio {name} começou. Sua chave está pronta.",
+        "tournament_end": "O torneio {name} terminou. Vencedor: {winner}.",
+        "pro_ended": "Seu período Pro terminou. Seus dados ficam disponíveis. Novos envios seguem os limites do plano Grátis. Renove na página do Pro.",
+        "ticket_reply": "O suporte respondeu ao seu chamado «{subject}». Abra o chamado para ler a resposta.",
+        "new_login": "Novo login na sua conta de {device} (IP {ip}). Se não foi você, encerre as outras sessões e altere sua senha nas configurações.",
+        "appeal_accepted": "Seu recurso da partida em {map} foi aceito e a partida foi liberada.",
+        "appeal_rejected": "Seu recurso da partida em {map} foi revisado e rejeitado. Abra a partida para ler a observação do revisor.",
+        "_open": "Abrir no DemoLens",
+        "_off": "Você recebeu esta mensagem porque ativou notificações por e-mail. Desative-as ou selecione eventos nas configurações:",
+        "_subject": "DemoLens: {text}",
+    },
+    "de": {
+        "analysis_done": "Dein Match auf {map} wurde analysiert.",
+        "highlight": "{label} in Runde {round} deines Matches auf {map} entdeckt.",
+        "video_ready": "Dein Clip von {map} ist fertig.",
+        "video_failed": "Dein Clip von {map} konnte nicht gerendert werden. Die Credits wurden erstattet.",
+        "team_invite": "Du wurdest als {role} zu {team} eingeladen.",
+        "friend_request": "{who} hat dir eine Freundschaftsanfrage geschickt.",
+        "demo_expiring": "Nach dem {date} werden {n} deiner unbearbeiteten Demo-Dateien entfernt. Analyse, Statistiken und Replay bleiben erhalten. Lade die Datei für eine neue Analyse oder neue Clips erneut hoch.",
+        "tournament_start": "Das Turnier {name} hat begonnen. Dein Turnierbaum ist bereit.",
+        "tournament_end": "Das Turnier {name} ist vorbei. Gewinner: {winner}.",
+        "pro_ended": "Dein Pro-Zeitraum ist abgelaufen. Deine Daten bleiben erhalten. Für neue Uploads gelten die Limits des Gratis-Tarifs. Du kannst Pro auf der Pro-Seite verlängern.",
+        "ticket_reply": "Der Support hat auf deine Anfrage „{subject}“ geantwortet. Öffne sie, um die Antwort zu lesen.",
+        "new_login": "Neue Anmeldung bei deinem Konto über {device} (IP {ip}). Warst du das nicht, melde andere Sitzungen ab und ändere dein Passwort in den Einstellungen.",
+        "appeal_accepted": "Dein Einspruch zum Match auf {map} wurde angenommen und das Match freigegeben.",
+        "appeal_rejected": "Dein Einspruch zum Match auf {map} wurde geprüft und abgelehnt. Öffne das Match für die Begründung.",
+        "_open": "In DemoLens öffnen",
+        "_off": "Du erhältst diese Nachricht, weil du E-Mail-Benachrichtigungen aktiviert hast. Du kannst sie in den Einstellungen deaktivieren oder Ereignisse auswählen:",
+        "_subject": "DemoLens: {text}",
+    },
+    "fr": {
+        "analysis_done": "Votre match sur {map} a été analysé.",
+        "highlight": "{label} détecté à la manche {round} de votre match sur {map}.",
+        "video_ready": "Votre clip sur {map} est prêt.",
+        "video_failed": "Le rendu de votre clip sur {map} a échoué. Vos crédits ont été remboursés.",
+        "team_invite": "Vous avez été invité à rejoindre {team} avec le rôle {role}.",
+        "friend_request": "{who} vous a envoyé une demande d’amitié.",
+        "demo_expiring": "Nombre de fichiers de démo bruts à supprimer après le {date} : {n}. Les analyses, statistiques et replays restent disponibles. Importez à nouveau le fichier pour relancer l’analyse ou créer des clips.",
+        "tournament_start": "Le tournoi {name} a commencé. Votre tableau est prêt.",
+        "tournament_end": "Le tournoi {name} est terminé. Vainqueur : {winner}.",
+        "pro_ended": "Votre période Pro est terminée. Vos données sont conservées. Les nouveaux envois suivent les limites de l’offre gratuite. Vous pouvez prolonger votre accès sur la page Pro.",
+        "ticket_reply": "L’assistance a répondu à votre demande « {subject} ». Ouvrez-la pour lire la réponse.",
+        "new_login": "Nouvelle connexion à votre compte depuis {device} (IP {ip}). Si ce n’était pas vous, fermez les autres sessions et changez votre mot de passe dans les paramètres.",
+        "appeal_accepted": "Votre recours pour le match sur {map} a été accepté et le match a été réintégré.",
+        "appeal_rejected": "Votre recours pour le match sur {map} a été examiné et rejeté. Ouvrez le match pour lire le motif de la décision.",
+        "_open": "Ouvrir dans DemoLens",
+        "_off": "Vous recevez ce message parce que les notifications par e-mail sont activées. Désactivez-les ou choisissez les événements dans les paramètres :",
+        "_subject": "DemoLens : {text}",
+    },
 }
+
+
+def notification_language(code: object) -> str:
+    """Resolve a supported base language from an account or Telegram locale."""
+    if not isinstance(code, str) or not re.fullmatch(r"[a-z]{2}(?:-[a-z0-9]{2,8})*", code, re.ASCII | re.IGNORECASE):
+        return "en"
+    language = code.lower().split("-", 1)[0]
+    return language if language in TEXT else "en"
 
 
 class _Safe(dict):
@@ -59,7 +182,7 @@ class _Safe(dict):
 
 def text_for(user, kind: str, data: dict) -> str:
     """The notification's text in the user's language ("" for a kind without a template)."""
-    t = TEXT["uz" if user.language == "uz" else "en"]
+    t = TEXT[notification_language(user.language)]
     if kind not in t:
         return ""
     params = _Safe({k: str(v) for k, v in data.items()})
@@ -68,7 +191,7 @@ def text_for(user, kind: str, data: dict) -> str:
 
 
 def render(user, kind: str, data: dict, url: str) -> tuple[str, str] | None:
-    t = TEXT["uz" if user.language == "uz" else "en"]
+    t = TEXT[notification_language(user.language)]
     if kind not in t:
         return None
     params = _Safe({**{k: str(v) for k, v in data.items()}})

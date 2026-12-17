@@ -1,23 +1,73 @@
 /* How should this video be recorded? The same choices as the website's dialog; also used to record an existing one differently. */
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
-import type { Clip, Me } from "./api";
+import type { Clip, MontageQuote } from "./api";
 import { Toggle, useAction } from "./kit";
-import { CLIP_DEFAULTS, clipCost, EXTRA_COST, type ClipKind, type ClipOptions } from "./logic";
-import { Button, c, Page, Pills, s, useApp } from "./ui";
+import { CLIP_DEFAULTS, CLIP_FORMATS, CLIP_HUD_MODES, CLIP_TEMPLATES, clipCost, clipHudMode, effectiveUhdSurcharge, EXTRA_COST, lockedClipFormat, normalizeClipOptions, withClipHud, withHudLanguage, withUhdSurcharge, type ClipHudMode, type ClipKind, type ClipOptions, type ClipTemplate } from "./logic";
+import { Button, c, Pills, s, useApp } from "./ui";
+
+import { HudLanguage } from "./HudLanguage";
+import { useRenderCapabilities } from "./useRenderCapabilities";
 
 const plus = (n: number) => (n ? ` +${n}` : "");
 
-export function RecordDialog({ title, kind = "moment", initial, submit, done, close }: { title: string; kind?: ClipKind; initial?: Partial<ClipOptions> | null;
-  submit: (options: ClipOptions) => Promise<Clip>; done: () => void; close: () => void }) {
+export function RecordDialog({ title, kind = "moment", initial, preview, submit, done, close }: {
+  title: string; kind?: ClipKind; initial?: Partial<ClipOptions> | null;
+  preview?: (options: ClipOptions) => Promise<MontageQuote>;
+  submit: (options: ClipOptions, quote?: string) => Promise<Clip>; done: () => void; close: () => void;
+}) {
   const { api, t } = useApp();
-  const [o, setO] = useState<ClipOptions>({ ...CLIP_DEFAULTS, ...initial });
+  const [draft, setO] = useState(() => withUhdSurcharge({ ...CLIP_DEFAULTS, ...initial }, null));
+  const [session] = useState(() => ({ api, token: api.token }));
+  const current = () => session.api === api && api.isCurrentToken(session.token);
+  const { surcharge, localizedHud } = useRenderCapabilities(api);
+  const effectiveSurcharge = effectiveUhdSurcharge(draft.quality, surcharge);
+  const o = useMemo(() => normalizeClipOptions(withHudLanguage(withUhdSurcharge(draft, effectiveSurcharge), draft.hud_lang)), [draft, effectiveSurcharge]);
+  const hudBlocked = !!o.hud_lang && !localizedHud;
+  const template = o.template ?? "classic";
   const [exists, setExists] = useState(false);
+  const [estimate, setQuote] = useState<{ options: ClipOptions; quote: MontageQuote } | null>(null);
+  const quote = estimate?.options === o ? estimate.quote : null;
+  const [balance, setBalance] = useState<number>();
   const act = useAction();
-  const set = <K extends keyof ClipOptions>(key: K, value: ClipOptions[K]) => { setExists(false); setO((x) => ({ ...x, [key]: value })); };
-  const cost = clipCost(kind, o);
+  useEffect(() => {
+    let active = true;
+    api.me().then(({ credits }) => { if (active) setBalance(credits); }).catch(() => {});
+    return () => { active = false; };
+  }, [api]);
+  const set = <K extends keyof ClipOptions>(key: K, value: ClipOptions[K]) => {
+    if (act.busy) return;
+    setExists(false);
+    setQuote(null);
+    setO((x) => ({ ...x, [key]: value }));
+  };
+  const chooseTemplate = (value: ClipTemplate) => {
+    if (act.busy || template === value) return;
+    setExists(false);
+    setQuote(null);
+    setO((current) => ({ ...current, template: value, beat: value === "hype" }));
+  };
+  const chooseHud = (mode: ClipHudMode) => {
+    if (act.busy || clipHudMode(o) === mode) return;
+    setExists(false);
+    setQuote(null);
+    setO((current) => withClipHud(current, mode));
+  };
+  const cost = quote?.credit_cost ?? clipCost(kind, o);
   // The server answers an identical request with the video that is already there.
-  const send = () => act.run(async () => { const clip = await submit(o); if (clip.status === "ready") setExists(true); else done(); });
+  const send = () => act.run(async () => {
+    if (!current() || hudBlocked) return;
+    if (preview && !quote) {
+      const value = await preview(o);
+      if (current()) setQuote({ options: o, quote: value });
+      return;
+    }
+    setQuote(null);
+    const clip = await submit(o, quote?.quote);
+    if (!current()) return;
+    if (clip.status === "ready") setExists(true);
+    else done();
+  });
   return (
     <Modal visible animationType="slide" transparent onRequestClose={close}>
       <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.7)" }}>
@@ -27,14 +77,23 @@ export function RecordDialog({ title, kind = "moment", initial, submit, done, cl
             <Pressable accessibilityRole="button" onPress={close} hitSlop={10}><Text style={[s.bold, { color: c.muted }]}>{t("close")}</Text></Pressable>
           </View>
           <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
+            <Text style={s.muted}>{t("m.template")}</Text>
+            <Pills value={template} onChange={chooseTemplate} items={CLIP_TEMPLATES.map((id) => ({ id, label: t(`m.template.${id}`) }))} />
+            <Text style={s.muted}>{t(`m.desc.${template}`)}</Text>
             <Text style={s.muted}>{t("dlgFormat")}</Text>
-            <Pills value={o.format} onChange={(v) => set("format", v)} items={(["16:9", "4:3", "9:16"] as const).map((v) => ({ id: v, label: v }))} />
+            {!lockedClipFormat(template) && <Pills value={o.format} onChange={(v) => set("format", v)} items={CLIP_FORMATS.map((v) => ({ id: v, label: v === "4:3-stretched" ? t("format.stretched") : v }))} />}
             <Text style={s.muted}>{t(`fmt.${o.format}`)}</Text>
             <Text style={s.muted}>{t("dlgQuality")}</Text>
-            <Pills value={o.quality} onChange={(v) => set("quality", v)} items={(["720p", "1080p", "1440p"] as const).map((v) => ({ id: v, label: (v === "1440p" ? "2K" : v) + plus(EXTRA_COST.quality[v]) }))} />
+            <Pills value={o.quality} onChange={(v) => set("quality", v)} items={[
+              ...(["720p", "1080p", "1440p"] as const).map((id) => ({ id, label: (id === "1440p" ? "2K" : id) + plus(EXTRA_COST.quality[id]) })),
+              ...(surcharge === null ? [] : [{ id: "2160p" as const, label: "4K" + plus(surcharge) }]),
+            ]} />
             <Text style={s.muted}>{t("dlgFps")}</Text>
             <Pills value={String(o.fps)} onChange={(v) => set("fps", Number(v) as 60 | 120)} items={[{ id: "60", label: "60 FPS" }, { id: "120", label: "120 FPS" + plus(EXTRA_COST.fps[120]) }]} />
-            <Toggle label={t("dlgHud")} value={o.hud} onChange={(v) => set("hud", v)} />
+            <Text style={s.muted}>{t("dlgOverlay")}</Text>
+            <Pills value={clipHudMode(o)} onChange={chooseHud} items={CLIP_HUD_MODES.map((id) => ({ id, label: t(`dlgHud.${id}`) }))} />
+            {o.broadcast_hud && <HudLanguage available={localizedHud} value={o.hud_lang}
+              onChange={(language) => set("hud_lang", language)} />}
             <Toggle label={t("dlgXray")} value={o.xray} onChange={(v) => set("xray", v)} />
             <Toggle label={t("dlgVictim") + plus(EXTRA_COST.victim_pov)} value={o.victim_pov} onChange={(v) => set("victim_pov", v)} />
             <Toggle label={t("dlgSlowmo") + plus(EXTRA_COST.slowmo)} value={o.slowmo} onChange={(v) => set("slowmo", v)} />
@@ -42,12 +101,12 @@ export function RecordDialog({ title, kind = "moment", initial, submit, done, cl
             <Pills value={o.priority} onChange={(v) => set("priority", v)} items={(["fast", "standard", "economy"] as const).map((v) => ({ id: v, label: t(`pr.${v}`) + plus(EXTRA_COST.priority[v]) }))} />
           </ScrollView>
           <View style={{ paddingHorizontal: 16, gap: 8 }}>
-            <Page get={() => api.call<Me & { credits: number }>("/auth/me")} deps={[api]} inline>
-              {(me) => <Text style={s.muted}>{t("dlgCost", { n: cost, b: me.credits })}</Text>}
-            </Page>
+            <Text style={s.muted}>{t("dlgCost", { n: cost })}</Text>
+            {balance !== undefined && <Text style={s.muted}>{t("m.balance", { n: balance })}</Text>}
             {act.note}
+            {quote && <Text accessibilityLiveRegion="polite" style={s.text}>{t("m.estimate", { n: quote.duration_s })}</Text>}
             {exists && <Text accessibilityRole="alert" style={[s.muted, { color: c.warning }]}>{t("exists")}</Text>}
-            <Button title={t("dlgStart")} disabled={act.busy} onPress={send} />
+            <Button title={t(preview && !quote ? "m.preview" : "dlgStart")} disabled={act.busy || exists || !current() || hudBlocked} onPress={send} />
           </View>
         </View>
       </View>

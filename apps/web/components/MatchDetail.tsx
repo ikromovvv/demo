@@ -7,7 +7,7 @@ import { prettyTeam, sampleMatch, SAMPLE_ME, sides } from "@/lib/data";
 import { useT } from "@/lib/i18n";
 import type { MatchView } from "@/lib/types";
 import { HighlightList, RoundTimeline, SampleNotice, Scoreboard } from "./match";
-import { ClipError, ClipsProvider } from "./clips";
+import { ClipError, ClipsProvider, ClipVersions } from "./clips";
 import { ActionCards, BestMoments, MatchHero } from "./matchpage";
 import { MatchCoachPanel } from "./CoachPanel";
 import { Replay2D } from "./Replay2D";
@@ -44,6 +44,7 @@ export function MatchDetail({ id }: { id: string }) {
       <MatchHero m={m} me={me} hasMe={hasMe} />
       <ActionCards m={m} me={hasMe ? me : ""} />
       <ClipError />
+      <ClipVersions />
       <BestMoments m={m} me={hasMe ? me : ""} />
       {!hasMe && (
         <p className="text-sm text-muted">
@@ -69,7 +70,7 @@ export function MatchDetail({ id }: { id: string }) {
           { title: `${prettyTeam(mine.name, t)} · ${mine.score}`, list: m.players.filter((p) => mine.players.includes(p.steamid)) },
           { title: `${prettyTeam(theirs.name, t)} · ${theirs.score}`, list: m.players.filter((p) => !mine.players.includes(p.steamid)) },
         ].map((tm) => (
-          <section key={tm.title} aria-label={tm.title} className="card p-2 pt-4">
+          <section key={tm.title} aria-label={tm.title} className="card min-w-0 p-2 pt-4">
             <h2 className="mb-2 px-3 font-semibold">{tm.title}</h2>
             <Scoreboard players={tm.list.map((p) => ({ ...p, is_me: hasMe && p.steamid === me }))} caption={t("mp.scoreboard", { team: tm.title })} />
           </section>

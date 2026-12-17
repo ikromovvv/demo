@@ -1,5 +1,7 @@
 # Render agent
 
+Upgrade the API and agent together. The agent advertises `format_4_3` for native 4:3, `stretched_v1` for 4:3 capture exported at 16:9, and `victim_pov_v1` for opponent replays. Square exports require `square_v1` (agent v0.4.0+). Multi-match edits also require `multi_match_v1` and Studio effects require `studio_v1`. Stop legacy agents before migrating. Verify the output display aspect ratio with FFprobe.
+
 Turns clip requests from the site ("Klip yaratish", "Raundni yozib olish") into real in-game POV videos.
 
 ```
@@ -29,10 +31,17 @@ AGENT_NAME=home-pc
 
 ## Run
 ```
+python -m pip install -r requirements.txt
 python agent.py          # poll forever
 python agent.py --once   # at most one job
 python record_clip.py --demo match.dem --player NAME --start-tick 13743 --end-tick 14667 --out clip.mp4
 ```
+
+The default `classic` template keeps the existing cuts and fades. `pulse` uses shorter windows around kills and adds a brief impact accent. `cinema` grades the gameplay and uses longer fades. `hype` uses fast cuts, a vivid grade, and center punch-ins on kills, with a full-bleed crop in 9:16. The `square` template places widescreen gameplay inside an original graphic frame with a moving highlight below the action for a 1:1 feed post. Classic, Pulse and Cinema also support 1:1 with plain margins. Square uses 16:9 capture and exports 720×720, 1080×1080 or 1440×1440 without stretching the gameplay. Hype stays 9:16. Both original 4:3 and stretched 4:3 exports remain available in Classic, Pulse and Cinema. The optional `beat` mixes original synthesized percussion and kill accents under the game audio.
+
+The optional `shake` adds a brief camera jolt on confirmed kills. `freeze` holds the gameplay frame for about 160 ms at each kill while the soundtrack and clip timeline keep moving.
+
+The optional broadcast HUD replaces the game HUD with the two teams' scores, the elapsed round clock, and the selected player's name and K/D/A. The API supplies live snapshots from the recorded demo. The overlay works in portrait, landscape and square and follows the demo timeline during slow motion. In square output the score and player panels sit above the gameplay, with the kill badge in the lower margin. The Windows package bundles Pillow for the HUD. Development runs from source need the requirements installed before the agent can claim jobs that use the studio features.
 
 
 ## Linking to your account (device authorization)
@@ -47,6 +56,12 @@ A linked agent only ever receives the clip jobs *you* requested and can only han
 Remove it in Settings to cut it off; a replayed refresh token revokes the device. `RENDER_AGENT_TOKEN` remains for an operator's
 own render farm.
 
+## Console and broadcast languages (v0.5.0)
+
+Run `python agent.py --status --lang uz` or `python agent.py --help --lang ru`. The explicit choice takes precedence over `DEMOLENS_LANG`, then the system language. Unsupported languages fall back to English. The supported codes are `en`, `uz`, `ru`, `tr`, `es`, `pt`, `de` and `fr`. The version string and JSON statistics stay machine-readable.
+
+Choose the HUD language separately for each export. Saved styles keep the current export language. English is the default. A translated broadcast requires Pillow and an installed bold font covering the labels. The agent advertises `hud_i18n_v1` after a glyph check. The API looks for a recent agent that supports all requested effects and formats before charging. If the language choices are unavailable, check the font and agent connection, then reopen the recording dialog after its next poll. The API can reject a later submission if the agent goes offline or lacks another requested feature. The console language does not change the video.
+
 ## Token protection, auto-start, status (v0.3)
 - The refresh token is stored encrypted with **Windows DPAPI** (bound to your Windows user; copying the file to another PC or
   user does not work, you simply link again). Other systems: file readable by its owner only. An older plain file is upgraded
@@ -54,6 +69,10 @@ own render farm.
 - `python agent.py --install-autostart` starts the agent when you sign in (per user, no admin rights: a Run registry value on
   Windows, a `.desktop` file on Linux, a LaunchAgent on macOS). `--uninstall-autostart` removes exactly that entry.
 - `python agent.py --status` shows version, whether it is linked, how the token is protected and whether auto-start is on.
+- `python agent.py --preflight` (or `DemoLensAgent.exe --preflight`) checks that FFmpeg can encode a synthetic frame with
+  `h264_nvenc` and preset `p5`. It also runs `ffprobe -version`. Each tool command times out after 20 seconds. The frame is
+  discarded locally. The check does not start CS2 or upload footage. A pass confirms basic encoder startup. Use a real demo to
+  verify capture, full-resolution encoding and audio sync.
 - Tests: `python -m unittest discover -s tests` (no network, no registry changes).
 
 Not done yet: a packaged installer (.exe/MSI) and code signing, an update channel, macOS/Linux recording (HLAE is Windows only).
@@ -62,15 +81,33 @@ Not done yet: a packaged installer (.exe/MSI) and code signing, an update channe
 `powershell -ExecutionPolicy Bypass -File packaging\build.ps1` builds `packaging\dist\DemoLensAgent-<version>-win64.zip` (+ `.sha256`)
 with PyInstaller in its own virtual environment: no Python needed on the user's PC. The zip holds `DemoLensAgent.exe` (console: shows the
 link code, `--status`, `--preflight`), `DemoLensAgentBg.exe` (windowless twin that auto-start uses; it logs to `<work dir>\agent.log`),
-`install.ps1` and `uninstall.ps1`.
+`install.ps1`, `uninstall.ps1` and their shared `package-files.ps1` helper.
 
 Install (per user, no administrator rights): unzip, then
 `powershell -ExecutionPolicy Bypass -File install.ps1 -ApiUrl https://<api host>/api/v1`
 It copies the program to `%LOCALAPPDATA%\Programs\DemoLensAgent`, writes `.env` (an upgrade keeps the old one), adds a Start menu
-shortcut and the sign-in auto-start. `-NoAutostart`, `-NoShortcut` and `-InstallDir` change that. `uninstall.ps1` removes the auto-start
-entry, the shortcut and the folder; it leaves the linked-device token and clips (remove the device under Settings -> Desktop agents).
+shortcut and the sign-in auto-start. Use `-NoAutostart`, `-NoShortcut` or `-InstallDir` to change these defaults.
+
+Close the agent before upgrades and removal. Keep the previous ZIP and your settings for rollback. Run the installer from a
+separate, fully extracted package. It checks the local ownership manifest and stops on collisions with unrelated or modified files.
+For legacy installs without a manifest, use a fresh directory and keep the original folder intact. Avoid older uninstall scripts
+that remove entire directories.
+
+To uninstall, run the new `uninstall.ps1` with `-InstallDir` pointing to the installed folder. It checks the manifest, removes
+unchanged package files and clears only matching startup and shortcut entries. Modified files, settings, linked-device data,
+clips and unrelated files stay on disk. Revoke the device under Settings → Desktop agents to disconnect it.
 The package is **not code-signed**: Windows SmartScreen will warn. Publish the `.sha256` beside the download so people can verify it.
 
 ## Stopping in the middle of a job
 
 Ctrl+C (outside `--worker` mode) closes the game this agent started and returns the job to the queue; the try is not counted. While a job runs the agent pings the server every minute. If it is killed without a chance to say anything (window closed, power cut), the server takes the job back when the same agent asks for work again and the job has been silent for 3 minutes, or after 15 silent minutes for any agent.
+
+## Multi-match exports
+
+The updated worker advertises `multi_match_v1` and `format_4_3` at claim time, plus `studio_v1` when Pillow is available. A single-match job retains its previous shape. A multi-match job contains ordered `sources` and shared `id` and `options`. For each source the worker uses `GET /api/v1/render/jobs/{id}/demo?source={zero-based index}`, checks size and SHA-256, and captures that source with its own player name, tickrate, kill ticks and HUD timeline. FFmpeg joins the composed takes into one H.264/AAC MP4. Effects and beat start anew for each match. Temporary takes are discarded after success or failure. The usual demo cache policy applies.
+
+Update all API instances and agents before exposing the new client controls. An older API may interpret a multi-match request incorrectly and older workers do not understand multi-source jobs. Drain or refund pending jobs before rolling back. The default API upload limit remains 300 MiB. Budget disk space for the source demos, intermediate recordings and the final encode.
+
+## Optional 4K rendering
+
+Follow the [2160p pilot procedure](../../docs/GPU_WORKER_RUNBOOK.md#optional-2160p-pilot). The agent defaults to standard resolutions. Enabling 4K requires an explicit agent flag, successful encoder probes and server approval. Final uploads stream in chunks of at most 256 KiB. The agent checks 4K dimensions and the job's output byte limit before uploading.

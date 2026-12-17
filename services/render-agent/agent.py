@@ -5,6 +5,7 @@ Config comes from the environment or services/render-agent/.env:
   RENDER_AGENT_TOKEN  OPTIONAL operator shared secret (render farm). Without it the agent links itself to a DemoLens
                       account with the device flow: it prints a code, you enter it in Settings -> Desktop agents.
   AGENT_NAME          shown in the admin / device list
+  DEMOLENS_LANG       optional console language override
 
 Run:  python agent.py          (loops; Ctrl+C to stop)
       python agent.py --once   (one job at most, then exit)
@@ -13,6 +14,8 @@ Run:  python agent.py          (loops; Ctrl+C to stop)
 from __future__ import annotations
 
 import argparse
+import hashlib
+import http.client
 import json
 import os
 import re
@@ -24,21 +27,20 @@ import traceback
 import urllib.error
 import urllib.request
 import uuid
+from collections.abc import Iterable
+from importlib.util import find_spec
 from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
+import agent_locale
 import autostart
 import secure_store
+import studio
 import worker
-from record_clip import CS2_EXE, HLAE_DIR, WORK_ROOT, RenderError, find_ffmpeg, render_clip
 
 FROZEN = bool(getattr(sys, "frozen", False))  # built with PyInstaller (packaging/build.ps1)
+WINDOWLESS = sys.stdout is None or sys.stderr is None
 HERE = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
-DEMO_CACHE = WORK_ROOT / "demos"
-OUT_DIR = WORK_ROOT / "out"
-POLL_SECONDS = 5
-ALIVE_SECONDS = 60  # how often a job in progress tells the server it is still being worked on
-STATS_FILE = WORK_ROOT / "worker-stats.jsonl"
-DEMO_CACHE_MAX_BYTES = int(float(os.environ.get("DEMO_CACHE_MAX_GB", "30")) * 1024 ** 3)
 
 
 def load_env() -> None:
@@ -51,12 +53,37 @@ def load_env() -> None:
                 os.environ.setdefault(k.strip(), v.strip())
 
 
+# The renderer reads its paths at import time. Tests that import the agent
+# should not also load the real machine's .env into their process.
+if __name__ == "__main__":
+    load_env()
+
+from record_clip import (  # noqa: E402
+    CS2_EXE, HLAE_DIR, WORK_ROOT, RenderError, find_tool, join_clips, output_size, render_clip, verify_video_size,
+)
+
+DEMO_CACHE = WORK_ROOT / "demos"
+OUT_DIR = WORK_ROOT / "out"
+POLL_SECONDS = 5
+ALIVE_SECONDS = 60  # how often a job in progress tells the server it is still being worked on
+STATS_FILE = WORK_ROOT / "worker-stats.jsonl"
+DEMO_CACHE_MAX_BYTES = int(float(os.environ.get("DEMO_CACHE_MAX_GB", "30")) * 1024 ** 3)
+DEFAULT_CLIP_MAX_BYTES = 300 * 1024 * 1024
+
+
 def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-VERSION = "0.3.0"
+VERSION = "0.5.0"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
+
+
+def resolve_tool(name: str) -> str | None:
+    try:
+        return find_tool(name)
+    except (RenderError, OSError, KeyError):
+        return None
 
 
 def _post(url: str, body: dict, timeout: int = 30) -> dict:
@@ -73,9 +100,11 @@ def _error(e: urllib.error.HTTPError) -> str:
 
 
 class Api:
-    def __init__(self, base: str, token: str, agent: str):
+    def __init__(self, base: str, token: str, agent: str, *, uhd_v1: bool = False, lang: str = "en"):
         self.base, self.agent = base.rstrip("/"), agent
         self.token = token  # operator shared token; empty = device mode
+        self.uhd_v1 = uhd_v1
+        self.lang = lang
         self.device: dict = {}
         if not token:
             self.device = self._load_device() or self._link_device()
@@ -95,14 +124,19 @@ class Api:
     def _link_device(self) -> dict:
         import platform
 
+        if WINDOWLESS:
+            detail = agent_locale.message(self.lang, "link_console")
+            log(detail)
+            raise SystemExit(detail)
+
         c = _post(self.base + "/auth/device/code", {"name": self.agent, "os": platform.system().lower(), "version": VERSION})
-        log(f"To link this computer, open {c['verification_uri']} and enter the code:  {c['user_code']}")
+        log(agent_locale.message(self.lang, "link", url=c["verification_uri"], code=c["user_code"]))
         deadline, interval = time.time() + c["expires_in"], c["interval"]
         while time.time() < deadline:
             time.sleep(interval)
             try:
                 self._save_device(_post(self.base + "/auth/device/token", {"device_code": c["device_code"]}))
-                log("device linked")
+                log(agent_locale.message(self.lang, "link_done"))
                 return self.device
             except urllib.error.HTTPError as e:
                 err = _error(e)
@@ -110,7 +144,7 @@ class Api:
                     interval += 5
                 elif err != "authorization_pending":
                     break
-        raise SystemExit("device was not approved in time; start the agent again for a new code")
+        raise SystemExit(agent_locale.message(self.lang, "link_expired"))
 
     def _refresh(self) -> None:
         try:
@@ -118,7 +152,7 @@ class Api:
         except urllib.error.HTTPError as e:
             if e.code == 400:  # revoked or replayed: forget it and link again
                 DEVICE_FILE.unlink(missing_ok=True)
-                log("this device was removed from your account; linking again")
+                log(agent_locale.message(self.lang, "relink"))
                 self.device = self._link_device()
             else:
                 raise
@@ -131,7 +165,8 @@ class Api:
             self._refresh()
         return {"Authorization": f"Device {self.device['access']}"}
 
-    def _open(self, path: str, data: bytes | None = None, headers: dict | None = None, timeout: int = 60):
+    def _open(self, path: str, data: bytes | Iterable[bytes] | None = None,
+              headers: dict | None = None, timeout: int = 60):
         req = urllib.request.Request(self.base + path, data=data, headers={**self.headers, **(headers or {})},
                                      method="POST" if data is not None else "GET")
         try:
@@ -146,7 +181,7 @@ class Api:
     def heartbeat(self, state: str) -> None:
         if self.token:
             return
-        body = {"version": VERSION, "state": state}
+        body = {"version": VERSION, "state": state, **self.render_capabilities()}
         try:
             import psutil  # optional
 
@@ -159,21 +194,54 @@ class Api:
         with self._open(path, json.dumps(body).encode(), {"Content-Type": "application/json"}) as r:
             return json.load(r)
 
-    def claim(self) -> dict | None:
-        return self.post_json("/render/claim", {"agent": self.agent})["job"]
+    def render_capabilities(self) -> dict[str, bool]:
+        pillow = find_spec("PIL") is not None
+        return {
+            "studio_v1": pillow,
+            "multi_match_v1": True,
+            "format_4_3": True,
+            "stretched_v1": True,
+            "victim_pov_v1": True,
+            "square_v1": True,
+            "uhd_v1": self.can_render_uhd(),
+            "hud_i18n_v1": pillow and studio.supports_localized_hud(),
+        }
 
-    def download_demo(self, job: dict) -> Path:
+    def claim(self) -> dict | None:
+        return self.post_json("/render/claim", {"agent": self.agent, **self.render_capabilities()})["job"]
+
+    def can_render_uhd(self) -> bool:
+        return self.uhd_v1 and worker.uhd_disk_available(WORK_ROOT)
+
+    def download_demo(self, job: dict, *, source_index: int | None = None) -> Path:
+        sha, size = job["demo_sha256"], job["demo_size"]
+        if not re.fullmatch(r"[a-f0-9]{64}", sha):
+            raise RenderError("invalid demo SHA-256")
         DEMO_CACHE.mkdir(parents=True, exist_ok=True)
-        dest = DEMO_CACHE / f"{job['demo_sha256']}.dem"
-        if dest.exists() and dest.stat().st_size == job["demo_size"]:
+        dest = DEMO_CACHE / f"{sha}.dem"
+        if dest.is_file() and dest.stat().st_size == size:
+            with dest.open("rb") as cached:
+                if hashlib.file_digest(cached, "sha256").hexdigest() == sha:
+                    return dest
+        log(f"downloading demo {sha[:10]} ({size / 1e6:.0f} MB)")
+        path = f"/render/jobs/{job['id']}/demo"
+        if source_index is not None:
+            path += f"?source={source_index}"
+        digest = hashlib.sha256()
+        tmp = None
+        try:
+            with self._open(path, timeout=600) as response, NamedTemporaryFile(dir=DEMO_CACHE, suffix=".part", delete=False) as f:
+                tmp = Path(f.name)
+                while chunk := response.read(1 << 20):
+                    digest.update(chunk)
+                    f.write(chunk)
+                if f.tell() != size or digest.hexdigest() != sha:
+                    raise RenderError(f"demo {sha[:10]} did not match the expected size and SHA-256")
+            tmp.replace(dest)
             return dest
-        log(f"downloading demo {job['demo_sha256'][:10]} ({job['demo_size'] / 1e6:.0f} MB)")
-        tmp = dest.with_suffix(".part")
-        with self._open(f"/render/jobs/{job['id']}/demo", timeout=600) as r, open(tmp, "wb") as f:
-            while chunk := r.read(1 << 20):
-                f.write(chunk)
-        tmp.replace(dest)
-        return dest
+        finally:
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
 
     def complete(self, job_id: int, mp4: Path, duration: float) -> None:
         boundary = uuid.uuid4().hex
@@ -182,11 +250,37 @@ class Api:
             parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="clip.mp4"\r\n'
                      f"Content-Type: video/mp4\r\n\r\n".encode())
-        parts.append(mp4.read_bytes())
-        parts.append(f"\r\n--{boundary}--\r\n".encode())
-        with self._open(f"/render/jobs/{job_id}/complete", b"".join(parts),
-                        {"Content-Type": f"multipart/form-data; boundary={boundary}"}, timeout=600):
-            pass
+        head = b"".join(parts)
+        tail = f"\r\n--{boundary}--\r\n".encode()
+        with mp4.open("rb") as source:
+            size = os.fstat(source.fileno()).st_size
+            headers = {"Content-Type": f"multipart/form-data; boundary={boundary}",
+                       "Content-Length": str(len(head) + size + len(tail))}
+
+            def body() -> Iterable[bytes]:
+                yield head
+                remaining = size
+                while remaining:
+                    chunk = source.read(min(remaining, 256 * 1024))
+                    if not chunk:
+                        raise OSError("Rendered video was truncated during upload")
+                    remaining -= len(chunk)
+                    yield chunk
+                yield tail
+
+            def send() -> None:
+                source.seek(0)
+                with self._open(f"/render/jobs/{job_id}/complete", body(), headers, timeout=600):
+                    pass
+
+            try:
+                send()
+            except urllib.error.HTTPError as error:
+                if self.token or error.code not in (401, 403):
+                    raise
+                error.close()
+                self._refresh()
+                send()
 
     def send_demo(self, path: Path, faceit_match_id: str) -> dict:
         """Stream a (possibly 200 MB) demo to the server without loading it into memory."""
@@ -226,14 +320,41 @@ class Api:
 WATCH_DIR = Path(os.environ.get("DEMO_WATCH_DIR") or Path.home() / "Downloads")
 FACEIT_FILE = re.compile(r"^(1-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}).*\.dem(\.zst)?$", re.I)
 SEEN = WORK_ROOT / "imported-demos.json"
+QUOTA_RETRY_SECONDS = 300
+MAX_QUOTA_RETRY_SECONDS = 24 * 60 * 60
+
+
+def _save_import_state(path: Path, state) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False) as out:
+            tmp = Path(out.name)
+            json.dump(state, out)
+        tmp.replace(path)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
 
 
 def import_downloads(api: Api) -> None:
     done = set(json.loads(SEEN.read_text())) if SEEN.exists() else set()
+    retry_path = SEEN.with_suffix(".quota-retry.json")
+    try:
+        saved_retries = json.loads(retry_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        saved_retries = {}
     try:
         files = sorted(WATCH_DIR.iterdir())
     except OSError:
         return
+    names = {p.name for p in files}
+    retries = {
+        name: entry for name, entry in saved_retries.items()
+        if name in names and name not in done and isinstance(entry, dict)
+    } if isinstance(saved_retries, dict) else {}
+    if retries != saved_retries:
+        _save_import_state(retry_path, retries)
     for p in files:
         m = FACEIT_FILE.match(p.name)
         if not m or p.name in done:
@@ -242,7 +363,18 @@ def import_downloads(api: Api) -> None:
             st = p.stat()
         except OSError:
             continue
-        if time.time() - st.st_mtime < 5:  # browser may still be writing it
+        now = time.time()
+        if now - st.st_mtime < 5:  # browser may still be writing it
+            continue
+        signature = [st.st_mtime_ns, st.st_size]
+        retry = retries.get(p.name, {})
+        delay = retry.get("delay")
+        blocked_at = retry.get("blocked_at")
+        if (retry.get("file") != signature or type(delay) is not int
+                or not QUOTA_RETRY_SECONDS <= delay <= MAX_QUOTA_RETRY_SECONDS
+                or type(blocked_at) not in (int, float) or not 0 <= blocked_at <= now):
+            delay = None
+        if delay is not None and now - blocked_at < delay:
             continue
         log(f"FACEIT demo {p.name} ({st.st_size / 1e6:.0f} MB): sending")
         try:
@@ -250,14 +382,29 @@ def import_downloads(api: Api) -> None:
             log(f"demo accepted (status {res['status']}, {res['users']} user(s))")
             done.add(p.name)
         except urllib.error.HTTPError as e:
-            detail = e.read()[:200].decode("utf-8", "replace")
-            log(f"demo rejected: HTTP {e.code} {detail}")
+            with e:
+                body = e.read(4096)
+            if e.code == 403:
+                try:
+                    error = json.loads(body)
+                except ValueError:
+                    error = None
+                if isinstance(error, dict) and error.get("code") == "storage_quota":
+                    next_delay = QUOTA_RETRY_SECONDS if delay is None else min(delay * 2, MAX_QUOTA_RETRY_SECONDS)
+                    retries[p.name] = {"file": signature, "delay": next_delay, "blocked_at": time.time()}
+                    _save_import_state(retry_path, retries)
+                    log(f"demo storage quota reached, retrying in {next_delay // 60} minutes")
+                    continue
+            log(f"demo rejected: HTTP {e.code} {body[:200].decode('utf-8', 'replace')}")
             if 400 <= e.code < 500:
                 done.add(p.name)  # will not get better by retrying
         except (urllib.error.URLError, OSError) as e:
             log(f"demo upload failed, will retry: {e}")
-        SEEN.parent.mkdir(parents=True, exist_ok=True)
-        SEEN.write_text(json.dumps(sorted(done)))
+        if p.name in done:
+            _save_import_state(SEEN, sorted(done))
+            if p.name in retries:
+                del retries[p.name]
+                _save_import_state(retry_path, retries)
 
 
 def keep_alive(api: Api, job_id: int) -> threading.Event:
@@ -275,23 +422,60 @@ def keep_alive(api: Api, job_id: int) -> threading.Event:
     return done
 
 
+def source_segments(source: dict) -> list[list[int]]:
+    return source.get("segments") or [[source["start_tick"], source["end_tick"]]]
+
+
 def run_job(api: Api, job: dict) -> None:
-    log(f"job {job['id']}: {job['player_name']} {len(job.get('segments') or [1])} segment(s)")
     t0 = time.time()
-    tick_s = sum(max(0, e - s) for s, e in (job.get("segments") or [[job["start_tick"], job["end_tick"]]])) / (job.get("tickrate") or 64)
     pinging = keep_alive(api, job["id"])
     try:
-        demo = api.download_demo(job)
-        out = OUT_DIR / f"clip-{job['id']}.mp4"
-        segments = job.get("segments") or [[job["start_tick"], job["end_tick"]]]
-        seconds = render_clip(demo, job["player_name"], segments, out, tickrate=job.get("tickrate") or 64,
-                              options=job.get("options"), kill_ticks=job.get("kill_ticks"), victim_views=job.get("victim_views"), log=log)
-        api.complete(job["id"], out, seconds)
+        multi_match = "sources" in job
+        sources = job["sources"] if multi_match else [job]
+        if not sources:
+            raise RenderError("montage has no sources")
+        tick_s = 0.0
+        options = job.get("options")
+        is_uhd = bool(options and options.get("quality") == "2160p")
+        if is_uhd:
+            if not api.can_render_uhd():
+                raise RenderError("This agent is not ready to render UHD")
+            max_bytes = job.get("max_output_bytes", DEFAULT_CLIP_MAX_BYTES)
+            if type(max_bytes) is not int or max_bytes <= 0:
+                raise RenderError("The UHD job has an invalid upload limit")
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix=f"clip-{job['id']}-", dir=OUT_DIR) as folder:
+            work = Path(folder)
+            clips = []
+            for index, source in enumerate(sources):
+                segments = source_segments(source)
+                rate = source.get("tickrate") or 64
+                tick_s += sum(max(0, end - start) for start, end in segments) / rate
+                log(f"job {job['id']}: source {index + 1}/{len(sources)}, {source['player_name']}, {len(segments)} segment(s)")
+                capture = {"capture_root": work} if multi_match or is_uhd else {}
+                if multi_match:
+                    demo = api.download_demo({**source, "id": job["id"]}, source_index=index)
+                else:
+                    demo = api.download_demo(job)
+                out = work / f"source-{index}.mp4"
+                seconds = render_clip(demo, source["player_name"], segments, out, tickrate=rate, options=options,
+                                      kill_ticks=source.get("kill_ticks"), hud_timeline=source.get("hud_timeline"),
+                                      victim_views=source.get("victim_views"), log=log,
+                                      **capture)
+                clips.append(out)
+            if len(clips) > 1:
+                log(f"job {job['id']}: joining {len(clips)} matches")
+                out = work / "montage.mp4"
+                seconds = join_clips(clips, out, options=options)
+            if is_uhd:
+                if out.stat().st_size > max_bytes:
+                    raise RenderError(f"UHD output exceeds the upload limit of {max_bytes} bytes")
+                verify_video_size(out, output_size("2160p", options.get("format", "16:9")))
+            api.complete(job["id"], out, seconds)
         worker.record(STATS_FILE, job=job["id"], ok=True, wall_s=round(time.time() - t0, 1), video_s=round(seconds, 1), game_s=round(tick_s, 1),
                       options=job.get("options"))
-        out.unlink(missing_ok=True)
         log(f"job {job['id']}: uploaded")
-    except (RenderError, OSError, urllib.error.URLError, ValueError) as e:
+    except (RenderError, OSError, http.client.HTTPException, ValueError) as e:
         detail = str(e) if isinstance(e, RenderError) else "".join(traceback.format_exception_only(e)).strip()
         log(f"job {job['id']} failed: {detail}")
         worker.record(STATS_FILE, job=job["id"], ok=False, wall_s=round(time.time() - t0, 1), error=detail[:200])
@@ -325,37 +509,78 @@ def single_instance(path: Path):
     return f
 
 
+def console_parser(argv: list[str]) -> tuple[argparse.ArgumentParser, str]:
+    # Parse the exact language option before building translated help. The full
+    # parser reports malformed arguments and handles all other CLI options.
+    locale_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
+    locale_parser.add_argument("--lang")
+    try:
+        explicit = locale_parser.parse_known_args(argv)[0].lang
+    except argparse.ArgumentError:
+        explicit = None
+    lang = agent_locale.select_language(explicit)
+
+    def translated(key: str) -> str:
+        return agent_locale.message(lang, key)
+
+    class HelpFormatter(argparse.HelpFormatter):
+        def add_usage(self, usage, actions, groups, prefix=None):
+            super().add_usage(usage, actions, groups, prefix=translated("usage") + " ")
+
+    ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False, formatter_class=HelpFormatter,
+                                 description=translated("description"))
+    flags = ap.add_argument_group(translated("options"))
+    flags.add_argument("-h", "--help", action="help", help=translated("help"))
+    flags.add_argument("--lang", metavar="LANG", help=f"{translated('lang')} ({', '.join(agent_locale.LANGUAGES)})")
+    flags.add_argument("--once", action="store_true", help=translated("once"))
+    flags.add_argument("--version", action="store_true", help=translated("version_help"))
+    flags.add_argument("--install-autostart", action="store_true", help=translated("install_help"))
+    flags.add_argument("--uninstall-autostart", action="store_true", help=translated("uninstall_help"))
+    flags.add_argument("--status", action="store_true", help=translated("status_help"))
+    flags.add_argument("--worker", action="store_true", help=translated("worker_help"))
+    flags.add_argument("--preflight", action="store_true", help=translated("preflight_help"))
+    flags.add_argument("--stats", action="store_true", help=translated("stats_help"))
+    flags.add_argument("--hourly-usd", type=float, default=None, help=translated("hourly_help"))
+    flags.add_argument("--utilisation", type=float, default=1.0, help=translated("utilisation_help"))
+    return ap, lang
+
+
 def main() -> None:
-    # Windows consoles default to cp1252; errors from ffmpeg/CS2 may contain any character.
-    if sys.stdout is None or sys.stderr is None:  # the windowless build has no console: keep a log file instead
+    # Windows consoles may use cp1252 and external tools can emit any character.
+    if WINDOWLESS:
         WORK_ROOT.mkdir(parents=True, exist_ok=True)
         sys.stdout = sys.stderr = open(WORK_ROOT / "agent.log", "a", encoding="utf-8", buffering=1)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    load_env()
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--once", action="store_true")
-    ap.add_argument("--version", action="store_true", help="print the agent version and exit")
-    ap.add_argument("--install-autostart", action="store_true", help="start this agent when you sign in to this computer")
-    ap.add_argument("--uninstall-autostart", action="store_true", help="remove that entry")
-    ap.add_argument("--status", action="store_true", help="show link, token protection and auto-start state, then exit")
-    ap.add_argument("--worker", action="store_true", help="server mode: no Downloads watcher, finish the current job on stop, trim the demo cache")
-    ap.add_argument("--preflight", action="store_true", help="check this machine can render (GPU, ffmpeg NVENC, CS2, HLAE, disk, API), then exit")
-    ap.add_argument("--stats", action="store_true", help="print time and cost per clip from this machine's job log, then exit")
-    ap.add_argument("--hourly-usd", type=float, default=None, help="with --stats: the machine's price per hour")
-    ap.add_argument("--utilisation", type=float, default=1.0, help="with --stats: share of each hour spent rendering (0-1)")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    ap, lang = console_parser(sys.argv[1:])
     args = ap.parse_args()
+
+    def translated(key: str, **values: str) -> str:
+        return agent_locale.message(lang, key, **values)
+
     if args.version:
         print(VERSION)
         return
     if args.install_autostart:
-        print("auto-start installed:", autostart.install(Path(sys.executable if FROZEN else __file__).resolve(), extra=("--worker",) if args.worker else ()))
+        extra = ("--worker",) if args.worker else ()
+        if args.lang is not None:
+            extra += ("--lang", lang)
+        where = autostart.install(Path(sys.executable if FROZEN else __file__).resolve(), extra=extra)
+        print(translated("installed", where=where))
         return
     if args.uninstall_autostart:
-        print("auto-start removed" if autostart.uninstall() else "auto-start was not installed")
+        print(translated("removed" if autostart.uninstall() else "not_installed"))
         return
     if args.status:
-        print(f"version {VERSION}\nlinked: {'yes' if secure_store.load(DEVICE_FILE).get('refresh') else 'no'}\n"
-              f"token protection: {secure_store.protection()}\nauto-start: {'on' if autostart.installed() else 'off'}")
+        linked = "yes" if secure_store.load(DEVICE_FILE).get("refresh") else "no"
+        protection = "dpapi" if secure_store.available() else "owner_only"
+        autostart_status = "on" if autostart.installed() else "off"
+        print(
+            f"{translated('version')} {VERSION}\n"
+            f"{translated('linked')}: {translated(linked)}\n"
+            f"{translated('protection')}: {translated(protection)}\n"
+            f"{translated('autostart')}: {translated(autostart_status)}"
+        )
         return
     if args.stats:
         print(json.dumps(worker.summarize(STATS_FILE, args.hourly_usd, args.utilisation), indent=2))
@@ -367,11 +592,15 @@ def main() -> None:
             with urllib.request.urlopen(url, timeout=10) as r:
                 return r.status
 
-        try:
-            ffm = find_ffmpeg()
-        except Exception:  # noqa: BLE001
-            ffm = None
-        checks = worker.preflight(cs2_exe=CS2_EXE, hlae_dir=HLAE_DIR, work_dir=WORK_ROOT, ffmpeg=ffm, api_ready_url=f"{base}/ready", http_get=http_get)
+        checks = worker.preflight(
+            cs2_exe=CS2_EXE, hlae_dir=HLAE_DIR, work_dir=WORK_ROOT,
+            ffmpeg=resolve_tool("ffmpeg"), ffprobe=resolve_tool("ffprobe"),
+            api_ready_url=f"{base}/ready", http_get=http_get,
+        )
+        if os.environ.get("RENDER_UHD_ENABLED") == "1":
+            ready = worker.uhd_ready(WORK_ROOT, resolve_tool("ffmpeg"), resolve_tool("ffprobe"))
+            checks.append(("UHD render", ready, "Both orientations passed NVENC and disk checks" if ready else
+                           "Check UHD NVENC support, FFprobe and available disk space"))
         for name, ok, detail in checks:
             print(f"[{'ok' if ok else 'FAIL'}] {name}: {detail}")
         sys.exit(0 if all(ok for _, ok, _ in checks) else 1)
@@ -379,8 +608,13 @@ def main() -> None:
     if not lock:
         log("another DemoLens agent is already running on this computer; close it first")
         sys.exit(1)
+    uhd_v1 = False
+    if os.environ.get("RENDER_UHD_ENABLED") == "1":
+        uhd_v1 = worker.uhd_ready(WORK_ROOT, resolve_tool("ffmpeg"), resolve_tool("ffprobe"))
+        if not uhd_v1:
+            log("UHD disabled for this run: check UHD NVENC support, FFprobe and available disk space")
     api = Api(os.environ.get("API_URL", "http://localhost:8000/api/v1"), os.environ.get("RENDER_AGENT_TOKEN", ""),
-              os.environ.get("AGENT_NAME") or os.environ.get("COMPUTERNAME", "agent"))
+              os.environ.get("AGENT_NAME") or os.environ.get("COMPUTERNAME", "agent"), uhd_v1=uhd_v1, lang=lang)
     log(f"render agent '{api.agent}' polling {api.base} ({'operator token' if api.token else 'linked device'})")
     last_beat = 0.0
     stop = worker.Stop()

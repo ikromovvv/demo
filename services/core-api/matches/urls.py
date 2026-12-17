@@ -1,10 +1,11 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from .coach import CareerCoachView, MatchCoachView
+from .coach import CareerCoachView, CoachProgressView, MatchCoachView
 from .analytics import AnalyticsView, HeatmapView, HighlightLibraryView, LeaderboardView, PositionsView, PublicProfileView, UtilityView, WeaponKillsView
 from .faceit_history import AgentDemoView, FaceitImportView, FaceitMatchesView
-from .clips import ClaimView, JobCompleteView, JobDemoView, JobAliveView, JobFailView, JobReleaseView, MatchClipsView, AgentHeartbeatView
+from .clips import (AgentHeartbeatView, ClaimView, JobAliveView, JobCompleteView, JobDemoView, JobFailView,
+                    JobReleaseView, MatchClipsView, RenderCapabilitiesView)
 from .economy import EconomyView
 from .review import AppealDecideView, AppealView, IntegrityView, ReviewMatchView, ReviewQueueView
 from .views import DemoUploadView, DemoViewSet, HighlightViewSet, MatchViewSet, MyStatsView
@@ -29,6 +30,7 @@ urlpatterns = [
     path("matches/<int:match_id>/utility", UtilityView.as_view()),
     path("matches/<int:match_id>/coach", MatchCoachView.as_view()),
     path("coach", CareerCoachView.as_view()),
+    path("coach/progress", CoachProgressView.as_view()),
     path("matches/<int:match_id>/economy", EconomyView.as_view()),
     path("matches/<int:match_id>/integrity", IntegrityView.as_view()),
     path("matches/<int:match_id>/appeal", AppealView.as_view()),
@@ -36,6 +38,7 @@ urlpatterns = [
     path("staff/matches/<int:match_id>/review", ReviewMatchView.as_view()),
     path("staff/appeals/<int:appeal_id>/decide", AppealDecideView.as_view()),
     path("players/<str:username>", PublicProfileView.as_view()),
+    path("render/capabilities", RenderCapabilitiesView.as_view()),
     path("render/demos", AgentDemoView.as_view()),
     path("render/heartbeat", AgentHeartbeatView.as_view()),
     path("render/claim", ClaimView.as_view()),

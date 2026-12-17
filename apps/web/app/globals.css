@@ -61,7 +61,7 @@ body {
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, #9673ff, #7446f5);
+  background: linear-gradient(180deg, #7848ed, #6032d9);
   box-shadow: 0 0 0 1px rgba(133, 92, 255, 0.6), 0 8px 24px -8px rgba(133, 92, 255, 0.8);
   transition: transform var(--dl-motion-fast) var(--dl-easing), box-shadow var(--dl-motion-base) var(--dl-easing);
 }

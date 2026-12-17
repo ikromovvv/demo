@@ -3,7 +3,16 @@ from rest_framework import serializers
 from .models import Demo, Highlight, Match, PlayerMatchStat, Round
 
 
+def public_demo_error(status):
+    return "Demo analysis failed. Please retry or contact support." if status == Demo.Status.FAILED else ""
+
+
 class DemoSerializer(serializers.ModelSerializer):
+    error = serializers.SerializerMethodField()
+
+    def get_error(self, obj):
+        return public_demo_error(obj.status)
+
     match_id = serializers.SerializerMethodField()
 
     class Meta:
@@ -63,7 +72,10 @@ class MatchListSerializer(serializers.ModelSerializer):
         return None
 
     def get_clips(self, obj):
-        return sum(1 for c in obj.clips.all() if c.status == "ready")
+        req = self.context.get("request")
+        if not req or not req.user.is_authenticated:
+            return 0
+        return sum(1 for c in obj.clips.all() if c.status == "ready" and c.requested_by_id == req.user.pk)
 
     def get_top_highlights(self, obj):
         """Counts of the headline moment types, for list cards."""

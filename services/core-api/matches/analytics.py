@@ -4,17 +4,20 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from config.media import clip_url
 from django.db.models import Q
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import User
 
-from .posters import poster_url
-from . import integrity
+from .leaderboard import LeaderboardView, MIN_LEADERBOARD_MATCHES  # noqa: F401 (re-exported)
 from .models import PlayerMatchStat
+from .posters import poster_url
 
-MIN_LEADERBOARD_MATCHES = 3  # a ranking from one lucky game says nothing
+_ANALYTICS_JSON_FIELDS = (
+    "match__kills", "match__provenance", "match__warnings", "match__side_round_wins", "match__risk_flags", "multi_kills",
+)
 
 
 def _mine(user: User):
@@ -88,39 +91,6 @@ class AnalyticsView(APIView):
         })
 
 
-class LeaderboardView(APIView):
-    """GET → players ranked by average rating over matches the integrity policy lets count (verified enough, low risk,
-    not flagged). Only users whose stats are set to public are listed (spec §10.2) plus the requester, who also sees how many of their
-    matches were left out and why."""
-
-    def get(self, request):
-        from accounts.friends import friend_ids
-
-        users = User.objects.filter(Q(stats_visibility=User.Visibility.PUBLIC) | Q(pk=request.user.pk)
-                                    | Q(stats_visibility=User.Visibility.FRIENDS, pk__in=friend_ids(request.user))).distinct()
-        board, mine = [], None
-        for u in users:
-            rows = list(_mine(u))
-            counted = [r for r in rows if integrity.leaderboard_eligible(r.match)]
-            excluded = {"unverified": 0, "risk": 0, "flagged": 0}
-            for r in rows:
-                if r in counted:
-                    continue
-                m = r.match
-                excluded["flagged" if m.review_status == "flagged" else "unverified" if m.verification == "unverified" else "risk"] += 1
-            entry = {"user": u.faceit_nickname or u.username, "matches": len(counted), **{k: v for k, v in _agg(counted).items() if k in ("kd", "adr", "rating", "kast_pct")},
-                     "me": u.pk == request.user.pk}
-            if u.pk == request.user.pk:
-                mine = {**entry, "excluded": excluded, "needs": max(0, MIN_LEADERBOARD_MATCHES - len(counted)),
-                        "public": u.stats_visibility == User.Visibility.PUBLIC}
-            if len(counted) >= MIN_LEADERBOARD_MATCHES and entry["rating"] is not None:
-                board.append(entry)
-        board.sort(key=lambda e: -e["rating"])
-        for i, e in enumerate(board, 1):
-            e["rank"] = i
-        return Response({"min_matches": MIN_LEADERBOARD_MATCHES, "results": board, "me": mine})
-
-
 def _score(teams, steamid) -> list[int] | None:
     """[my team's rounds, the other team's]."""
     if len(teams or []) < 2:
@@ -128,7 +98,9 @@ def _score(teams, steamid) -> list[int] | None:
     a, b = teams[0], teams[1]
     if steamid in b.get("players", []):
         a, b = b, a
-    return [a.get("score", 0), b.get("score", 0)]
+    if steamid not in a.get("players", []) or not all(type(team.get("score")) is int for team in (a, b)):
+        return None
+    return [a["score"], b["score"]]
 
 
 class HighlightLibraryView(APIView):
@@ -149,13 +121,15 @@ class HighlightLibraryView(APIView):
         rows = list(qs)
         ready = {}
         for c in Clip.objects.filter(match_id__in={h.match_id for h in rows}, kind="moment", status="ready", requested_by=u).exclude(file=""):
+            if c.options.get("weapon"):
+                continue
             ready[(c.match_id, c.round_number, c.steamid)] = c  # later clips overwrite earlier ones: newest wins
         out = []
         for h in rows:
             c = ready.get((h.match_id, h.round_number, h.steamid))
             out.append({"id": h.id, "type": h.type, "label": h.label, "round": h.round_number, "kills": len(h.evidence_ticks),
                         "match_id": h.match_id, "map": h.match.map_name, "at": h.match.played_at or h.match.created_at,
-                        "feedback": h.feedback, "clip_url": f"/media/{c.file.name}" if c else None,
+                        "feedback": h.feedback, "clip_url": clip_url(c) if c else None,
                         "clip_seconds": c.duration_s if c else None, "clip_id": c.id if c else None,
                         "clip_ready_at": c.finished_at if c else None, "poster_url": poster_url(c) if c else None,
                         "score": _score(h.match.teams, u.steam_id), "steamid": h.steamid,
@@ -169,7 +143,7 @@ class HighlightLibraryView(APIView):
 def _video(c) -> dict | None:
     if not c:
         return None
-    return {"id": c.id, "status": c.status, "url": f"/media/{c.file.name}" if c.status == "ready" and c.file else None,
+    return {"id": c.id, "status": c.status, "url": clip_url(c) if c.status == "ready" else None,
             "seconds": c.duration_s, "ready_at": c.finished_at, "poster_url": poster_url(c) if c.status == "ready" and c.file else None,
             "options": c.options}
 
@@ -220,8 +194,8 @@ class WeaponKillsView(APIView):
 class PublicProfileView(APIView):
     """GET players/<username> → what that user chose to make public (spec §10.2, private by default).
 
-    Each section has its own consent flag: profile (the page itself), stats, matches, highlights. A profile that is not
-    answers 404 unless the viewer may see it (public → anyone, friends → accepted friends and the owner, private → the owner
+    Each section has its own consent flag: profile (the page itself), stats, matches, highlights. A profile
+    answers 404 unless the viewer may see it (public → anyone without a block, friends → accepted friends and the owner, private → the owner
     only), exactly like a name that does not exist, so private accounts cannot be probed. The same rule applies to each
     section. The Steam ID appears only with show_steam_id."""
 
@@ -235,16 +209,24 @@ class PublicProfileView(APIView):
         u = User.objects.filter(username__iexact=username).first()
         if not u or not can_view(u.profile_visibility, u, request.user):
             return Response({"detail": "Not found."}, status=404)
-        see = lambda level: can_view(level, u, request.user)  # noqa: E731
-        rows = list(_mine(u))
+        sections = {
+            "stats": can_view(u.stats_visibility, u, request.user),
+            "matches": can_view(u.match_visibility, u, request.user),
+            "highlights": can_view(u.highlight_visibility, u, request.user),
+        }
+        rows = []
+        if sections["stats"] or sections["matches"]:
+            queries = _mine(u).defer(*_ANALYTICS_JSON_FIELDS)
+            if not sections["matches"]:
+                queries = queries.defer("match__teams")
+            rows = list(queries)
         out: dict = {"username": u.username, "faceit_nickname": u.faceit_nickname or None,
                      "steam_id": u.steam_id if u.show_steam_id else None, "joined": u.date_joined,
-                     "sections": {"stats": see(u.stats_visibility), "matches": see(u.match_visibility),
-                                  "highlights": see(u.highlight_visibility)}}
-        if see(u.stats_visibility):
+                     "sections": sections}
+        if sections["stats"]:
             out["stats"] = _agg(rows) if rows else None
             out["rating_formula"] = "hltv_1_0"
-        if see(u.match_visibility):
+        if sections["matches"]:
             recent = []
             for r in reversed(rows[-10:]):
                 m = r.match
@@ -255,23 +237,22 @@ class PublicProfileView(APIView):
                                "kills": r.kills, "deaths": r.deaths, "assists": r.assists, "rating": r.rating,
                                "verification": m.verification})  # no match id: the match page itself stays private
             out["matches"] = recent
-        if see(u.highlight_visibility) and u.steam_id:
+        if sections["highlights"] and u.steam_id:
             clips = (Clip.objects.filter(requested_by=u, kind="moment", status="ready", steamid=u.steam_id).exclude(file="")
-                     .select_related("match").order_by("-finished_at")[:12])
+                     .select_related("match").only("match__map_name", "round_number", "duration_s", "file")
+                     .order_by("-finished_at")[:12])
             out["highlights"] = [{"map": c.match.map_name, "round": c.round_number, "seconds": c.duration_s,
-                                  "clip_url": f"/media/{c.file.name}"} for c in clips]
+                                  "clip_url": clip_url(c)} for c in clips]
         return Response(out)
 
 
-GRID = 48  # heatmap resolution (cells per side)
-
-
-def _visible(request, match_id):
+def _visible(request, match_id, *, fields=()):
     from django.shortcuts import get_object_or_404
 
     from .models import Match
 
-    return get_object_or_404(Match.objects.filter(demo__uploads__user=request.user).distinct(), pk=match_id)
+    visible = Match.objects.filter(demo__uploads__user=request.user).distinct()
+    return get_object_or_404(visible.only(*fields) if fields else visible, pk=match_id)
 
 
 class PositionsView(APIView):
@@ -312,36 +293,13 @@ class HeatmapView(APIView):
     def get(self, request, match_id):
         from rest_framework.exceptions import NotFound
 
-        match = _visible(request, match_id)
-        pos = getattr(match, "positions", None)
-        if pos is None or not pos.data:
+        from .heatmap import get_heatmap
+
+        match = _visible(request, match_id, fields=("map_name",))
+        result = get_heatmap(match, request.query_params.get("steamid") or "", request.query_params.get("side", "all"))
+        if result is None:
             raise NotFound("No positions for this match.")
-        sid = request.query_params.get("steamid") or ""
-        side = request.query_params.get("side", "all")
-        rounds = {r.number: r for r in match.rounds.all()}
-        pts = []
-        for n, rr in pos.data["rounds"].items():
-            r = rounds.get(int(n))
-            if r is None:
-                continue
-            for who, arr in rr["p"].items():
-                if sid and who != sid:
-                    continue
-                mine_side = "T" if who in r.t_players else "CT"
-                if side in ("T", "CT") and mine_side != side:
-                    continue
-                pts += [(c[0], c[1]) for c in arr if c and c[3] > 0]
-        allx = [c[0] for rr in pos.data["rounds"].values() for arr in rr["p"].values() for c in arr if c]
-        ally = [c[1] for rr in pos.data["rounds"].values() for arr in rr["p"].values() for c in arr if c]
-        if not allx:
-            raise NotFound("No positions for this match.")
-        x0, y0, x1, y1 = min(allx), min(ally), max(allx), max(ally)
-        w, h = max(x1 - x0, 1), max(y1 - y0, 1)
-        grid = [[0] * GRID for _ in range(GRID)]
-        for x, y in pts:
-            gx, gy = min(GRID - 1, int((x - x0) / w * GRID)), min(GRID - 1, int((y - y0) / h * GRID))
-            grid[gy][gx] += 1
-        return Response({"grid": grid, "bounds": [x0, y0, x1, y1], "samples": len(pts), "map": match.map_name})
+        return Response({**result, "map": match.map_name})
 
 
 class UtilityView(APIView):
@@ -367,11 +325,11 @@ class UtilityView(APIView):
             n = max(rounds_in.get(sid, 0), 1)
             players.append({"steamid": sid, "name": name, "smokes": u.get("smokes", 0), "flashes": u.get("flashes", 0),
                             "hes": u.get("hes", 0), "fires": u.get("fires", 0),
-                            "enemies_blinded": u.get("enemies_blinded", 0), "enemy_blind_s": u.get("enemy_blind_s", 0),
-                            "team_blinded": u.get("team_blinded", 0), "team_blind_s": u.get("team_blind_s", 0),
+                            "enemies_blinded": u.get("enemies_blinded"), "enemy_blind_s": u.get("enemy_blind_s"),
+                            "team_blinded": u.get("team_blinded"), "team_blind_s": u.get("team_blind_s"),
                             "utility_damage": st.utility_damage if st else 0, "rounds": rounds_in.get(sid, 0),
                             "damage_per_round": round((st.utility_damage if st else 0) / n, 1)})
-        players.sort(key=lambda p: -p["enemy_blind_s"])
+        players.sort(key=lambda p: (p["enemy_blind_s"] is None, -(p["enemy_blind_s"] or 0)))
         throws = [{"round": int(n), "kind": e["kind"], "x": e["x"], "y": e["y"], "steamid": e.get("steamid"), "tick": e["tick"]}
                   for n, lst in pos.data.get("events", {}).items() for e in lst if e["kind"] in ("smoke", "flash", "he", "fire")]
         return Response({"players": players, "throws": throws, "map": match.map_name})

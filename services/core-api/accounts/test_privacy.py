@@ -49,11 +49,21 @@ class PrivacyTests(TestCase):
         self.assertNotIn("1-x.dem", o.get("/api/v1/auth/me/export").content.decode())  # nobody else's data
         self.assertEqual(APIClient().get("/api/v1/auth/me/export").status_code, 401)
 
+    def test_only_my_own_block_list_is_exported(self):
+        from .models import UserBlock
+
+        UserBlock.objects.create(blocker=self.u, blocked=self.other)
+        self.assertEqual(self.c.get("/api/v1/auth/me/export").json()["blocked_users"], ["stay"])
+        self.c.force_authenticate(self.other)
+        self.assertEqual(self.c.get("/api/v1/auth/me/export").json()["blocked_users"], [])
+
     def test_confirmation_is_required(self):
         d = lambda **kw: self.c.post("/api/v1/auth/me/delete", kw, format="json")  # noqa: E731
         self.assertEqual(d().status_code, 400)
         self.assertEqual(d(username="wrong", password=PW).status_code, 400)
-        self.assertEqual(d(username="gone", password="nope").status_code, 400)
+        wrong = d(username="gone", password="nope")
+        self.assertEqual(wrong.status_code, 400)
+        self.assertEqual(wrong.json()["code"], "invalid_password")
         self.assertEqual(d(username="gone").status_code, 400)  # password account must give its password
         self.assertTrue(User.objects.filter(pk=self.u.pk).exists())
 
@@ -69,7 +79,8 @@ class PrivacyTests(TestCase):
         self.c.post("/api/v1/auth/api-keys", {"name": "k", "scopes": ["stats:read"]}, format="json")
         Token.objects.get_or_create(user=self.u)
         self.assertTrue(default_storage.exists(demo_file) and default_storage.exists(clip_file))
-        r = self.c.post("/api/v1/auth/me/delete", {"username": "GONE", "password": PW}, format="json")
+        with self.captureOnCommitCallbacks(execute=True):
+            r = self.c.post("/api/v1/auth/me/delete", {"username": "GONE", "password": PW}, format="json")
         self.assertEqual((r.status_code, r.json()["demos_removed"]), (200, 1), r.content)
         self.assertFalse(User.objects.filter(pk=self.u.pk).exists())
         for model in (Demo, Match, PlayerMatchStat, Clip, DemoUpload, ApiKey, Notification, Friendship, Token):
@@ -97,6 +108,7 @@ class PrivacyTests(TestCase):
         r = self.c.post("/api/v1/auth/me/delete", {"username": "gone", "password": PW}, format="json")
         self.assertEqual(r.status_code, 400)
         self.assertIn("Squad", r.content.decode())
+        self.assertEqual(r.json()["code"], "team_owner")
         self.assertTrue(User.objects.filter(pk=self.u.pk).exists())  # nothing was touched
         TeamMembership.objects.filter(user=self.other).delete()
         self.assertEqual(self.c.post("/api/v1/auth/me/delete", {"username": "gone", "password": PW}, format="json").status_code, 200)
@@ -115,3 +127,29 @@ class PrivacyTests(TestCase):
         Webhook.objects.create(user=self.other, url="https://example.com/x", secret="s", events=["clip.ready"])
         self.c.post("/api/v1/auth/me/delete", {"username": "gone", "password": PW}, format="json")
         self.assertEqual(Webhook.objects.count(), 1)
+
+
+class StorageOutboxTests(TestCase):
+    def test_rollback_and_outage(self):
+        from unittest.mock import patch
+        from django.db import transaction
+        from django.utils import timezone
+        from .tasks import PendingFileDeletion, drain_deletions, enqueue_deletions
+
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            with transaction.atomic():
+                enqueue_deletions(["keep.dem"])
+                transaction.set_rollback(True)
+        self.assertFalse(callbacks)
+        self.assertFalse(PendingFileDeletion.objects.exists())
+        with patch.object(default_storage, "delete", side_effect=OSError("offline")), self.assertLogs("accounts.tasks"):
+            with self.captureOnCommitCallbacks(execute=True):
+                enqueue_deletions(["gone.dem", "gone.dem"])
+        item = PendingFileDeletion.objects.get()
+        self.assertEqual(item.attempts, 1)
+        self.assertEqual(drain_deletions(), 0)
+        PendingFileDeletion.objects.update(next_try=timezone.now())
+        with patch.object(default_storage, "delete") as delete:
+            self.assertEqual(drain_deletions(), 1)
+            self.assertEqual(drain_deletions(), 0)
+            delete.assert_called_once_with("gone.dem")

@@ -15,8 +15,7 @@ import urllib.request
 import zstandard
 from django.conf import settings
 from django.core.cache import cache
-from django.core.files import File
-from django.db import IntegrityError, close_old_connections, transaction
+from django.db import close_old_connections, transaction
 from rest_framework import status
 from rest_framework.parsers import MultiPartParser
 from rest_framework.exceptions import NotFound, ValidationError
@@ -26,8 +25,8 @@ from rest_framework.views import APIView
 from accounts.models import User
 
 from .clips import AgentView
+from .ingest import FaceitLinkChanged, StorageQuota, ingest_demo
 from .models import Demo, DemoUpload, Match, PlayerMatchStat
-from .tasks import process_demo
 
 log = logging.getLogger(__name__)
 MATCH_API = "https://open.faceit.com/data/v4/matches/"
@@ -86,11 +85,11 @@ def _api_json(url: str) -> dict:
         return json.load(r)
 
 
-def _demo_url(user, faceit_match_id: str) -> str:
+def _demo_url(faceit_id: str, faceit_match_id: str) -> str:
     """The match's demo URL, only if the match is finished and the user played in it."""
     m = _api_json(MATCH_API + urllib.parse.quote(faceit_match_id))
     players = [p for f in (m.get("teams") or {}).values() for p in f.get("roster", [])]
-    if not any(p.get("player_id") == user.faceit_id for p in players):
+    if not any(p.get("player_id") == faceit_id for p in players):
         raise ValidationError({"detail": "You did not play in this match."})
     urls = m.get("demo_url") or []
     host = urllib.parse.urlparse(urls[0]).hostname or "" if urls else ""
@@ -148,47 +147,44 @@ def _download(url: str):
         raise
 
 
-def _import(user_id: int, faceit_match_id: str, url: str):
+def _import(user_id: int, expected_faceit_id: str, faceit_match_id: str, url: str):
     key = _state_key(user_id, faceit_match_id)
     try:
         close_old_connections()
-        user = User.objects.get(pk=user_id)
+        if not User.objects.filter(pk=user_id, is_active=True, faceit_id=expected_faceit_id).exists():
+            raise FaceitLinkChanged
         tmp, digest, size = _download(url)
         try:
-            _ingest(tmp, digest, size, f"{faceit_match_id}.dem", [user])
+            _ingest(tmp, digest, size, f"{faceit_match_id}.dem", {user_id: expected_faceit_id},
+                    required_user_id=user_id)
         finally:
             import os
             tmp.close()
             os.unlink(tmp.name)
         cache.delete(key)
-        cache.delete(f"faceit-history:{user.faceit_id}")
+    except FaceitLinkChanged:
+        cache.set(key, "faceit_link_changed", 3600)
+    except StorageQuota:
+        cache.set(key, "storage_quota", 3600)
     except Exception as exc:
-        log.exception("faceit import %s failed", faceit_match_id)
-        cache.set(key, f"failed: {type(exc).__name__}: {exc}"[:200], 3600)
+        log.warning("FACEIT import failed (%s)", type(exc).__name__)
+        cache.set(key, "failed", 3600)
     finally:
         close_old_connections()
 
 
-def _ingest(tmp, digest: str, size: int, name: str, users) -> Demo:
-    """Store a decompressed demo (open temp file) once by sha256 and link it to `users`."""
-    try:
-        with transaction.atomic():
-            demo, created = Demo.objects.get_or_create(
-                sha256=digest, defaults={"original_name": name, "size_bytes": size, "source": Demo.Source.FACEIT,
-                                         "file": File(tmp, name=name)})
-    except IntegrityError:
-        demo, created = Demo.objects.get(sha256=digest), False
-    for u in users:
-        DemoUpload.objects.get_or_create(user=u, demo=demo)
-        cache.delete(f"faceit-history:{u.faceit_id}")
-    if created or demo.status == Demo.Status.FAILED:
-        process_demo.delay(demo.id)
-    return demo
+def _ingest(tmp, digest: str, size: int, name: str, faceit_ids: dict[int, str], *, required_user_id=None):
+    """Store a FACEIT demo and invalidate history for admitted accounts after commit."""
+    result = ingest_demo(tmp, digest, size, name, faceit_ids,
+                         source=Demo.Source.FACEIT, required_user_id=required_user_id, faceit_ids=faceit_ids)
+    keys = [f"faceit-history:{faceit_ids[pk]}" for pk in result.admitted_user_ids]
+    transaction.on_commit(lambda: cache.delete_many(keys), robust=True)
+    return result
 
 
 class AgentDemoView(AgentView):
     """The user's PC agent hands over a FACEIT demo (.dem or .dem.zst) it found in the Downloads folder.
-    It is linked to every DemoLens user who played in that match."""
+    It is linked to eligible DemoLens users who played in that match."""
 
     parser_classes = [MultiPartParser]
 
@@ -204,10 +200,11 @@ class AgentDemoView(AgentView):
         except Exception:
             raise ValidationError({"detail": "FACEIT is unavailable right now."})
         ids = [p.get("player_id") for t in (m.get("teams") or {}).values() for p in t.get("roster", [])]
-        users = list(User.objects.filter(faceit_id__in=ids))
-        if not users:
+        faceit_ids = dict(User.objects.filter(faceit_id__in=ids).values_list("pk", "faceit_id"))
+        if not faceit_ids:
             raise ValidationError({"detail": "Nobody on this match has a DemoLens account."})
-        if request.device and request.device.user not in users:  # a user's agent hands over only matches they played
+        owner = request.device.user if request.device else None
+        if owner and (not owner.faceit_id or faceit_ids.get(owner.pk) != owner.faceit_id):
             raise ValidationError({"detail": "This device's owner did not play in that match."})
 
         limit = settings.DEMO_MAX_UPLOAD_BYTES
@@ -226,11 +223,17 @@ class AgentDemoView(AgentView):
             if tmp.read(8) != CS2_MAGIC:
                 raise ValidationError({"detail": "Not a CS2 demo."})
             tmp.seek(0)
-            demo = _ingest(tmp, h.hexdigest(), size, f"{mid}.dem", users)
+            result = _ingest(tmp, h.hexdigest(), size, f"{mid}.dem", faceit_ids,
+                             required_user_id=owner.pk if owner else None)
+        except FaceitLinkChanged as exc:
+            return Response({"code": "faceit_link_changed", "detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        except StorageQuota as exc:
+            return Response({"code": "storage_quota", "detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
         finally:
             tmp.close()
             os.unlink(tmp.name)
-        return Response({"demo_id": demo.id, "status": demo.status, "users": len(users)}, status=status.HTTP_201_CREATED)
+        return Response({"demo_id": result.demo.pk, "status": result.demo.status,
+                         "users": len(result.admitted_user_ids)}, status=status.HTTP_201_CREATED)
 
 
 def _take_import_slot(user_id: int) -> bool:
@@ -250,9 +253,10 @@ class FaceitImportView(APIView):
 
     def post(self, request, faceit_match_id):
         u = request.user
-        if not u.faceit_id or not settings.FACEIT_API_KEY:
+        expected_faceit_id = u.faceit_id
+        if not expected_faceit_id or not settings.FACEIT_API_KEY:
             raise ValidationError({"detail": "Link your FACEIT account first."})
-        if not any(r["faceit_match_id"] == faceit_match_id for r in history(u.faceit_id)):
+        if not any(r["faceit_match_id"] == faceit_match_id for r in history(expected_faceit_id)):
             raise NotFound()
         key = _state_key(u.id, faceit_match_id)
         if cache.get(key) == "importing":
@@ -263,13 +267,13 @@ class FaceitImportView(APIView):
             return Response({"detail": "Too many imports right now. Try again later.", "code": "import_rate_limit"},
                             status=status.HTTP_429_TOO_MANY_REQUESTS)
         try:
-            url = _demo_url(u, faceit_match_id)
+            url = _demo_url(expected_faceit_id, faceit_match_id)
         except ValidationError:
             raise
         except Exception:
             raise ValidationError({"detail": "FACEIT is unavailable right now."})
         cache.set(key, "importing", 3600)
-        threading.Thread(target=_import, args=(u.id, faceit_match_id, url), daemon=True).start()
+        threading.Thread(target=_import, args=(u.id, expected_faceit_id, faceit_match_id, url), daemon=True).start()
         return Response({"state": "importing"}, status=status.HTTP_202_ACCEPTED)
 
 
@@ -352,7 +356,7 @@ class FaceitMatchesView(APIView):
     def get(self, request):
         u = request.user
         if not u.faceit_id or not settings.FACEIT_API_KEY:
-            return Response({"results": [], "linked": bool(u.faceit_id)})
+            return Response({"results": [], "linked": bool(u.faceit_id), "error": "unavailable" if u.faceit_id else None})
         try:
             rows = history(u.faceit_id)
         except Exception:
@@ -366,5 +370,7 @@ class FaceitMatchesView(APIView):
                     played_at=datetime.fromtimestamp(r["finished_at"], tz=timezone.utc))
             st = cache.get(_state_key(u.id, r["faceit_match_id"]))
             r["import_state"] = None if r["match_id"] else ("importing" if st == "importing" else "failed" if st else None)
-            r["import_error"] = st if st and st != "importing" and not r["match_id"] else ""
+            messages = {"storage_quota": "This demo could not be stored within storage limits.",
+                        "faceit_link_changed": "The FACEIT link changed during import. Check your linked account and retry."}
+            r["import_error"] = messages.get(st, "Import failed. Please retry.") if r["import_state"] == "failed" else ""
         return Response({"results": rows, "linked": True})

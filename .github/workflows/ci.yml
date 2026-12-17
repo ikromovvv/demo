@@ -1,10 +1,9 @@
-# CI (spec §12, §13): every push and pull request must pass parser tests, API tests on the
-# production database engine (PostgreSQL + Redis), and a typecheck + production build of the web app.
+# CI (spec §12, §13) runs service and SDK tests, web typecheck and build, and mobile typecheck and tests.
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, chore/production-baseline]
   pull_request:
 
 concurrency:
@@ -34,26 +33,11 @@ jobs:
 
   api:
     name: Core API (PostgreSQL)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_DB: demolens
-          POSTGRES_USER: demolens
-          POSTGRES_PASSWORD: ci_only
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U demolens" --health-interval 5s --health-timeout 5s --health-retries 10
-      redis:
-        image: redis:7
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      DATABASE_URL: postgres://demolens:ci_only@localhost:5432/demolens
-      REDIS_URL: redis://localhost:6379/0
+      DATABASE_URL: postgres://demolens:ci_only@127.0.0.1:55432/demolens
+      REDIS_URL: redis://127.0.0.1:56379/0
       CELERY_TASK_ALWAYS_EAGER: "1"
       DJANGO_SECRET_KEY: ci-only-not-secret
     defaults:
@@ -69,6 +53,33 @@ jobs:
             services/core-api/requirements.txt
             services/parser-worker/pyproject.toml
       - run: pip install -r requirements.txt
+      - name: Start native PostgreSQL and Redis on loopback
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-16 redis-server ffmpeg
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          initdb -D "$RUNNER_TEMP/pg" -U demolens --auth-local=trust --auth-host=scram-sha-256 --pwfile=<(printf 'ci_only\n')
+          pg_ctl -D "$RUNNER_TEMP/pg" -l "$RUNNER_TEMP/pg.log" -o "-k $RUNNER_TEMP -h 127.0.0.1 -p 55432" -w start
+          createdb -U demolens -h "$RUNNER_TEMP" -p 55432 demolens
+          redis-server --bind 127.0.0.1 --port 56379 --save "" --dir "$RUNNER_TEMP" --daemonize yes
+          timeout 15 bash -c 'until redis-cli -p 56379 ping | grep -q PONG; do sleep 1; done'
+      - name: Check local launch and recovery helpers
+        working-directory: .
+        run: python -m unittest scripts.test_native scripts.test_restore_drill
+      - name: Restore isolated PostgreSQL and private media from backup
+        working-directory: .
+        run: python scripts/restore_drill.py --pg-bin /usr/lib/postgresql/16/bin
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.25.x"
+          cache: false
+      - name: Check heatmap helper and enable Python parity tests
+        working-directory: services/heatmap-go
+        run: |
+          go test ./...
+          go vet ./...
+          go build -trimpath -o "$RUNNER_TEMP/demolens-heatmap" .
+          echo "HEATMAP_TEST_GO_BINARY=$RUNNER_TEMP/demolens-heatmap" >> "$GITHUB_ENV"
       - name: Django system checks
         run: python manage.py check
       - name: Migrations are complete
@@ -90,7 +101,121 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
+      - name: Check web translation catalogs
+        run: |
+          node ../../scripts/check-locales.cjs web
+          node --test ../../scripts/check-locales.test.cjs
       - run: npm run typecheck
+      - run: npm test
       - run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
+
+  mobile:
+    name: Mobile app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - run: npm ci
+      - name: Check mobile translation catalogs
+        run: node ../../scripts/check-locales.cjs mobile
+      - run: npm run typecheck
+      - run: npm test
+
+  sdk-and-render:
+    name: SDKs and render agent
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.25.x"
+          cache: false
+      - name: Test local checks and alert conditions
+        working-directory: tools/opscheck
+        run: go test ./...
+      - name: Test Python SDK
+        working-directory: packages/sdk-python
+        run: python -m unittest discover -s tests
+      - name: Test JavaScript SDK
+        working-directory: packages/sdk-js
+        run: npm test
+      - name: Install render smoke test dependencies
+        run: |
+          python -m pip install -r services/render-agent/requirements.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - name: Test render agent
+        working-directory: services/render-agent
+        run: python -m unittest discover -s tests
+
+  windows-agent:
+    name: Windows agent package
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/render-agent
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check installer with Windows PowerShell
+        shell: powershell
+        run: ./packaging/tests/packaging.test.ps1
+      - name: Check installer with PowerShell Core
+        shell: pwsh
+        run: ./packaging/tests/packaging.test.ps1
+      - name: Build Windows archive
+        shell: pwsh
+        run: ./packaging/build.ps1
+      - name: Verify archive and run the extracted CLI
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -Path packaging/dist -Filter 'DemoLensAgent-*-win64.zip' -File)
+          if ($files.Count -ne 1) { throw 'Expected one Windows agent archive' }
+          $zip = $files[0]
+          $hash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash
+          if ((Get-Content -LiteralPath "$($zip.FullName).sha256" -Raw).Trim() -ne "$hash  $($zip.Name)") {
+            throw 'Windows agent archive checksum mismatch'
+          }
+          $dest = Join-Path $env:RUNNER_TEMP 'extracted-agent'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dest
+          $env:RENDER_WORK_DIR = Join-Path $env:RUNNER_TEMP 'agent-work'
+          $exe = Join-Path $dest 'DemoLensAgent.exe'
+          $version = (& $exe --version)
+          if ($LASTEXITCODE -ne 0 -or $zip.Name -ne "DemoLensAgent-$version-win64.zip") { throw 'Unexpected agent version' }
+          & $exe --status
+          if ($LASTEXITCODE -ne 0) { throw 'Agent status check failed' }
+          $localized = (& $exe --status --lang ru)
+          if ($LASTEXITCODE -ne 0 -or $localized[0] -ne "версия $version") { throw 'Localized agent status check failed' }
+          $target = Join-Path $env:RUNNER_TEMP 'installed-agent'
+          & (Join-Path $dest 'install.ps1') -InstallDir $target -NoAutostart -NoShortcut
+          & (Join-Path $target 'DemoLensAgent.exe') --status
+          if ($LASTEXITCODE -ne 0) { throw 'Installed agent status check failed' }
+          $sentinel = Join-Path $target 'keep.txt'
+          Set-Content -LiteralPath $sentinel -Value 'preserve'
+          & (Join-Path $dest 'uninstall.ps1') -InstallDir $target
+          if ((Test-Path -LiteralPath (Join-Path $target 'DemoLensAgent.exe')) -or
+              (Get-Content -LiteralPath $sentinel -Raw).Trim() -ne 'preserve') {
+            throw 'Unexpected uninstall result'
+          }

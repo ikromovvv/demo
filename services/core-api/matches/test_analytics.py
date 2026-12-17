@@ -138,6 +138,16 @@ class PositionsTests(TestCase):
         self.assertEqual(self.c.get(f"/api/v1/matches/{self.m.id}/heatmap?side=CT").json()["samples"], 2)  # only "x" is CT, one gap
         self.assertEqual(self.c.get(f"/api/v1/matches/{self.m.id}/heatmap?side=T").json()["samples"], 2)
 
+    def test_missing_flash_effects_are_not_zero(self):
+        pos = self.m.positions
+        pos.data["utility"][STEAM] = {"flashes": 6}
+        pos.save()
+        data = self.c.get(f"/api/v1/matches/{self.m.id}/utility").json()
+        me = next(p for p in data["players"] if p["steamid"] == STEAM)
+        self.assertEqual(me["flashes"], 6)
+        for key in ("enemies_blinded", "team_blinded", "team_blind_s", "enemy_blind_s"):
+            self.assertIsNone(me[key])
+
     def test_utility_summary_and_throws(self):
         r = self.c.get(f"/api/v1/matches/{self.m.id}/utility").json()
         me = next(p for p in r["players"] if p["steamid"] == STEAM)

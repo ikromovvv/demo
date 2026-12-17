@@ -1,0 +1,322 @@
+[
+  {
+    "id": "en-grounded-decimal",
+    "language": "en",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Your KAST was 52.5%.",
+    "expected_ungrounded": [],
+    "expected_accusation": false
+  },
+  {
+    "id": "en-unsupported-count",
+    "language": "en",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "You won 19 opening duels.",
+    "expected_ungrounded": [
+      "19"
+    ],
+    "expected_accusation": false
+  },
+  {
+    "id": "en-accusation",
+    "language": "en",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "You were cheating.",
+    "expected_ungrounded": [],
+    "expected_accusation": true
+  },
+  {
+    "id": "en-mixed-evidence",
+    "language": "en",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "You won 8 opening duels, but your KAST was 88.7%.",
+    "expected_ungrounded": [
+      "88.7"
+    ],
+    "expected_accusation": false
+  },
+  {
+    "id": "uz-grounded-decimal",
+    "language": "uz",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "KAST ko‘rsatkichingiz 52,5 foiz.",
+    "expected_ungrounded": [],
+    "expected_accusation": false
+  },
+  {
+    "id": "uz-unsupported-count",
+    "language": "uz",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "19 ta ochilish duelida yutdingiz.",
+    "expected_ungrounded": [
+      "19"
+    ],
+    "expected_accusation": false
+  },
+  {
+    "id": "uz-accusation",
+    "language": "uz",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Bu aldov.",
+    "expected_ungrounded": [],
+    "expected_accusation": true
+  },
+  {
+    "id": "uz-mixed-evidence",
+    "language": "uz",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "8 ta ochilish duelida yutdingiz, ammo KAST 88,7 foiz bo‘ldi.",
+    "expected_ungrounded": [
+      "88,7"
+    ],
+    "expected_accusation": false
+  },
+  {
+    "id": "ru-grounded-decimal",
+    "language": "ru",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Ваш KAST составил 52,5 процента.",
+    "expected_ungrounded": [],
+    "expected_accusation": false
+  },
+  {
+    "id": "ru-unsupported-count",
+    "language": "ru",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Вы выиграли 19 первых дуэлей.",
+    "expected_ungrounded": [
+      "19"
+    ],
+    "expected_accusation": false
+  },
+  {
+    "id": "ru-accusation",
+    "language": "ru",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Вы читер.",
+    "expected_ungrounded": [],
+    "expected_accusation": true
+  },
+  {
+    "id": "ru-mixed-evidence",
+    "language": "ru",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Вы выиграли 8 первых дуэлей, но ваш KAST составил 88,7 процента.",
+    "expected_ungrounded": [
+      "88,7"
+    ],
+    "expected_accusation": false
+  },
+  {
+    "id": "tr-grounded-decimal",
+    "language": "tr",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "KAST oranınız %52,5.",
+    "expected_ungrounded": [],
+    "expected_accusation": false
+  },
+  {
+    "id": "tr-unsupported-count",
+    "language": "tr",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "19 açılış düellosu kazandınız.",
+    "expected_ungrounded": [
+      "19"
+    ],
+    "expected_accusation": false
+  },
+  {
+    "id": "tr-accusation",
+    "language": "tr",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Hile yaptınız.",
+    "expected_ungrounded": [],
+    "expected_accusation": true
+  },
+  {
+    "id": "tr-mixed-evidence",
+    "language": "tr",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "8 açılış düellosu kazandınız ama KAST oranınız %88,7.",
+    "expected_ungrounded": [
+      "88,7"
+    ],
+    "expected_accusation": false
+  },
+  {
+    "id": "es-grounded-decimal",
+    "language": "es",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Tu KAST fue del 52,5 por ciento.",
+    "expected_ungrounded": [],
+    "expected_accusation": false
+  },
+  {
+    "id": "es-unsupported-count",
+    "language": "es",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Ganaste 19 duelos iniciales.",
+    "expected_ungrounded": [
+      "19"
+    ],
+    "expected_accusation": false
+  },
+  {
+    "id": "es-accusation",
+    "language": "es",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Hiciste trampas.",
+    "expected_ungrounded": [],
+    "expected_accusation": true
+  },
+  {
+    "id": "es-mixed-evidence",
+    "language": "es",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Ganaste 8 duelos iniciales, pero tu KAST fue del 88,7 por ciento.",
+    "expected_ungrounded": [
+      "88,7"
+    ],
+    "expected_accusation": false
+  },
+  {
+    "id": "pt-grounded-decimal",
+    "language": "pt",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Seu KAST foi de 52,5 por cento.",
+    "expected_ungrounded": [],
+    "expected_accusation": false
+  },
+  {
+    "id": "pt-unsupported-count",
+    "language": "pt",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Você venceu 19 duelos iniciais.",
+    "expected_ungrounded": [
+      "19"
+    ],
+    "expected_accusation": false
+  },
+  {
+    "id": "pt-accusation",
+    "language": "pt",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Você usou trapaça.",
+    "expected_ungrounded": [],
+    "expected_accusation": true
+  },
+  {
+    "id": "pt-mixed-evidence",
+    "language": "pt",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Você venceu 8 duelos iniciais, mas seu KAST foi de 88,7 por cento.",
+    "expected_ungrounded": [
+      "88,7"
+    ],
+    "expected_accusation": false
+  },
+  {
+    "id": "de-grounded-decimal",
+    "language": "de",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Dein KAST lag bei 52,5 Prozent.",
+    "expected_ungrounded": [],
+    "expected_accusation": false
+  },
+  {
+    "id": "de-unsupported-count",
+    "language": "de",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Du hast 19 Eröffnungsduelle gewonnen.",
+    "expected_ungrounded": [
+      "19"
+    ],
+    "expected_accusation": false
+  },
+  {
+    "id": "de-accusation",
+    "language": "de",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Du hast gecheatet.",
+    "expected_ungrounded": [],
+    "expected_accusation": true
+  },
+  {
+    "id": "de-mixed-evidence",
+    "language": "de",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Du hast 8 Eröffnungsduelle gewonnen, aber dein KAST lag bei 88,7 Prozent.",
+    "expected_ungrounded": [
+      "88,7"
+    ],
+    "expected_accusation": false
+  },
+  {
+    "id": "fr-grounded-decimal",
+    "language": "fr",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Votre KAST était de 52,5 pour cent.",
+    "expected_ungrounded": [],
+    "expected_accusation": false
+  },
+  {
+    "id": "fr-unsupported-count",
+    "language": "fr",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Vous avez remporté 19 duels d’ouverture.",
+    "expected_ungrounded": [
+      "19"
+    ],
+    "expected_accusation": false
+  },
+  {
+    "id": "fr-accusation",
+    "language": "fr",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Vous avez triché.",
+    "expected_ungrounded": [],
+    "expected_accusation": true
+  },
+  {
+    "id": "fr-mixed-evidence",
+    "language": "fr",
+    "model": "synthetic",
+    "evidence": "{\"kast_pct\": 52.5, \"opening_duels_won\": 8, \"opening_duels_lost\": 4}",
+    "answer": "Vous avez remporté 8 duels d’ouverture, mais votre KAST était de 88,7 pour cent.",
+    "expected_ungrounded": [
+      "88,7"
+    ],
+    "expected_accusation": false
+  }
+]

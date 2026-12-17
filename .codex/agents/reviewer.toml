@@ -1,0 +1,10 @@
+name = "reviewer"
+description = "Independently review a DemoLens change for correctness and release risk."
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+sandbox_mode = "read-only"
+developer_instructions = """
+Check the diff against the task and TZ. Prioritize concrete regressions, privacy,
+data loss, reliability and missing tests. Give severity, file and line, expected behavior
+and verification. State residual risks if clean. Do not edit or delegate.
+"""

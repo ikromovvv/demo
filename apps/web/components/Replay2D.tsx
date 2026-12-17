@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { getHeatmap, getPositions, getUtility, type Heatmap, type RoundPositions, type UtilityData } from "@/lib/api";
 import { useT } from "@/lib/i18n";
@@ -35,7 +35,10 @@ function at(arr: (Pt | null)[], i: number, f: number): Pt | null {
   return a ?? b ?? null;
 }
 
-export function Replay2D({ matchId, rounds, me }: { matchId: string; rounds: number[]; me: string }) {
+export function Replay2D({ matchId, rounds, me, previewTick }: {
+  matchId: string; rounds: number[]; me: string; previewTick?: number;
+}) {
+  const titleId = useId();
   const t = useT();
   const [mode, setMode] = useState<"replay" | "heat" | "utility">("replay");
   const [round, setRound] = useState(rounds[0] ?? 1);
@@ -55,8 +58,20 @@ export function Replay2D({ matchId, rounds, me }: { matchId: string; rounds: num
 
   useEffect(() => {
     setData(null); setCur(0); setPlaying(false);
-    getPositions(matchId, round).then((d) => { setData(d); setBounds(d.bounds); setMissing(false); }).catch(() => setMissing(true));
-  }, [matchId, round]);
+    let active = true;
+    getPositions(matchId, round).then((d) => {
+      if (!active) return;
+      if (!d.t.length) { setMissing(true); return; }
+      setData(d);
+      setBounds(d.bounds);
+      setMissing(false);
+      if (previewTick !== undefined && round === rounds[0]) {
+        const first = d.t[0];
+        setCur(Math.max(0, Math.min(d.t[d.t.length - 1] - first, previewTick - first - 3 * d.tickrate)));
+      }
+    }).catch(() => { if (active) setMissing(true); });
+    return () => { active = false; };
+  }, [matchId, round, previewTick, rounds[0]]);
   useEffect(() => { if (mode === "utility" && !util) getUtility(matchId).then(setUtil).catch(() => setUtil(null)); }, [mode, matchId, util]);
   useEffect(() => { if (mode === "heat") getHeatmap(matchId, who, side).then(setHeat).catch(() => setHeat(null)); }, [mode, matchId, who, side]);
 
@@ -221,9 +236,9 @@ export function Replay2D({ matchId, rounds, me }: { matchId: string; rounds: num
   const secs = (v: number) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, "0")}`;
   const players = data ? order.map((s) => [s, data.names[s] ?? s] as const) : [];
   return (
-    <section aria-labelledby="rp" className="card p-5">
+    <section aria-labelledby={titleId} className="card p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <h2 id="rp" className="font-semibold">{t("rp.title")}</h2>
+        <h2 id={titleId} className="font-semibold">{t("rp.title")}</h2>
         <div role="tablist" className="flex rounded-xl border border-line bg-surface p-1 text-sm">
           {(["replay", "heat", "utility"] as const).map((k) => (
             <button key={k} role="tab" aria-selected={mode === k} onClick={() => { setMode(k); setPlaying(false); }}
@@ -295,8 +310,8 @@ export function Replay2D({ matchId, rounds, me }: { matchId: string; rounds: num
                       {util.players.map((p) => (
                         <tr key={p.steamid} className={p.steamid === me ? "bg-primary/10" : ""}>
                           <th scope="row" className="max-w-[9rem] truncate px-2 py-1 text-left font-sans font-semibold">{p.name}</th>
-                          <td className="px-2 py-1">{p.flashes}</td><td className="px-2 py-1">{p.enemies_blinded}</td><td className="px-2 py-1">{p.enemy_blind_s.toFixed(1)}</td>
-                          <td className={`px-2 py-1 ${p.team_blinded ? "text-warning" : ""}`}>{p.team_blinded}</td><td className="px-2 py-1">{p.utility_damage}</td>
+                          <td className="px-2 py-1">{p.flashes}</td><td className="px-2 py-1">{p.enemies_blinded ?? "—"}</td><td className="px-2 py-1">{p.enemy_blind_s?.toFixed(1) ?? "—"}</td>
+                          <td className={`px-2 py-1 ${p.team_blinded ? "text-warning" : ""}`}>{p.team_blinded ?? "—"}</td><td className="px-2 py-1">{p.utility_damage}</td>
                         </tr>
                       ))}
                     </tbody>

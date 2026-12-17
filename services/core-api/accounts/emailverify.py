@@ -12,6 +12,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .emails import notification_language
+
 from .models import User
 
 SALT = "email-verify"
@@ -21,6 +23,30 @@ MAX_REQUESTS_PER_HOUR = 3
 TEXT = {
     "en": ("DemoLens: confirm your email address", "Confirm that this email address belongs to you by opening this link (valid 2 days):\n\n{link}\n\nIf you did not ask for this, ignore this message."),
     "uz": ("DemoLens: email manzilingizni tasdiqlang", "Bu email manzil sizniki ekanini tasdiqlash uchun havolani oching (2 kun amal qiladi):\n\n{link}\n\nAgar siz soʻramagan boʻlsangiz, bu xatga eʼtibor bermang."),
+    "ru": (
+        "DemoLens: подтвердите адрес электронной почты",
+        "Перейдите по ссылке, чтобы подтвердить, что этот адрес электронной почты принадлежит вам. Ссылка действует два дня.\n\n{link}\n\nЕсли вы этого не запрашивали, проигнорируйте письмо.",
+    ),
+    "tr": (
+        "DemoLens: e-posta adresinizi doğrulayın",
+        "Bu e-posta adresinin size ait olduğunu doğrulamak için bağlantıyı açın. Bağlantı iki gün geçerlidir:\n\n{link}\n\nBu isteği siz göndermediyseniz e-postayı yok sayın.",
+    ),
+    "es": (
+        "DemoLens: confirma tu dirección de correo",
+        "Abre este enlace para confirmar que la dirección de correo te pertenece. El enlace es válido durante dos días.\n\n{link}\n\nSi no lo solicitaste, ignora este mensaje.",
+    ),
+    "pt": (
+        "DemoLens: confirme seu endereço de e-mail",
+        "Abra o link para confirmar que este endereço pertence a você. O link é válido por 2 dias.\n\n{link}\n\nSe você não fez esta solicitação, ignore este e-mail.",
+    ),
+    "de": (
+        "DemoLens: Bestätige deine E-Mail-Adresse",
+        "Öffne den Link, um deine E-Mail-Adresse zu bestätigen. Er ist 2 Tage gültig.\n\n{link}\n\nWenn du das nicht angefordert hast, ignoriere diese E-Mail.",
+    ),
+    "fr": (
+        "DemoLens : confirmez votre adresse e-mail",
+        "Ouvrez le lien pour confirmer que cette adresse vous appartient. Le lien est valable 2 jours.\n\n{link}\n\nSi vous n’avez pas fait cette demande, ignorez cet e-mail.",
+    ),
 }
 
 
@@ -42,7 +68,7 @@ class VerifyRequestView(APIView):
         if n >= MAX_REQUESTS_PER_HOUR:
             return Response({"detail": "Too many requests. Try again later.", "code": "rate_limited"}, status=429)
         cache.set(key, n + 1, 3600)
-        subject, body = TEXT["uz" if u.language == "uz" else "en"]
+        subject, body = TEXT[notification_language(u.language)]
         link = f"{settings.FRONTEND_URL.rstrip('/')}/verify-email?token={make_token(u)}"
         try:
             send_mail(subject, body.format(link=link), settings.DEFAULT_FROM_EMAIL, [u.email], fail_silently=False)

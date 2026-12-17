@@ -1,14 +1,20 @@
 from django.utils import timezone
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from unittest import mock
+from uuid import uuid4
 
+from django.conf import settings
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
 from rest_framework.test import APIClient
 
-from accounts.models import User
+from accounts.devices import digest
+from accounts.models import Device, User
 
-from .models import Clip, Highlight, Match
+from .clips import RENDER_OPERATOR_LAST_SEEN_KEY
+from .models import Clip, Highlight, Match, Round
 from .tests import TMP_MEDIA, DemoFlowTests, fake_result
 
 AGENT = {"HTTP_AUTHORIZATION": "Agent test-agent-token"}
@@ -20,6 +26,8 @@ class ClipTests(TestCase):
     upload = DemoFlowTests.upload
 
     def setUp(self):
+        self.enterContext(override_settings(CACHES={"default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": self.id()}}))
         patcher = mock.patch("matches.tasks.run_parser", side_effect=fake_result)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -118,6 +126,396 @@ class ClipTests(TestCase):
         with override_settings(RENDER_AGENT_TOKEN=""):  # unset token disables the agent API
             self.assertEqual(self.agent().post("/api/v1/render/claim", {}, HTTP_AUTHORIZATION="Agent ").status_code, 403)
 
+    def test_empty_operator_poll_records_heartbeat(self):
+        a = self.agent()
+        with mock.patch("matches.clips.time") as clock:
+            clock.time.return_value = 1000
+            r = a.post("/api/v1/render/claim", {}, format="json", **AGENT)
+        self.assertEqual(r.status_code, 200)
+        self.assertIsNone(r.json()["job"])
+        self.assertEqual(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY), 1000)
+        self.assertEqual(cache.get("render-agent-last-seen"), 1000)
+
+    def test_failed_operator_poll_does_not_refresh_operator_heartbeat(self):
+        cache.set(RENDER_OPERATOR_LAST_SEEN_KEY, 1000, None)
+        a = self.agent()
+        a.raise_request_exception = False
+        with mock.patch("matches.clips.time") as clock:
+            clock.time.return_value = 1060
+            with mock.patch("matches.clips.Clip.objects.filter", side_effect=RuntimeError("Queue lookup failed")):
+                r = a.post("/api/v1/render/claim", {}, format="json", **AGENT)
+        self.assertEqual(r.status_code, 500)
+        self.assertEqual(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY), 1000)
+        self.assertEqual(cache.get("render-agent-last-seen"), 1060)
+
+    def test_cache_write_failure_does_not_interrupt_claim_or_keepalive(self):
+        clip_id = self.queue().json()["id"]
+        a = self.agent()
+        with mock.patch("matches.clips.cache") as failing_cache, self.assertLogs("matches.clips", level="WARNING") as logs:
+            failing_cache.set.side_effect = OSError("Simulated cache failure")
+            failing_cache.delete.side_effect = OSError("Simulated cache failure")
+            claim = a.post("/api/v1/render/claim", {"agent": "pc1"}, format="json", **AGENT)
+            self.assertEqual(claim.status_code, 200)
+            self.assertEqual(claim.json()["job"]["id"], clip_id)
+            self.assertEqual(Clip.objects.get(pk=clip_id).status, Clip.Status.RENDERING)
+            self.silent_for(14)
+            claimed_at = Clip.objects.get(pk=clip_id).claimed_at
+            alive = self.job_post(a, clip_id, "alive")
+            self.assertEqual(alive.status_code, 200)
+            self.assertGreater(Clip.objects.get(pk=clip_id).claimed_at, claimed_at)
+        self.assertEqual([call.args[0] for call in failing_cache.set.call_args_list],
+                         ["render-agent-last-seen", RENDER_OPERATOR_LAST_SEEN_KEY, RENDER_OPERATOR_LAST_SEEN_KEY])
+        self.assertEqual([record.getMessage() for record in logs.records],
+                         ["Could not record render heartbeat in cache.",
+                          "Could not update localized HUD render capability in cache.",
+                          "Could not record render heartbeat in cache.",
+                          "Could not record render heartbeat in cache."])
+
+    def test_device_claim_and_keepalive_do_not_refresh_operator_heartbeat(self):
+        Device.objects.create(user=User.objects.get(username="owner"), name="desktop",
+                              access_hash=digest("desktop-access"), refresh_hash=digest("desktop-refresh"),
+                              access_expires=timezone.now() + timedelta(minutes=5))
+        clip_id = self.queue().json()["id"]
+        a = self.agent()
+        a.credentials(HTTP_AUTHORIZATION="Device desktop-access")
+        with mock.patch("matches.clips.time") as clock:
+            clock.time.return_value = 1000
+            r = a.post("/api/v1/render/claim", {"agent": "desktop"}, format="json")
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json()["job"]["id"], clip_id)
+            self.assertIsNone(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY))
+            self.assertEqual(cache.get("render-agent-last-seen"), 1000)
+            clock.time.return_value = 1060
+            r = a.post(f"/api/v1/render/jobs/{clip_id}/alive", {"agent": "desktop"}, format="json")
+            self.assertEqual(r.status_code, 200)
+            self.assertIsNone(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY))
+            self.assertEqual(cache.get("render-agent-last-seen"), 1000)
+
+    def test_same_demo_does_not_share_private_clips(self):
+        first = self.queue().json()
+        other = self.client_for("shared")
+        self.upload(other)
+        endpoint = f"/api/v1/matches/{self.match.pk}/clips"
+        self.assertEqual(other.get(endpoint).json(), [])
+        second = self.queue(c=other).json()
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual([c["id"] for c in self.c.get(endpoint).json()], [first["id"]])
+
+    def test_studio_capability_and_scoreboard(self):
+        for options in [{"template": "unknown"}, {"broadcast_hud": "yes"}, {"template": []}]:
+            self.assertEqual(self.queue(options=options).status_code, 400)
+        clip = self.queue(options={"template": "pulse", "broadcast_hud": True}).json()
+        self.assertFalse(clip["options"]["hud"])
+        self.assertIsNone(self.claim(self.agent(), "old"))
+        job = self.agent().post("/api/v1/render/claim", {"agent": "new", "studio_v1": True},
+                                format="json", **AGENT).json()["job"]
+        self.assertEqual(job["id"], clip["id"])
+        self.assertEqual(job["options"]["template"], "pulse")
+        frames = job["hud_timeline"]
+        self.assertEqual([f["tick"] for f in frames], [100, 200, 300, 900])
+        self.assertEqual([f["k"] for f in frames], [0, 1, 2, 2])
+        self.assertEqual([f["score"] for f in frames], [[0, 0]] * 3 + [[1, 0]])
+
+    def test_studio_hud_checks_hostility_and_keeps_team_order_at_halftime(self):
+        Round.objects.create(match=self.match, number=2, start_tick=1000, end_tick=1900,
+                             winner="CT", t_players=["b1", "b2"], ct_players=["a1", "a2"])
+
+        def kill(tick, attacker, victim, attacker_team="", victim_team="", assister=None, round_number=1):
+            return {"tick": tick, "round": round_number, "attacker": attacker, "victim": victim,
+                    "attacker_team": attacker_team, "victim_team": victim_team, "assister": assister}
+
+        self.match.kills = [
+            kill(150, "a1", "b1", "T", "CT"),
+            kill(200, "a2", "b2", assister="a1"),  # Recovered from the unambiguous round rosters.
+            kill(250, "a1", "a2", "T", "T"),
+            kill(300, "b1", "b2", "CT", "CT", "a1"),
+            kill(350, "b1", "a2", "CT", "T", "a1"),  # Assister is the victim's teammate.
+            kill(400, "a1", "a1", "T", "T"),
+            kill(450, "a2", "a1", "T", "T"),  # Team kills and suicides still record deaths.
+            kill(1050, "a1", "b1", "CT", "T", round_number=2),
+            kill(1100, "a2", "b2", "CT", "T", "a1", round_number=2),
+        ]
+        self.match.save(update_fields=["kills"])
+        created = self.queue(kind="round", round_number=1, steamid="a1", options={"broadcast_hud": True})
+        self.assertEqual(created.status_code, 201, created.content)
+        job = self.agent().post("/api/v1/render/claim", {"agent": "pc", "studio_v1": True},
+                                format="json", **AGENT).json()["job"]
+        frames = {frame["tick"]: frame for frame in job["hud_timeline"]}
+        self.assertEqual([frames[350][key] for key in ("k", "d", "a")], [1, 0, 1])
+        self.assertEqual([frames[450][key] for key in ("k", "d", "a")], [1, 2, 1])
+        self.assertEqual([frames[1100][key] for key in ("k", "d", "a")], [2, 2, 2])
+        self.assertEqual(frames[1000]["score"], [1, 0])
+        self.assertEqual(frames[1900]["score"], [2, 0])
+
+    def test_studio_hud_omits_unverified_counts_and_keeps_known_deaths(self):
+        from .broadcast import timeline
+
+        self.match.kills = [
+            {"tick": 150, "round": 1, "attacker": "a1", "attacker_team": "T", "victim": "unknown:150"},
+            {"tick": 200, "round": 1, "attacker": "a2", "attacker_team": "T", "victim": "b1",
+             "victim_team": "CT", "assister": "unrostered"},
+            {"tick": 250, "round": 1, "attacker": "a1", "attacker_team": "CT", "victim": "b2",
+             "victim_team": "T"},  # Explicit sides conflict with recorded rosters.
+            {"tick": 300, "round": 1, "victim": "a1"},
+        ]
+        frames = {frame["tick"]: frame for frame in timeline(self.match, "a1")}
+        self.assertEqual(frames[100]["k"], 0)
+        self.assertNotIn("k", frames[150])
+        self.assertNotIn("k", frames[250])
+        self.assertEqual(frames[300]["d"], 1)
+        self.assertEqual(frames[300]["a"], 0)
+        self.assertTrue(all(not {"k", "d", "a"} & frame.keys() for frame in timeline(self.match, "unrostered")))
+
+    def test_legacy_price_key(self):
+        from .pricing import DEFAULTS, key, normalize
+        legacy = {k: v for k, v in DEFAULTS.items() if k not in ("template", "broadcast_hud", "beat", "shake", "freeze")}
+        self.assertEqual(key(legacy), key(normalize({})))
+        self.assertNotEqual(key(legacy), key(normalize({"template": "cinema"})))
+        for feature in ("shake", "freeze", "beat", "broadcast_hud"):
+            self.assertNotEqual(key(legacy), key(normalize({feature: True})))
+            self.assertEqual(self.queue(options={feature: 1}).status_code, 400)
+
+    def test_square_template_normalizes_single_montage_without_new_fees(self):
+        from . import pricing
+
+        def montage(options):
+            return self.queue(kind="montage", rounds=[self.h.round_number], options=options)
+
+        before = User.objects.get(username="owner").credits
+        result = montage({"template": "square", "format": "4:3"})
+        self.assertEqual(result.status_code, 201, result.content)
+        square = result.json()
+        self.assertEqual(square["options"], {**pricing.DEFAULTS, "template": "square", "format": "1:1"})
+        self.assertEqual(square["credit_cost"], pricing.cost("montage", pricing.DEFAULTS))
+        retry = montage({"template": "square", "format": "9:16"})
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(retry.json()["id"], square["id"])
+        self.assertEqual(User.objects.get(username="owner").credits, before - square["credit_cost"])
+        classic = montage({"format": "1:1"})
+        wide = montage({"format": "4:3"})
+        self.assertEqual(classic.status_code, 201, classic.content)
+        self.assertEqual(wide.status_code, 201, wide.content)
+        ids = {square["id"], classic.json()["id"], wide.json()["id"]}
+        self.assertEqual(len(ids), 3)
+        self.assertEqual(ids, set(Clip.objects.values_list("id", flat=True)))
+        self.assertEqual(wide.json()["options"]["format"], "4:3")
+        for template in ("pulse", "cinema"):
+            self.assertEqual(pricing.normalize({"template": template, "format": "1:1"})["format"], "1:1")
+        self.assertEqual(pricing.normalize({"template": "hype", "format": "1:1"})["format"], "9:16")
+
+    def test_square_claim_requires_literal_capability_for_either_marker(self):
+        result = self.queue(options={"format": "1:1"})
+        self.assertEqual(result.status_code, 201, result.content)
+        square = result.json()
+        result = self.queue(options={"template": "square"})
+        self.assertEqual(result.status_code, 201, result.content)
+        marked = result.json()
+        # Even a stale or hand-built row with only the preset marker needs both capabilities.
+        Clip.objects.filter(pk=marked["id"]).update(options={"template": "square"})
+
+        def claim(**flags):
+            return self.agent().post("/api/v1/render/claim", {"agent": "pc1", **flags}, format="json", **AGENT).json()["job"]
+
+        for cap in ({}, {"square_v1": 1}, {"square_v1": "true"}, {"square_v1": False}):
+            self.assertIsNone(claim(studio_v1=True, **cap))
+        self.assertEqual(claim(square_v1=True)["id"], square["id"])
+        self.assertIsNone(claim(square_v1=True))
+        self.assertIsNone(claim(studio_v1=True))
+        self.assertEqual(claim(square_v1=True, studio_v1=True)["id"], marked["id"])
+
+    @override_settings(REDIS_URL=None)
+    def test_hud_language_keys_are_compatible_and_capability_is_required_to_charge(self):
+        from . import pricing
+
+        def claim(**flags):
+            return self.agent().post("/api/v1/render/claim", {"agent": "hud-pc", **flags}, format="json", **AGENT).json()["job"]
+
+        def balance():
+            return User.objects.get(username="owner").credits
+
+        plain = self.queue()
+        self.assertEqual(plain.status_code, 201)
+        self.assertEqual(self.queue(options={"hud_lang": "ru"}).json()["id"], plain.json()["id"])
+        english = self.queue(options={"broadcast_hud": True})
+        self.assertEqual(english.status_code, 201)
+        self.assertEqual(self.queue(options={"broadcast_hud": True, "hud_lang": "en"}).json()["id"], english.json()["id"])
+        self.assertEqual(claim(studio_v1=True)["id"], plain.json()["id"])
+        self.assertEqual(claim(studio_v1=True)["id"], english.json()["id"])
+        before = balance()
+        for value in ("ja", "RU", ["ru"], None, True):
+            with self.subTest(value=value):
+                response = self.queue(options={"broadcast_hud": True, "hud_lang": value})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("options", response.json())
+        for language in pricing.HUD_LANGUAGES:
+            localized = pricing.normalize({"broadcast_hud": True, "hud_lang": language})
+            self.assertEqual(pricing.cost("moment", localized), english.json()["credit_cost"])
+        options = {"broadcast_hud": True, "hud_lang": "ru"}
+        url = "/api/v1/render/capabilities"
+        claim(studio_v1=True, hud_i18n_v1=1)
+        self.assertFalse(self.c.get(url).json()["localized_hud_available"])
+        self.assertEqual(self.queue(options=options).json()["code"], "hud_lang_unavailable")
+        self.assertEqual(balance(), before)
+        claim(studio_v1=True, hud_i18n_v1=True)
+        self.assertTrue(self.c.get(url).json()["localized_hud_available"])
+        result = self.queue(options=options)
+        self.assertEqual(result.status_code, 201, result.content)
+        self.assertEqual(result.json()["credit_cost"], english.json()["credit_cost"])
+        self.assertIsNone(claim(studio_v1=True))
+        self.assertFalse(self.c.get(url).json()["localized_hud_available"])
+        self.assertIsNone(claim(hud_i18n_v1=True))
+        self.assertEqual(self.queue(options=options).json()["id"], result.json()["id"])
+        job = claim(studio_v1=True, hud_i18n_v1=True)
+        self.assertEqual(job["id"], result.json()["id"])
+        self.assertEqual(job["options"]["hud_lang"], "ru")
+        self.assertEqual(balance(), before - result.json()["credit_cost"])
+
+    def test_localized_hud_device_heartbeat_is_private_and_revocable(self):
+        owner = User.objects.get(username="owner")
+        device = Device.objects.create(user=owner, name="desktop", access_hash=digest("hud-access"),
+                                       refresh_hash=digest("hud-refresh"),
+                                       access_expires=timezone.now() + timedelta(minutes=5))
+        agent = self.agent()
+        agent.credentials(HTTP_AUTHORIZATION="Device hud-access")
+        flags = {"studio_v1": True, "hud_i18n_v1": True}
+        self.assertEqual(agent.post("/api/v1/render/heartbeat", flags, format="json").status_code, 200)
+        url = "/api/v1/render/capabilities"
+        self.assertTrue(self.c.get(url).json()["localized_hud_available"])
+        self.assertFalse(self.client_for("other").get(url).json()["localized_hud_available"])
+        device.revoked_at = timezone.now()
+        device.save(update_fields=["revoked_at"])
+        self.assertFalse(self.c.get(url).json()["localized_hud_available"])
+
+    def test_shared_hud_cache_expires_and_withdraws_operator_profiles_independently(self):
+        if not settings.REDIS_URL:
+            self.skipTest("Requires the shared Redis cache.")
+        from config.realtime import redis_client
+        from .clips import LOCALIZED_HUD_FLAGS, _localized_hud_available, _record_hud_capability
+
+        bucket = f"test-render-hud:{uuid4()}"
+        redis = redis_client(settings.REDIS_URL)
+        key = cache.make_key(bucket)
+        self.addCleanup(redis.delete, key)
+        owner = User.objects.get(username="owner")
+        with mock.patch("matches.clips.OPERATOR_HUD_KEY", bucket):
+            _record_hud_capability(None, LOCALIZED_HUD_FLAGS, agent="first")
+            _record_hud_capability(None, LOCALIZED_HUD_FLAGS, agent="second")
+            _record_hud_capability(None, frozenset(), agent="first")
+            self.assertIsNone(redis.zscore(key, "first"))
+            self.assertTrue(_localized_hud_available(owner))
+            with mock.patch("matches.clips.time.time", return_value=redis.zscore(key, "second") + 1):
+                self.assertFalse(_localized_hud_available(owner))
+
+    @override_settings(REDIS_URL=None)
+    def test_uhd_admission_and_retry_require_current_operator_price_and_capability(self):
+        from .clips import OPERATOR_UHD_KEY
+
+        def claim(flag):
+            return self.agent().post("/api/v1/render/claim", {"agent": "pc", "uhd_v1": flag},
+                                     format="json", **AGENT).json()["job"]
+
+        def queue(surcharge):
+            return self.queue(options={"quality": "2160p", "uhd_surcharge": surcharge})
+
+        def balance():
+            return User.objects.get(username="owner").credits
+
+        initial = balance()
+        self.assertEqual(queue(7).json()["code"], "uhd_unavailable")
+        with override_settings(RENDER_UHD_PLANS=("free",), RENDER_UHD_SURCHARGE="7"):
+            self.assertIsNone(claim("true"))
+            self.assertEqual(queue(7).json()["code"], "uhd_unavailable")
+            self.assertIsNone(claim(True))
+            self.assertEqual(queue(6).json()["code"], "uhd_price_changed")
+            self.assertEqual(queue(True).json()["code"], "uhd_price_changed")
+            self.assertFalse(Clip.objects.exists())
+            self.assertEqual(balance(), initial)
+            created = queue(7)
+            self.assertEqual(created.status_code, 201, created.content)
+            clip_id = created.json()["id"]
+            self.assertEqual(created.json()["credit_cost"], 9)
+            for flag in ("true", 1, False):
+                self.assertIsNone(claim(flag))
+            job = claim(True)
+            self.assertEqual(job["id"], clip_id)
+            self.assertEqual(job["max_output_bytes"], settings.CLIP_MAX_BYTES)
+            cache.delete(OPERATOR_UHD_KEY)
+            # An existing order remains readable without a new debit.
+            self.assertEqual(queue(7).json()["id"], clip_id)
+            with override_settings(RENDER_UHD_SURCHARGE="8"):
+                self.assertEqual(queue(8).json()["id"], clip_id)
+            Clip.objects.filter(pk=clip_id).update(status=Clip.Status.FAILED)
+            self.assertEqual(queue(7).json()["code"], "uhd_unavailable")
+            self.assertEqual(balance(), initial - 9)
+
+    @override_settings(RENDER_UHD_PLANS=("free",), RENDER_UHD_SURCHARGE="7", REDIS_URL=None)
+    def test_uhd_operator_withdrawal_keeps_other_capable_agents(self):
+        def claim(agent, flag):
+            return self.agent().post("/api/v1/render/claim", {"agent": agent, "uhd_v1": flag},
+                                     format="json", **AGENT)
+
+        url = "/api/v1/render/capabilities"
+        initial = User.objects.get(username="owner").credits
+        self.assertEqual(claim("first", True).status_code, 200)
+        self.assertTrue(self.c.get(url).json()["uhd_available"])
+        self.assertEqual(claim("first", False).status_code, 200)
+        denied = self.queue(options={"quality": "2160p", "uhd_surcharge": 7})
+        self.assertEqual(denied.json()["code"], "uhd_unavailable")
+        self.assertEqual(User.objects.get(username="owner").credits, initial)
+        self.assertFalse(Clip.objects.exists())
+
+        claim("first", True)
+        claim("second", True)
+        claim("first", False)
+        self.assertTrue(self.c.get(url).json()["uhd_available"])
+        claim("second", False)
+        self.assertFalse(self.c.get(url).json()["uhd_available"])
+
+    def test_shared_uhd_cache_serializes_updates_and_limits_fleet_size(self):
+        if not settings.REDIS_URL:
+            self.skipTest("Requires the shared Redis cache.")
+        from config.realtime import redis_client
+        from .clips import _operator_uhd_available, _record_operator_uhd
+
+        name = f"test-render-uhd:{uuid4()}"
+        redis = redis_client(settings.REDIS_URL)
+        key = cache.make_key(name)
+        self.addCleanup(redis.delete, key)
+        with mock.patch("matches.clips.OPERATOR_UHD_KEY", name), mock.patch("matches.clips.MAX_OPERATOR_UHD_AGENTS", 3):
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                list(pool.map(lambda index: _record_operator_uhd(f"test-{index}", True), range(12)))
+            self.assertEqual(redis.zcard(key), 3)
+            _record_operator_uhd("first", True)
+            _record_operator_uhd("second", True)
+            _record_operator_uhd("first", False)
+            self.assertIsNone(redis.zscore(key, "first"))
+            self.assertIsNotNone(redis.zscore(key, "second"))
+            self.assertTrue(_operator_uhd_available())
+            latest = redis.zrange(key, -1, -1, withscores=True)[0][1]
+            with mock.patch("matches.clips.time.time", return_value=latest + 1):
+                self.assertFalse(_operator_uhd_available())
+
+    @override_settings(RENDER_UHD_PLANS=("free",), RENDER_UHD_SURCHARGE="0")
+    def test_uhd_capabilities_are_private_device_scoped_and_revocable(self):
+        owner = User.objects.get(username="owner")
+        device = Device.objects.create(user=owner, name="desktop", access_hash=digest("uhd-access"),
+                                       refresh_hash=digest("uhd-refresh"),
+                                       access_expires=timezone.now() + timedelta(minutes=5))
+        a = self.agent()
+        a.credentials(HTTP_AUTHORIZATION="Device uhd-access")
+        url = "/api/v1/render/capabilities"
+        self.assertIn(APIClient().get(url).status_code, (401, 403))
+        self.assertEqual(a.post("/api/v1/render/heartbeat", {"uhd_v1": True}, format="json").status_code, 200)
+        self.assertEqual(self.c.get(url).json(),
+                         {"uhd_available": True, "uhd_surcharge": 0, "localized_hud_available": False})
+        other = self.client_for("other")
+        self.assertEqual(other.get(url).json(),
+                         {"uhd_available": False, "uhd_surcharge": None, "localized_hud_available": False})
+        with override_settings(RENDER_UHD_PLANS=("pro",)):
+            self.assertFalse(self.c.get(url).json()["uhd_available"])
+        Device.objects.filter(pk=device.pk).update(revoked_at=timezone.now())
+        self.assertFalse(self.c.get(url).json()["uhd_available"])
+
     def test_full_render_cycle(self):
         clip_id = self.queue().json()["id"]
         a = self.agent()
@@ -191,6 +589,36 @@ class ClipTests(TestCase):
         self.assertEqual(self.claim(a, "pc2")["id"], clip_id)
         self.assertEqual(self.job_post(a, clip_id, "alive").status_code, 404)  # the old agent no longer holds it
 
+    def test_operator_keepalive_refreshes_heartbeat_only_after_accepted_update(self):
+        clip_id = self.queue().json()["id"]
+        a = self.agent()
+        with mock.patch("matches.clips.time") as clock:
+            clock.time.return_value = 1000
+            self.assertEqual(self.claim(a)["id"], clip_id)
+            self.assertEqual(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY), 1000)
+            self.silent_for(14)
+            claimed_at = Clip.objects.get(pk=clip_id).claimed_at
+            clock.time.return_value = 1840
+            self.assertEqual(a.post("/api/v1/render/claim", {}, HTTP_AUTHORIZATION="Agent wrong").status_code, 403)
+            self.assertEqual(a.post(f"/api/v1/render/jobs/{clip_id}/alive", {}).status_code, 403)
+            self.assertEqual(self.job_post(a, clip_id, "alive", "pc2").status_code, 404)
+            for body in ({}, {"agent": ""}, {"agent": "   "}):
+                with self.subTest(body=body):
+                    r = a.post(f"/api/v1/render/jobs/{clip_id}/alive", body, format="json", **AGENT)
+                    self.assertEqual(r.status_code, 400)
+                    self.assertEqual(Clip.objects.get(pk=clip_id).claimed_at, claimed_at)
+                    self.assertEqual(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY), 1000)
+            self.assertEqual(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY), 1000)
+
+            self.assertEqual(self.job_post(a, clip_id, "alive").status_code, 200)
+            self.assertEqual(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY), 1840)
+            self.assertEqual(cache.get("render-agent-last-seen"), 1000)
+
+            self.assertEqual(self.job_post(a, clip_id, "release").status_code, 200)
+            clock.time.return_value = 1900
+            self.assertEqual(self.job_post(a, clip_id, "alive").status_code, 404)
+            self.assertEqual(cache.get(RENDER_OPERATOR_LAST_SEEN_KEY), 1840)
+
     def test_montage_queue_dedupe_and_segments(self):
         body = {"kind": "montage", "rounds": [self.h.round_number], "steamid": self.h.steamid}
         url = f"/api/v1/matches/{self.match.id}/clips"
@@ -230,7 +658,7 @@ class ClipTests(TestCase):
         self.assertNotEqual(other.json()["id"], r.json()["id"])
 
     def test_bad_options_and_no_credits(self):
-        for bad in [{"quality": "8k"}, {"fps": 30}, {"format": "1:1"}, {"hud": "yes"}, {"bogus": 1}, "text"]:
+        for bad in [{"quality": "8k"}, {"fps": 30}, {"format": "3:2"}, {"hud": "yes"}, {"bogus": 1}, "text"]:
             self.assertEqual(self.queue(options=bad).status_code, 400, bad)
         User.objects.filter(username="owner").update(credits=1)
         r = self.queue()
@@ -264,3 +692,62 @@ class MergeTests(TestCase):
     def test_merge_sorts_and_joins(self):
         from .clips import _merge
         self.assertEqual(_merge([(500, 600), (100, 200), (180, 300)]), [[100, 300], [500, 600]])
+
+
+@override_settings(MEDIA_ROOT=TMP_MEDIA)
+class StudioQueueTests(TestCase):
+    setUp = ClipTests.setUp
+    client_for = ClipTests.client_for
+    upload = ClipTests.upload
+    queue = ClipTests.queue
+
+    def test_hype_defaults_and_refund_with_no_worker(self):
+        from .tasks import expire_clip_queue
+
+        before = User.objects.get(username="owner").credits
+        result = self.queue(options={"template": "hype"}).json()
+        self.assertEqual(result["options"]["format"], "9:16")
+        self.assertTrue(result["options"]["beat"])
+        self.assertEqual(self.queue(options={"template": "hype", "beat": True}).status_code, 200)
+        self.assertEqual(expire_clip_queue(), 0)
+        Clip.objects.update(created_at=timezone.now() - timedelta(hours=25))
+        self.assertEqual(expire_clip_queue(), 1)
+        self.assertEqual(expire_clip_queue(), 0)
+        self.assertEqual(User.objects.get(username="owner").credits, before)
+        self.assertTrue(Clip.objects.get().refunded)
+        self.assertEqual(self.queue(options={"template": "hype"}).status_code, 201)
+        self.assertEqual(expire_clip_queue(), 0)
+
+
+@override_settings(MEDIA_ROOT=TMP_MEDIA)
+class ConcurrentClipTests(TransactionTestCase):
+    @skipUnlessDBFeature("has_select_for_update")
+    def test_identical_submissions_debit_once(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from django.db import connections
+        from .test_analytics import make_match, STEAM
+        from .models import Round
+
+        owner = User.objects.create_user(username="queue-test", steam_id=STEAM)
+        match = make_match(owner, "1-queue.dem", (15, 10, 2))
+        match.demo.file = "demos/queue.dem"
+        match.demo.save()
+        Round.objects.create(match=match, number=1, start_tick=100, end_tick=800)
+        start = Barrier(2)
+
+        def enqueue(_):
+            try:
+                client = APIClient()
+                client.force_authenticate(owner)
+                start.wait(timeout=10)
+                response = client.post(f"/api/v1/matches/{match.pk}/clips", {
+                    "kind": "round", "round_number": 1, "steamid": STEAM, "options": {"template": "hype"}
+                }, format="json")
+                return response.status_code
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(enqueue, range(2))), [200, 201])
+        self.assertEqual(User.objects.get(pk=owner.pk).credits, owner.credits - Clip.objects.get().credit_cost)

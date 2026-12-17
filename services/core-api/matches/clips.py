@@ -1,13 +1,19 @@
 """Clip requests from users, and the job API render agents poll (spec §5.7)."""
 
+import hashlib
 import hmac
+import logging
 import time
 from datetime import timedelta
+from threading import Lock
 
+from config.live_events import clip_changed, device_changed
+from config.media import clip_url
+from config.realtime import redis_client
 from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import F, Max, Min
+from django.db.models import F, Max, Min, Q
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -20,18 +26,30 @@ from rest_framework.views import APIView
 
 from accounts.models import Device, User
 
-from .posters import poster_url
-from . import pricing
+from . import broadcast, montage, pricing
+from .posters import make_poster, poster_url
 from .models import Clip, Match, PlayerMatchStat
+
+logger = logging.getLogger(__name__)
 
 PAD_BEFORE_S, PAD_AFTER_S = 3, 2
 MAX_ACTIVE_PER_USER = 5
+DEVICE_ONLINE_WINDOW = timedelta(seconds=90)
+UHD_CAPABILITY_TTL = 90
+OPERATOR_UHD_KEY = "render-uhd:operators:v1"
+OPERATOR_HUD_KEY = "render-hud-lang:operators:v1"
+RENDER_CAPABILITY_FLAGS = ("studio_v1", "hud_i18n_v1", "uhd_v1", "multi_match_v1", "format_4_3",
+                           "stretched_v1", "square_v1", "victim_pov_v1")
+LOCALIZED_HUD_FLAGS = frozenset({"studio_v1", "hud_i18n_v1"})
+MAX_OPERATOR_UHD_AGENTS = 256
+_operator_capability_lock = Lock()
 CLAIM_TIMEOUT = timedelta(minutes=15)  # a claimed job with no result and no sign of life after this is handed out again
+RENDER_OPERATOR_LAST_SEEN_KEY = "render-operator-last-seen"
 # An agent renders one job at a time and pings it every minute. So if the same agent asks for work while a job of its own has been
 # silent for this long, it was restarted or crashed, and the job can go back at once.
 RESTART_GRACE = timedelta(minutes=3)
 MAX_ATTEMPTS = 3
-MAX_MONTAGE_ROUNDS = 12
+MAX_MONTAGE_ROUNDS = montage.MAX_ROUNDS
 KILLS_SUFFIX = ":kills"  # options_key marker of a montage that holds every kill of the player, not just highlights
 
 
@@ -69,7 +87,7 @@ def _kill_segments(match: Match, steamid: str, weapon: str = "", only_round: int
 VICTIM_BEFORE_S, VICTIM_AFTER_S, MAX_VICTIM_VIEWS = 3.0, 0.75, 10
 
 
-def _victim_views(match: Match, steamid: str, segments: list) -> list[dict]:
+def _victim_views(match: Match, steamid: str, segments: list, weapon: str = "") -> list[dict]:
     """For "victim's view": one short span per enemy kill inside the clip, seen by the player who died, in kill order."""
     rate = match.tickrate or 64
     names = {p.steamid: p.name for p in match.players.all()}
@@ -77,6 +95,7 @@ def _victim_views(match: Match, steamid: str, segments: list) -> list[dict]:
               "end": k["tick"] + int(VICTIM_AFTER_S * rate)}
              for k in sorted(match.kills, key=lambda k: k["tick"])
              if k.get("attacker") == steamid and k.get("attacker_team") != k.get("victim_team") and k.get("victim") in names
+             and (not weapon or weapon_of(k) == weapon)
              and any(s <= k["tick"] <= e for s, e in segments)]
     return views[:MAX_VICTIM_VIEWS]
 
@@ -96,6 +115,10 @@ class ClipSerializer(serializers.ModelSerializer):
     url = serializers.SerializerMethodField()
     all_kills = serializers.SerializerMethodField()
     poster = serializers.SerializerMethodField()
+    sources = serializers.SerializerMethodField()
+
+    def get_sources(self, c):
+        return [{"match_id": s["match_id"], "rounds": s["rounds"]} for s in c.sources]
 
     def get_poster(self, c):
         return poster_url(c)
@@ -105,12 +128,11 @@ class ClipSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Clip
-        fields = ["id", "kind", "round_number", "rounds", "steamid", "player_name", "status", "error",
+        fields = ["id", "kind", "round_number", "rounds", "sources", "steamid", "player_name", "status", "error",
                   "options", "all_kills", "credit_cost", "duration_s", "size_bytes", "url", "poster", "created_at", "finished_at"]
 
     def get_url(self, c):
-        # Relative: the web app serves /media from the API, so the page and video share an origin.
-        return f"/{settings.MEDIA_URL.strip('/')}/{c.file.name}" if c.file else None
+        return clip_url(c)
 
 
 def _visible_match(request, match_id) -> Match:
@@ -141,15 +163,188 @@ def _merge(segments: list[tuple[int, int]]) -> list[list[int]]:
     return out
 
 
+def _device_uhd_key(device_id: int) -> str:
+    return f"render-uhd:device:{device_id}"
+
+
+def _record_operator_uhd(agent: str, enabled: bool) -> None:
+    _record_operator_capability(OPERATOR_UHD_KEY, agent, enabled)
+
+
+def _record_operator_capability(bucket: str, agent: str, enabled: bool) -> None:
+    now = time.time()
+    expires = now + UHD_CAPABILITY_TTL
+    if settings.REDIS_URL:
+        key = cache.make_key(bucket)
+        redis = redis_client(settings.REDIS_URL)
+        if not enabled:
+            redis.zrem(key, agent)
+            return
+        # A Redis transaction serializes changes from all API processes. Scores expire per agent.
+        with redis.pipeline(transaction=True) as pipe:
+            pipe.zremrangebyscore(key, "-inf", now)
+            pipe.zadd(key, {agent: expires})
+            pipe.zremrangebyrank(key, 0, -MAX_OPERATOR_UHD_AGENTS - 1)
+            pipe.expire(key, UHD_CAPABILITY_TTL)
+            pipe.execute()
+        return
+    # Without Redis, Django's default cache is process-local.
+    with _operator_capability_lock:
+        current = cache.get(bucket, {})
+        if not isinstance(current, dict):
+            current = {}
+        agents = {name: until for name, until in current.items() if until > now}
+        if enabled:
+            agents[agent] = expires
+            if len(agents) > MAX_OPERATOR_UHD_AGENTS:
+                del agents[min(agents, key=agents.__getitem__)]
+        else:
+            agents.pop(agent, None)
+        if agents != current:
+            cache.set(bucket, agents, UHD_CAPABILITY_TTL)
+
+
+def _operator_uhd_available() -> bool:
+    if not settings.RENDER_AGENT_TOKEN:
+        return False
+    now = time.time()
+    if settings.REDIS_URL:
+        key = cache.make_key(OPERATOR_UHD_KEY)
+        return bool(redis_client(settings.REDIS_URL).zcount(key, f"({now}", "+inf"))
+    current = cache.get(OPERATOR_UHD_KEY, {})
+    return isinstance(current, dict) and any(until > now for until in current.values())
+
+
+def _record_uhd_capability(device, enabled: bool, *, agent: str = "") -> None:
+    if not settings.RENDER_UHD_PLANS or settings.RENDER_UHD_SURCHARGE == "":
+        return
+    try:
+        if device is None:
+            if agent:
+                _record_operator_uhd(agent, enabled)
+        elif enabled:
+            cache.set(_device_uhd_key(device.pk), True, UHD_CAPABILITY_TTL)
+        else:
+            cache.delete(_device_uhd_key(device.pk))
+    except Exception:
+        logger.warning("Could not update 4K render capability in cache.")
+
+
+def _available_uhd_surcharge(user) -> int | None:
+    surcharge = pricing.uhd_surcharge(user)
+    if surcharge is None:
+        return None
+    try:
+        if _operator_uhd_available():
+            return surcharge
+        ids = Device.objects.filter(user=user, revoked_at__isnull=True).values_list("pk", flat=True)
+        if any(value is True for value in cache.get_many([_device_uhd_key(pk) for pk in ids]).values()):
+            return surcharge
+    except Exception:
+        logger.warning("Could not read 4K render capability.")
+    return None
+
+
+def _require_uhd_available(user, options: dict) -> None:
+    if options["quality"] != pricing.UHD:
+        return
+    surcharge = _available_uhd_surcharge(user)
+    if surcharge is None:
+        raise ValidationError({"code": "uhd_unavailable", "detail": "4K rendering is unavailable on this account."})
+    if options["uhd_surcharge"] != surcharge:
+        raise ValidationError({"code": "uhd_price_changed", "detail": "Confirm the current 4K surcharge."})
+
+
+def _render_flags(data) -> frozenset:
+    return frozenset(flag for flag in RENDER_CAPABILITY_FLAGS if data.get(flag) is True)
+
+
+def _hud_operator_profile_key(agent: str) -> str:
+    return "render-hud-lang:operator:" + hashlib.sha256(agent.encode(errors="replace")).hexdigest()
+
+
+def _hud_device_profile_key(device_id: int) -> str:
+    return f"render-hud-lang:device:{device_id}"
+
+
+def _record_hud_capability(device, flags: frozenset, *, agent: str = "") -> None:
+    if device is None and not agent:
+        return
+    enabled = LOCALIZED_HUD_FLAGS <= flags
+    key = _hud_operator_profile_key(agent) if device is None else _hud_device_profile_key(device.pk)
+    try:
+        if enabled:
+            cache.set(key, flags, UHD_CAPABILITY_TTL)
+        else:
+            cache.delete(key)
+        if device is None:
+            _record_operator_capability(OPERATOR_HUD_KEY, agent, enabled)
+    except Exception:
+        logger.warning("Could not update localized HUD render capability in cache.")
+
+
+def _hud_capable_operators() -> list[str]:
+    if not settings.RENDER_AGENT_TOKEN:
+        return []
+    now = time.time()
+    if settings.REDIS_URL:
+        key = cache.make_key(OPERATOR_HUD_KEY)
+        names = redis_client(settings.REDIS_URL).zrangebyscore(key, f"({now}", "+inf")
+        return [name.decode() for name in names]
+    current = cache.get(OPERATOR_HUD_KEY, {})
+    return [agent for agent, until in current.items() if until > now] if isinstance(current, dict) else []
+
+
+def _localized_hud_available(user, required=LOCALIZED_HUD_FLAGS) -> bool:
+    try:
+        profiles = cache.get_many([_hud_operator_profile_key(agent) for agent in _hud_capable_operators()])
+        if any(isinstance(flags, frozenset) and required <= flags for flags in profiles.values()):
+            return True
+        ids = Device.objects.filter(user=user, revoked_at__isnull=True).values_list("pk", flat=True)
+        profiles = cache.get_many([_hud_device_profile_key(pk) for pk in ids])
+        return any(isinstance(flags, frozenset) and required <= flags for flags in profiles.values())
+    except Exception:
+        logger.warning("Could not read localized HUD render capability.")
+        return False
+
+
+def _require_localized_hud_available(user, options: dict, *, multi_match: bool) -> None:
+    if not options.get("hud_lang"):
+        return
+    required = set(LOCALIZED_HUD_FLAGS)
+    format_flag = {"4:3": "format_4_3", "4:3-stretched": "stretched_v1", "1:1": "square_v1"}.get(options["format"])
+    if format_flag:
+        required.add(format_flag)
+    if multi_match:
+        required.add("multi_match_v1")
+    if options["quality"] == pricing.UHD:
+        required.add("uhd_v1")
+    if options["victim_pov"]:
+        required.add("victim_pov_v1")
+    if not _localized_hud_available(user, required):
+        raise ValidationError({"code": "hud_lang_unavailable", "detail": "No recent render agent supports this HUD language and export configuration."})
+
+
+class RenderCapabilitiesView(APIView):
+    def get(self, request):
+        surcharge = _available_uhd_surcharge(request.user)
+        return Response({"uhd_available": surcharge is not None, "uhd_surcharge": surcharge,
+                         "localized_hud_available": _localized_hud_available(request.user)},
+                        headers={"Cache-Control": "private, no-store"})
+
+
 class MatchClipsView(APIView):
     """GET: clips of a match.
     POST {kind: moment|round, round_number, steamid} or {kind: montage, rounds: [...], steamid}: queue (or return) a clip."""
 
     def get(self, request, match_id):
         match = _visible_match(request, match_id)
-        return Response(ClipSerializer(match.clips.all(), many=True).data)
+        return Response(ClipSerializer(match.clips.filter(requested_by=request.user), many=True).data)
 
+    @transaction.atomic
     def post(self, request, match_id):
+        # Serialize the duplicate check, queue limit and credit debit for this owner.
+        owner = User.objects.select_for_update().only("pk", "steam_id", "role").get(pk=request.user.pk)
         match = _visible_match(request, match_id)
         kind = request.data.get("kind")
         if kind not in Clip.Kind.values:
@@ -175,7 +370,33 @@ class MatchClipsView(APIView):
         okey = pricing.key(options)
         all_kills = kind == Clip.Kind.MONTAGE and request.data.get("all_kills") is True
         kill_segments = None
-        if weapon:
+        sources = []
+        price = pricing.cost(kind, options)
+        if "preview" in request.data and type(request.data["preview"]) is not bool:
+            raise ValidationError({"preview": "Must be a boolean."})
+        if "sources" in request.data:
+            if kind != Clip.Kind.MONTAGE or weapon or all_kills or "rounds" in request.data or "round_number" in request.data:
+                raise ValidationError({"sources": "Use only sources for a multi-match montage."})
+            sources = montage.plan(owner, match.pk, steamid, request.data["sources"], _ticks, _merge,
+                                   victim_views=_victim_views if options["victim_pov"] else None)
+            if options["victim_pov"] and not any(s["victim_views"] for s in sources):
+                raise ValidationError({"options": "No eligible opponent replays in the selected rounds."})
+            rounds, round_number = [], 0
+            kill_segments = sources[0]["segments"]
+            existing = Clip.objects.filter(requested_by=owner, match=match, kind=kind, steamid=steamid,
+                                           options_key=okey, sources=sources).order_by("-created_at").first()
+            duplicate = existing and existing.status != Clip.Status.FAILED
+            if request.data.get("preview") or not duplicate:
+                if not duplicate:
+                    _require_uhd_available(owner, options)
+                    if request.data.get("preview"):
+                        _require_localized_hud_available(owner, options, multi_match=True)
+                estimate = montage.quote(request.data, owner.pk, sources, options, 0 if duplicate else price)
+                if estimate:
+                    return Response(estimate)
+        elif "preview" in request.data or "quote" in request.data:
+            raise ValidationError({"sources": "Select multiple matches first."})
+        elif weapon:
             if kind == Clip.Kind.MONTAGE:
                 only, round_number = None, 0
             else:
@@ -186,7 +407,8 @@ class MatchClipsView(APIView):
             rounds, kill_segments = _kill_segments(match, steamid, weapon, only)
             if not rounds:
                 raise ValidationError({"weapon": "This player has no kills with that weapon there."})
-            existing = (Clip.objects.filter(match=match, kind=kind, round_number=round_number, steamid=steamid, options_key=okey)
+            existing = (Clip.objects.filter(requested_by=owner, match=match, kind=kind, round_number=round_number,
+                                            steamid=steamid, options_key=okey)
                         .order_by("-created_at").first())
         elif all_kills:
             rounds, kill_segments = _kill_segments(match, steamid)
@@ -194,7 +416,7 @@ class MatchClipsView(APIView):
                 raise ValidationError({"rounds": "This player has no kills in the match."})
             okey += KILLS_SUFFIX
             round_number = 0
-            existing = (Clip.objects.filter(match=match, kind=kind, steamid=steamid, options_key=okey)
+            existing = (Clip.objects.filter(requested_by=request.user, match=match, kind=kind, steamid=steamid, options_key=okey)
                         .order_by("-created_at").first())
         elif kind == Clip.Kind.MONTAGE:
             rounds = request.data.get("rounds")
@@ -204,7 +426,7 @@ class MatchClipsView(APIView):
             if len(rounds) > MAX_MONTAGE_ROUNDS:
                 raise ValidationError({"rounds": f"At most {MAX_MONTAGE_ROUNDS} rounds in one montage."})
             round_number = 0
-            existing = (Clip.objects.filter(match=match, kind=kind, steamid=steamid, rounds=rounds, options_key=okey)
+            existing = (Clip.objects.filter(requested_by=request.user, match=match, kind=kind, steamid=steamid, rounds=rounds, options_key=okey)
                         .order_by("-created_at").first())
         else:
             try:
@@ -212,36 +434,48 @@ class MatchClipsView(APIView):
             except (TypeError, ValueError):
                 raise ValidationError({"round_number": "A round number is required."})
             rounds = [round_number]
-            existing = (Clip.objects.filter(match=match, kind=kind, round_number=round_number, steamid=steamid,
+            existing = (Clip.objects.filter(requested_by=request.user, match=match, kind=kind, round_number=round_number, steamid=steamid,
                                             options_key=okey).order_by("-created_at").first())
         if existing and existing.status != Clip.Status.FAILED:
             return Response(ClipSerializer(existing).data)
+        if not sources:  # multi-match already validated before quote handling
+            _require_uhd_available(owner, options)
         active = Clip.objects.filter(requested_by=request.user, status__in=[Clip.Status.QUEUED, Clip.Status.RENDERING]).count()
         if active >= MAX_ACTIVE_PER_USER:
             raise ValidationError({"detail": f"At most {MAX_ACTIVE_PER_USER} clips can be in the queue at once."})
 
         span_kind = Clip.Kind.MOMENT if kind == Clip.Kind.MONTAGE else kind
         segments = kill_segments or _merge([_ticks(match, span_kind, r, steamid) for r in rounds])
+        if options["victim_pov"] and not sources and not _victim_views(match, steamid, segments, weapon):
+            raise ValidationError({"options": "No eligible opponent replays in the selected rounds."})
         start, end = segments[0][0], segments[-1][1]
-        price = pricing.cost(kind, options)
         with transaction.atomic():
+            _require_localized_hud_available(owner, options, multi_match=bool(sources))
             # Charge first, atomically: the UPDATE only matches while the balance covers the price.
             if price and not User.objects.filter(pk=request.user.pk, credits__gte=price).update(credits=F("credits") - price):
                 raise ValidationError({"detail": f"Not enough credits: this clip costs {price}.", "code": "insufficient_credits"})
-            fields = dict(segments=segments, start_tick=start, end_tick=end, options=options, options_key=okey,
+            fields = dict(sources=sources, segments=segments, start_tick=start, end_tick=end, options=options, options_key=okey,
                           priority=pricing.rank(options), credit_cost=price, refunded=False, requested_by=request.user)
             if existing:  # failed before: try again from scratch
-                for k, v in {**fields, "status": Clip.Status.QUEUED, "error": "", "attempts": 0, "finished_at": None}.items():
+                for k, v in {**fields, "status": Clip.Status.QUEUED, "error": "", "attempts": 0, "finished_at": None, "created_at": timezone.now(), "claimed_at": None}.items():
                     setattr(existing, k, v)
                 existing.save()
                 clip = existing
             else:
                 clip = Clip.objects.create(match=match, kind=kind, round_number=round_number, rounds=rounds,
                                            steamid=steamid, player_name=player.name, **fields)
+            clip_changed(clip.requested_by_id)
         return Response(ClipSerializer(clip).data, status=status.HTTP_201_CREATED)
 
 
 # --- render agent API ---------------------------------------------------------------------
+
+def _record_render_heartbeat(key):
+    try:
+        cache.set(key, time.time(), None)
+    except Exception:
+        logger.warning("Could not record render heartbeat in cache.")
+
 
 class IsRenderAgent(BasePermission):
     """Two ways in. `Authorization: Device <access token>` is a user's own desktop agent (spec §4.2): it only ever sees
@@ -264,8 +498,10 @@ class AgentView(APIView):
     throttle_classes = []  # token-gated, and it polls every few seconds by design
     permission_classes = [IsRenderAgent]
 
-    def job(self, job_id, agent=None) -> Clip:
+    def job(self, job_id, agent=None, *, lock=False) -> Clip:
         qs = Clip.objects.filter(pk=job_id, status=Clip.Status.RENDERING)
+        if lock:
+            qs = qs.select_for_update(of=("self",))
         if self.request.device:
             qs = qs.filter(requested_by=self.request.device.user)
         clip = qs.select_related("match__demo").first()
@@ -279,41 +515,105 @@ class ClaimView(AgentView):
 
     def post(self, request):
         agent = str(request.data.get("agent") or "agent")[:64]
-        cache.set("render-agent-last-seen", time.time(), None)  # heartbeat for /metrics and offline alerts
+        _record_render_heartbeat("render-agent-last-seen")
         device = request.device
         if device:
-            Device.objects.filter(pk=device.pk).update(last_seen=timezone.now())
+            _touch_device(device, timezone.now())
+        _record_uhd_capability(device, request.data.get("uhd_v1") is True, agent=agent)
+        _record_hud_capability(device, _render_flags(request.data), agent=agent)
+        job = self.claim_job(request, agent, device)
+        if device is None:
+            _record_render_heartbeat(RENDER_OPERATOR_LAST_SEEN_KEY)
+        return Response({"job": job})
+
+    def claim_job(self, request, agent, device):
         with transaction.atomic():
             stale = timezone.now() - CLAIM_TIMEOUT
             Clip.objects.filter(status=Clip.Status.RENDERING, claimed_at__lt=stale).update(status=Clip.Status.QUEUED)
             Clip.objects.filter(status=Clip.Status.RENDERING, agent=agent, claimed_at__lt=timezone.now() - RESTART_GRACE,
                                 **({"requested_by": device.user} if device else {})).update(status=Clip.Status.QUEUED)
-            clip = (Clip.objects.select_for_update(skip_locked=True).select_related("match__demo")
+            # Legacy agents would silently export the wrong style and charge the user.
+            compatible = Clip.objects.all()
+            if not LOCALIZED_HUD_FLAGS <= _render_flags(request.data):
+                compatible = compatible.filter(Q(options__hud_lang__isnull=True) | Q(options__hud_lang="en"))
+            if request.data.get("uhd_v1") is not True:
+                compatible = compatible.filter(Q(options__quality__isnull=True) | ~Q(options__quality=pricing.UHD))
+            if request.data.get("multi_match_v1") is not True:
+                compatible = compatible.filter(sources=[])
+            if request.data.get("format_4_3") is not True:
+                compatible = compatible.filter(Q(options__format__isnull=True) | ~Q(options__format="4:3"))
+            if request.data.get("stretched_v1") is not True:
+                compatible = compatible.filter(Q(options__format__isnull=True) | ~Q(options__format="4:3-stretched"))
+            if request.data.get("square_v1") is not True:
+                compatible = compatible.filter(
+                    Q(options__format__isnull=True) | ~Q(options__format="1:1"),
+                    Q(options__template__isnull=True) | ~Q(options__template="square"),
+                )
+            if request.data.get("victim_pov_v1") is not True:
+                compatible = compatible.filter(Q(options__victim_pov__isnull=True) | Q(options__victim_pov=False))
+            if request.data.get("studio_v1") is not True:
+                compatible = compatible.filter(
+                    Q(options__template__isnull=True) | Q(options__template="classic"),
+                    Q(options__broadcast_hud__isnull=True) | Q(options__broadcast_hud=False),
+                    Q(options__beat__isnull=True) | Q(options__beat=False),
+                    Q(options__shake__isnull=True) | Q(options__shake=False),
+                    Q(options__freeze__isnull=True) | Q(options__freeze=False),
+                )
+            clip = (compatible.select_for_update(skip_locked=True).select_related("match__demo")
                     .filter(status=Clip.Status.QUEUED, match__demo__file__gt="")
                     .filter(**({"requested_by": device.user} if device else {}))  # a user's agent never sees others' jobs
                     .order_by("-priority", "created_at").first())
             if not clip:
-                return Response({"job": None})
+                return None
             clip.status, clip.agent, clip.claimed_at = Clip.Status.RENDERING, agent, timezone.now()
             clip.attempts += 1
             clip.save(update_fields=["status", "agent", "claimed_at", "attempts"])
-        demo = clip.match.demo
-        segments = clip.segments or [[clip.start_tick, clip.end_tick]]
-        kill_ticks = sorted(k["tick"] for k in clip.match.kills
-                            if k.get("attacker") == clip.steamid and k.get("attacker_team") != k.get("victim_team")
-                            and any(s <= k["tick"] <= e for s, e in segments))
-        return Response({"job": {
-            "id": clip.id, "demo_sha256": demo.sha256, "demo_size": demo.size_bytes,
-            "player_name": clip.player_name, "steamid": clip.steamid,
-            "start_tick": clip.start_tick, "end_tick": clip.end_tick, "tickrate": clip.match.tickrate or 64,
-            "segments": segments, "options": {**pricing.DEFAULTS, **clip.options}, "kill_ticks": kill_ticks,
-            "victim_views": _victim_views(clip.match, clip.steamid, segments) if clip.options.get("victim_pov") else [],
-        }})
+            if clip.sources:
+                try:
+                    matches = montage.authorized_matches(clip)
+                except NotFound:
+                    _fail(clip, "Source no longer available.", terminal=True)
+                    return None
+                parts = [_capture(clip, matches[s["match_id"]], s["segments"], s["player_name"], s["tickrate"],
+                                  s.get("victim_views", []))
+                         for s in clip.sources]
+                job = {"sources": parts}
+            else:
+                job = _capture(clip, clip.match, clip.segments or [[clip.start_tick, clip.end_tick]],
+                               clip.player_name, clip.match.tickrate or 64)
+            clip_changed(clip.requested_by_id)
+        if clip.options.get("quality") == pricing.UHD:
+            job["max_output_bytes"] = settings.CLIP_MAX_BYTES
+        return {**job, "id": clip.id, "options": {**pricing.DEFAULTS, **clip.options}}
+
+
+def _capture(clip, match, segments, name, rate, views=None):
+    weapon = clip.options.get("weapon")
+    if views is None:
+        views = _victim_views(match, clip.steamid, segments, weapon) if clip.options.get("victim_pov") else []
+    kills = sorted(k["tick"] for k in match.kills if k.get("attacker") == clip.steamid
+                   and k.get("attacker_team") != k.get("victim_team")
+                   and (not weapon or weapon_of(k) == weapon)
+                   and any(s <= k["tick"] <= e for s, e in segments))
+    return {"demo_sha256": match.demo.sha256, "demo_size": match.demo.size_bytes,
+            "player_name": name, "steamid": clip.steamid, "start_tick": segments[0][0],
+            "end_tick": segments[-1][1], "tickrate": rate, "segments": segments, "kill_ticks": kills, "victim_views": views,
+            "hud_timeline": broadcast.timeline(match, clip.steamid) if clip.options.get("broadcast_hud") else []}
 
 
 class JobDemoView(AgentView):
     def get(self, request, job_id):
-        demo = self.job(job_id).match.demo
+        clip = self.job(job_id)
+        index = request.query_params.get("source")
+        if clip.sources:
+            if index not in {str(i) for i in range(len(clip.sources))}:
+                raise NotFound("Unknown source.")
+            matches = montage.authorized_matches(clip)
+            demo = matches[clip.sources[int(index)]["match_id"]].demo
+        elif index is not None:
+            raise NotFound("Unknown source.")
+        else:
+            demo = clip.match.demo
         if not demo.file:
             return Response({"detail": "The raw demo was removed after its retention period."}, status=410)
         return FileResponse(demo.file.open("rb"), as_attachment=True, filename=f"{demo.sha256}.dem")
@@ -322,8 +622,15 @@ class JobDemoView(AgentView):
 class JobCompleteView(AgentView):
     parser_classes = [MultiPartParser]
 
+    @transaction.atomic
     def post(self, request, job_id):
-        clip = self.job(job_id, request.data.get("agent"))
+        clip = self.job(job_id, request.data.get("agent"), lock=True)
+        if clip.sources:
+            try:
+                montage.authorized_matches(clip)
+            except NotFound:
+                _fail(clip, "Source no longer available.", terminal=True)
+                return Response({"detail": clip.error}, status=410)
         f = request.FILES.get("file")
         if not f:
             raise ValidationError({"file": "Upload the MP4 as 'file'."})
@@ -337,23 +644,31 @@ class JobCompleteView(AgentView):
             clip.duration_s = None
         clip.status, clip.error, clip.finished_at = Clip.Status.READY, "", timezone.now()
         clip.save()
+        transaction.on_commit(lambda: make_poster(clip), robust=True)
+        clip_changed(clip.requested_by_id)
         _notify_clip(clip, "video_ready")
         return Response(ClipSerializer(clip).data)
 
 
+def _fail(clip, reason, *, terminal=False):
+    """Caller holds the clip row lock. Definitive failures refund exactly once."""
+    clip.error = reason[:2000]
+    clip.status = Clip.Status.FAILED if terminal or clip.attempts >= MAX_ATTEMPTS else Clip.Status.QUEUED
+    clip.finished_at = timezone.now() if clip.status == Clip.Status.FAILED else None
+    if clip.status == Clip.Status.FAILED and clip.credit_cost and not clip.refunded and clip.requested_by_id:
+        User.objects.filter(pk=clip.requested_by_id).update(credits=F("credits") + clip.credit_cost)
+        clip.refunded = True
+    clip.save()
+    clip_changed(clip.requested_by_id)
+    if clip.status == Clip.Status.FAILED:
+        _notify_clip(clip, "video_failed")
+
+
 class JobFailView(AgentView):
+    @transaction.atomic
     def post(self, request, job_id):
-        clip = self.job(job_id, request.data.get("agent"))
-        clip.error = str(request.data.get("error") or "unknown error")[:2000]
-        clip.status = Clip.Status.QUEUED if clip.attempts < MAX_ATTEMPTS else Clip.Status.FAILED
-        clip.finished_at = timezone.now() if clip.status == Clip.Status.FAILED else None
-        with transaction.atomic():
-            if clip.status == Clip.Status.FAILED and clip.credit_cost and not clip.refunded and clip.requested_by_id:
-                User.objects.filter(pk=clip.requested_by_id).update(credits=F("credits") + clip.credit_cost)
-                clip.refunded = True
-            clip.save()
-        if clip.status == Clip.Status.FAILED:
-            _notify_clip(clip, "video_failed")
+        clip = self.job(job_id, request.data.get("agent"), lock=True)
+        _fail(clip, str(request.data.get("error") or "unknown error"))
         return Response({"status": clip.status})
 
 
@@ -361,19 +676,48 @@ class JobAliveView(AgentView):
     """POST {agent}: "still working on it". Moves claimed_at forward so a long render is not handed out twice."""
 
     def post(self, request, job_id):
-        clip = self.job(job_id, request.data.get("agent"))
-        Clip.objects.filter(pk=clip.pk, status=Clip.Status.RENDERING).update(claimed_at=timezone.now())
+        agent = request.data.get("agent")
+        if not isinstance(agent, str) or not agent.strip():
+            raise ValidationError({"agent": "Provide the agent that claimed this job."})
+        with transaction.atomic():
+            clip = self.job(job_id, agent, lock=True)
+            clip.claimed_at = timezone.now()
+            clip.save(update_fields=["claimed_at"])
+            if request.device is not None:
+                _touch_device(request.device, clip.claimed_at)
+        if request.device is None:
+            _record_render_heartbeat(RENDER_OPERATOR_LAST_SEEN_KEY)
         return Response({"ok": True})
 
 
 class JobReleaseView(AgentView):
     """POST {agent}: the agent is stopping before it finished. The job goes back to the queue and the try is not counted."""
 
+    @transaction.atomic
     def post(self, request, job_id):
-        clip = self.job(job_id, request.data.get("agent"))
-        Clip.objects.filter(pk=clip.pk, status=Clip.Status.RENDERING).update(
+        agent = request.data.get("agent")
+        if not isinstance(agent, str) or not agent.strip():
+            raise ValidationError({"agent": "Provide the agent that claimed this job."})
+        clip = self.job(job_id, agent, lock=True)
+        updated = Clip.objects.filter(pk=clip.pk, status=Clip.Status.RENDERING).update(
             status=Clip.Status.QUEUED, claimed_at=None, attempts=max(0, clip.attempts - 1))
+        if updated:
+            clip_changed(clip.requested_by_id)
         return Response({"status": Clip.Status.QUEUED})
+
+
+def _was_offline(device, now):
+    return device.last_seen is None or now - device.last_seen >= DEVICE_ONLINE_WINDOW
+
+
+def _touch_device(device, now):
+    devices = Device.objects.filter(pk=device.pk, revoked_at__isnull=True)
+    if _was_offline(device, now):
+        # A concurrent request that refreshed the same device already owns this transition.
+        if devices.filter(last_seen=device.last_seen).update(last_seen=now):
+            device_changed(device.user_id)
+    else:
+        devices.filter(last_seen__lt=now).update(last_seen=now)
 
 
 class AgentHeartbeatView(AgentView):
@@ -385,7 +729,15 @@ class AgentHeartbeatView(AgentView):
             return Response({"detail": "Heartbeats come from authorised devices."}, status=status.HTTP_403_FORBIDDEN)
         d = request.data
         health = {k: d[k] for k in ("state", "cpu", "ram", "gpu") if isinstance(d.get(k), (str, int, float))}
-        Device.objects.filter(pk=device.pk).update(
-            last_seen=timezone.now(), version=str(d.get("version") or device.version)[:32],
-            os=str(d.get("os") or device.os)[:32], health=health)
+        now = timezone.now()
+        version = str(d.get("version") or device.version)[:32]
+        os = str(d.get("os") or device.os)[:32]
+        updated = Device.objects.filter(pk=device.pk, revoked_at__isnull=True).update(
+            last_seen=now, version=version, os=os, health=health)
+        if updated:
+            _record_uhd_capability(device, d.get("uhd_v1") is True)
+            _record_hud_capability(device, _render_flags(d))
+        if updated and (_was_offline(device, now) or version != device.version
+                        or os != device.os or health.get("state") != (device.health or {}).get("state")):
+            device_changed(device.user_id)
         return Response({"ok": True})

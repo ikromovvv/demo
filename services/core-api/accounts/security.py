@@ -3,8 +3,8 @@
 * Reset: a one-hour signed link emailed to the account's address. The token is tied to the current password hash, so it works once
   and dies as soon as the password changes. The request always answers the same way, so it cannot be used to find out who has an
   account. A reset ends every login session of the account.
-* Two-factor: authenticator-app codes (TOTP) plus 8 single-use recovery codes. Email/password sign-in then needs a code. Steam and
-  FACEIT sign-ins are authenticated by those providers and are not asked for one.
+* Two-factor: authenticator-app codes (TOTP) plus 8 single-use recovery codes. When enabled, password sign-in and
+  exchanges after Steam, FACEIT, Google or Discord sign-in require a second factor before creating a session.
 """
 from __future__ import annotations
 
@@ -28,6 +28,8 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from . import sessions, totp
+from .emails import notification_language
+
 from .models import RecoveryCode, User
 
 SALT = "password-reset"
@@ -37,6 +39,30 @@ PER_EMAIL_PER_HOUR = 3
 TEXT = {
     "en": ("DemoLens: reset your password", "Someone (hopefully you) asked to reset the password of your DemoLens account.\nOpen this link within an hour to choose a new one:\n\n{link}\n\nIf it was not you, ignore this message: your password stays as it is."),
     "uz": ("DemoLens: parolni tiklash", "Kimdir (umid qilamizki, siz) DemoLens akkauntingiz parolini tiklashni soʻradi.\nYangi parol tanlash uchun bir soat ichida havolani oching:\n\n{link}\n\nAgar bu siz boʻlmasangiz, bu xatga eʼtibor bermang: parolingiz oʻzgarmaydi."),
+    "ru": (
+        "DemoLens: сброс пароля",
+        "Получен запрос на сброс пароля вашего аккаунта DemoLens. Перейдите по ссылке в течение часа, чтобы задать новый пароль.\n\n{link}\n\nЕсли вы этого не запрашивали, проигнорируйте письмо. Пароль останется прежним.",
+    ),
+    "tr": (
+        "DemoLens: parolanızı sıfırlayın",
+        "DemoLens hesabınız için parola sıfırlama isteği alındı. Yeni parola belirlemek için bağlantıyı bir saat içinde açın:\n\n{link}\n\nBu isteği siz göndermediyseniz e-postayı yok sayın. Parolanız değişmez.",
+    ),
+    "es": (
+        "DemoLens: restablece tu contraseña",
+        "Recibimos una solicitud para restablecer la contraseña de tu cuenta de DemoLens. Abre este enlace en el plazo de una hora para elegir una contraseña nueva.\n\n{link}\n\nSi no lo solicitaste, ignora este mensaje. Tu contraseña seguirá igual.",
+    ),
+    "pt": (
+        "DemoLens: redefina sua senha",
+        "Recebemos uma solicitação para redefinir a senha da sua conta DemoLens. Abra o link em até uma hora para escolher uma nova senha.\n\n{link}\n\nSe você não fez esta solicitação, ignore este e-mail. Sua senha continuará a mesma.",
+    ),
+    "de": (
+        "DemoLens: Setze dein Passwort zurück",
+        "Für dein DemoLens-Konto wurde ein neues Passwort angefordert. Öffne den Link innerhalb einer Stunde, um ein neues Passwort zu wählen.\n\n{link}\n\nWenn du das nicht angefordert hast, ignoriere diese E-Mail. Dein Passwort bleibt wie bisher.",
+    ),
+    "fr": (
+        "DemoLens : réinitialisez votre mot de passe",
+        "Nous avons reçu une demande de réinitialisation du mot de passe de votre compte DemoLens. Ouvrez le lien dans l’heure pour choisir un nouveau mot de passe.\n\n{link}\n\nSi vous n’avez pas fait cette demande, ignorez cet e-mail. Votre mot de passe restera le même.",
+    ),
 }
 
 
@@ -74,7 +100,7 @@ class ForgotPasswordView(APIView):
             u = User.objects.filter(email__iexact=email, is_active=True).first()
             if u and n < PER_EMAIL_PER_HOUR:
                 cache.set(key, n + 1, 3600)
-                subject, body = TEXT["uz" if u.language == "uz" else "en"]
+                subject, body = TEXT[notification_language(u.language)]
                 link = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={make_reset_token(u)}"
                 try:
                     send_mail(subject, body.format(link=link), settings.DEFAULT_FROM_EMAIL, [u.email], fail_silently=False)
@@ -155,7 +181,7 @@ def check_second_factor(user, code: str) -> bool:
 
 
 def login_check(user, otp) -> None:
-    """Called after the password is right: raise unless the account has no 2FA or the code is good."""
+    """Check the second factor after password or external identity verification."""
     if not user.totp_enabled:
         return
     if not otp:

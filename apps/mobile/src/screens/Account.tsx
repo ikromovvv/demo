@@ -1,10 +1,17 @@
+import { SupportFilePicker, SupportFiles, useSupportFiles } from "../SupportAttachments";
+import { submitSupportMessage, type SupportThread } from "../supportFiles";
+import { MobilePush } from "../account/MobilePush";
+import { AccountLanguage } from "../account/AccountLanguage";
+import { AccountControls } from "../account/AccountControls";
+import { RegionalPanel } from "../account/RegionalPanel";
+import { DevicePanel } from "../account/DevicePanel";
+import { TelegramPanel } from "../IntegrationsPanel";
 /* The "more" menu, settings, support tickets and the plan. */
 import { BrainCircuit, Crown, LifeBuoy, LogOut, Settings as Gear, Trophy, Users, UsersRound } from "lucide-react-native";
 import { useState } from "react";
 import { Text, View } from "react-native";
-import type { Billing, ConnectedApp, Profile, Session, Ticket, TicketDetail } from "../api";
+import type { Billing, ConnectedApp, Profile, Session, Ticket } from "../api";
 import type { Key } from "../i18n";
-import { day } from "../logic";
 import { confirm, Field, Head, Item, Link, Toggle, useAction } from "../kit";
 import { useNav, type Route } from "../nav";
 import { Button, c, Page, Pills, s, Tag, useApp } from "../ui";
@@ -31,8 +38,8 @@ export function More({ signOut }: { signOut: () => void }) {
 
 const PRIVACY = ["profile_visibility", "stats_visibility", "match_visibility", "highlight_visibility"] as const;
 
-export function Settings() {
-  const { api, t, setToken } = useApp();
+export function Settings({ signOut }: { signOut: () => void }) {
+  const { api, t, setToken, regional } = useApp();
   const [current, setCurrent] = useState("");
   const [password, setPassword] = useState("");
   const [done, setDone] = useState("");
@@ -50,6 +57,8 @@ export function Settings() {
         return (
           <>
             <Head title={t("settings")} />
+            <RegionalPanel />
+            <TelegramPanel />
             {act.note}
             <View style={s.card}>
               <Text style={s.bold}>{t("privacy")}</Text>
@@ -62,6 +71,8 @@ export function Settings() {
             </View>
             <View style={s.card}>
               <Text style={s.bold}>{t("notifications")}</Text>
+              <AccountLanguage />
+              <MobilePush />
               <Toggle label={t("emailOn")} value={profile.email_notifications} disabled={!profile.email_verified} onChange={(v) => patch({ email_notifications: v })} />
               <Toggle label={t("digest")} value={profile.weekly_digest} disabled={!profile.email_verified} onChange={(v) => patch({ weekly_digest: v })} />
               {!profile.email_verified && <Text style={s.muted}>{t("needVerify")}</Text>}
@@ -82,7 +93,7 @@ export function Settings() {
               <Text style={s.bold}>{t("sessions")}</Text>
               {sessions.map((x) => (
                 <View key={x.id} style={s.row}>
-                  <View style={{ flex: 1 }}><Text style={s.text}>{x.browser} · {x.os}</Text><Text style={s.muted}>{x.ip ?? ""} {x.last_seen ? day(x.last_seen) : ""}</Text></View>
+                  <View style={{ flex: 1 }}><Text style={s.text}>{x.browser} · {x.os}</Text><Text style={s.muted}>{x.ip ?? ""} {x.last_seen ? regional.date(x.last_seen) : ""}</Text></View>
                   {x.current ? <Tag label={t("thisDevice")} color={c.success} /> : <Link danger title={t("end")} onPress={() => act.run(() => api.call(`/auth/sessions/${x.id}`, undefined, "DELETE"), reload)} />}
                 </View>
               ))}
@@ -92,7 +103,8 @@ export function Settings() {
               {apps.length === 0 && <Text style={s.muted}>{t("noApps")}</Text>}
               {apps.map((a) => <View key={a.app_id} style={s.row}><Text style={s.text}>{a.name}</Text><Link danger title={t("disconnect")} onPress={() => confirm(t("sure"), t("disconnect"), t("cancel"), () => act.run(() => api.call(`/auth/connected-apps/${a.app_id}`, undefined, "DELETE"), reload))} /></View>)}
             </View>
-            <Text style={s.muted}>{t("siteOnly")}</Text>
+            <DevicePanel />
+            <AccountControls username={profile.username} hasPassword={profile.has_password} signOut={signOut} />
           </>
         );
       }}
@@ -103,10 +115,11 @@ export function Settings() {
 const STATUS = { open: c.warning, answered: c.success, closed: c.muted };
 
 export function Support() {
-  const { api, t } = useApp();
+  const { api, t, regional } = useApp();
   const { push } = useNav();
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
+  const selection = useSupportFiles();
   const [category, setCategory] = useState("");
   const act = useAction();
   return (
@@ -117,13 +130,14 @@ export function Support() {
           <>
             <Head title={t("support")} />
             {d.results.length === 0 && <Text style={s.muted}>{t("noTickets")}</Text>}
-            {d.results.map((x) => <Item key={x.id} title={x.subject} sub={day(x.updated_at)} right={<Tag label={t(`tk.${x.status}`)} color={STATUS[x.status]} />} onPress={() => push({ name: "ticket", id: x.id })} />)}
+            {d.results.map((x) => <Item key={x.id} title={x.subject} sub={regional.date(x.updated_at)} right={<Tag label={t(`tk.${x.status}`)} color={STATUS[x.status]} />} onPress={() => push({ name: "ticket", id: x.id })} />)}
             <View style={s.card}>
               <Text style={s.bold}>{t("newTicket")}</Text>
               <Pills value={chosen} onChange={setCategory} items={d.categories.map((x) => ({ id: x.value, label: x.label }))} />
               <Field label={t("subject")} value={subject} onChangeText={setSubject} maxLength={120} />
               <Field label={t("message")} value={body} onChangeText={setBody} multiline style={{ minHeight: 100, textAlignVertical: "top" }} />
-              <Button title={t("send")} disabled={act.busy || !subject.trim() || !body.trim()} onPress={() => act.run(() => api.call("/support/tickets", { subject, category: chosen, body }), () => { setSubject(""); setBody(""); reload(); })} />
+              <SupportFilePicker selection={selection} disabled={act.busy} />
+              <Button title={t("send")} disabled={act.busy || selection.busy || !subject.trim() || !body.trim()} onPress={() => act.run(() => submitSupportMessage(api, { subject, category: chosen, body }, selection.files), () => { selection.clear(); setSubject(""); setBody(""); reload(); })} />
               {act.note}
             </View>
           </>
@@ -134,11 +148,12 @@ export function Support() {
 }
 
 export function TicketPage({ id }: { id: number }) {
-  const { api, t } = useApp();
+  const { api, t, regional } = useApp();
   const [body, setBody] = useState("");
+  const selection = useSupportFiles();
   const act = useAction();
   return (
-    <Page get={() => api.call<TicketDetail>(`/support/tickets/${id}`)} deps={[api, id]}>
+    <Page get={() => api.call<SupportThread>(`/support/tickets/${id}`)} deps={[api, id]}>
       {(d, reload) => (
         <>
           <Head title={d.subject} />
@@ -146,11 +161,13 @@ export function TicketPage({ id }: { id: number }) {
           {d.messages.map((m) => (
             <View key={m.id} style={[s.card, m.from_staff && { borderColor: c.primary }]}>
               {m.from_staff && <Text style={[s.muted, { color: c.primary }]}>{t("team_")}</Text>}
-              <Text style={s.text}>{m.body}</Text><Text style={s.muted}>{new Date(m.at).toLocaleString()}</Text>
+              <SupportFiles id={id} files={m.attachments} />
+              <Text style={s.text}>{m.body}</Text><Text style={s.muted}>{regional.dateTime(m.at)}</Text>
             </View>
           ))}
           <Field label={t("reply")} value={body} onChangeText={setBody} multiline />
-          <Button title={t("send")} disabled={act.busy || !body.trim()} onPress={() => act.run(() => api.call(`/support/tickets/${id}`, { body }), () => { setBody(""); reload(); })} />
+          <SupportFilePicker selection={selection} disabled={act.busy} />
+          <Button title={t("send")} disabled={act.busy || selection.busy || !body.trim()} onPress={() => act.run(() => submitSupportMessage(api, { body }, selection.files, id), () => { selection.clear(); setBody(""); reload(); })} />
           {d.status !== "closed" && <Button quiet title={t("closeTicket")} onPress={() => act.run(() => api.call(`/support/tickets/${id}`, { close: true }), reload)} />}
           {act.note}
         </>
@@ -160,7 +177,7 @@ export function TicketPage({ id }: { id: number }) {
 }
 
 export function Pro() {
-  const { api, t } = useApp();
+  const { api, t, regional } = useApp();
   const [code, setCode] = useState("");
   const act = useAction();
   return (
@@ -171,7 +188,7 @@ export function Pro() {
           <View style={s.card}>
             <Text style={s.muted}>{t("yourPlan")}</Text>
             <Text style={s.h1}>{d.plan.toUpperCase()}</Text>
-            {d.subscription?.active && <Text style={s.muted}>{t("until", { d: day(d.subscription.period_end) })}</Text>}
+            {d.subscription?.active && <Text style={s.muted}>{t("until", { d: regional.date(d.subscription.period_end) })}</Text>}
             {d.subscription?.active && <Button quiet title={t(d.subscription.cancel_at_period_end ? "resumeRenew" : "cancelRenew")}
               onPress={() => act.run(() => api.call(`/billing/${d.subscription!.cancel_at_period_end ? "resume" : "cancel"}`, undefined, "POST"), reload)} />}
           </View>

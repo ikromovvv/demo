@@ -4,7 +4,7 @@ import { Pressable, Text, View } from "react-native";
 import type { Clip, Highlight } from "../api";
 import { Link } from "../kit";
 import { RecordDialog } from "../recordDialog";
-import { day, isNewClip, mapLabel, weaponName } from "../logic";
+import { isNewClip, mapLabel, weaponName } from "../logic";
 import { c, Page, Pills, s, Tag, useApp } from "../ui";
 import { useSeen } from "../seen";
 import { ClipCard } from "../video";
@@ -14,8 +14,10 @@ import { WeaponList } from "../weapons";
 const ROUTINE = ["entry_frag", "round_winner"];
 const ORDER = ["ace", "4k", "clutch", "3k", "multi_kill", "wallbang", "noscope", "entry_frag", "round_winner"];
 
+const LIVE = ["demos", "clips"] as const;
+
 export function Highlights() {
-  const { api, t, openMatch } = useApp();
+  const { api, t, openMatch, regional } = useApp();
   const [type, setType] = useState("");
   const [weapon, setWeapon] = useState("");
   const [editing, setEditing] = useState<Highlight | null>(null);
@@ -28,7 +30,7 @@ export function Highlights() {
     api.rate(h.id, next).catch(() => setMarks((m) => ({ ...m, [h.id]: before })));
   };
   return (
-    <Page get={() => Promise.all([api.highlights(), api.weaponKills(weapon)])} deps={[api, weapon]} every={() => 10000}>
+    <Page key={weapon} get={(signal) => Promise.all([api.highlights(signal), api.weaponKills(weapon, signal)])} deps={[api, weapon]} live={LIVE} every={() => 10_000}>
       {([{ results, counts }, guns], reload) => {
         const notable = results.filter((h) => !ROUTINE.includes(h.type));
         // one card per video (several highlights of a round share it): new ones first, then the most recently recorded
@@ -42,7 +44,8 @@ export function Highlights() {
           <>
             <Text style={s.h1}>{t("highlights")}</Text>
             {editing && (
-              <RecordDialog initial={editing.clip_options} title={`${editing.map} · ${t("round", { n: editing.round })}`} close={() => setEditing(null)} done={() => { setEditing(null); reload(); }}
+              <RecordDialog initial={editing.clip_options}
+                title={`${editing.map} · ${t("round", { n: editing.round })}`} close={() => setEditing(null)} done={() => { setEditing(null); reload(); }}
                 submit={(options) => api.call<Clip>(`/matches/${editing.match_id}/clips`, { kind: "moment", steamid: editing.steamid, round_number: editing.round, options })} />
             )}
             {Object.keys(guns.weapons).length > 0 && (
@@ -56,8 +59,8 @@ export function Highlights() {
             {chosen === "video" && videos.map((group) => {
               const h = group[0];
               return (
-                <ClipCard key={h.clip_id} id={h.clip_id!} url={h.clip_url!} poster={h.poster_url} seconds={h.clip_seconds} readyAt={h.clip_ready_at}
-                  title={`${h.map} · ${t("round", { n: h.round })}`} tag={group.map((x) => x.label).join(", ")} score={h.score} map={mapLabel(h.map)} date={day(h.at)}>
+                <ClipCard key={h.clip_id} id={h.clip_id!} matchId={h.match_id} format={h.clip_options?.format} url={h.clip_url!} poster={h.poster_url} seconds={h.clip_seconds} readyAt={h.clip_ready_at}
+                  title={`${h.map} · ${t("round", { n: h.round })}`} tag={group.map((x) => x.label).join(", ")} score={h.score} map={mapLabel(h.map)} date={regional.date(h.at)}>
                   <Link title={t("again")} onPress={() => setEditing(h)} />
                   <Pressable accessibilityRole="button" onPress={() => openMatch(h.match_id)} style={{ alignSelf: "flex-start", borderWidth: 1, borderColor: c.line, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
                     <Text style={[s.text, { fontSize: 12 }]}>{t("open")}</Text>
@@ -70,9 +73,11 @@ export function Highlights() {
               return (
                 <View key={h.id} style={s.card}>
                   <View style={s.row}><Text style={[s.bold, { flex: 1 }]}>{h.label}</Text><Tag label={`R${h.round}`} color={c.muted} /></View>
-                  <Text style={s.muted}>{mapLabel(h.map)} · {day(h.at)} · {t("kills", { n: h.kills })}</Text>
+                  <Text style={s.muted}>{mapLabel(h.map)} · {regional.date(h.at)} · {t("kills", { n: h.kills })}</Text>
                   {h.clip_url && h.clip_id && (
-                    <ClipCard id={h.clip_id} url={h.clip_url} poster={h.poster_url} seconds={h.clip_seconds} readyAt={h.clip_ready_at} title={`${h.map} · ${t("round", { n: h.round })}`} tag="" />
+                    <ClipCard id={h.clip_id} matchId={h.match_id} format={h.clip_options?.format} url={h.clip_url} poster={h.poster_url} seconds={h.clip_seconds} readyAt={h.clip_ready_at} title={`${h.map} · ${t("round", { n: h.round })}`} tag="">
+                      <Link title={t("again")} onPress={() => setEditing(h)} />
+                    </ClipCard>
                   )}
                   <View style={[s.row, { marginTop: 4 }]}>
                     <Pressable accessibilityRole="button" onPress={() => openMatch(h.match_id)} style={{ borderWidth: 1, borderColor: c.line, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
