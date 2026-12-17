@@ -10,4 +10,10 @@ node --test scripts/check-locales.test.cjs
 
 The checker reads the app's named catalog objects and follows constant spreads, including imported dictionaries. It reports repeated keys before an object spread can overwrite them. English defines the expected keys and the number of times each `{placeholder}` appears. Five intentional empty coaching drill descriptions are allowed.
 
-When adding a language, define its catalog with static strings and add its declaration name to the locale list in `check-locales.cjs`. Run both app checks before exposing the language in the picker. Review translations in context and verify any copy defined outside the app's catalog, including legal copy and provider messages.
+## Adding a language
+
+Create `apps/web/lib/locales/<code>.ts` and `apps/mobile/src/locales/<code>.ts`. Use an exported constant named after the language code. Type the literal object with `satisfies Record<Key, string>` using the client’s `Key` type. List the code in the separate catalog array passed to `checkCatalog` in `scripts/check-locales.cjs`.
+
+Separate catalogs must contain explicit string entries. Spreads, aliases and wholesale copies of English fail the checks. Brand names and shared terms may be identical. The checker verifies structure and placeholders. Review translations in context, including strings outside the catalog such as legal copy, provider messages and notifications.
+
+The CI list is independent from the picker. Enable a reviewed language in the clients only after checking both catalogs, regional variants, stored preferences, fallback behavior and narrow layouts. To disable a language, remove it from the runtime selection and detection lists while preserving the saved choice.

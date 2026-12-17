@@ -1,7 +1,7 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { DEFAULT_LANG, LANGUAGE_STORAGE_KEY, LANGS, persistLanguage, resolveLanguage, syncAccountLanguage, type Lang } from "./locale";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { DEFAULT_LANG, LANGUAGE_STORAGE_KEY, LANGS, persistLanguage, resolveLanguage, syncAccountLanguage, type Lang, type LanguageSaveResult } from "./locale";
 import { getToken } from "./sessionToken";
 
 export { DEFAULT_LANG, LANGS, type Lang } from "./locale";
@@ -1199,57 +1199,149 @@ const uz: Record<Key, string> = {
   "ml.parsing": "Yuklandi. Tahlil qilinmoqda…",
 };
 
-const DICTS: Record<Lang, Record<Key, string>> = { en, uz };
+type Catalog = Record<Key, string>;
+const BUILT_IN = { en, uz };
 
 export type T = (key: Key, vars?: Record<string, string | number>) => string;
 
-export function translate(lang: Lang, key: Key, vars?: Record<string, string | number>) {
-  let s = DICTS[lang][key] ?? en[key];
+function translate(catalog: Catalog, key: Key, vars?: Record<string, string | number>) {
+  let s = catalog[key] ?? en[key];
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
   return s;
 }
 
-const Ctx = createContext<{ lang: Lang; setLang: (l: Lang) => void; t: T }>({
+const Ctx = createContext<{
+  lang: Lang;
+  requested: Lang;
+  loadFailed: boolean;
+  setLang: (l: Lang) => void;
+  saveAccountLanguage: () => Promise<LanguageSaveResult>;
+  t: T;
+}>({
   lang: DEFAULT_LANG,
+  requested: DEFAULT_LANG,
+  loadFailed: false,
   setLang: () => {},
-  t: (k, v) => translate(DEFAULT_LANG, k, v),
+  saveAccountLanguage: async () => "failed",
+  t: (k, v) => translate(en, k, v),
 });
 
 export function LangProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(DEFAULT_LANG);
+  const [{ lang, catalog }, setLanguage] = useState<{ lang: Lang; catalog: Catalog }>({ lang: DEFAULT_LANG, catalog: en });
+  const [requested, setRequested] = useState<Lang>(DEFAULT_LANG);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const selection = useRef(0);
+  const writes = useRef(Promise.resolve());
+
+  const queueAccountLanguage = useCallback((next: Lang, token: string, attempt: number) => {
+    const pending = writes.current.then(() => syncAccountLanguage(
+      next,
+      () => attempt === selection.current && getToken() === token ? token : null,
+      () => import("./api"),
+    ));
+    writes.current = pending.then(() => {});
+    return pending;
+  }, []);
+
+  const saveAccountLanguage = useCallback(async (): Promise<LanguageSaveResult> => {
+    try {
+      const token = getToken();
+      if (!token) return "failed";
+      persistLanguage(lang, (selected) => window.localStorage.setItem(LANGUAGE_STORAGE_KEY, selected));
+      const attempt = selection.current;
+      const result = await queueAccountLanguage(lang, token, attempt);
+      return attempt === selection.current && getToken() === token ? result : "stale";
+    } catch {
+      return "failed";
+    }
+  }, [lang, queueAccountLanguage]);
+
+  const select = useCallback(async (next: Lang, save: boolean) => {
+    const attempt = ++selection.current;
+    let token: string | null = null;
+    try { if (save) token = getToken(); } catch { /* Storage may be restricted. */ }
+    setRequested(next);
+    setLoadFailed(false);
+    let nextCatalog: Catalog;
+    try {
+      nextCatalog = next === "ru" ? (await import("./locales/ru")).ru : BUILT_IN[next];
+    } catch {
+      if (attempt === selection.current) setLoadFailed(true);
+      return;
+    }
+    if (attempt !== selection.current) return;
+    setLanguage({ lang: next, catalog: nextCatalog });
+    if (!save) return;
+    persistLanguage(next, (selected) => window.localStorage.setItem(LANGUAGE_STORAGE_KEY, selected));
+    if (token) void queueAccountLanguage(next, token, attempt);
+  }, [queueAccountLanguage]);
 
   useEffect(() => {
     const preferences = navigator.languages?.length ? navigator.languages : [navigator.language];
-    setLangState(resolveLanguage(() => window.localStorage.getItem(LANGUAGE_STORAGE_KEY), preferences));
-  }, []);
+    void select(resolveLanguage(() => window.localStorage.getItem(LANGUAGE_STORAGE_KEY), preferences), false);
+    return () => { ++selection.current; };
+  }, [select]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
 
-  const setLang = useCallback((l: Lang) => {
-    setLangState(l);
-    persistLanguage(l, (selected) => window.localStorage.setItem(LANGUAGE_STORAGE_KEY, selected));
-    void syncAccountLanguage(l, getToken, () => import("./api"));
-  }, []);
-
-  const t = useCallback<T>((k, v) => translate(lang, k, v), [lang]);
-  return <Ctx.Provider value={{ lang, setLang, t }}>{children}</Ctx.Provider>;
+  const setLang = useCallback((next: Lang) => { void select(next, true); }, [select]);
+  const t = useCallback<T>((k, v) => translate(catalog, k, v), [catalog]);
+  return <Ctx.Provider value={{ lang, requested, loadFailed, setLang, saveAccountLanguage, t }}>{children}</Ctx.Provider>;
 }
 
 export const useI18n = () => useContext(Ctx);
 export const useT = () => useContext(Ctx).t;
 
-export function LangSwitch({ className = "" }: { className?: string }) {
-  const { lang, setLang, t } = useI18n();
+const LOAD_ERRORS: Record<Lang, string> = {
+  en: "The language could not load. Try again.",
+  uz: "Til yuklanmadi. Qayta urinib ko‘ring.",
+  ru: "Не удалось загрузить язык. Попробуйте ещё раз.",
+};
+
+const ACCOUNT_LANGUAGE_COPY = {
+  en: { save: "Save language to account", saved: "Account language saved.", failed: "Could not save the account language." },
+  uz: { save: "Tilni akkauntga saqlash", saved: "Akkaunt tili saqlandi.", failed: "Akkaunt tilini saqlab bo‘lmadi." },
+  ru: { save: "Сохранить язык в аккаунте", saved: "Язык аккаунта сохранён.", failed: "Не удалось сохранить язык аккаунта." },
+} satisfies Record<Lang, Record<"save" | "saved" | "failed", string>>;
+
+function AccountLanguageSave({ lang, save }: { lang: Lang; save: () => Promise<LanguageSaveResult> }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<LanguageSaveResult | null>(null);
+  const copy = ACCOUNT_LANGUAGE_COPY[lang];
+  async function submit() {
+    setBusy(true);
+    setResult(null);
+    try {
+      setResult(await save());
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <div role="group" aria-label={t("lang.label")} className={`flex rounded-full border border-line bg-surface/70 p-0.5 text-xs ${className}`}>
-      {(Object.keys(LANGS) as Lang[]).map((l) => (
-        <button key={l} type="button" lang={l} aria-pressed={lang === l} title={LANGS[l]} onClick={() => setLang(l)}
-          className={`rounded-full px-2.5 py-1 font-semibold uppercase ${lang === l ? "bg-primary text-white" : "text-muted hover:text-ink"}`}>
-          {l}
-        </button>
-      ))}
+    <div>
+      <button type="button" disabled={busy} aria-busy={busy} onClick={() => void submit()}
+        className="mt-2 rounded-lg border border-line px-3 py-1.5 text-sm hover:border-primary/60 disabled:opacity-50">
+        {copy.save}
+      </button>
+      {result === "saved" && <p role="status" className="mt-1 text-sm text-success">{copy.saved}</p>}
+      {result === "failed" && <p role="alert" className="mt-1 text-sm text-error">{copy.failed}</p>}
+    </div>
+  );
+}
+
+export function LangSwitch({ className = "", accountSave = false }: { className?: string; accountSave?: boolean }) {
+  const { lang, requested, loadFailed, setLang, saveAccountLanguage, t } = useI18n();
+  return (
+    <div className={className}>
+      <select aria-label={t("lang.label")} aria-busy={requested !== lang && !loadFailed}
+        className="max-w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-xs"
+        value={requested} onChange={(event) => setLang(event.target.value as Lang)}>
+        {(Object.keys(LANGS) as Lang[]).map((l) => <option key={l} value={l} lang={l}>{LANGS[l]}</option>)}
+      </select>
+      {accountSave && requested === lang && !loadFailed && <AccountLanguageSave key={lang} lang={lang} save={saveAccountLanguage} />}
+      {loadFailed && <button type="button" className="block text-xs text-error" onClick={() => setLang(requested)}>{LOAD_ERRORS[lang]}</button>}
     </div>
   );
 }

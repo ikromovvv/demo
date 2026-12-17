@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { GitCompareArrows } from "lucide-react";
 import { compareTeam, listTeams, type CompareDays, type CompareQuery, type ComparisonSide, type TeamAnalytics, type TeamComparisonResult, type TeamRow } from "@/lib/api";
+import { useRegionalFormats } from "@/lib/RegionalContext";
 import { useI18n } from "@/lib/i18n";
 import { COMPARISON_DAYS, comparisonAccessDenied, comparisonDate, comparisonPlayers, comparisonSelection, comparisonTeams, comparisonValue, validComparison, withDistinctLabels } from "@/lib/team-comparison";
 
@@ -151,8 +152,9 @@ export function TeamComparison({ teamId, analytics, analyticsFailed, retryAnalyt
 }
 
 function ComparisonTable({ data }: { data: TeamComparisonResult }) {
-  const { t, lang } = useI18n();
-  const localDate = (value: string) => comparisonDate(value, lang) ?? t("cmp.unavailable");
+  const { t } = useI18n();
+  const { locale } = useRegionalFormats();
+  const localDate = (value: string) => comparisonDate(value, locale) ?? t("cmp.unavailable");
   const sides = withDistinctLabels([data.left, data.right], (side) => side.id, (side) => side.name);
   const rows: { key: keyof Omit<ComparisonSide, "id" | "name">; label: string; decimals: number; percent?: boolean }[] = [
     { key: "matches", label: t("cmp.games"), decimals: 0 },
@@ -179,7 +181,7 @@ function ComparisonTable({ data }: { data: TeamComparisonResult }) {
               <th scope="row" className="break-words px-3 py-2 text-left font-medium">{label}</th>
               {[data.left, data.right].map((side) => (
                 <td key={side.id} className="px-3 py-2">
-                  {comparisonValue(side[key], lang, decimals, percent) ?? <span aria-label={t("cmp.unavailable")} className="text-muted">—</span>}
+                  {comparisonValue(side[key], locale, decimals, percent) ?? <span aria-label={t("cmp.unavailable")} className="text-muted">—</span>}
                 </td>
               ))}
             </tr>)}

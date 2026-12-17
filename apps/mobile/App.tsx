@@ -11,7 +11,8 @@ import { Api, ApiError, type Me } from "./src/api";
 import { translate, type Key, type Lang } from "./src/i18n";
 import { createLiveSession, createNotificationBadgeRefresh, liveOrigin, liveSocketUrl, subscribeLive } from "./src/live";
 import { serverAddress } from "./src/logic";
-import { nextLanguage, resolveLanguage, systemLanguage } from "./src/locale";
+import { resolveLanguage, systemLanguage } from "./src/locale";
+import { LanguagePicker } from "./src/LanguagePicker";
 import { regionalFormats, regionalPreferences, systemTimeZone } from "./src/regional";
 import { Nav, type Route } from "./src/nav";
 import { More, Pro, Settings, Support, TicketPage } from "./src/screens/Account";
@@ -274,9 +275,7 @@ export default function App() {
             <LogoMark size={28} /><Text style={{ color: c.ink, fontFamily: F.b, fontSize: 18 }}>DemoLens</Text>
           </Pressable>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <Pressable accessibilityRole="button" onPress={() => setLang(nextLanguage(lang))} style={{ borderWidth: 1, borderColor: c.line, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 }}>
-              <Text style={{ color: c.muted, fontFamily: F.s, fontSize: 12 }}>{nextLanguage(lang).toUpperCase()}</Text>
-            </Pressable>
+            <LanguagePicker lang={lang} onChange={setLang} />
             <Pressable accessibilityRole="button" accessibilityLabel={t("alerts")} onPress={() => setStack([{ name: "alerts" }])} hitSlop={8}>
               <Bell size={22} color={top?.name === "alerts" ? c.primary : c.ink} />
               {unread > 0 && <View style={{ position: "absolute", right: -5, top: -5, backgroundColor: c.error, borderRadius: 8, minWidth: 16, alignItems: "center" }}><Text style={{ color: "#fff", fontFamily: F.b, fontSize: 10 }}>{unread > 9 ? "9+" : unread}</Text></View>}

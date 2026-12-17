@@ -21,6 +21,10 @@ MAX_REQUESTS_PER_HOUR = 3
 TEXT = {
     "en": ("DemoLens: confirm your email address", "Confirm that this email address belongs to you by opening this link (valid 2 days):\n\n{link}\n\nIf you did not ask for this, ignore this message."),
     "uz": ("DemoLens: email manzilingizni tasdiqlang", "Bu email manzil sizniki ekanini tasdiqlash uchun havolani oching (2 kun amal qiladi):\n\n{link}\n\nAgar siz soʻramagan boʻlsangiz, bu xatga eʼtibor bermang."),
+    "ru": (
+        "DemoLens: подтвердите адрес электронной почты",
+        "Перейдите по ссылке, чтобы подтвердить, что этот адрес электронной почты принадлежит вам. Ссылка действует два дня.\n\n{link}\n\nЕсли вы этого не запрашивали, проигнорируйте письмо.",
+    ),
 }
 
 
@@ -42,7 +46,7 @@ class VerifyRequestView(APIView):
         if n >= MAX_REQUESTS_PER_HOUR:
             return Response({"detail": "Too many requests. Try again later.", "code": "rate_limited"}, status=429)
         cache.set(key, n + 1, 3600)
-        subject, body = TEXT["uz" if u.language == "uz" else "en"]
+        subject, body = TEXT.get(u.language, TEXT["en"])
         link = f"{settings.FRONTEND_URL.rstrip('/')}/verify-email?token={make_token(u)}"
         try:
             send_mail(subject, body.format(link=link), settings.DEFAULT_FROM_EMAIL, [u.email], fail_silently=False)

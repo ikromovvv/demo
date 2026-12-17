@@ -51,6 +51,24 @@ class DigestTests(TestCase):
         self.assertEqual(digest.send_due(MON_9.replace(hour=4)), 0)
         self.assertEqual(digest.send_due(MON_9), 1)
 
+    def test_report_display_zone_does_not_shift_match_selection_window(self):
+        now = MON_9.replace(hour=22) - timedelta(days=1)
+        week = now - timedelta(days=7)
+        Match.objects.filter(pk=self.m.pk).update(created_at=week)
+        self.u.timezone = "Asia/Tashkent"
+        self.u.timezone_auto = False
+        summary = digest.summary(self.u, now)
+        self.assertEqual((summary["from"], summary["to"], summary["n"]), (week, now, 1))
+        _, body = digest.render(self.u, summary)
+        self.assertIn("(2026-12-07 - 2026-12-14)", body)
+        self.assertFalse(digest.due(self.u, now))  # 03:30 Monday locally
+
+        # A stale stored override cannot change automatic mode's UTC email schedule or dates.
+        self.u.timezone_auto = True
+        _, body = digest.render(self.u, summary)
+        self.assertIn("(2026-12-06 - 2026-12-13)", body)
+        self.assertFalse(digest.due(self.u, MON_9.replace(hour=4)))
+
     def test_off_unverified_or_quiet_users_get_nothing(self):
         User.objects.filter(pk=self.u.pk).update(weekly_digest=False)
         self.assertEqual(digest.send_due(MON_9), 0)

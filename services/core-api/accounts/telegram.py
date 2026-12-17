@@ -34,6 +34,12 @@ REPLY = {
            "bad_code": "Bu ulanish kodi yaroqsiz yoki muddati tugagan. DemoLens → Sozlamalarda “Telegramni ulash” ni qayta bosing.",
            "stopped": "Uzildi. Endi DemoLens bildirishnomalari bu yerga kelmaydi.",
            "hello": "Bu DemoLens bildirishnoma boti. Uni DemoLens → Sozlamalar → Bildirishnomalar orqali ulang."},
+    "ru": {
+        "linked": "DemoLens подключён. Здесь будут приходить ваши уведомления. Чтобы отключиться, отправьте /stop.",
+        "bad_code": "Код подключения недействителен или просрочен. Откройте DemoLens → Настройки и снова нажмите «Подключить Telegram».",
+        "stopped": "Бот отключён. Уведомления DemoLens больше не будут приходить сюда.",
+        "hello": "Это бот уведомлений DemoLens. Чтобы его подключить, откройте DemoLens → Настройки → Уведомления.",
+    },
 }
 
 
@@ -93,23 +99,26 @@ def handle_update(update: dict) -> None:
     if chat.get("type") != "private" or not text.startswith("/") or not isinstance(chat.get("id"), int):
         return
     chat_id = chat["id"]
-    lang = "uz" if (msg.get("from") or {}).get("language_code", "").startswith("uz") else "en"
+    language_code = (msg.get("from") or {}).get("language_code")
+    code = language_code.lower() if isinstance(language_code, str) else ""
+    lang = "uz" if code.startswith("uz") else code.split("-", 1)[0]
+    replies = REPLY.get(lang, REPLY["en"])
     cmd, _, arg = text.partition(" ")
     cmd = cmd.split("@")[0].lower()
     if cmd == "/start" and arg.strip():
         found = TelegramLinkCode.objects.filter(code=arg.strip(), created_at__gte=timezone.now() - CODE_TTL).select_related("user").first()
         if not found:
-            return _say(chat_id, REPLY[lang]["bad_code"])
+            return _say(chat_id, replies["bad_code"])
         user = found.user
         User.objects.filter(telegram_chat_id=chat_id).exclude(pk=user.pk).update(telegram_chat_id=None)  # a chat belongs to one account
         User.objects.filter(pk=user.pk).update(telegram_chat_id=chat_id)
         user.telegram_codes.all().delete()
-        _say(chat_id, REPLY["uz" if user.language == "uz" else "en"]["linked"])
+        _say(chat_id, REPLY.get(user.language, REPLY["en"])["linked"])
     elif cmd == "/stop":
         User.objects.filter(telegram_chat_id=chat_id).update(telegram_chat_id=None)
-        _say(chat_id, REPLY[lang]["stopped"])
+        _say(chat_id, replies["stopped"])
     elif cmd == "/start":
-        _say(chat_id, REPLY[lang]["hello"])
+        _say(chat_id, replies["hello"])
 
 
 class TelegramStatusView(APIView):

@@ -14,6 +14,10 @@ const strings = {
     pick: "Biriktirma tanlash", clear: "Biriktirmalarni olib tashlash", help: "3 tagacha PNG, JPEG, TXT yoki LOG fayl. Har biri 2 MiB gacha.",
     pickError: "Fayllarni tanlab boʻlmadi.", download: "Saqlash", saved: "Fayl saqlandi.", downloadError: "Faylni saqlab boʻlmadi.",
   },
+  ru: {
+    pick: "Выбрать вложения", clear: "Убрать вложения", help: "До 3 файлов PNG, JPEG, TXT или LOG. Размер каждого — до 2 МиБ.",
+    pickError: "Не удалось выбрать файлы.", download: "Сохранить", saved: "Файл сохранён.", downloadError: "Не удалось сохранить файл.",
+  },
 };
 
 function release(files: SupportUpload[]) {

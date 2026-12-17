@@ -49,6 +49,7 @@ export function regionalFormats(language: string, preferences: RegionalPreferenc
   const timeZone = validTimeZone(requestedZone) ? requestedZone : "UTC";
   const dates = new Map<string, Intl.DateTimeFormat>();
   return {
+    locale,
     date(value: string | number | Date, options: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" }) {
       const date = new Date(value);
       if (!Number.isFinite(date.getTime())) return "—";

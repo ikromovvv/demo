@@ -72,6 +72,7 @@ export const register = (username: string, email: string, password: string) =>
   });
 
 export interface Me extends Partial<RegionalPreferences> {
+  language?: string;
   id: number;
   username: string;
   email: string | null;

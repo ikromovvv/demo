@@ -1,4 +1,4 @@
-export const LANGS = { en: "English", uz: "Oʻzbekcha" } as const;
+export const LANGS = { en: "English", uz: "Oʻzbekcha", ru: "Русский" } as const;
 export type Lang = keyof typeof LANGS;
 export const DEFAULT_LANG = "en" satisfies Lang;
 export const LANGUAGE_STORAGE_KEY = "demolens.lang";
@@ -38,17 +38,26 @@ export function persistLanguage(lang: Lang, writePreference: (lang: Lang) => voi
   }
 }
 
+export type LanguageSaveResult = "saved" | "failed" | "stale";
+
 export async function syncAccountLanguage(
   language: Lang,
   readToken: () => string | null,
-  loadApi: () => Promise<{ updateMe: (patch: { language: Lang }, token: string) => Promise<unknown> }>,
-): Promise<void> {
+  loadApi: () => Promise<{ updateMe: (patch: { language: Lang }, token: string) => Promise<{ language?: string }> }>,
+): Promise<LanguageSaveResult> {
   try {
     const token = readToken();
-    if (!token) return;
-    const { updateMe } = await loadApi();
-    if (readToken() === token) await updateMe({ language }, token);
+    if (!token) return "stale";
+    try {
+      const { updateMe } = await loadApi();
+      if (readToken() !== token) return "stale";
+      const profile = await updateMe({ language }, token);
+      if (readToken() !== token) return "stale";
+      return profile?.language === language ? "saved" : "failed";
+    } catch {
+      return readToken() === token ? "failed" : "stale";
+    }
   } catch {
-    // The local selection works when storage or the API is unavailable.
+    return "failed";
   }
 }
