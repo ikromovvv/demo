@@ -205,13 +205,14 @@ fn parse(args: &[OsString]) -> Option<Command> {
 }
 
 fn private_subdirectory(path: &Path) -> Result<()> {
-    let mut builder = DirBuilder::new();
     #[cfg(unix)]
-    {
+    let created = {
         use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    match builder.create(path) {
+        DirBuilder::new().mode(0o700).create(path)
+    };
+    #[cfg(not(unix))]
+    let created = DirBuilder::new().create(path);
+    match created {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error.into()),
