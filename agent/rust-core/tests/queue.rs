@@ -2,7 +2,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use demolens_core::discovery::Demo;
-use demolens_core::queue::Queue;
+use demolens_core::queue::{Queue, Summary};
 use tempfile::TempDir;
 
 fn demo(folder: &Path, name: &str, sha: char) -> Demo {
@@ -260,5 +260,195 @@ fn windows_queue_round_trips_unicode_folder_and_demo_paths() -> Result<()> {
     let mut queue = Queue::open(&database)?;
     assert_eq!(queue.permission()?.folder, folder);
     assert_eq!(queue.claim(100)?.expect("stored demo").path, entry.path);
+    Ok(())
+}
+
+fn sample_summary(hash: char, highlights: u64) -> Summary {
+    Summary {
+        schema_version: "1".to_owned(),
+        sha256: hash.to_string().repeat(64),
+        file_size: 10,
+        parser_version: "0.1.1".to_owned(),
+        rounds: 12,
+        highlights,
+    }
+}
+
+#[test]
+fn renewal_extends_only_a_live_lease_and_pause_invalidates_it() -> Result<()> {
+    let directory = TempDir::new()?;
+    let folder = directory.path().canonicalize()?;
+    let database = folder.join("queue.sqlite3");
+    let mut queue = Queue::open(&database)?;
+    queue.allow(&folder)?;
+    let permission = queue.permission()?;
+    queue.enqueue(&permission, &demo(&folder, "match.dem", 'a'))?;
+    let first = queue.claim(100)?.expect("queued task");
+    assert!(queue.is_current(&permission, &first, 219)?);
+    assert!(queue.renew(&first, 219)?);
+    assert!(queue.is_current(&permission, &first, 338)?);
+    assert!(!queue.renew(&first, 339)?);
+    assert!(!queue.complete_with_summary(&first, 339, &sample_summary('a', 0))?);
+
+    let second = queue.claim(339)?.expect("expired lease is recoverable");
+    let mut controller = Queue::open(&database)?;
+    controller.pause()?;
+    controller.resume()?;
+    assert!(!queue.is_current(&permission, &second, 340)?);
+    assert!(!queue.renew(&second, 340)?);
+    assert!(!queue.complete_with_summary(&second, 340, &sample_summary('a', 0))?);
+
+    let third = queue.claim(340)?.expect("resumed task");
+    assert!(!queue.is_current(&permission, &third, 340)?);
+    assert!(queue.is_current(&queue.permission()?, &third, 340)?);
+    assert!(queue.complete_with_summary(&third, 340, &sample_summary('a', 0))?);
+    Ok(())
+}
+
+#[test]
+fn summary_completion_rolls_back_on_failed_write_and_persists_only_valid_data() -> Result<()> {
+    let directory = TempDir::new()?;
+    let folder = directory.path().canonicalize()?;
+    let database = folder.join("queue.sqlite3");
+    let mut queue = Queue::open(&database)?;
+    queue.allow(&folder)?;
+    let permission = queue.permission()?;
+    queue.enqueue(&permission, &demo(&folder, "first.dem", 'a'))?;
+    queue.enqueue(&permission, &demo(&folder, "second.dem", 'b'))?;
+    let first = queue.claim(100)?.expect("first queued task");
+    assert!(
+        queue
+            .complete_with_summary(&first, 100, &sample_summary('b', 0))
+            .is_err()
+    );
+    let mut invalid = sample_summary('a', 0);
+    invalid.parser_version = "/private/parser".to_owned();
+    assert!(queue.complete_with_summary(&first, 100, &invalid).is_err());
+    assert!(queue.latest_summary()?.is_none());
+
+    let raw = rusqlite::Connection::open(&database)?;
+    raw.execute_batch(
+        "CREATE TRIGGER deny_summary BEFORE INSERT ON summaries
+         BEGIN SELECT RAISE(ABORT, 'test failure'); END;",
+    )?;
+    let summary = sample_summary('a', 2);
+    assert!(queue.complete_with_summary(&first, 101, &summary).is_err());
+    assert!(queue.is_current(&permission, &first, 101)?);
+    assert!(queue.latest_summary()?.is_none());
+    raw.execute_batch("DROP TRIGGER deny_summary")?;
+    assert!(queue.complete_with_summary(&first, 101, &summary)?);
+    assert!(!queue.complete_with_summary(&first, 101, &summary)?);
+    assert_eq!(queue.latest_summary()?, Some(summary));
+
+    let second = queue.claim(102)?.expect("second queued task");
+    let latest = sample_summary('b', 4);
+    assert!(queue.complete_with_summary(&second, 102, &latest)?);
+    drop(queue);
+    let mut queue = Queue::open(&database)?;
+    assert_eq!(queue.latest_summary()?, Some(latest));
+    queue.revoke()?;
+    assert!(queue.latest_summary()?.is_none());
+    let records: u64 = raw.query_row("SELECT count(*) FROM summaries", [], |row| row.get(0))?;
+    assert_eq!(records, 0);
+    Ok(())
+}
+
+#[test]
+fn summary_json_rejects_extra_fields_and_validates_values() {
+    let mut data = serde_json::json!({
+        "schema_version": "1",
+        "sha256": "a".repeat(64),
+        "file_size": 10,
+        "parser_version": "0.1.1",
+        "rounds": 12,
+        "highlights": 3
+    });
+    assert!(
+        serde_json::from_value::<Summary>(data.clone())
+            .unwrap()
+            .validate()
+            .is_ok()
+    );
+    for version in ["wrong", "0..1", "1.0.0<script>", "１.０.０"] {
+        data["parser_version"] = version.into();
+        assert!(
+            serde_json::from_value::<Summary>(data.clone())
+                .unwrap()
+                .validate()
+                .is_err()
+        );
+    }
+    data["parser_version"] = "0.1.1".into();
+    data["file_name"] = "private.dem".into();
+    assert!(serde_json::from_value::<Summary>(data).is_err());
+}
+
+#[test]
+fn adding_summaries_keeps_the_previous_queue_and_legacy_revoke_cleans_results() -> Result<()> {
+    let directory = TempDir::new()?;
+    let folder = directory.path().canonicalize()?;
+    let database = folder.join("queue.sqlite3");
+    let mut queue = Queue::open(&database)?;
+    queue.allow(&folder)?;
+    queue.enqueue(&queue.permission()?, &demo(&folder, "match.dem", 'a'))?;
+    drop(queue);
+
+    // Reproduce the previous on-disk schema while retaining its existing queue data.
+    let legacy = rusqlite::Connection::open(&database)?;
+    legacy.execute_batch("DROP TRIGGER tasks_delete_summary; DROP TABLE summaries;")?;
+    let mut queue = Queue::open(&database)?;
+    assert_eq!(queue.status()?.pending, 1);
+    let lease = queue.claim(100)?.expect("pre-upgrade queued task");
+    assert!(queue.complete_with_summary(&lease, 101, &sample_summary('a', 0))?);
+
+    // The previous binary revokes by deleting tasks and consent.
+    legacy.execute_batch("BEGIN IMMEDIATE; DELETE FROM tasks; DELETE FROM consent; COMMIT;")?;
+    let records: u64 = legacy.query_row("SELECT count(*) FROM summaries", [], |row| row.get(0))?;
+    assert_eq!(records, 0);
+    assert!(queue.status()?.folder.is_none());
+    assert!(queue.latest_summary()?.is_none());
+    Ok(())
+}
+
+#[test]
+fn stale_grants_do_not_claim_or_recover_work_after_a_grant_change() -> Result<()> {
+    let directory = TempDir::new()?;
+    let folder = directory.path().canonicalize()?;
+    let database = folder.join("queue.sqlite3");
+    let mut queue = Queue::open(&database)?;
+    let mut controller = Queue::open(&database)?;
+    controller.allow(&folder)?;
+    let first_grant = queue.permission()?;
+    queue.enqueue(&first_grant, &demo(&folder, "match.dem", 'a'))?;
+    let first = queue.claim_for(&first_grant, 100)?.expect("first claim");
+    assert_eq!(first.attempt, 1);
+
+    controller.pause()?;
+    assert!(!queue.permission_current(&first_grant)?);
+    assert!(queue.claim_for(&first_grant, 110)?.is_none());
+    controller.resume()?;
+    assert!(queue.claim_for(&first_grant, 110)?.is_none());
+    let resumed = queue.permission()?;
+    let lease = queue.claim_for(&resumed, 110)?.expect("resumed claim");
+    assert_eq!(lease.attempt, 1);
+
+    // A stale caller cannot recover or reclaim the current grant's expired lease.
+    assert!(queue.claim_for(&first_grant, 230)?.is_none());
+    let stored: (String, u32) = rusqlite::Connection::open(&database)?.query_row(
+        "SELECT state, attempt FROM tasks WHERE id = ?1",
+        [lease.id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!(stored, ("leased".to_owned(), 1));
+
+    controller.revoke()?;
+    controller.allow(&folder)?;
+    let current = queue.permission()?;
+    queue.enqueue(&current, &demo(&folder, "match.dem", 'a'))?;
+    assert!(!queue.permission_current(&resumed)?);
+    assert!(queue.claim_for(&resumed, 240)?.is_none());
+    assert!(queue.permission_current(&current)?);
+    let latest = queue.claim_for(&current, 240)?.expect("new grant claim");
+    assert_eq!(latest.attempt, 1);
     Ok(())
 }

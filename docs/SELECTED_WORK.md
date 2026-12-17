@@ -34,7 +34,7 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 
 ## TZ §4.2 va §5.2 · Desktop
 
-[Oflayn Rust navbati](../agent/rust-core/README.md) qo‘shildi. Bitta papkaga ruxsat, SHA-256 bilan takroriy fayllarni aniqlash, pauza, bekor qilish va uzilishdan keyingi qayta urinishlar lokal tekshirildi. Bu tanlangan 25 banddan tashqari ish. Python parserga uzatish, akkauntga bog‘langan sinxronlash, Tauri interfeysi va real Windows tekshiruvi ochiq.
+[Oflayn Rust navbati](../agent/rust-core/README.md) qo‘shildi. Bitta papkaga ruxsat, SHA-256 bilan takroriy fayllarni aniqlash, pauza, bekor qilish va uzilishdan keyingi qayta urinishlar lokal tekshirildi. Bu tanlangan 25 banddan tashqari ish. Rust CLI bitta tekshirilgan demo nusxasini lokal Python parserga uzatadi. Sun’iy javob va buzilgan fayl bilan tekshirildi. Haqiqiy demo aniqligi, akkauntga bog‘langan sinxronlash, Tauri interfeysi va real Windows tekshiruvi ochiq.
 
 ## Kichik serverlar
 

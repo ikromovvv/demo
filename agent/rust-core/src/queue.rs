@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use serde::Deserialize;
 
 use crate::discovery::{Demo, folder_id};
 
@@ -40,6 +41,43 @@ pub struct Lease {
     pub size: u64,
     pub attempt: u32,
     token: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Summary {
+    pub schema_version: String,
+    pub sha256: String,
+    pub file_size: u64,
+    pub parser_version: String,
+    pub rounds: u64,
+    pub highlights: u64,
+}
+
+impl Summary {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(self.schema_version == "1", "unsupported summary schema");
+        ensure!(
+            self.sha256.len() == 64
+                && self
+                    .sha256
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
+            "invalid summary digest"
+        );
+        ensure!(
+            self.parser_version.len() <= 32
+                && self.parser_version.contains('.')
+                && self.parser_version.split('.').all(|part| {
+                    !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
+                }),
+            "invalid parser version"
+        );
+        i64::try_from(self.file_size)?;
+        i64::try_from(self.rounds)?;
+        i64::try_from(self.highlights)?;
+        Ok(())
+    }
 }
 
 impl Queue {
@@ -85,7 +123,19 @@ impl Queue {
                 lease_token BLOB
             );
             CREATE INDEX IF NOT EXISTS tasks_ready ON tasks(state, ready_at, id);
-            CREATE INDEX IF NOT EXISTS tasks_leased ON tasks(state, lease_until);",
+            CREATE INDEX IF NOT EXISTS tasks_leased ON tasks(state, lease_until);
+            CREATE TABLE IF NOT EXISTS summaries (
+                id INTEGER PRIMARY KEY,
+                task_id INTEGER NOT NULL UNIQUE,
+                schema_version TEXT NOT NULL,
+                parser_version TEXT NOT NULL,
+                rounds INTEGER NOT NULL,
+                highlights INTEGER NOT NULL
+            );
+            CREATE TRIGGER IF NOT EXISTS tasks_delete_summary AFTER DELETE ON tasks
+            BEGIN
+                DELETE FROM summaries WHERE task_id = OLD.id;
+            END;",
         )?;
         Ok(Self { connection })
     }
@@ -195,6 +245,10 @@ impl Queue {
         })
     }
 
+    pub fn permission_current(&self, permission: &Permission) -> Result<bool> {
+        permission_current(&self.connection, permission)
+    }
+
     pub fn enqueue(&mut self, permission: &Permission, demo: &Demo) -> Result<bool> {
         ensure!(
             demo.path.parent() == Some(permission.folder.as_path()),
@@ -207,17 +261,10 @@ impl Queue {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let allowed: bool = transaction.query_row(
-            "SELECT EXISTS (SELECT 1 FROM consent WHERE id = 1
-                AND folder = ?1 AND folder_id = ?2 AND generation = ?3 AND paused = 0)",
-            params![
-                encode_path(&permission.folder),
-                permission.folder_id,
-                permission.generation
-            ],
-            |row| row.get(0),
-        )?;
-        ensure!(allowed, "demo discovery permission changed");
+        ensure!(
+            permission_current(&transaction, permission)?,
+            "demo discovery permission changed"
+        );
         let path = encode_path(&demo.path);
         let sha256 = demo.sha256.to_ascii_lowercase();
         let size = i64::try_from(demo.size)?;
@@ -240,6 +287,15 @@ impl Queue {
 
     /// Claim one task. Times supplied to the queue are Unix seconds.
     pub fn claim(&mut self, now: u64) -> Result<Option<Lease>> {
+        self.claim_inner(None, now)
+    }
+
+    /// Claim only under the active grant captured by the caller.
+    pub fn claim_for(&mut self, permission: &Permission, now: u64) -> Result<Option<Lease>> {
+        self.claim_inner(Some(permission), now)
+    }
+
+    fn claim_inner(&mut self, permission: Option<&Permission>, now: u64) -> Result<Option<Lease>> {
         let now = i64::try_from(now)?;
         let lease_until = now
             .checked_add(LEASE_SECONDS)
@@ -247,6 +303,11 @@ impl Queue {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(permission) = permission
+            && !permission_current(&transaction, permission)?
+        {
+            return Ok(None);
+        }
         transaction.execute(
             "UPDATE tasks SET state = CASE WHEN attempt >= ?1 THEN 'failed' ELSE 'pending' END,
                  lease_until = NULL, lease_token = NULL
@@ -298,6 +359,107 @@ impl Queue {
         )? == 1)
     }
 
+    pub fn is_current(&self, permission: &Permission, lease: &Lease, now: u64) -> Result<bool> {
+        Ok(self.connection.query_row(
+            "SELECT EXISTS (
+                SELECT 1 FROM tasks CROSS JOIN consent
+                WHERE tasks.id = ?1 AND tasks.state = 'leased'
+                    AND tasks.lease_token = ?2 AND tasks.lease_until > ?3
+                    AND consent.id = 1 AND consent.paused = 0 AND consent.folder = ?4
+                    AND consent.folder_id = ?5 AND consent.generation = ?6
+            )",
+            params![
+                lease.id,
+                lease.token,
+                i64::try_from(now)?,
+                encode_path(&permission.folder),
+                permission.folder_id,
+                permission.generation
+            ],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub fn renew(&mut self, lease: &Lease, now: u64) -> Result<bool> {
+        let now = i64::try_from(now)?;
+        let until = now
+            .checked_add(LEASE_SECONDS)
+            .ok_or_else(|| anyhow::anyhow!("lease time overflow"))?;
+        Ok(self.connection.execute(
+            "UPDATE tasks SET lease_until = max(lease_until, ?1)
+             WHERE id = ?2 AND state = 'leased' AND lease_token = ?3 AND lease_until > ?4
+                 AND EXISTS (SELECT 1 FROM consent WHERE id = 1 AND paused = 0)",
+            params![until, lease.id, lease.token, now],
+        )? == 1)
+    }
+
+    pub fn complete_with_summary(
+        &mut self,
+        lease: &Lease,
+        now: u64,
+        summary: &Summary,
+    ) -> Result<bool> {
+        summary.validate()?;
+        ensure!(
+            summary.sha256 == lease.sha256 && summary.file_size == lease.size,
+            "summary does not match the demo lease"
+        );
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let updated = transaction.execute(
+            "UPDATE tasks SET state = 'done', lease_until = NULL, lease_token = NULL
+             WHERE id = ?1 AND state = 'leased' AND lease_token = ?2 AND lease_until > ?3
+                 AND sha256 = ?4 AND size = ?5
+                 AND EXISTS (SELECT 1 FROM consent WHERE id = 1 AND paused = 0)",
+            params![
+                lease.id,
+                lease.token,
+                i64::try_from(now)?,
+                summary.sha256,
+                summary.file_size
+            ],
+        )?;
+        if updated == 0 {
+            return Ok(false);
+        }
+        transaction.execute(
+            "INSERT INTO summaries (task_id, schema_version, parser_version, rounds, highlights)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                lease.id,
+                summary.schema_version,
+                summary.parser_version,
+                summary.rounds,
+                summary.highlights
+            ],
+        )?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    pub fn latest_summary(&self) -> Result<Option<Summary>> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT s.schema_version, t.sha256, t.size, s.parser_version, s.rounds, s.highlights
+                 FROM summaries s JOIN tasks t ON s.task_id = t.id
+                 WHERE t.state = 'done' ORDER BY s.id DESC LIMIT 1",
+                [],
+                |row| {
+                    Ok(Summary {
+                        schema_version: row.get(0)?,
+                        sha256: row.get(1)?,
+                        file_size: row.get(2)?,
+                        parser_version: row.get(3)?,
+                        rounds: row.get(4)?,
+                        highlights: row.get(5)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
     pub fn retry(&mut self, lease: &Lease, now: u64) -> Result<bool> {
         let now = i64::try_from(now)?;
         // attempt is informational on the public Lease. Apply the stored value for policy.
@@ -308,6 +470,19 @@ impl Queue {
             params![MAX_ATTEMPTS, now, RETRY_SECONDS, lease.id, lease.token],
         )? == 1)
     }
+}
+
+fn permission_current(connection: &Connection, permission: &Permission) -> Result<bool> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM consent WHERE id = 1
+            AND folder = ?1 AND folder_id = ?2 AND generation = ?3 AND paused = 0)",
+        params![
+            encode_path(&permission.folder),
+            permission.folder_id,
+            permission.generation
+        ],
+        |row| row.get(0),
+    )?)
 }
 
 const RESET_LEASES: &str = "UPDATE tasks SET state = 'pending', attempt = attempt - 1,

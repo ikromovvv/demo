@@ -1,10 +1,12 @@
 use std::fs::{self, File};
-use std::path::{Component, MAIN_SEPARATOR_STR, Path};
+use std::io;
+use std::path::{Component, MAIN_SEPARATOR_STR, Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use demolens_core::discovery::{
-    MAX_DEMO_BYTES, MIN_DEMO_AGE, approved_folder, folder_id, scan, scan_granted,
+    MAX_DEMO_BYTES, MIN_DEMO_AGE, approved_folder, copy_verified, folder_id, scan, scan_granted,
 };
+use demolens_core::queue::{Lease, Permission, Queue};
 use tempfile::tempdir;
 
 const BODY: &[u8] = b"PBDEMS2\0synthetic demo";
@@ -210,4 +212,107 @@ fn grant_accepts_directory_updates_and_rejects_a_replacement_directory() {
     });
     assert!(result.is_err());
     assert_eq!(calls, 1);
+}
+
+fn leased_file(base: &Path, body: &[u8]) -> (PathBuf, Permission, Lease) {
+    let directory = base.join("approved");
+    fs::create_dir(&directory).unwrap();
+    let path = directory.join("match.dem");
+    write_old(&path, body);
+    let mut queue = Queue::open(&base.join("queue.sqlite3")).unwrap();
+    queue.allow(&directory).unwrap();
+    let permission = queue.permission().unwrap();
+    scan_granted(&directory, &permission.folder_id, |demo| {
+        assert!(queue.enqueue(&permission, &demo)?);
+        Ok(())
+    })
+    .unwrap();
+    let lease = queue.claim(1).unwrap().unwrap();
+    (path, permission, lease)
+}
+
+#[test]
+fn copies_the_leased_bytes_and_stops_after_cancellation() {
+    let (_temp, base) = folder();
+    let mut body = BODY.to_vec();
+    body.resize(200_000, b'x');
+    let (_, permission, lease) = leased_file(&base, &body);
+    let mut output = Vec::new();
+    copy_verified(&permission, &lease, &mut output, || Ok(())).unwrap();
+    assert_eq!(output, body);
+
+    output.clear();
+    let mut checks = 0;
+    let result = copy_verified(&permission, &lease, &mut output, || {
+        checks += 1;
+        anyhow::ensure!(checks < 4, "lease expired");
+        Ok(())
+    });
+    assert_eq!(result.unwrap_err().to_string(), "lease expired");
+    assert_eq!(checks, 4);
+    assert_eq!(output, body[..(8 + 64 * 1024)]);
+}
+
+#[test]
+fn rejects_changed_content_even_when_size_and_header_match() {
+    let (_temp, base) = folder();
+    let (path, permission, lease) = leased_file(&base, BODY);
+    let mut replacement = BODY.to_vec();
+    *replacement.last_mut().unwrap() = b'!';
+    write_old(&path, &replacement);
+    let error = copy_verified(&permission, &lease, &mut io::sink(), || Ok(())).unwrap_err();
+    assert!(error.to_string().contains("digest changed"));
+
+    replacement[0] = b'X';
+    write_old(&path, &replacement);
+    let mut output = Vec::new();
+    assert!(copy_verified(&permission, &lease, &mut output, || Ok(())).is_err());
+    assert!(output.is_empty());
+
+    write_old(&path, &[BODY, b"added bytes"].concat());
+    assert!(copy_verified(&permission, &lease, &mut output, || Ok(())).is_err());
+    assert!(output.is_empty());
+}
+
+#[test]
+fn rejects_a_replacement_directory_even_with_identical_demo_bytes() {
+    let (_temp, base) = folder();
+    let (path, permission, lease) = leased_file(&base, BODY);
+    fs::rename(&permission.folder, base.join("moved")).unwrap();
+    fs::create_dir(&permission.folder).unwrap();
+    write_old(&path, BODY);
+    let mut output = Vec::new();
+    assert!(copy_verified(&permission, &lease, &mut output, || Ok(())).is_err());
+    assert!(output.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn rejects_a_replacement_symlink_even_with_identical_demo_bytes() {
+    let (_temp, base) = folder();
+    let (path, permission, lease) = leased_file(&base, BODY);
+    let outside = base.join("outside.dem");
+    fs::rename(&path, &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, &path).unwrap();
+    let mut output = Vec::new();
+    assert!(copy_verified(&permission, &lease, &mut output, || Ok(())).is_err());
+    assert!(output.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn rejects_a_demo_renamed_during_copy() {
+    let (_temp, base) = folder();
+    let (path, permission, lease) = leased_file(&base, BODY);
+    let parked = base.join("moved.dem");
+    let mut checks = 0;
+    let result = copy_verified(&permission, &lease, &mut io::sink(), || {
+        checks += 1;
+        if checks == 2 {
+            fs::rename(&path, &parked)?;
+            write_old(&path, BODY);
+        }
+        Ok(())
+    });
+    assert!(result.unwrap_err().to_string().contains("changed"));
 }
