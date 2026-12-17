@@ -23,17 +23,17 @@ export function RecordDialog({ title, kind = "moment", initial, preview, submit,
   const [draft, setO] = useState(() => withUhdSurcharge({ ...CLIP_DEFAULTS, ...initial }, null));
   const [session] = useState(() => ({ api, token: api.token }));
   const current = () => session.api === api && api.isCurrentToken(session.token);
-  const { surcharge, localizedHud, hudPalette, branding: brandingAvailable } = useRenderCapabilities(api);
+  const { surcharge, localizedHud, hudPalette, branding: brandingAvailable, logoMark } = useRenderCapabilities(api);
   const effectiveSurcharge = effectiveUhdSurcharge(draft.quality, surcharge);
-  const { intro_text, outro_text, logo_text } = draft;
-  const branding = useMemo(() => normalizeBranding({ intro_text, outro_text, logo_text }), [intro_text, outro_text, logo_text]);
+  const { intro_text, outro_text, logo_text, logo_mark } = draft;
+  const branding = useMemo(() => normalizeBranding({ intro_text, outro_text, logo_text, logo_mark }), [intro_text, outro_text, logo_text, logo_mark]);
   const o = useMemo(() => {
-    const { intro_text: _intro, outro_text: _outro, logo_text: _logo, ...options } = draft;
+    const { intro_text: _intro, outro_text: _outro, logo_text: _logo, logo_mark: _mark, ...options } = draft;
     const localized = withHudLanguage(withUhdSurcharge({ ...options, ...branding }, effectiveSurcharge), draft.hud_lang);
     return normalizeClipOptions(withHudPalette(localized, draft.hud_palette));
   }, [draft, effectiveSurcharge, branding]);
   const blocked = (!!o.hud_lang && !localizedHud) || (!!o.hud_palette && !hudPalette)
-    || !branding || (!brandingAvailable && Object.keys(branding).length > 0);
+    || (!!o.logo_mark && !logoMark) || !branding || (!brandingAvailable && Object.keys(branding).length > 0);
   const template = o.template ?? "classic";
   const [exists, setExists] = useState(false);
   const [estimate, setQuote] = useState<{ options: ClipOptions; quote: MontageQuote } | null>(null);
@@ -106,7 +106,7 @@ export function RecordDialog({ title, kind = "moment", initial, preview, submit,
               onChange={(language) => set("hud_lang", language)} />}
             {o.broadcast_hud && <HudPalettePicker available={hudPalette} value={o.hud_palette} disabled={act.busy}
               onChange={(palette) => set("hud_palette", palette === "default" ? undefined : palette)} />}
-            <BrandingFields value={draft} available={brandingAvailable} disabled={act.busy} onChange={set} />
+            <BrandingFields value={draft} available={brandingAvailable} logoAvailable={logoMark} disabled={act.busy} onChange={set} />
             <Toggle label={t("dlgXray")} value={o.xray} onChange={(v) => set("xray", v)} />
             <Toggle label={t("dlgVictim") + plus(EXTRA_COST.victim_pov)} value={o.victim_pov} onChange={(v) => set("victim_pov", v)} />
             <Toggle label={t("dlgSlowmo") + plus(EXTRA_COST.slowmo)} value={o.slowmo} onChange={(v) => set("slowmo", v)} />

@@ -139,3 +139,45 @@ test("title presets normalize, omit blanks and clear previous branding even with
   assert.equal(brandingAvailable({ branding_available: true }), true);
   assert.equal(renderRequestErrorKey(Object.assign(new Error(), { code: "branding_unavailable" })), "brand.agent");
 });
+
+test("48px logo mask respects alpha, luminance and MSB-first pixel order", () => {
+  const { makeMark, markPath, validMark, markAvailable } = require("../lib/logoMark.ts");
+  const rgba = new Uint8ClampedArray(48 * 48 * 4);
+  rgba[3] = 255;
+  rgba[rgba.length - 1] = 255;
+  const mask = makeMark(rgba, 48, 48, false);
+  assert.equal(atob(mask).charCodeAt(0), 128);
+  assert.equal(atob(mask).charCodeAt(287), 1);
+  assert.equal(markPath("123ABC:" + mask), "M0 0h1v1H0ZM47 47h1v1H47Z");
+  const opaque = new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255]);
+  assert.equal(markPath("123ABC:" + makeMark(opaque, 2, 1, false)), "M23 23h1v1H23Z");
+  assert.equal(markPath("123ABC:" + makeMark(opaque, 2, 1, true)), "M24 23h1v1H24Z");
+  assert.equal(makeMark(rgba.fill(0), 48, 48, false), null);
+  assert.equal(markAvailable({ logo_mark_available: 1 }), false);
+  for (const str of ["123abc:" + mask, "123ABC:" + "A".repeat(384), "123ABC:" + mask + "\n", "123ABC:" + mask.slice(1) + "="]) {
+    assert.equal(validMark(str), false);
+    assert.equal(makePreset("Bad", { ...options, logo_mark: str }), null);
+  }
+});
+
+test("oversized and invalid PNG headers are rejected before decoding", () => {
+  const { pngSize, MAX_LOGO_BYTES } = require("../lib/logoMark.ts");
+  const data = new ArrayBuffer(33);
+  const header = new DataView(data);
+  assert.equal(pngSize(data), null);
+  [0x89504e47, 0x0d0a1a0a, 13, 0x49484452, 200, 2048].forEach((v, i) => header.setUint32(i * 4, v));
+  assert.deepEqual(pngSize(data), { width: 200, height: 2048 });
+  header.setUint32(20, 2049);
+  assert.equal(pngSize(data), null);
+  assert.equal(pngSize(new ArrayBuffer(MAX_LOGO_BYTES + 1)), null);
+});
+
+test("five maximum-size presets retain marks and legacy styles clear them", () => {
+  const logo_mark = "123ABC:" + "/".repeat(384);
+  const styled = { ...options, intro_text: "🎯".repeat(32), outro_text: "🎯".repeat(32), logo_mark };
+  assert.equal(makePreset("Both", { ...styled, logo_text: "DL" }), null);
+  const full = Array.from({ length: 5 }, (_, i) => makePreset("x".repeat(23) + i, styled));
+  assert.deepEqual(readPresets(writePresets(full)), full);
+  assert.equal(applyPreset(styled, makePreset("Old", options)).logo_mark, undefined);
+  assert.equal(applyPreset(options, full[0]).logo_mark, logo_mark);
+});

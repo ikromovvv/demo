@@ -39,12 +39,13 @@ UHD_CAPABILITY_TTL = 90
 DEVICE_CLAIM_FLAGS_TTL = 90
 OPERATOR_UHD_KEY = "render-uhd:operators:v1"
 OPERATOR_HUD_KEY = "render-hud-lang:operators:v1"
-RENDER_CAPABILITY_FLAGS = ("studio_v1", "hud_i18n_v1", "hud_palette_v1", "branding_v1",
+RENDER_CAPABILITY_FLAGS = ("studio_v1", "hud_i18n_v1", "hud_palette_v1", "branding_v1", "logo_mark_v1",
                            "uhd_v1", "multi_match_v1", "format_4_3",
                            "stretched_v1", "square_v1", "victim_pov_v1")
 LOCALIZED_HUD_FLAGS = frozenset({"studio_v1", "hud_i18n_v1"})
 HUD_PALETTE_FLAGS = frozenset({"studio_v1", "hud_palette_v1"})
 BRANDING_FLAGS = frozenset({"studio_v1", "branding_v1"})
+LOGO_MARK_FLAGS = BRANDING_FLAGS | {"logo_mark_v1"}
 MAX_OPERATOR_UHD_AGENTS = 256
 _operator_capability_lock = Lock()
 CLAIM_TIMEOUT = timedelta(minutes=15)  # a claimed job with no result and no sign of life after this is handed out again
@@ -363,7 +364,9 @@ def _required_claim_flags(options: dict, *, multi_match: bool) -> frozenset:
     required = set(LOCALIZED_HUD_FLAGS) if options.get("hud_lang") else set()
     if options.get("hud_palette"):
         required.update(HUD_PALETTE_FLAGS)
-    if _has_branding(options):
+    if options.get("logo_mark"):
+        required.update(LOGO_MARK_FLAGS)
+    elif _has_branding(options):
         required.update(BRANDING_FLAGS)
     format_flag = {"4:3": "format_4_3", "4:3-stretched": "stretched_v1", "1:1": "square_v1"}.get(options["format"])
     if format_flag:
@@ -393,12 +396,18 @@ def _require_export_capacity(user, options: dict, *, price: int, multi_match: bo
 def _require_export_features(user, options: dict, *, multi_match: bool) -> None:
     palette = options.get("hud_palette")
     branding = _has_branding(options)
-    if not (branding or palette or options.get("hud_lang")):
+    logo = options.get("logo_mark")
+    if not (logo or branding or palette or options.get("hud_lang")):
         return
     required = _required_claim_flags(options, multi_match=multi_match)
     (available,) = _hud_availability(user, required)
     if available:
         return
+    if logo:
+        raise ValidationError({
+            "code": "logo_mark_unavailable",
+            "detail": "No recent render agent supports this logo and export settings.",
+        })
     if branding:
         raise ValidationError({
             "code": "branding_unavailable",
@@ -415,12 +424,12 @@ def _require_export_features(user, options: dict, *, multi_match: bool) -> None:
 class RenderCapabilitiesView(APIView):
     def get(self, request):
         surcharge = _available_uhd_surcharge(request.user)
-        localized, palette, branding = _hud_availability(
-            request.user, LOCALIZED_HUD_FLAGS, HUD_PALETTE_FLAGS, BRANDING_FLAGS,
+        localized, palette, branding, logo = _hud_availability(
+            request.user, LOCALIZED_HUD_FLAGS, HUD_PALETTE_FLAGS, BRANDING_FLAGS, LOGO_MARK_FLAGS,
         )
         return Response({"uhd_available": surcharge is not None, "uhd_surcharge": surcharge,
                          "localized_hud_available": localized, "hud_palette_available": palette,
-                         "branding_available": branding},
+                         "branding_available": branding, "logo_mark_available": logo},
                         headers={"Cache-Control": "private, no-store"})
 
 
@@ -653,6 +662,8 @@ class ClaimView(AgentView):
                 compatible = compatible.filter(Q(options__hud_palette__isnull=True) | Q(options__hud_palette="default"))
             if not BRANDING_FLAGS <= flags:
                 compatible = compatible.filter(**{f"options__{field}__isnull": True for field in pricing.BRANDING_OPTIONS})
+            if not LOGO_MARK_FLAGS <= flags:
+                compatible = compatible.filter(options__logo_mark__isnull=True)
             if request.data.get("uhd_v1") is not True:
                 compatible = compatible.filter(Q(options__quality__isnull=True) | ~Q(options__quality=pricing.UHD))
             if request.data.get("multi_match_v1") is not True:

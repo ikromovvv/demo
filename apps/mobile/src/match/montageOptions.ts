@@ -91,6 +91,6 @@ export function existingMontage(clips: Clip[], request: MontageRequest | null): 
 export function repeatCrossMatchMontage(clip: Clip, options: ClipOptions): CrossMatchMontageRequest {
   if (!clip.sources?.length) throw new Error("No cross-match sources");
   const { uhd_surcharge: _stored, hud_lang: _oldLanguage, hud_palette: _oldPalette,
-    intro_text: _intro, outro_text: _outro, logo_text: _logo, ...saved } = clip.options;
+    intro_text: _intro, outro_text: _outro, logo_text: _logo, logo_mark: _mark, ...saved } = clip.options;
   return { kind: "montage", steamid: clip.steamid, sources: clip.sources, options: normalizeClipOptions({ ...saved, ...options }) };
 }

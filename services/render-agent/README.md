@@ -115,3 +115,5 @@ Update all API instances and agents before exposing the new client controls. An 
 ## Optional 4K rendering
 
 Follow the [2160p pilot procedure](../../docs/GPU_WORKER_RUNBOOK.md#optional-2160p-pilot). The agent defaults to standard resolutions. Enabling 4K requires an explicit agent flag, successful encoder probes and server approval. Final uploads stream in chunks of at most 256 KiB. The agent checks 4K dimensions and the job's output byte limit before uploading.
+
+Agent v0.8.0 advertises `logo_mark_v1` with Pillow. A logo mark is a single color and a 48 × 48 pixel mask. It appears throughout the clip, including across matches. Choose either a logo mark or a monogram. The agent validates the mark before downloading the demo and builds the overlay from the fixed-size mask.

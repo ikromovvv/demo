@@ -1,5 +1,6 @@
 """Clip render options and their credit prices. One table, so pricing is easy to change (spec §5.7: tiers TBD)."""
 
+import base64
 import hashlib
 import json
 import re
@@ -21,6 +22,7 @@ BRANDING_OPTIONS = ("intro_text", "outro_text", "logo_text")
 _MAX_RAW_BRANDING_LENGTH = 128
 _INVALID_TEXT_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 _MONOGRAM = re.compile(r"[A-Za-z0-9]{1,4}")
+_LOGO_MARK = re.compile(r"[0-9A-F]{6}:([A-Za-z0-9+/]{384})")
 SLOWMO_COST = 1
 VICTIM_POV_COST = 2  # every kill is recorded a second time, from the victim's eyes
 PRIORITY = {"fast": (2, 3), "standard": (1, 0), "economy": (0, 0)}  # name -> (queue rank, extra credits)
@@ -42,6 +44,18 @@ def uhd_surcharge(user) -> int | None:
     if isinstance(value, str) and len(value) <= 5 and value.isascii() and value.isdecimal():
         value = int(value)
     return value if type(value) is int and 0 <= value <= MAX_UHD_SURCHARGE else None
+
+
+def normalize_logo_mark(value) -> str:
+    if value == "":
+        return ""
+    if not isinstance(value, str) or len(value) != 391:
+        raise ValidationError({"options": "logo_mark must contain a color and a 48×48 one-bit mask."})
+    match = _LOGO_MARK.fullmatch(value)
+    # 384 Base64 symbols represent exactly 288 bytes. There are no pad bits.
+    if not match or not any(base64.b64decode(match[1], validate=True)):
+        raise ValidationError({"options": "logo_mark must contain a color and a non-empty 48×48 one-bit mask."})
+    return value
 
 
 def normalize_branding(field: str, value) -> str:
@@ -68,7 +82,7 @@ def normalize(raw) -> dict:
     raw = {} if raw is None else raw
     if not isinstance(raw, dict):
         raise ValidationError({"options": "Must be an object."})
-    unknown = set(raw) - set(DEFAULTS) - {"uhd_surcharge", "hud_lang", "hud_palette", *BRANDING_OPTIONS}
+    unknown = set(raw) - set(DEFAULTS) - {"uhd_surcharge", "hud_lang", "hud_palette", "logo_mark", *BRANDING_OPTIONS}
     if unknown:
         raise ValidationError({"options": f"Unknown option(s): {', '.join(sorted(unknown))}."})
     o = {**DEFAULTS, **raw}
@@ -112,6 +126,11 @@ def normalize(raw) -> dict:
         text = normalize_branding(field, o.pop(field, ""))
         if text:
             o[field] = text
+    logo = normalize_logo_mark(o.pop("logo_mark", ""))
+    if logo:
+        if "logo_text" in o:
+            raise ValidationError({"options": "Choose either logo_mark or logo_text."})
+        o["logo_mark"] = logo
     return o
 
 

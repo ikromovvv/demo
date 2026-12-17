@@ -75,7 +75,7 @@ def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
 
 
@@ -207,6 +207,7 @@ class Api:
             "hud_i18n_v1": pillow and studio.supports_localized_hud(),
             "hud_palette_v1": pillow,
             "branding_v1": pillow,
+            "logo_mark_v1": pillow,
         }
 
     def claim(self) -> dict | None:

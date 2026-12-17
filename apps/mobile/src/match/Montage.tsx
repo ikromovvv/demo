@@ -62,7 +62,7 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   const token = api.token;
   const [selection, setSelection] = useState<{ api: typeof api; token: typeof token; quality: MontageOptions["quality"] }>();
   const quality = selection?.api === api && selection.token === token ? selection.quality : "1080p";
-  const { surcharge, localizedHud, hudPalette: paletteAvailable, branding: brandingAvailable } = useRenderCapabilities(api, open);
+  const { surcharge, localizedHud, hudPalette: paletteAvailable, branding: brandingAvailable, logoMark } = useRenderCapabilities(api, open);
   const uhdSurcharge = quality === "2160p" ? surcharge : null;
   const [singleRounds, setSingleRounds] = useState(suggested);
   const [multiRounds, setMultiRounds] = useState(suggested);
@@ -74,7 +74,7 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
   const [brandingDraft, setBrandingDraft] = useState<BrandingOptions>({});
   const branding = normalizeBranding(brandingDraft);
   const blocked = (broadcast && ((hudLanguage !== "en" && !localizedHud) || (hudPalette !== "default" && !paletteAvailable)))
-    || !branding || (!brandingAvailable && Object.keys(branding).length > 0);
+    || (!!branding?.logo_mark && !logoMark) || !branding || (!brandingAvailable && Object.keys(branding).length > 0);
   const [beatOverrides, setBeatOverrides] = useState<Partial<Record<MontageTemplate, boolean>>>({});
   const [shake, setShake] = useState(false);
   const [freeze, setFreeze] = useState(false);
@@ -309,7 +309,7 @@ export function Montage({ match, clips, onQueued, initiallyOpen }: {
               setHudPalette(palette);
             }} />}
             <Text style={s.muted}>{t("m.broadcastHelp")}</Text>
-            <BrandingFields value={brandingDraft} available={brandingAvailable} disabled={busy} onChange={(field, text) => {
+            <BrandingFields value={brandingDraft} available={brandingAvailable} logoAvailable={logoMark} disabled={busy} onChange={(field, text) => {
               if (submitting.current) return;
               resetQuote();
               setBrandingDraft((current) => ({ ...current, [field]: text }));

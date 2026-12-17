@@ -1,4 +1,6 @@
-export const BRANDING_FIELDS = ["intro_text", "outro_text", "logo_text"] as const;
+import { isLogoMark } from "./logoMark.ts";
+
+export const BRANDING_FIELDS = ["intro_text", "outro_text", "logo_text", "logo_mark"] as const;
 export const TITLE_LENGTH = 32;
 export const LOGO_LENGTH = 4;
 
@@ -9,7 +11,12 @@ export function normalizeBranding(input: Partial<Record<BrandingField, unknown>>
   const result: BrandingOptions = {};
   for (const key of BRANDING_FIELDS) {
     const value = input[key];
-    if (value === undefined) continue;
+    if (value === undefined || value === "") continue;
+    if (key === "logo_mark") {
+      if (!isLogoMark(value) || result.logo_text) return null;
+      result.logo_mark = value;
+      continue;
+    }
     if (typeof value !== "string" || value.length > 256 || Array.from(value).length > 128 || /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(value)) return null;
     const normalized = value.normalize("NFC").trim();
     if (!normalized) continue;

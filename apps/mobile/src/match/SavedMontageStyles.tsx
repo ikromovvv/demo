@@ -3,6 +3,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Key } from "../i18n";
 import { confirm, Field } from "../kit";
 import { drop, load, save } from "../store";
+import { loadNativePresets, saveNativePresets } from "./nativePresetStorage";
 import { Button, c, s, useApp } from "../ui";
 import {
   addMontagePreset, MAX_MONTAGE_PRESET_NAME, readMontagePresets, removeMontagePreset,
@@ -18,8 +19,8 @@ function withPresetStorage<T>(action: () => Promise<T>): Promise<T> {
 }
 
 async function readPresets(storageKey: string) {
-  const raw = Platform.OS === "web" ? window.localStorage.getItem(storageKey) : await load(storageKey);
-  return readMontagePresets(raw);
+  if (Platform.OS === "web") return readMontagePresets(window.localStorage.getItem(storageKey));
+  return loadNativePresets({ load, save, drop }, storageKey);
 }
 
 async function writePresets(storageKey: string, presets: MontagePreset[]) {
@@ -28,8 +29,7 @@ async function writePresets(storageKey: string, presets: MontagePreset[]) {
     else window.localStorage.removeItem(storageKey);
     return;
   }
-  if (presets.length) await save(storageKey, JSON.stringify(presets));
-  else await drop(storageKey);
+  await saveNativePresets({ load, save, drop }, storageKey, presets);
 }
 
 const presetErrors: Record<"invalid" | "duplicate" | "limit", Key> = {

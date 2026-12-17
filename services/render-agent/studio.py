@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from base64 import b64decode
 from bisect import bisect_right
 from functools import lru_cache
 from itertools import pairwise
@@ -61,7 +62,10 @@ def supports_localized_hud() -> bool:
     return localized_hud_font() is not None
 
 
-BRANDING_FIELDS = ("intro_text", "outro_text", "logo_text")
+BRANDING_TEXT_FIELDS = ("intro_text", "outro_text", "logo_text")
+BRANDING_FIELDS = (*BRANDING_TEXT_FIELDS, "logo_mark")
+LOGO_MARK_SIDE = 48
+LOGO_MARK_PATTERN = re.compile(r"([0-9A-F]{6}):([A-Za-z0-9+/]{384})")
 BRANDING_FONTS = (*LOCALIZED_HUD_FONTS, "seguisym.ttf", "msyh.ttc", "YuGothB.ttc")
 
 
@@ -87,9 +91,9 @@ def branding_font(text: str, size: int):
 
 
 def normalize_branding(options: dict) -> dict[str, str]:
-    """Validate optional, single-line branding before preparing any capture."""
+    """Validate optional branding before preparing any capture."""
     result = {}
-    for key in BRANDING_FIELDS:
+    for key in BRANDING_TEXT_FIELDS:
         if key not in options:
             continue
         value = options[key]
@@ -105,10 +109,55 @@ def normalize_branding(options: dict) -> dict[str, str]:
         elif len(value) > 32:
             raise ValueError(f"invalid {key}")
         result[key] = value
-    if result:
-        for value in result.values():
-            branding_font(value, 24)
+    logo = options.get("logo_mark", "")
+    if logo != "":
+        decode_logo_mark(logo)
+        if "logo_text" in result:
+            raise ValueError("logo_text and logo_mark cannot be combined")
+        # Confirm that image composition is available before starting capture.
+        from PIL import Image
+        if not callable(Image.frombytes):
+            raise ImportError("Pillow image support is unavailable")
+    for value in result.values():
+        branding_font(value, 24)
+    if logo:
+        result["logo_mark"] = logo
     return result
+
+
+def decode_logo_mark(value: object) -> tuple[str, bytes]:
+    """Parse a fixed-size, unpadded 48 × 48 mask in row order, high bit first."""
+    if not isinstance(value, str) or len(value) != 391:
+        raise ValueError("invalid logo_mark")
+    match = LOGO_MARK_PATTERN.fullmatch(value)
+    if not match:
+        raise ValueError("invalid logo_mark")
+    color, encoded = match.groups()
+    mask = b64decode(encoded, validate=True)
+    if not any(mask):
+        raise ValueError("invalid logo_mark")
+    return "#" + color, mask
+
+
+def logo_mark_tile(path: Path, value: str, size: tuple[int, int]) -> tuple[int, int]:
+    """Build a small RGBA overlay solely from the validated bits and color."""
+    from PIL import Image, ImageDraw
+
+    color, bits = decode_logo_mark(value)
+    width, height = size
+    unit = min(size) / 720
+    icon_side = max(1, round(LOGO_MARK_SIDE * unit))
+    padding = max(1, round(7 * unit))
+    side = icon_side + 2 * padding
+    image = Image.new("RGBA", (side, side))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((0, 0, side - 1, side - 1), radius=round(11 * unit),
+                           fill=(12, 20, 34, 244), outline=(92, 116, 149, 230), width=max(1, round(unit)))
+    mask = Image.frombytes("1", (LOGO_MARK_SIDE, LOGO_MARK_SIDE), bits)
+    mask = mask.resize((icon_side, icon_side), Image.Resampling.NEAREST)
+    image.paste(color, (padding, padding, padding + icon_side, padding + icon_side), mask)
+    image.save(path)
+    return width - round(width * .11) - side, round(height * .76)
 
 
 def branding_tile(path: Path, text: str, size: tuple[int, int], *, logo: bool = False) -> tuple[int, int]:

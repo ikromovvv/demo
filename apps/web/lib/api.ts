@@ -233,6 +233,7 @@ export interface ClipOptions {
   broadcast_hud: boolean;
   intro_text?: string;
   outro_text?: string;
+  logo_mark?: string;
   logo_text?: string;
   hud_palette?: "mint" | "sunset";
   hud_lang?: import("./locale").Lang;

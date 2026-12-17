@@ -12,6 +12,8 @@ import { BRAND_FIELDS, brandingAvailable, readBranding, withoutBranding, presetS
 import { sourceRoundCount } from "@/lib/montageSources";
 import { LANGS, useI18n, type Key, type Lang } from "@/lib/i18n";
 import { useAccount } from "./AppShell";
+import { LogoPicker, LogoPreview } from "./LogoPicker";
+import { markAvailable } from "@/lib/logoMark";
 import { MontagePresets } from "./MontagePresets";
 import { MontagePicker } from "./MontagePicker";
 
@@ -110,8 +112,11 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
   const effectiveSurcharge = effectiveUhdSurcharge(draft.quality, uhdSurcharge);
   const [canBrand, setCanBrand] = useState(false);
   const branding = useMemo(() => readBranding(draft), [draft]);
-  const hasBranding = BRAND_FIELDS.some((key) => !!draft[key]);
-  const brandBlocked = !branding || (!canBrand && Object.keys(branding).length > 0);
+  const [canMark, setCanMark] = useState(false);
+  const [markPending, setMarkPending] = useState(false);
+  const [pickerVersion, resetPicker] = useState(0);
+  const hasBranding = !!draft.logo_mark || BRAND_FIELDS.some((key) => !!draft[key]);
+  const brandBlocked = markPending || (!!draft.logo_mark && !canMark) || !branding || (!canBrand && Object.keys(branding).length > 0);
   const o = useMemo(() => withHudLanguage(withUhdSurcharge({
     ...withoutBranding(draft), ...branding,
   }, effectiveSurcharge), draft.hud_lang), [draft, effectiveSurcharge, branding]);
@@ -138,6 +143,7 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
     renderCapabilities(token, controller.signal).catch(() => null).then((response) => {
       if (controller.signal.aborted || getToken() !== token) return;
       setUhdSurcharge(availableUhdSurcharge(response));
+      setCanMark(markAvailable(response));
       setCanBrand(brandingAvailable(response));
       setPaletteAvailable(hudPaletteAvailable(response));
       setLocalizedHud(localizedHudAvailable(response));
@@ -205,7 +211,9 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
               {target.rounds.map((round) => <li key={round} className="rounded bg-elevated px-2 py-1 font-mono text-xs text-muted">R{round}</li>)}
             </ul>
           )}
-          {storageKey && <MontagePresets key={storageKey} storageKey={storageKey} options={draft} onApply={(options) => {
+          {storageKey && <MontagePresets key={storageKey} storageKey={storageKey} options={draft} disableSave={markPending || !branding} onApply={(options) => {
+            resetPicker((n) => n + 1);
+            setMarkPending(false);
             setO(withUhdSurcharge(options, uhdSurcharge));
             setQuoted(null);
             setErr(null);
@@ -309,13 +317,17 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
                     <span className="text-muted">{Array.from(value.trim().normalize("NFC")).length}/{key === "logo_text" ? 4 : 32}</span>
                   </span>
                   <input type="text" autoComplete="off" value={value} maxLength={128}
-                    disabled={!preview && !canBrand && !hasBranding}
+                    disabled={(key === "logo_text" && !!draft.logo_mark) || (!preview && !canBrand && !hasBranding)}
                     aria-invalid={invalid} aria-describedby="brand-help"
                     className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-base aria-invalid:border-red-400 disabled:opacity-50"
                     onChange={(event) => set(key, event.target.value)} />
                 </label>;
               })}
             </div>
+            <LogoPicker key={pickerVersion} value={draft.logo_mark} available={preview || canMark}
+              onPending={setMarkPending} onChange={(mark) => setO((current) => ({
+                ...current, logo_mark: mark, logo_text: mark ? undefined : current.logo_text,
+              }))} />
             {branding && Object.keys(branding).length > 0 && (
               <div aria-hidden="true" className="grid grid-cols-2 gap-2">
                 {(["intro_text", "outro_text"] as const).map((key) => (
@@ -324,6 +336,7 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
                     {branding[key] && <bdi className="max-w-full break-all rounded-md border border-slate-600 bg-[#0c1422] px-2 py-1.5 text-center text-xs font-bold text-white">
                       <span className="mx-auto mb-1 block h-0.5 w-5 bg-cyan" />{branding[key]}
                     </bdi>}
+                    {branding.logo_mark && <span className="absolute bottom-2 right-2 h-5 w-5"><LogoPreview value={branding.logo_mark} /></span>}
                     {branding.logo_text && <span className="absolute bottom-2 left-2 rounded bg-[#0c1422] px-2 py-1 text-[10px] font-bold text-white">{branding.logo_text}</span>}
                   </div>
                 ))}
@@ -333,7 +346,11 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
               {t(!branding ? "brand.invalid" : !canBrand && !preview ? "brand.agent" : "brand.hint")}
             </p>
             {hasBranding && <button type="button" className="text-xs font-semibold text-cyan"
-              onClick={() => setO((previous) => withoutBranding(previous))}>{t("brand.clear")}</button>}
+              onClick={() => {
+                setMarkPending(false);
+                resetPicker((n) => n + 1);
+                setO((previous) => withoutBranding(previous));
+              }}>{t("brand.clear")}</button>}
           </Section>
 
           <details className="space-y-5 rounded-xl border border-line p-3">

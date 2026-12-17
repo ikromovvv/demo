@@ -32,7 +32,7 @@ from pathlib import Path
 
 from studio import (
     BroadcastHud, FAST_TEMPLATES, HUD_LABELS, HUD_PALETTES, SLOW_SCALE, TEMPLATES, hud_frames, merge_windows,
-    branding_tile, normalize_branding, slow_time, supports_localized_hud, trim_fast_segments,
+    branding_tile, logo_mark_tile, normalize_branding, slow_time, supports_localized_hud, trim_fast_segments,
 )
 from studio_audio import write_beat
 
@@ -306,6 +306,7 @@ def append_branding(cmd: list[str], filters: list[str], work: Path, branding: di
     title_duration = min(1.6, duration / 2)
     timing = {
         "logo_text": "",
+        "logo_mark": "",
         "intro_text": f":enable='lt(t,{title_duration:.6f})'",
         "outro_text": f":enable='gte(t,{duration - title_duration:.6f})'",
     }
@@ -313,7 +314,10 @@ def append_branding(cmd: list[str], filters: list[str], work: Path, branding: di
     current = "game_video"
     for index, key in enumerate(fields):
         path = work / f"branding-{index}.png"
-        x, y = branding_tile(path, branding[key], size, logo=key == "logo_text")
+        if key == "logo_mark":
+            x, y = logo_mark_tile(path, branding[key], size)
+        else:
+            x, y = branding_tile(path, branding[key], size, logo=key == "logo_text")
         cmd.extend(["-i", str(path)])
         output = "v" if index + 1 == len(fields) else f"branding{index}"
         filters.append(f"[{current}][{first_input + index}:v]"
@@ -683,6 +687,7 @@ def main() -> None:
     ap.add_argument("--intro-text", default="")
     ap.add_argument("--outro-text", default="")
     ap.add_argument("--logo-text", default="")
+    ap.add_argument("--logo-mark", default="", help="RGB hex plus colon and a 48 by 48 logo mask in base64")
     ap.add_argument("--beat", action="store_true")
     ap.add_argument("--shake", action="store_true")
     ap.add_argument("--freeze", action="store_true")
@@ -697,7 +702,7 @@ def main() -> None:
                                        "template": args.template, "broadcast_hud": args.broadcast_hud,
                                        "hud_lang": args.hud_lang, "hud_palette": args.hud_palette, "beat": args.beat,
                                        "intro_text": args.intro_text, "outro_text": args.outro_text,
-                                       "logo_text": args.logo_text,
+                                       "logo_text": args.logo_text, "logo_mark": args.logo_mark,
                                        "shake": args.shake, "freeze": args.freeze},
                     kill_ticks=[int(t) for t in args.kill_ticks.split(",") if t])
     except RenderError as e:

@@ -34,7 +34,7 @@ function presetSettings(value: unknown): MontagePresetSettings | null {
 }
 
 export function readMontagePresets(raw: string | null): MontagePreset[] {
-  if (!raw || raw.length > 4096) return [];
+  if (!raw || raw.length > 8192) return [];
   try {
     const data: unknown = JSON.parse(raw);
     if (!Array.isArray(data)) return [];

@@ -81,3 +81,48 @@ test("save video branding independently of broadcast HUD and read legacy styles"
     { name: "Unsafe", settings: { ...branded, outro_text: "\n bad" } },
   ])), [{ name: "Old", settings: { ...settings, format: "1:1" } }, { name: "Video", settings: expected }]);
 });
+
+test("five decorated native presets survive capacity limits and incomplete writes", async () => {
+  const { loadNativePresets, saveNativePresets } = await import("./match/nativePresetStorage.ts");
+  const logo_mark = "67E8F9:" + "+///".repeat(96);
+  const entries = Array.from({ length: 5 }, (_, i) => ({
+    name: "𐐀".repeat(10) + i,
+    settings: { ...settings, format: "1:1" as const, intro_text: "𐐀".repeat(32), outro_text: "𐐁".repeat(32), logo_mark },
+  }));
+  const data = new Map<string, string>();
+  const key = "preset";
+  const legacy = [{ name: "Legacy", settings: { ...settings, format: "1:1" as const } }];
+  data.set(key, JSON.stringify(legacy));
+  let failAt: string | undefined;
+  const storage = {
+    load: async (id: string) => data.get(id) ?? null,
+    save: async (id: string, value: string) => {
+      if (id === failAt || Buffer.byteLength(value) > 2048) throw new Error("storage failure");
+      data.set(id, value);
+    },
+    drop: async (id: string) => { data.delete(id); },
+  };
+  assert.deepEqual(await loadNativePresets(storage, key), legacy);
+  await saveNativePresets(storage, key, entries);
+  assert.ok(Buffer.byteLength(JSON.stringify(entries)) > 2048);
+  assert.deepEqual(await loadNativePresets(storage, key), entries);
+  assert.deepEqual(readMontagePresets(JSON.stringify(entries)), entries);
+  const replacement = entries.slice(0, 3);
+  for (const failure of ["preset.b.1", "preset"]) {
+    failAt = failure;
+    await assert.rejects(saveNativePresets(storage, key, replacement));
+    assert.deepEqual(await loadNativePresets(storage, key), entries);
+  }
+  failAt = undefined;
+  await saveNativePresets(storage, key, replacement);
+  assert.deepEqual(await loadNativePresets(storage, key), replacement);
+  // Simulate an interrupted write that could not run its cleanup.
+  data.set("preset.a.4", JSON.stringify([entries[4]]));
+  await saveNativePresets(storage, key, []);
+  assert.deepEqual(await loadNativePresets(storage, key), []);
+  assert.equal(data.size, 0);
+  // A retry can also clean up abandoned storage after the manifest was removed.
+  data.set("preset.b.4", JSON.stringify([entries[4]]));
+  await saveNativePresets(storage, key, []);
+  assert.equal(data.size, 0);
+});

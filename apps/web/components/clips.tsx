@@ -1,5 +1,6 @@
 "use client";
 
+import { LogoPreview } from "./LogoPicker";
 import { useRegionalFormats } from "@/lib/RegionalContext";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -321,6 +322,7 @@ export function ClipVersions() {
                   {" · "}{clip.options.format === "4:3-stretched" ? t("dlg.stretch43") : clip.options.format ?? DEFAULT_OPTIONS.format} · {clip.options.quality ?? DEFAULT_OPTIONS.quality} · {clip.options.fps ?? DEFAULT_OPTIONS.fps} FPS
                   {clip.options.broadcast_hud && ` · ${t("studio.broadcast")} · ${LANGS[clip.options.hud_lang ?? "en"]}`}
                   {clip.options.broadcast_hud && clip.options.hud_palette && ` · ${t(`hud.${clip.options.hud_palette}`)}`}
+                  {clip.options.logo_mark && <span className="ml-2 inline-block h-5 w-5 align-middle"><LogoPreview value={clip.options.logo_mark} /></span>}
                   {(clip.options.intro_text || clip.options.outro_text || clip.options.logo_text) && (
                     <bdi className="break-all"> · {[clip.options.intro_text, clip.options.outro_text, clip.options.logo_text].filter(Boolean).join(" · ")}</bdi>
                   )}
