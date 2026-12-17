@@ -198,7 +198,7 @@ class AgentDemoView(AgentView):
         try:
             m = _api_json(MATCH_API + urllib.parse.quote(mid))
         except Exception:
-            raise ValidationError({"detail": "FACEIT is unavailable right now."})
+            raise ValidationError({"code": "faceit_unavailable", "detail": "FACEIT is unavailable right now."})
         ids = [p.get("player_id") for t in (m.get("teams") or {}).values() for p in t.get("roster", [])]
         faceit_ids = dict(User.objects.filter(faceit_id__in=ids).values_list("pk", "faceit_id"))
         if not faceit_ids:
@@ -225,6 +225,8 @@ class AgentDemoView(AgentView):
             tmp.seek(0)
             result = _ingest(tmp, h.hexdigest(), size, f"{mid}.dem", faceit_ids,
                              required_user_id=owner.pk if owner else None)
+        except zstandard.ZstdError as exc:
+            raise ValidationError({"code": "invalid_demo", "detail": "Invalid compressed CS2 demo."}) from exc
         except FaceitLinkChanged as exc:
             return Response({"code": "faceit_link_changed", "detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
         except StorageQuota as exc:

@@ -16,10 +16,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import http.client
+import io
 import json
 import os
 import re
-import shutil
+import stat
 import sys
 import threading
 import time
@@ -69,13 +70,27 @@ ALIVE_SECONDS = 60  # how often a job in progress tells the server it is still b
 STATS_FILE = WORK_ROOT / "worker-stats.jsonl"
 DEMO_CACHE_MAX_BYTES = int(float(os.environ.get("DEMO_CACHE_MAX_GB", "30")) * 1024 ** 3)
 DEFAULT_CLIP_MAX_BYTES = 300 * 1024 * 1024
+FACEIT_MATCH_ID = re.compile(r"1-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I | re.ASCII)
+MAX_DEMO_RESPONSE_BYTES = 16 * 1024
+
+
+def _demo_file_signature(info: os.stat_result) -> tuple[int, int, int, int, int]:
+    if (not stat.S_ISREG(info.st_mode)
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise OSError("Expected a regular demo file")
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _open_demo_file(path: str, flags: int) -> int:
+    # A swap to a FIFO between lstat and open must not block the scanner.
+    return os.open(path, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
 
 
 def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-VERSION = "0.8.1"
+VERSION = "0.8.2"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
 
 
@@ -286,27 +301,78 @@ class Api:
                 send()
 
     def send_demo(self, path: Path, faceit_match_id: str) -> dict:
-        """Stream a (possibly 200 MB) demo to the server without loading it into memory."""
+        """Stream multipart from an open demo without writing a second copy."""
+        if not FACEIT_MATCH_ID.fullmatch(faceit_match_id):
+            raise ValueError("Invalid FACEIT match ID")
+        suffix = path.name.lower()
+        if suffix.endswith(".dem.zst"):
+            filename = "demo.dem.zst"
+        elif suffix.endswith(".dem"):
+            filename = "demo.dem"
+        else:
+            raise ValueError("Unsupported demo file extension")
         boundary = uuid.uuid4().hex
-        head = (f'--{boundary}\r\nContent-Disposition: form-data; name="faceit_match_id"\r\n\r\n{faceit_match_id}\r\n'
-                f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{path.name}"\r\n'
+        head = (f'--{boundary}\r\nContent-Disposition: form-data; name="faceit_match_id"\r\n\r\n{faceit_match_id.lower()}\r\n'
+                f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
                 f"Content-Type: application/octet-stream\r\n\r\n").encode()
         tail = f"\r\n--{boundary}--\r\n".encode()
-        tmp = path.with_suffix(path.suffix + ".upload")
-        with open(tmp, "wb") as out, open(path, "rb") as src:
-            out.write(head)
-            shutil.copyfileobj(src, out, 1 << 20)
-            out.write(tail)
-        try:
-            with open(tmp, "rb") as body:
-                req = urllib.request.Request(
-                    self.base + "/render/demos", data=body, method="POST",
-                    headers={**self.headers, "Content-Type": f"multipart/form-data; boundary={boundary}",
-                             "Content-Length": str(tmp.stat().st_size)})
-                with urllib.request.urlopen(req, timeout=900) as r:
-                    return json.load(r)
-        finally:
-            tmp.unlink(missing_ok=True)
+        expected = _demo_file_signature(path.lstat())
+        with open(path, "rb", opener=_open_demo_file) as source:
+            size = expected[2]
+            headers = {"Content-Type": f"multipart/form-data; boundary={boundary}",
+                       "Content-Length": str(len(head) + size + len(tail))}
+
+            def check_source() -> None:
+                if (_demo_file_signature(os.fstat(source.fileno())) != expected
+                        or _demo_file_signature(path.lstat()) != expected):
+                    raise OSError("Demo changed during upload")
+
+            def body() -> Iterable[bytes]:
+                yield head
+                remaining = size
+                while remaining:
+                    chunk = source.read(min(remaining, 256 * 1024))
+                    if not chunk:
+                        raise OSError("Demo was truncated during upload")
+                    remaining -= len(chunk)
+                    yield chunk
+                check_source()
+                yield tail
+
+            def send() -> dict:
+                check_source()
+                source.seek(0)
+                with self._open("/render/demos", body(), headers, timeout=900) as response:
+                    payload = response.read(MAX_DEMO_RESPONSE_BYTES + 1)
+                if len(payload) > MAX_DEMO_RESPONSE_BYTES:
+                    raise OSError("Demo upload acknowledgement was too large")
+                try:
+                    result = json.loads(payload)
+                except (ValueError, RecursionError):
+                    raise OSError("Invalid demo upload acknowledgement") from None
+                if (not isinstance(result, dict)
+                        or type(result.get("demo_id")) is not int or result["demo_id"] <= 0
+                        or type(result.get("users")) is not int or result["users"] <= 0
+                        or not isinstance(result.get("status"), str) or not result["status"].strip()):
+                    raise OSError("Invalid demo upload acknowledgement")
+                return result
+
+            try:
+                return send()
+            except urllib.error.HTTPError as error:
+                if self.token or error.code not in (401, 403):
+                    raise
+                with error:
+                    rejection = error.read(4096)
+                try:
+                    details = json.loads(rejection)
+                except (ValueError, RecursionError):
+                    details = None
+                if isinstance(details, dict) and details.get("code") in ("storage_quota", "faceit_link_changed"):
+                    raise urllib.error.HTTPError(error.url, error.code, error.reason, error.headers,
+                                                 io.BytesIO(rejection)) from None
+                self._refresh()
+                return send()
 
     def alive(self, job_id: int) -> None:
         self.post_json(f"/render/jobs/{job_id}/alive", {"agent": self.agent})
@@ -340,12 +406,67 @@ def _save_import_state(path: Path, state) -> None:
             tmp.unlink(missing_ok=True)
 
 
+def _watch_signature(path: Path) -> list[int] | None:
+    try:
+        return list(_demo_file_signature(path.lstat()))
+    except OSError:
+        return None
+
+
+def _import_retry_after(headers, now: float) -> int:
+    from email.utils import parsedate_to_datetime
+    import math
+
+    value = headers.get("Retry-After", "") if headers else ""
+    if not isinstance(value, str) or len(value) > 64:
+        return 0
+    value = value.strip()
+    if value.isascii() and value.isdecimal():
+        seconds = int(value)
+    else:
+        try:
+            deadline = parsedate_to_datetime(value)
+            if deadline.tzinfo is None:
+                return 0
+            seconds = math.ceil(deadline.timestamp() - now)
+        except (ValueError, TypeError, OverflowError, OSError):
+            return 0
+    return min(max(0, seconds), MAX_QUOTA_RETRY_SECONDS)
+
+
+def _import_error(error: urllib.error.HTTPError) -> tuple[bool, bool]:
+    """Return whether to retry and whether the error was a quota refusal."""
+    payload = None
+    with error:
+        if error.code in (400, 403):
+            try:
+                payload = json.loads(error.read(4096))
+            except (ValueError, OSError, RecursionError, http.client.HTTPException):
+                pass
+    code = payload.get("code") if isinstance(payload, dict) else None
+    detail = payload.get("detail") if isinstance(payload, dict) else None
+    if error.code == 400:
+        return code == "faceit_unavailable" or detail == "FACEIT is unavailable right now.", False
+    if error.code == 403:
+        return code not in ("permission_denied", "faceit_link_changed"), code == "storage_quota"
+    return error.code in (401, 408, 425, 429) or error.code >= 500, False
+
+
 def import_downloads(api: Api) -> None:
-    done = set(json.loads(SEEN.read_text())) if SEEN.exists() else set()
+    try:
+        saved_done = json.loads(SEEN.read_text(encoding="utf-8"))
+        if not isinstance(saved_done, list) or not all(isinstance(name, str) for name in saved_done):
+            raise ValueError("Invalid import history")
+    except FileNotFoundError:
+        saved_done = []
+    except (OSError, ValueError, RecursionError):
+        log("FACEIT demo scan paused because the import history could not be read")
+        return
+    done = set(saved_done)
     retry_path = SEEN.with_suffix(".quota-retry.json")
     try:
         saved_retries = json.loads(retry_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         saved_retries = {}
     try:
         files = sorted(WATCH_DIR.iterdir())
@@ -358,56 +479,56 @@ def import_downloads(api: Api) -> None:
     } if isinstance(saved_retries, dict) else {}
     if retries != saved_retries:
         _save_import_state(retry_path, retries)
-    for p in files:
-        m = FACEIT_FILE.match(p.name)
-        if not m or p.name in done:
+
+    for path in files:
+        match = FACEIT_FILE.fullmatch(path.name)
+        if not match or path.name in done:
             continue
-        try:
-            st = p.stat()
-        except OSError:
-            continue
+        signature = _watch_signature(path)
         now = time.time()
-        if now - st.st_mtime < 5:  # browser may still be writing it
+        if signature is None:
             continue
-        signature = [st.st_mtime_ns, st.st_size]
-        retry = retries.get(p.name, {})
+        _, _, size, mtime_ns, _ = signature
+        if now - mtime_ns / 1_000_000_000 < 5:
+            continue
+        retry = retries.get(path.name, {})
         delay = retry.get("delay")
         blocked_at = retry.get("blocked_at")
-        if (retry.get("file") != signature or type(delay) is not int
+        if (retry.get("file") not in (signature, [mtime_ns, size]) or type(delay) is not int
                 or not QUOTA_RETRY_SECONDS <= delay <= MAX_QUOTA_RETRY_SECONDS
                 or type(blocked_at) not in (int, float) or not 0 <= blocked_at <= now):
             delay = None
         if delay is not None and now - blocked_at < delay:
             continue
-        log(f"FACEIT demo {p.name} ({st.st_size / 1e6:.0f} MB): sending")
+
+        retryable, quota, retry_after = False, False, 0
         try:
-            res = api.send_demo(p, m.group(1))
-            log(f"demo accepted (status {res['status']}, {res['users']} user(s))")
-            done.add(p.name)
-        except urllib.error.HTTPError as e:
-            with e:
-                body = e.read(4096)
-            if e.code == 403:
-                try:
-                    error = json.loads(body)
-                except ValueError:
-                    error = None
-                if isinstance(error, dict) and error.get("code") == "storage_quota":
-                    next_delay = QUOTA_RETRY_SECONDS if delay is None else min(delay * 2, MAX_QUOTA_RETRY_SECONDS)
-                    retries[p.name] = {"file": signature, "delay": next_delay, "blocked_at": time.time()}
-                    _save_import_state(retry_path, retries)
-                    log(f"demo storage quota reached, retrying in {next_delay // 60} minutes")
-                    continue
-            log(f"demo rejected: HTTP {e.code} {body[:200].decode('utf-8', 'replace')}")
-            if 400 <= e.code < 500:
-                done.add(p.name)  # will not get better by retrying
-        except (urllib.error.URLError, OSError) as e:
-            log(f"demo upload failed, will retry: {e}")
-        if p.name in done:
-            _save_import_state(SEEN, sorted(done))
-            if p.name in retries:
-                del retries[p.name]
-                _save_import_state(retry_path, retries)
+            api.send_demo(path, match.group(1).lower())
+        except urllib.error.HTTPError as error:
+            retry_after = _import_retry_after(error.headers, time.time())
+            retryable, quota = _import_error(error)
+            log(f"FACEIT demo upload returned HTTP {error.code}")
+        except (OSError, http.client.HTTPException, ValueError, RecursionError):
+            retryable = True
+            log("FACEIT demo upload failed")
+        else:
+            log("FACEIT demo upload accepted")
+
+        if _watch_signature(path) != signature:
+            continue
+        if retryable:
+            next_delay = QUOTA_RETRY_SECONDS if delay is None else min(delay * 2, MAX_QUOTA_RETRY_SECONDS)
+            next_delay = max(next_delay, retry_after)
+            retries[path.name] = {"file": signature, "delay": next_delay, "blocked_at": time.time()}
+            _save_import_state(retry_path, retries)
+            reason = "storage quota" if quota else "temporary upload failure"
+            log(f"FACEIT demo retry after {next_delay} seconds ({reason})")
+            continue
+        done.add(path.name)
+        _save_import_state(SEEN, sorted(done))
+        if path.name in retries:
+            del retries[path.name]
+            _save_import_state(retry_path, retries)
 
 
 def keep_alive(api: Api, job_id: int) -> threading.Event:

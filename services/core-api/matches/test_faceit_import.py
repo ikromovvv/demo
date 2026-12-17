@@ -112,6 +112,26 @@ class FaceitAgentStorageTests(TestCase):
         return client.post("/api/v1/render/demos", {"faceit_match_id": MID,
                            "file": SimpleUploadedFile("test.dem", CS2_MAGIC + b"demo")}, format="multipart")
 
+    def test_unavailable_provider_emits_retry_code_and_does_not_ingest(self):
+        with mock.patch("matches.faceit_history._api_json", side_effect=OSError("private upstream error")):
+            response = self.post("Agent test-operator")
+        self.assertEqual((response.status_code, response.json()["code"]), (400, "faceit_unavailable"))
+        self.assertNotIn(b"private upstream error", response.content)
+        self.assertEqual(Demo.objects.count(), 1)
+        self.dispatch.assert_not_called()
+
+    def test_invalid_compression_is_a_permanent_client_error(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION="Agent test-operator")
+        response = client.post("/api/v1/render/demos", {
+            "faceit_match_id": MID, "file": SimpleUploadedFile("received.dem.zst", b"not a compressed file"),
+        }, format="multipart")
+        self.assertEqual((response.status_code, response.json()["code"]), (400, "invalid_demo"))
+        self.assertEqual(Demo.objects.count(), 1)
+        self.dispatch.assert_not_called()
+
     def test_operator_links_only_admitted_users_and_dispatches_once_on_commit(self):
         with self.captureOnCommitCallbacks(execute=True):
             response = self.post("Agent test-operator")
