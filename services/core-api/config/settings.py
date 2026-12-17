@@ -230,6 +230,7 @@ if not DEBUG:
 # AI gateway (docs/ROADMAP.md, Phase 5). Credentials are never stored here: the Anthropic SDK reads ANTHROPIC_API_KEY (or an
 # `ant auth login` profile) from the server's environment.
 AI_ENABLED = os.environ.get("AI_ENABLED", "1") == "1"
+AI_CHAT_STREAM_ENABLED = os.environ.get("AI_CHAT_STREAM_ENABLED", "0") == "1"
 AI_PROVIDER = os.environ.get("AI_PROVIDER", "anthropic")
 AI_MODEL = os.environ.get("AI_MODEL", "claude-opus-5-5")
 AI_MONTHLY_BUDGET_USD = float(os.environ.get("AI_MONTHLY_BUDGET_USD", "1.00"))  # per user, per calendar month
