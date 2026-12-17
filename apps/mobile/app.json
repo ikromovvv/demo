@@ -30,7 +30,8 @@
           "savePhotosPermission": "DemoLens videolaringizni galereyaga saqlaydi."
         }
       ],
-      "expo-screen-orientation"
+      "expo-screen-orientation",
+      ["expo-notifications", { "defaultChannel": "demolens" }]
     ],
     "backgroundColor": "#0B0F1A"
   }

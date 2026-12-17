@@ -102,7 +102,13 @@ export default function App() {
   }), [stack.length, nav]);
 
   const signedIn = (base: string, token: string) => { setServer(base); void save("server", base); void save("token", token); start(base, token); };
-  const signOut = () => { api?.logout().catch(() => {}); forget(); }; // forget locally even if the server cannot be told
+  const signOut = () => {
+    if (api) {
+      void api.logout().catch(() => {});
+      api.token = null;
+    }
+    forget();
+  };
   const setToken = (token: string) => { if (api) { api.token = token; void save("token", token); } };
 
   useEffect(() => { // the bell badge; refreshed whenever the person moves between screens

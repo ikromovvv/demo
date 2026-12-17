@@ -316,6 +316,16 @@ class LoginSession(models.Model):
     last_seen = models.DateTimeField()
 
 
+class MobilePushSubscription(models.Model):
+    """One opt-in Expo installation bound to one sign-in session."""
+
+    session = models.OneToOneField(
+        LoginSession, on_delete=models.CASCADE, related_name="mobile_push_subscription",
+    )
+    token = models.CharField(max_length=200, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class KnownDevice(models.Model):
     """Browser+OS combinations this account has signed in from: the basis of the new-device alert."""
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="known_devices")

@@ -19,6 +19,9 @@ def notify(user, kind: str, *, url: str = "", dedupe_key: str = "", defer_delive
         if dedupe_key else (Notification.objects.create(user=user, kind=kind, data=data, url=url), True)
     if not created:
         return None
+    from .mobile_delivery import enqueue as enqueue_mobile_push
+
+    enqueue_mobile_push(n.pk)
     if defer_delivery:
         transaction.on_commit(lambda: _deliver_if_present(user, n), robust=True)
     else:

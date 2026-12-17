@@ -50,3 +50,44 @@ def drain_deletions(ids=None):
                 item.delete()
                 removed += 1
     return removed
+
+
+@shared_task(bind=True, ignore_result=True)
+def fan_out_mobile_push(self, notification_id):
+    from .mobile_delivery import fan_out
+
+    if not self.request.is_eager:
+        fan_out(notification_id)
+
+
+@shared_task(bind=True, ignore_result=True, max_retries=2, rate_limit="20/s")
+def send_mobile_push(self, notification_id, subscription_id):
+    from .mobile_delivery import ProviderUnavailable, RECEIPT_DELAY_SECONDS, send
+
+    if self.request.is_eager:
+        return
+    try:
+        receipt = send(notification_id, subscription_id, attempt=self.request.retries)
+    except ProviderUnavailable:
+        if self.request.retries < self.max_retries:
+            raise self.retry(countdown=30 * 2 ** self.request.retries) from None
+        log.warning("Expo mobile push delivery temporarily unavailable")
+        return
+    if receipt:
+        check_mobile_push_receipt.apply_async(
+            args=(subscription_id, receipt), countdown=RECEIPT_DELAY_SECONDS,
+        )
+
+
+@shared_task(bind=True, ignore_result=True, max_retries=1)
+def check_mobile_push_receipt(self, subscription_id, receipt_id):
+    from .mobile_delivery import ProviderUnavailable, check_receipt
+
+    if self.request.is_eager:
+        return
+    try:
+        check_receipt(subscription_id, receipt_id)
+    except ProviderUnavailable:
+        if self.request.retries < self.max_retries:
+            raise self.retry(countdown=120) from None
+        log.warning("Expo mobile push receipts temporarily unavailable")

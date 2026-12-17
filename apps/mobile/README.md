@@ -17,7 +17,15 @@ After a `.dem` upload, the app checks the analysis status for up to three minute
 
 Clips stream through the native `expo-video` player. The server must support HTTP byte-range requests for playback and seeking on iOS.
 
-Remaining work includes push notifications, Steam / FACEIT / Google / Discord sign-in, store builds (needs Apple and Google developer accounts). Settings includes 2FA setup, API keys, webhooks and account deletion. OAuth application registration and data export are available on the website. Open the FACEIT filter under Matches to import a linked match. Open Settings to connect or disconnect Telegram.
+Remaining work includes live push delivery checks, Steam / FACEIT / Google / Discord sign-in, store builds (needs Apple and Google developer accounts). Settings includes 2FA setup, API keys, webhooks and account deletion. OAuth application registration and data export are available on the website. Open the FACEIT filter under Matches to import a linked match. Open Settings to connect or disconnect Telegram.
+
+### Mobile push
+
+Use a native development or release build linked to your EAS project. The app reads the project UUID from Expo Constants. Configure the Android package and FCM v1 credentials or the iOS bundle identifier and APNs credentials for the target environment. Rebuild after adding the notifications plugin. Keep provider credentials out of Git. See the [Expo setup guide](https://docs.expo.dev/push-notifications/push-notifications-setup/) and [delivery receipts](https://docs.expo.dev/push-notifications/sending-notifications/).
+
+Apply the accounts migration, update the API and Celery workers, and configure Redis. Leave `MOBILE_PUSH_ENABLED=0` until the server and native build are ready for a staging test. If the Expo project requires enhanced push security, set `EXPO_ACCESS_TOKEN` only on the worker. Enable mobile push on the API and worker together. Do not use eager Celery execution for live delivery.
+
+In Settings, enable mobile notifications on the intended device. Check both granting and denying permission. Verify that the lock screen shows only a generic notification, then disable the channel and confirm that further notices stop. Verify online sign-out and remote session revocation separately. Offline sign-out clears local login state, but the server may still have the previous session. Revoke that session from another signed-in device when online. Already submitted messages can still arrive.
 
 ### Replay imagery
 
