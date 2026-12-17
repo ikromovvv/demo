@@ -29,3 +29,9 @@ services/render-agent/packaging/.build-venv/
 services/render-agent/packaging/build/
 services/render-agent/packaging/dist/
 output/playwright/
+
+# Local desktop queue and Rust build output
+/agent/rust-core/target/
+*.sqlite3-shm
+*.sqlite3-wal
+*.sqlite3-journal
