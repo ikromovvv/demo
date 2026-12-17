@@ -87,3 +87,24 @@ Check the account, device, HTTPS origin and the six fields in the preview. Type 
 Only the schema version, SHA-256, file size, parser version, round count and highlight count leave the queue. The digest can identify the same file across sources. The server stores private, unverified metadata. This creates no match, ranking, rendering job or AI request. If a receipt is lost, check the account export first. Sending the same summary again returns the same ID. Conflicting counts for the same account, digest and parser version are rejected.
 
 Folder revocation and device unlinking leave server records in place. The signed-in account can inspect `unverified_local_summaries` in `GET /api/v1/auth/me/export` and remove a record via `DELETE /api/v1/auth/me/local-summaries/<id>`. Deleting the account removes these records. To roll back writes, turn the flag off and restart API workers. Keep the table and export and deletion routes available.
+
+## Offline Windows package check
+
+Build the verifier with `cargo build --locked --release --bin demolens-verify` from a trusted checkout. Supply `DEMOLENS_UPDATE_PUBLIC_KEY_HEX` through trusted operator configuration. This is the 32-byte Ed25519 **public** key encoded in hex. Never take the verifier, public key, installed version or command from a candidate package.
+
+```powershell
+.\target\release\demolens-verify.exe render-agent windows-x86_64 stable 0.8.1 release.json release.sig candidate.zip
+```
+
+Choose the installed product (`desktop` or `render-agent`), target (`windows-x86_64` or `windows-aarch64`), channel (`stable`, `beta` or `nightly`) and actual installed SemVer. A release publisher signs the exact UTF-8 manifest bytes with Ed25519 and supplies a detached raw 64-byte signature. The JSON object contains exactly these fields.
+
+| Field | Value |
+|---|---|
+| schema | Integer 1 |
+| product, target, channel | Strings matching the selected product, target and channel |
+| version | A higher SemVer precedence, without a prerelease suffix on stable |
+| expires_at | Future Unix timestamp in seconds |
+| size_bytes | Integer from 1 through 536870912 |
+| sha256 | SHA-256 of the entire artifact, 64 hexadecimal digits |
+
+The manifest limit is 8 KiB. Missing trust configuration, expired metadata, signature mismatch and package mismatch all produce a nonzero exit and `{"verified":false}`. A successful check returns exit code zero with `verified`, `version` and `size_bytes`. The result covers only the bytes read during that invocation. A future installer must bind the check to the exact bytes it uses. No package is fetched, extracted, installed or executed. No trust root ships here, and automatic updates remain disabled.

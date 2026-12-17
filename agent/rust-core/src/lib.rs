@@ -6,3 +6,4 @@ pub mod local;
 pub mod queue;
 #[doc(hidden)]
 pub mod scratch;
+pub mod update;

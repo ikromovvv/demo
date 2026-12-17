@@ -106,6 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     readiness.add_argument("--out", help="create a readiness marker at this path")
     b = sub.add_parser("benchmark", help="compare against *.truth.json files in a folder")
     b.add_argument("directory")
+    b.add_argument("--summary", action="store_true", help="validate expected demo digests and emit aggregate accuracy")
     args = ap.parse_args(argv)
 
     if args.cmd in {"parse-local", "parse-local-check"}:
@@ -114,6 +115,19 @@ def main(argv: list[str] | None = None) -> int:
         from .pipeline import run
 
         data = run(args.demo)
+    elif args.summary:
+        from .benchmark_summary import run_summary
+
+        try:
+            data = run_summary(args.directory)
+        except (Exception, SystemExit):
+            sys.stderr.write("Benchmark summary failed. Check the truth files and local demos.\n")
+            return 1
+        except BaseException as exc:
+            if type(exc).__name__ != "PanicException":
+                raise
+            sys.stderr.write("Benchmark summary failed. Check the truth files and local demos.\n")
+            return 1
     else:
         from .benchmark import run_dir
 

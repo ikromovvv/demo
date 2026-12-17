@@ -26,7 +26,7 @@ def _highlight_scores(tp, fp, fn):
             "precision": _ratio(tp, tp + fp), "recall": _ratio(tp, tp + fn)}
 
 
-def compare(result: dict, truth: dict) -> dict:
+def compare(result: dict, truth: dict, *, reject_duplicate_labels: bool = False) -> dict:
     by_sid = {p["steamid"]: p for p in result["players"]}
     by_name = {}
     for player in result["players"]:
@@ -38,10 +38,20 @@ def compare(result: dict, truth: dict) -> dict:
         candidates = by_name.get(identity.casefold(), [])
         return candidates[0] if len(candidates) == 1 else None
 
+    def check_unique(group, seen, identity, player, metric):
+        if not reject_duplicate_labels:
+            return
+        key = ("steamid", player["steamid"], metric) if player else ("unresolved", identity.casefold(), metric)
+        if key in seen:
+            raise ValueError(f"Duplicate {group} label for the same player and metric.")
+        seen.add(key)
+
     checks, mismatches = 0, []
+    seen = set()
     for sid, expected in truth.get("players", {}).items():
         got = lookup(sid)
         for metric, want in expected.items():
+            check_unique("player", seen, sid, got, metric)
             if metric.startswith("multi_"):  # e.g. multi_3k -> multi_kills["3k"]
                 checks += 1
                 have = None if got is None else got.get("multi_kills", {}).get(metric[6:])
@@ -57,10 +67,12 @@ def compare(result: dict, truth: dict) -> dict:
 
     utility = result.get("positions", {}).get("utility", {})
     utility_checks, utility_mismatches = 0, []
+    seen.clear()
     for sid, expected in truth.get("utility", {}).items():
         player = lookup(sid)
         got = utility.get(player["steamid"], {}) if player else {}
         for metric, want in expected.items():
+            check_unique("utility", seen, sid, player, metric)
             utility_checks += 1
             have = got.get(metric)
             tolerance = 0.05 if metric.endswith("_blind_s") else 0
@@ -72,7 +84,10 @@ def compare(result: dict, truth: dict) -> dict:
         player = lookup(h["player"])
         if player is None:
             raise ValueError("Unknown or ambiguous highlight player. Supply a roster Steam ID.")
-        want_hl.add((h["type"], h["round"], player["steamid"]))
+        key = (h["type"], h["round"], player["steamid"])
+        if reject_duplicate_labels and key in want_hl:
+            raise ValueError("Duplicate highlight label for the same player, round and type.")
+        want_hl.add(key)
     positive_types = {t for t, _, _ in want_hl}
     types = set(truth.get("reviewed_highlight_types", positive_types))
     if not positive_types <= types:

@@ -67,3 +67,7 @@ Hot path o‘zgarishlarida bir xil kirish va bir xil javob bilan vaqt va xotira 
 2026-12-17 · 1, 15, 32 va 33 uchun ikkita akkauntning bir demoga ruxsati alohida tekshirildi. Keshdagi issiqlik xaritasi ruxsatsiz ochilmaydi. Yangi import va tahlil bir akkauntning oxirgi joyi uchun bir vaqtda keladigan holatlar alohida sinovlarda tekshiriladi. Haqiqiy qurilma sinovi ochiq.
 
 2026-12-17 · 21, 32 va 33 uchun umumiy render navbatida uzoq kutgan mos ishlar kelish tartibida olinadi. Team imtiyozi alohida a’zoga muddat bilan beriladi. Oddiy shaxsiy agent navbati saqlanadi. Narx va GPU quvvati bo‘yicha jonli o‘lchov talab etiladi.
+
+## 2026-12-17 · 20, 22 va 23-bandlar
+
+Modeli yashirilgan AI baholashi va demo natijalarini manba bo‘yicha umumlashtirish lokal sinovdan o‘tdi. Haqiqiy natijalar uchun mustaqil baholar va foydalanishga ruxsat berilgan demolar kerak. [TZ bo‘yicha 19 ochiq band](OPEN_REQUIREMENTS.md) alohida raqamlangan.

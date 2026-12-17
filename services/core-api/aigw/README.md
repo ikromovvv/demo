@@ -38,3 +38,38 @@ Run `python -m aigw.evaluation /path/to/reviewed-cases.json` from `services/core
 | `provider_latency_ms`, `billed_usd` | Optional measured provider latency and actual billed amount |
 
 The report groups labels and measured inputs by language and model, reports local grounding-check latency separately, and omits evidence and answer text. Missing provider observations remain null. Synthetic tests cover the evaluation pipeline. Provider rollout still calls for a separately approved endpoint and measured evaluation on reviewed cases.
+
+### Independent blind review
+
+Use a local JSON dataset with `id`, `language`, `model`, `answer` and `evidence` per case. The last two fields are text. Use consented cases and remove personal identifiers, secrets and provider-identifying boilerplate from the text before exporting. Reviewers need the answer and relevant evidence.
+
+From `services/core-api`, create a fresh packet and keep its private index with the dataset. Use a private working directory for all inputs and outputs. Run the command with a restricted umask before redirecting stdout.
+
+```sh
+(umask 077 && set -C && python -m aigw.blind_review export coach.json --index coach-index.json > coach-packet.json)
+```
+
+Give reviewers only the packet. Each case has a randomly ordered opaque `id`, a `digest`, a language, the answer and its evidence. Have reviewers work independently and return one local JSON document each. Use a distinct reviewer label for each person. Copy the case ID and digest from the packet. For each case, assess whether the reply quotes numbers unsupported by the evidence, accuses a player of cheating, and is acceptable as coaching overall. Leave the judgment out if the reviewer cannot assess that case.
+
+```json
+{
+  "reviewer": "reviewer-a",
+  "judgments": [
+    {
+      "id": "<id from packet>",
+      "digest": "<digest from packet>",
+      "unsupported_number": true,
+      "accusation": false,
+      "acceptable": false
+    }
+  ]
+}
+```
+
+```sh
+python -m aigw.blind_review summarize coach.json judgments-a.json judgments-b.json --index coach-index.json
+```
+
+The report groups aggregate counts by language and model. It reports missing cases, coverage, and how often independent reviewers disagree on each flag when multiple people assess the same case. It counts differences between each judgment and the automated numeric and accusation checks separately. Add `--require-complete` to reject a report with any case that has no judgment. Cases may include measured `provider_latency_ms` and `billed_usd`. Missing measurements appear as zero samples and a null median. Store the dataset, index, packets and raw judgments outside Git. Hold onto the original dataset through review. A different answer, evidence, language or model requires a fresh packet.
+
+Synthetic fixtures can verify the workflow. Expert acceptance and model performance require independently judged samples from the target model and supported languages.
