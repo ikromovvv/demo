@@ -17,7 +17,7 @@ After a `.dem` upload, the app checks the analysis status for up to three minute
 
 Clips stream through the native `expo-video` player. The server must support HTTP byte-range requests for playback and seeking on iOS.
 
-Remaining work includes live push delivery checks, live Steam / FACEIT / Google / Discord sign-in tests and store builds (needs Apple and Google developer accounts). Settings includes 2FA setup, API keys, webhooks and account deletion. OAuth application registration and data export are available on the website. Open the FACEIT filter under Matches to import a linked match. Open Settings to connect or disconnect Telegram.
+Remaining work includes live push delivery checks, live Steam / FACEIT / Google / Discord sign-in tests and store builds (needs Apple and Google developer accounts). Settings includes 2FA setup, API keys, webhooks, account data export and account deletion. OAuth application registration is available on the website. Open the FACEIT filter under Matches to import a linked match. Open Settings to connect or disconnect Telegram.
 
 ### Coach chat
 
@@ -60,3 +60,16 @@ Use Node 24 for installs and checks. The lockfile pins the minimatch implementat
 Follow the [relay setup](../../docs/REALTIME.md). The app exchanges its authenticated session for a single-use ticket and connects to the API host while active. For native builds with a separate website origin, set `EXPO_PUBLIC_FRONTEND_ORIGIN` to the exact relay `FRONTEND_URL` (scheme, host and optional port only) before building. Otherwise native clients use the API origin. Expo web uses the browser origin. Keep the relay origin check enabled.
 
 Test on Android and iOS with two accounts. Check the badge and Alerts, the dashboard and match list after analysis, Highlights and a pending video. Background the app, then resume after an update. Switch accounts while a read is outstanding. Stop the relay and confirm manual refresh and periodic REST reads still work. Reconnect and verify a new ticket is used without submitting any new render.
+
+## Private account export
+
+Use Settings to request your account JSON. Choose a private folder on Android
+and iOS. Browsers manage their own download location. The export can include
+private match history, notifications and account details. Signing out or
+deleting the account cannot remove copies you already saved.
+
+Before releasing, try the native picker on both platforms. Check cancellation,
+read-only folders, a full disk, switching accounts while waiting and large
+exports on low-memory devices. Check that the profile ID matches the intended
+account and that no partial export remains after a failed write. Roll back by
+removing the Settings control. The export API and database stay unchanged.
