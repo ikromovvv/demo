@@ -117,3 +117,7 @@ Update all API instances and agents before exposing the new client controls. An 
 Follow the [2160p pilot procedure](../../docs/GPU_WORKER_RUNBOOK.md#optional-2160p-pilot). The agent defaults to standard resolutions. Enabling 4K requires an explicit agent flag, successful encoder probes and server approval. Final uploads stream in chunks of at most 256 KiB. The agent checks 4K dimensions and the job's output byte limit before uploading.
 
 Agent v0.8.0 advertises `logo_mark_v1` with Pillow. A logo mark is a single color and a 48 × 48 pixel mask. It appears throughout the clip, including across matches. Choose either a logo mark or a monogram. The agent validates the mark before downloading the demo and builds the overlay from the fixed-size mask.
+
+## MP4 quota support
+
+Drain old render agents and upgrade to v0.8.1 or newer before enabling API enforcement. The server may refuse a completed upload with HTTP 409 and code `mp4_storage_full` or `mp4_storage_unknown`. The job is already final and any charge has been refunded. The agent stops heartbeats and records the result before cleaning up its temporary files. It must never call fail or release again for that refusal. If temporary files are locked, check local cleanup logs. Disable enforcement before rolling back to older agents.

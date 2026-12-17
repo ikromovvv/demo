@@ -8,7 +8,7 @@ import { Link } from "../kit";
 import { MatchExplanation } from "./MatchExplanation";
 import { Button, c, F, Page, s, Tag, useApp, useScreenRefresh } from "../ui";
 import { createLiveRefresh } from "../liveRefresh";
-import { isNewClip, mapLabel, primaryMomentClips, score, weaponName, type ClipOptions } from "../logic";
+import { clipStorageErrorKey, isNewClip, mapLabel, primaryMomentClips, score, weaponName, type ClipOptions } from "../logic";
 import { RecordDialog } from "../recordDialog";
 import { useSeen } from "../seen";
 import { ClipCard } from "../video";
@@ -180,6 +180,7 @@ function MatchVideos({ m, loaded, openMontage }: { m: MatchDetail; loaded: Clip[
       {list.length > 0 && <Text style={s.h2}>{t("moments")}</Text>}
       {list.map(([round, labels]) => {
         const clip = primary.get(round);
+        const storageError = clip?.status === "failed" ? clipStorageErrorKey(clip.error) : undefined;
         const waiting = clips.find((x) => x.kind === "moment" && !x.options?.weapon && x.steamid === me && x.round_number === round
           && (x.status === "queued" || x.status === "rendering"));
         if (clip?.status === "ready" && clip.url) {
@@ -195,6 +196,7 @@ function MatchVideos({ m, loaded, openMontage }: { m: MatchDetail; loaded: Clip[
               <Text style={[s.bold, { flex: 1 }]}>{t("round", { n: round })} · {labels.join(", ")}</Text>
               {clip && clip.status !== "ready" && <Tag label={t(`cl.${clip.status}`)} color={clip.status === "failed" ? c.error : c.cyan} />}
             </View>
+            {storageError && <Text accessibilityLiveRegion="polite" style={s.error}>{t(storageError)}</Text>}
             {(!clip || clip.status === "failed") && !waiting && <Link title={t("record")} onPress={() => setAsking({ round })} />}
           </View>
         );
@@ -247,6 +249,7 @@ function VideoCard({ clip, match, tag, children, onRepeat }: {
     );
   }
   const color = clip.status === "ready" ? c.success : clip.status === "failed" ? c.error : c.cyan;
+  const storageError = clip.status === "failed" ? clipStorageErrorKey(clip.error) : undefined;
   return (
     <View style={s.card}>
       <View style={s.row}>
@@ -254,7 +257,8 @@ function VideoCard({ clip, match, tag, children, onRepeat }: {
         <View accessibilityLiveRegion="polite"><Tag label={t(`cl.${clip.status}`)} color={color} /></View>
       </View>
       {!!details && <Text style={s.muted}>{details}</Text>}
-      {!!clip.error && <Text style={s.error}>{clip.error}</Text>}
+      {storageError ? <Text accessibilityLiveRegion="polite" style={s.error}>{t(storageError)}</Text>
+        : !!clip.error && <Text style={s.error}>{clip.error}</Text>}
     </View>
   );
 }

@@ -533,6 +533,8 @@ export const pt = {
   "hud.language": "Idioma do HUD",
   "hud.agent": "Conecte um agente de renderização atualizado para usar outros idiomas.",
   "clip.capacityUnavailable": "Conecte um agente de renderização compatível no seu computador ou tente mais tarde. Nenhum crédito foi descontado por esta exportação.",
+  "clip.mp4StorageFull": "Não há espaço suficiente para arquivos MP4. Confira o uso do armazenamento nas Configurações ou tente uma exportação menor.",
+  "clip.mp4StorageUnknown": "Não foi possível calcular o uso do armazenamento de MP4. Entre em contato com o suporte para verificá-lo.",
   "m.broadcast": "HUD de transmissão",
   "m.broadcastHelp": "Substitui o HUD do jogo pelo HUD de transmissão.",
   "m.balance": "Créditos disponíveis: {n}",

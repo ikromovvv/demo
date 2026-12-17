@@ -533,6 +533,8 @@ export const de = {
   "hud.language": "HUD-Sprache",
   "hud.agent": "Verbinde einen aktuellen Render-Agenten, um weitere Sprachen zu nutzen.",
   "clip.capacityUnavailable": "Verbinde einen kompatiblen Render-Agenten auf deinem PC oder versuche es später erneut. Für diesen Export wurden keine Credits abgezogen.",
+  "clip.mp4StorageFull": "Der MP4-Speicher reicht nicht aus. Prüfe die Speichernutzung in den Einstellungen oder versuche einen kleineren Export.",
+  "clip.mp4StorageUnknown": "Die MP4-Speichernutzung konnte nicht ermittelt werden. Wende dich an den Support, um die Speichernutzung zu prüfen.",
   "m.broadcast": "Übertragungs-HUD",
   "m.broadcastHelp": "Ersetzt das Spiel-HUD durch eine Übertragungsanzeige.",
   "m.balance": "Verfügbare Credits: {n}",

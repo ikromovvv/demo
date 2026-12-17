@@ -533,6 +533,8 @@ export const tr = {
   "hud.language": "HUD dili",
   "hud.agent": "Diğer diller için güncel görüntü işleme aracısını bağlayın.",
   "clip.capacityUnavailable": "Bilgisayarınızda uyumlu bir render aracısı bağlayın veya daha sonra tekrar deneyin. Bu dışa aktarma için kredi düşülmedi.",
+  "clip.mp4StorageFull": "MP4 için yeterli depolama alanı yok. Ayarlar’dan depolama kullanımını kontrol edin veya daha küçük bir video dışa aktarın.",
+  "clip.mp4StorageUnknown": "MP4 depolama kullanımı belirlenemedi. Depolama kullanımınızı kontrol etmek için destek ekibiyle iletişime geçin.",
   "m.broadcast": "Yayın HUD'u",
   "m.broadcastHelp": "Oyun içi HUD'u yayın arayüzüyle değiştirir.",
   "m.balance": "Kullanılabilir bakiye: {n} kredi",

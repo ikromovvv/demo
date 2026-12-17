@@ -61,3 +61,5 @@ Hot path o‘zgarishlarida bir xil kirish va bir xil javob bilan vaqt va xotira 
 2026-12-17 · 1, 32 va 33 uchun replay so‘rovida akkauntga ruxsat, eski match va qayta tahlil tekshirildi. 30 raundli sintetik sinovda 20 ta javobning nazorat qiymati o‘zgarmadi. Natijalar [ish rejasida](PRODUCTION_PLAN.md).
 
 2026-12-17 · 1, 15 va 33 bilan bog‘liq web 3D replay sakkiz tilda voqealarga o‘tadi va pauzada faqat sahna o‘zgarsa qayta chizadi. Chrome’da tor oyna va kechikkan raund javobi tekshirildi. Bu mobil ilovaning 3D qo‘llovini tasdiqlamaydi.
+
+2026-12-17 · 15, 21, 32 va 33 uchun MP4 limiti va yetishmayotgan o‘lchov xabarlari sakkiz tilda ko‘rsatiladi. Eski videolar hajmi faylni yuklab olmasdan tekshiriladi. Parallel yuklashda kredit bir marta qaytdi. Cheklov ixtiyoriy, haqiqiy saqlash tizimida sinov ochiq.

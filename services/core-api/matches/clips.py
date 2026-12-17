@@ -24,6 +24,7 @@ from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.entitlements import mp4_storage_rejection
 from accounts.models import Device, User
 
 from . import broadcast, montage, pricing, render_capacity
@@ -433,6 +434,12 @@ class RenderCapabilitiesView(APIView):
                         headers={"Cache-Control": "private, no-store"})
 
 
+def _require_mp4_storage(owner):
+    if rejection := mp4_storage_rejection(owner):
+        code, detail = rejection
+        raise ValidationError({"detail": detail, "code": code})
+
+
 class MatchClipsView(APIView):
     """GET: clips of a match.
     POST {kind: moment|round, round_number, steamid} or {kind: montage, rounds: [...], steamid}: queue (or return) a clip."""
@@ -488,6 +495,7 @@ class MatchClipsView(APIView):
             duplicate = existing and existing.status != Clip.Status.FAILED
             if request.data.get("preview") or not duplicate:
                 if not duplicate:
+                    _require_mp4_storage(owner)
                     personal_only = _require_export_capacity(owner, options, price=price, multi_match=True)
                     _require_uhd_available(owner, options, personal_only=personal_only)
                     if request.data.get("preview") and not personal_only:
@@ -540,6 +548,7 @@ class MatchClipsView(APIView):
         if existing and existing.status != Clip.Status.FAILED:
             return Response(ClipSerializer(existing).data)
         if not sources:  # multi-match already validated before quote handling
+            _require_mp4_storage(owner)
             personal_only = _require_export_capacity(owner, options, price=price, multi_match=False)
             _require_uhd_available(owner, options, personal_only=personal_only)
         active = Clip.objects.filter(requested_by=request.user, status__in=[Clip.Status.QUEUED, Clip.Status.RENDERING]).count()
@@ -602,16 +611,37 @@ class AgentView(APIView):
     permission_classes = [IsRenderAgent]
 
     def job(self, job_id, agent=None, *, lock=False) -> Clip:
+        qs = self._job_queryset(job_id, agent).select_related("match__demo")
+        clip = (qs.select_for_update(of=("self",)) if lock else qs).first()
+        if clip is None:
+            raise NotFound("No such job in progress for this agent.")
+        return clip
+
+    def _job_queryset(self, job_id, agent):
         qs = Clip.objects.filter(pk=job_id, status=Clip.Status.RENDERING)
-        if lock:
-            qs = qs.select_for_update(of=("self",))
         if self.request.device:
             qs = qs.filter(requested_by_id=self.request.device.user_id)
         qs = qs.filter(Q(operator_claim__isnull=True) | Q(operator_claim=self.request.device is None))
-        clip = qs.select_related("match__demo").first()
-        if not clip or (agent and clip.agent != agent):
+        if not agent:
+            return qs
+        return qs.filter(agent=agent) if isinstance(agent, str) else qs.none()
+
+    def _lock_job_and_owner(self, job_id, agent):
+        qs = self._job_queryset(job_id, agent)
+        candidate = qs.values("requested_by_id").first()
+        if candidate is None:
             raise NotFound("No such job in progress for this agent.")
-        return clip
+        owner_id = candidate["requested_by_id"]
+        owner = None
+        if owner_id is not None:
+            owner = User.objects.select_for_update().only("pk", "role").filter(pk=owner_id).first()
+            if owner is None:
+                raise NotFound("No such job in progress for this agent.")
+        clip = (qs.filter(requested_by_id=owner_id).select_for_update(of=("self",))
+                .select_related("match__demo").first())
+        if clip is None:
+            raise NotFound("No such job in progress for this agent.")
+        return clip, owner
 
 
 class ClaimView(AgentView):
@@ -698,20 +728,25 @@ class ClaimView(AgentView):
             clip.attempts += 1
             clip.operator_claim = operator
             clip.save(update_fields=["status", "agent", "claimed_at", "attempts", "operator_claim"])
+            missing_source = False
             if clip.sources:
                 try:
                     matches = montage.authorized_matches(clip)
                 except NotFound:
-                    _fail(clip, "Source no longer available.", terminal=True)
-                    return None
-                parts = [_capture(clip, matches[s["match_id"]], s["segments"], s["player_name"], s["tickrate"],
-                                  s.get("victim_views", []))
-                         for s in clip.sources]
-                job = {"sources": parts}
+                    missing_source = True
+                else:
+                    parts = [_capture(clip, matches[s["match_id"]], s["segments"], s["player_name"], s["tickrate"],
+                                      s.get("victim_views", []))
+                             for s in clip.sources]
+                    job = {"sources": parts}
             else:
                 job = _capture(clip, clip.match, clip.segments or [[clip.start_tick, clip.end_tick]],
                                clip.player_name, clip.match.tickrate or 64)
-            clip_changed(clip.requested_by_id)
+            if not missing_source:
+                clip_changed(clip.requested_by_id)
+        if missing_source:
+            _fail_missing_source_claim(clip)
+            return None
         if clip.options.get("quality") == pricing.UHD:
             job["max_output_bytes"] = settings.CLIP_MAX_BYTES
         return {**job, "id": clip.id, "options": {**pricing.DEFAULTS, **clip.options}}
@@ -754,7 +789,7 @@ class JobCompleteView(AgentView):
 
     @transaction.atomic
     def post(self, request, job_id):
-        clip = self.job(job_id, request.data.get("agent"), lock=True)
+        clip, owner = self._lock_job_and_owner(job_id, request.data.get("agent"))
         if clip.sources:
             try:
                 montage.authorized_matches(clip)
@@ -766,6 +801,10 @@ class JobCompleteView(AgentView):
             raise ValidationError({"file": "Upload the MP4 as 'file'."})
         if f.size > settings.CLIP_MAX_BYTES:
             raise ValidationError({"file": f"Clip is larger than {settings.CLIP_MAX_BYTES} bytes."})
+        if rejection := mp4_storage_rejection(owner, f.size):
+            code, detail = rejection
+            _fail(clip, detail, terminal=True)
+            return Response({"detail": detail, "code": code}, status=status.HTTP_409_CONFLICT)
         clip.file.save("clip.mp4", f, save=False)
         clip.size_bytes = f.size
         try:
@@ -778,6 +817,21 @@ class JobCompleteView(AgentView):
         clip_changed(clip.requested_by_id)
         _notify_clip(clip, "video_ready")
         return Response(ClipSerializer(clip).data)
+
+
+@transaction.atomic
+def _fail_missing_source_claim(claim):
+    # The claim transaction may have locked other stale clips. Finish the failed
+    # claim in owner-before-clip order after it has released those locks.
+    if claim.requested_by_id is not None:
+        User.objects.select_for_update().filter(pk=claim.requested_by_id).values_list("pk", flat=True).first()
+    clip = Clip.objects.select_for_update().filter(
+        pk=claim.pk, status=Clip.Status.RENDERING, requested_by_id=claim.requested_by_id,
+        agent=claim.agent, operator_claim=claim.operator_claim,
+        attempts=claim.attempts, claimed_at=claim.claimed_at,
+    ).first()
+    if clip is not None:
+        _fail(clip, "Source no longer available.", terminal=True)
 
 
 def _fail(clip, reason, *, terminal=False):
@@ -797,7 +851,7 @@ def _fail(clip, reason, *, terminal=False):
 class JobFailView(AgentView):
     @transaction.atomic
     def post(self, request, job_id):
-        clip = self.job(job_id, request.data.get("agent"), lock=True)
+        clip, _ = self._lock_job_and_owner(job_id, request.data.get("agent"))
         _fail(clip, str(request.data.get("error") or "unknown error"))
         return Response({"status": clip.status})
 

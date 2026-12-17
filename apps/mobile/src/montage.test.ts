@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Api, ApiError, type Clip, type MatchDetail } from "./api.ts";
-import { CLIP_DEFAULTS, CLIP_FORMATS, clipCost, clipHudMode, hudPaletteAvailable, localizedHudAvailable, withHudLanguage, withHudPalette, normalizeClipOptions, withClipHud, availableUhdSurcharge, effectiveUhdSurcharge, withUhdSurcharge, renderRequestErrorKey } from "./logic.ts";
+import { CLIP_DEFAULTS, CLIP_FORMATS, clipCost, clipHudMode, clipStorageErrorKey, hudPaletteAvailable, localizedHudAvailable, withHudLanguage, withHudPalette, normalizeClipOptions, withClipHud, availableUhdSurcharge, effectiveUhdSurcharge, withUhdSurcharge, renderRequestErrorKey } from "./logic.ts";
 import { autoMontageRounds, crossMatchMontageRequest, existingMontage, MAX_MONTAGE_ROUNDS, MONTAGE_CREDITS, montageRequest, montageRounds, repeatCrossMatchMontage, toggleMontageRound } from "./match/montageOptions.ts";
 
 import { translate } from "./i18n.ts";
@@ -263,6 +263,37 @@ test("render capacity refusals retain the API code and use translated copy", asy
     assert.ok(messages.every((message) => message.length > 0 && message !== key));
     return true;
   });
+});
+
+test("MP4 quota refusals translate queue, preview and saved failures in every language", async (t) => {
+  const eligible = montageRounds({ mine: player, rounds, highlights: [highlight(2, "ace")] });
+  const request = montageRequest("me", eligible, [2], { template: "classic" })!;
+  const cross = crossMatchMontageRequest(request, 19, [{ match_id: 20, rounds: [1] }])!;
+  const api = new Api("https://demo.example", "token");
+  t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body));
+    return Response.json({
+      code: body.preview ? "mp4_storage_unknown" : "mp4_storage_full",
+      detail: "Server fallback",
+    }, { status: 400 });
+  });
+  const cases = [
+    [() => api.createMontage(19, request), "MP4 storage limit exceeded.", "clip.mp4StorageFull"],
+    [() => api.previewCrossMatchMontage(cross), "MP4 storage usage is unknown.", "clip.mp4StorageUnknown"],
+  ] as const;
+  for (const [send, savedError, expected] of cases) {
+    await assert.rejects(send, (error) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(renderRequestErrorKey(error), expected);
+      return true;
+    });
+    assert.equal(clipStorageErrorKey(savedError), expected);
+    const messages = enabledLanguages.map((language) => translate(language)(expected));
+    assert.equal(new Set(messages).size, enabledLanguages.length);
+    assert.ok(messages.every((message) => message.includes("MP4") && message !== expected));
+  }
+  assert.equal(clipStorageErrorKey("Unrelated failure"), undefined);
+  assert.equal(renderRequestErrorKey(new ApiError("Unrelated failure", 409, "other")), undefined);
 });
 
 test("custom HUD palettes preserve cost and distinguish montage exports", () => {

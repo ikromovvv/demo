@@ -75,7 +75,7 @@ def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-VERSION = "0.8.0"
+VERSION = "0.8.1"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
 
 
@@ -432,6 +432,7 @@ def source_segments(source: dict) -> list[list[int]]:
 def run_job(api: Api, job: dict) -> None:
     t0 = time.time()
     pinging = keep_alive(api, job["id"])
+    finalized = False
     try:
         multi_match = "sources" in job
         sources = job["sources"] if multi_match else [job]
@@ -487,12 +488,36 @@ def run_job(api: Api, job: dict) -> None:
                 if out.stat().st_size > max_bytes:
                     raise RenderError(f"UHD output exceeds the upload limit of {max_bytes} bytes")
                 verify_video_size(out, output_size("2160p", options.get("format", "16:9")))
-            api.complete(job["id"], out, seconds)
-        worker.record(STATS_FILE, job=job["id"], ok=True, wall_s=round(time.time() - t0, 1), video_s=round(seconds, 1), game_s=round(tick_s, 1),
-                      options={key: value for key, value in (options or {}).items()
-                               if key not in studio.BRANDING_FIELDS})
-        log(f"job {job['id']}: uploaded")
+            try:
+                api.complete(job["id"], out, seconds)
+                finalized = True
+                pinging.set()
+            except urllib.error.HTTPError as error:
+                if error.code != 409:
+                    raise
+                # A terminal quota rejection already refunded the job. A second /fail
+                # could target a new attempt if the user immediately queued it again.
+                with error:
+                    try:
+                        response = json.loads(error.read(4096))
+                    except (ValueError, OSError, http.client.HTTPException):
+                        response = None
+                code = response.get("code") if isinstance(response, dict) else None
+                if code not in ("mp4_storage_full", "mp4_storage_unknown"):
+                    raise
+                finalized = True
+                pinging.set()
+                log(f"job {job['id']} failed: {code}")
+                worker.record(STATS_FILE, job=job["id"], ok=False, wall_s=round(time.time() - t0, 1), error=code)
+                return
+            worker.record(STATS_FILE, job=job["id"], ok=True, wall_s=round(time.time() - t0, 1), video_s=round(seconds, 1), game_s=round(tick_s, 1),
+                          options={key: value for key, value in (options or {}).items()
+                                   if key not in studio.BRANDING_FIELDS})
+            log(f"job {job['id']}: uploaded")
     except (RenderError, OSError, http.client.HTTPException, ValueError) as e:
+        if finalized:
+            log(f"job {job['id']}: server already finalized the job, local cleanup or reporting failed ({type(e).__name__})")
+            return
         detail = str(e) if isinstance(e, RenderError) else "".join(traceback.format_exception_only(e)).strip()
         log(f"job {job['id']} failed: {detail}")
         worker.record(STATS_FILE, job=job["id"], ok=False, wall_s=round(time.time() - t0, 1), error=detail[:200])
@@ -501,6 +526,8 @@ def run_job(api: Api, job: dict) -> None:
         except urllib.error.URLError as e2:
             log(f"could not report the failure: {e2}")
     except BaseException:  # Ctrl+C, or a bug: give the job back instead of leaving it "rendering"
+        if finalized:
+            raise
         log(f"job {job['id']}: stopped before it finished, returning it to the queue")
         try:
             api.release(job["id"])
