@@ -482,6 +482,8 @@ export const tr = {
   "m.beat": "Ritim ve darbe sesleri",
   "m.shake": "Öldürmelerde ekran sarsıntısı",
   "m.freeze": "Öldürmelerde kare dondurma",
+  "hud.language": "HUD dili",
+  "hud.agent": "Diğer diller için güncel görüntü işleme aracısını bağlayın.",
   "m.broadcast": "Yayın HUD'u",
   "m.broadcastHelp": "Oyun içi HUD'u yayın arayüzüyle değiştirir.",
   "m.balance": "Kullanılabilir bakiye: {n} kredi",

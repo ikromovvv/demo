@@ -4,7 +4,7 @@ export const MAX_PRESETS = 5;
 export const MAX_PRESET_NAME = 24;
 const MAX_STORAGE_LENGTH = 8192;
 
-type PresetOptions = Omit<ClipOptions, "priority" | "weapon" | "victim_pov" | "slowmo" | "uhd_surcharge">;
+type PresetOptions = Omit<ClipOptions, "priority" | "weapon" | "victim_pov" | "slowmo" | "uhd_surcharge" | "hud_lang">;
 export type MontagePreset = { name: string; options: PresetOptions };
 
 export function presetStorageKey(accountId: number | null, apiRoot: string): string | null {
@@ -77,7 +77,7 @@ export function writePresets(presets: MontagePreset[]): string {
 }
 
 export function applyPreset(options: ClipOptions, preset: MontagePreset): ClipOptions {
-  // Preserve the current request's priority and scope. Presets only carry presentation settings.
+  // Preserve the current request’s HUD language, priority and scope. Presets only carry presentation settings.
   const { uhd_surcharge: _stored, ...current } = options;
   return { ...current, ...preset.options };
 }

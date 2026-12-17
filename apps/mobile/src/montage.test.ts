@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Api, type Clip, type MatchDetail } from "./api.ts";
-import { CLIP_DEFAULTS, CLIP_FORMATS, clipCost, clipHudMode, normalizeClipOptions, withClipHud, availableUhdSurcharge, effectiveUhdSurcharge, withUhdSurcharge } from "./logic.ts";
+import { CLIP_DEFAULTS, CLIP_FORMATS, clipCost, clipHudMode, localizedHudAvailable, withHudLanguage, normalizeClipOptions, withClipHud, availableUhdSurcharge, effectiveUhdSurcharge, withUhdSurcharge } from "./logic.ts";
 import { autoMontageRounds, crossMatchMontageRequest, existingMontage, MAX_MONTAGE_ROUNDS, MONTAGE_CREDITS, montageRequest, montageRounds, repeatCrossMatchMontage, toggleMontageRound } from "./match/montageOptions.ts";
 
 const player = { steamid: "me", kills: 20, deaths: 12, assists: 5, rating: 1.2 };
@@ -217,4 +217,28 @@ test("only 4K quotes depend on the delayed 4K capability price", () => {
   assert.equal(effectiveUhdSurcharge("2160p", null), null);
   assert.equal(effectiveUhdSurcharge("2160p", 7), 7);
   assert.equal(effectiveUhdSurcharge("2160p", 0), 0);
+});
+
+test("language is part of the montage identity for both single and cross-match exports", () => {
+  for (const flag of [null, false, undefined, "true", 1]) {
+    assert.equal(localizedHudAvailable({ localized_hud_available: flag }), false);
+  }
+  assert.equal(localizedHudAvailable({ localized_hud_available: true }), true);
+  const eligible = [{ round: 1, types: ["ace"], score: 1 }];
+  const base = { template: "hype", broadcast: true } as const;
+  const english = montageRequest("me", eligible, [1], base)!;
+  assert.deepEqual(montageRequest("me", eligible, [1], { ...base, hudLanguage: "en" }), english);
+  const localized = montageRequest("me", eligible, [1], { ...base, hudLanguage: "uz" })!;
+  assert.equal(localized.options.hud_lang, "uz");
+  assert.equal(clipCost("montage", localized.options), clipCost("montage", english.options));
+  const stored = { ...localized, status: "ready", all_kills: false } as Clip;
+  assert.equal(existingMontage([stored], english), undefined);
+  assert.equal(existingMontage([stored], localized), stored);
+  assert.equal(existingMontage([{ ...stored, options: english.options }], localized), undefined);
+  const cross = crossMatchMontageRequest(localized, 1, [{ match_id: 2, rounds: [1] }])!;
+  assert.equal(cross.options.hud_lang, "uz");
+  const restored = repeatCrossMatchMontage({ ...stored, sources: cross.sources }, withHudLanguage(localized.options, "en"));
+  assert.deepEqual(restored.options, english.options);
+  assert.equal(withHudLanguage(withClipHud(localized.options, "none"), "ru").hud_lang, undefined);
+  assert.equal(montageRequest("me", eligible, [1], { ...base, broadcast: false, hudLanguage: "ru" })!.options.hud_lang, undefined);
 });

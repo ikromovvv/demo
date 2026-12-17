@@ -1103,6 +1103,8 @@ export const fr = {
   "studio.cinemaHint": "Couleurs cinématographiques et fondus doux",
   "studio.overlay": "HUD à l’écran",
   "studio.broadcast": "HUD de tournoi",
+  "hud.language": "Langue du HUD",
+  "hud.agent": "Connectez un agent de rendu à jour pour utiliser d’autres langues.",
   "studio.broadcastHint": "Score de la partie et informations du joueur sur votre point de vue.",
   "studio.clean": "Sans HUD",
   "studio.cleanHint": "Séquence brute pour votre montage.",

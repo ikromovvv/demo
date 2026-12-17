@@ -5,6 +5,7 @@ Config comes from the environment or services/render-agent/.env:
   RENDER_AGENT_TOKEN  OPTIONAL operator shared secret (render farm). Without it the agent links itself to a DemoLens
                       account with the device flow: it prints a code, you enter it in Settings -> Desktop agents.
   AGENT_NAME          shown in the admin / device list
+  DEMOLENS_LANG       optional console language override
 
 Run:  python agent.py          (loops; Ctrl+C to stop)
       python agent.py --once   (one job at most, then exit)
@@ -31,11 +32,14 @@ from importlib.util import find_spec
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
+import agent_locale
 import autostart
 import secure_store
+import studio
 import worker
 
 FROZEN = bool(getattr(sys, "frozen", False))  # built with PyInstaller (packaging/build.ps1)
+WINDOWLESS = sys.stdout is None or sys.stderr is None
 HERE = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
 
 
@@ -71,7 +75,7 @@ def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
 
 
@@ -96,10 +100,11 @@ def _error(e: urllib.error.HTTPError) -> str:
 
 
 class Api:
-    def __init__(self, base: str, token: str, agent: str, *, uhd_v1: bool = False):
+    def __init__(self, base: str, token: str, agent: str, *, uhd_v1: bool = False, lang: str = "en"):
         self.base, self.agent = base.rstrip("/"), agent
         self.token = token  # operator shared token; empty = device mode
         self.uhd_v1 = uhd_v1
+        self.lang = lang
         self.device: dict = {}
         if not token:
             self.device = self._load_device() or self._link_device()
@@ -119,14 +124,19 @@ class Api:
     def _link_device(self) -> dict:
         import platform
 
+        if WINDOWLESS:
+            detail = agent_locale.message(self.lang, "link_console")
+            log(detail)
+            raise SystemExit(detail)
+
         c = _post(self.base + "/auth/device/code", {"name": self.agent, "os": platform.system().lower(), "version": VERSION})
-        log(f"To link this computer, open {c['verification_uri']} and enter the code:  {c['user_code']}")
+        log(agent_locale.message(self.lang, "link", url=c["verification_uri"], code=c["user_code"]))
         deadline, interval = time.time() + c["expires_in"], c["interval"]
         while time.time() < deadline:
             time.sleep(interval)
             try:
                 self._save_device(_post(self.base + "/auth/device/token", {"device_code": c["device_code"]}))
-                log("device linked")
+                log(agent_locale.message(self.lang, "link_done"))
                 return self.device
             except urllib.error.HTTPError as e:
                 err = _error(e)
@@ -134,7 +144,7 @@ class Api:
                     interval += 5
                 elif err != "authorization_pending":
                     break
-        raise SystemExit("device was not approved in time; start the agent again for a new code")
+        raise SystemExit(agent_locale.message(self.lang, "link_expired"))
 
     def _refresh(self) -> None:
         try:
@@ -142,7 +152,7 @@ class Api:
         except urllib.error.HTTPError as e:
             if e.code == 400:  # revoked or replayed: forget it and link again
                 DEVICE_FILE.unlink(missing_ok=True)
-                log("this device was removed from your account; linking again")
+                log(agent_locale.message(self.lang, "relink"))
                 self.device = self._link_device()
             else:
                 raise
@@ -171,7 +181,7 @@ class Api:
     def heartbeat(self, state: str) -> None:
         if self.token:
             return
-        body = {"version": VERSION, "state": state, "uhd_v1": self.can_render_uhd()}
+        body = {"version": VERSION, "state": state, **self.render_capabilities()}
         try:
             import psutil  # optional
 
@@ -184,11 +194,21 @@ class Api:
         with self._open(path, json.dumps(body).encode(), {"Content-Type": "application/json"}) as r:
             return json.load(r)
 
+    def render_capabilities(self) -> dict[str, bool]:
+        pillow = find_spec("PIL") is not None
+        return {
+            "studio_v1": pillow,
+            "multi_match_v1": True,
+            "format_4_3": True,
+            "stretched_v1": True,
+            "victim_pov_v1": True,
+            "square_v1": True,
+            "uhd_v1": self.can_render_uhd(),
+            "hud_i18n_v1": pillow and studio.supports_localized_hud(),
+        }
+
     def claim(self) -> dict | None:
-        return self.post_json("/render/claim", {"agent": self.agent, "studio_v1": find_spec("PIL") is not None,
-                                               "multi_match_v1": True, "format_4_3": True,
-                                               "stretched_v1": True, "victim_pov_v1": True, "square_v1": True,
-                                               "uhd_v1": self.can_render_uhd()})["job"]
+        return self.post_json("/render/claim", {"agent": self.agent, **self.render_capabilities()})["job"]
 
     def can_render_uhd(self) -> bool:
         return self.uhd_v1 and worker.uhd_disk_available(WORK_ROOT)
@@ -489,36 +509,78 @@ def single_instance(path: Path):
     return f
 
 
+def console_parser(argv: list[str]) -> tuple[argparse.ArgumentParser, str]:
+    # Parse the exact language option before building translated help. The full
+    # parser reports malformed arguments and handles all other CLI options.
+    locale_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
+    locale_parser.add_argument("--lang")
+    try:
+        explicit = locale_parser.parse_known_args(argv)[0].lang
+    except argparse.ArgumentError:
+        explicit = None
+    lang = agent_locale.select_language(explicit)
+
+    def translated(key: str) -> str:
+        return agent_locale.message(lang, key)
+
+    class HelpFormatter(argparse.HelpFormatter):
+        def add_usage(self, usage, actions, groups, prefix=None):
+            super().add_usage(usage, actions, groups, prefix=translated("usage") + " ")
+
+    ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False, formatter_class=HelpFormatter,
+                                 description=translated("description"))
+    flags = ap.add_argument_group(translated("options"))
+    flags.add_argument("-h", "--help", action="help", help=translated("help"))
+    flags.add_argument("--lang", metavar="LANG", help=f"{translated('lang')} ({', '.join(agent_locale.LANGUAGES)})")
+    flags.add_argument("--once", action="store_true", help=translated("once"))
+    flags.add_argument("--version", action="store_true", help=translated("version_help"))
+    flags.add_argument("--install-autostart", action="store_true", help=translated("install_help"))
+    flags.add_argument("--uninstall-autostart", action="store_true", help=translated("uninstall_help"))
+    flags.add_argument("--status", action="store_true", help=translated("status_help"))
+    flags.add_argument("--worker", action="store_true", help=translated("worker_help"))
+    flags.add_argument("--preflight", action="store_true", help=translated("preflight_help"))
+    flags.add_argument("--stats", action="store_true", help=translated("stats_help"))
+    flags.add_argument("--hourly-usd", type=float, default=None, help=translated("hourly_help"))
+    flags.add_argument("--utilisation", type=float, default=1.0, help=translated("utilisation_help"))
+    return ap, lang
+
+
 def main() -> None:
-    # Windows consoles default to cp1252; errors from ffmpeg/CS2 may contain any character.
-    if sys.stdout is None or sys.stderr is None:  # the windowless build has no console: keep a log file instead
+    # Windows consoles may use cp1252 and external tools can emit any character.
+    if WINDOWLESS:
         WORK_ROOT.mkdir(parents=True, exist_ok=True)
         sys.stdout = sys.stderr = open(WORK_ROOT / "agent.log", "a", encoding="utf-8", buffering=1)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--once", action="store_true")
-    ap.add_argument("--version", action="store_true", help="print the agent version and exit")
-    ap.add_argument("--install-autostart", action="store_true", help="start this agent when you sign in to this computer")
-    ap.add_argument("--uninstall-autostart", action="store_true", help="remove that entry")
-    ap.add_argument("--status", action="store_true", help="show link, token protection and auto-start state, then exit")
-    ap.add_argument("--worker", action="store_true", help="server mode: no Downloads watcher, finish the current job on stop, trim the demo cache")
-    ap.add_argument("--preflight", action="store_true", help="check this machine can render (GPU, ffmpeg NVENC, CS2, HLAE, disk, API), then exit")
-    ap.add_argument("--stats", action="store_true", help="print time and cost per clip from this machine's job log, then exit")
-    ap.add_argument("--hourly-usd", type=float, default=None, help="with --stats: the machine's price per hour")
-    ap.add_argument("--utilisation", type=float, default=1.0, help="with --stats: share of each hour spent rendering (0-1)")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    ap, lang = console_parser(sys.argv[1:])
     args = ap.parse_args()
+
+    def translated(key: str, **values: str) -> str:
+        return agent_locale.message(lang, key, **values)
+
     if args.version:
         print(VERSION)
         return
     if args.install_autostart:
-        print("auto-start installed:", autostart.install(Path(sys.executable if FROZEN else __file__).resolve(), extra=("--worker",) if args.worker else ()))
+        extra = ("--worker",) if args.worker else ()
+        if args.lang is not None:
+            extra += ("--lang", lang)
+        where = autostart.install(Path(sys.executable if FROZEN else __file__).resolve(), extra=extra)
+        print(translated("installed", where=where))
         return
     if args.uninstall_autostart:
-        print("auto-start removed" if autostart.uninstall() else "auto-start was not installed")
+        print(translated("removed" if autostart.uninstall() else "not_installed"))
         return
     if args.status:
-        print(f"version {VERSION}\nlinked: {'yes' if secure_store.load(DEVICE_FILE).get('refresh') else 'no'}\n"
-              f"token protection: {secure_store.protection()}\nauto-start: {'on' if autostart.installed() else 'off'}")
+        linked = "yes" if secure_store.load(DEVICE_FILE).get("refresh") else "no"
+        protection = "dpapi" if secure_store.available() else "owner_only"
+        autostart_status = "on" if autostart.installed() else "off"
+        print(
+            f"{translated('version')} {VERSION}\n"
+            f"{translated('linked')}: {translated(linked)}\n"
+            f"{translated('protection')}: {translated(protection)}\n"
+            f"{translated('autostart')}: {translated(autostart_status)}"
+        )
         return
     if args.stats:
         print(json.dumps(worker.summarize(STATS_FILE, args.hourly_usd, args.utilisation), indent=2))
@@ -552,7 +614,7 @@ def main() -> None:
         if not uhd_v1:
             log("UHD disabled for this run: check UHD NVENC support, FFprobe and available disk space")
     api = Api(os.environ.get("API_URL", "http://localhost:8000/api/v1"), os.environ.get("RENDER_AGENT_TOKEN", ""),
-              os.environ.get("AGENT_NAME") or os.environ.get("COMPUTERNAME", "agent"), uhd_v1=uhd_v1)
+              os.environ.get("AGENT_NAME") or os.environ.get("COMPUTERNAME", "agent"), uhd_v1=uhd_v1, lang=lang)
     log(f"render agent '{api.agent}' polling {api.base} ({'operator token' if api.token else 'linked device'})")
     last_beat = 0.0
     stop = worker.Stop()

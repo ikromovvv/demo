@@ -1103,6 +1103,8 @@ export const tr = {
   "studio.cinemaHint": "Sinematik renkler ve yumuşak geçişler",
   "studio.overlay": "Ekrandaki HUD",
   "studio.broadcast": "Turnuva HUD'u",
+  "hud.language": "HUD dili",
+  "hud.agent": "Diğer diller için güncel görüntü işleme aracısını bağlayın.",
   "studio.broadcastHint": "Sizin bakış açınız üzerinde maç skoru ve oyuncu bilgileri.",
   "studio.clean": "HUD kapalı",
   "studio.cleanHint": "Kendi montajınız için sade görüntü.",

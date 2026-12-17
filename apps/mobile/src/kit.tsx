@@ -60,7 +60,9 @@ export function useAction() {
   const [busy, setBusy] = useState(false);
   const run = (action: () => Promise<unknown>, then?: () => void) => {
     setBusy(true); setError("");
-    action().then(() => then?.()).catch((e: Error) => setError("status" in e ? e.message : t("offline"))).finally(() => setBusy(false));
+    action().then(() => then?.()).catch((e: Error) => setError(
+      "code" in e && e.code === "hud_lang_unavailable" ? t("hud.agent") : "status" in e ? e.message : t("offline"),
+    )).finally(() => setBusy(false));
   };
   return { run, busy, note: error ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null };
 }

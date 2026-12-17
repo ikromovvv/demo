@@ -5,11 +5,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Clapperboard, Gauge, Monitor, Settings2, Smartphone, Sparkles, Square, X, Zap } from "lucide-react";
 import { API_URL, getToken, quoteMontage, renderCapabilities, type ClipOptions, type MontageQuote, type MontageSource } from "@/lib/api";
 import {
-  availableUhdSurcharge, effectiveUhdSurcharge, withUhdSurcharge, clipCost, DEFAULT_OPTIONS, FPS_COST, PRIORITY_COST, QUALITY_COST, SLOWMO_COST, VICTIM_POV_COST, type ClipTarget, normalizeClipOptions, withHud, withTemplate,
+  availableUhdSurcharge, localizedHudAvailable, withHudLanguage, effectiveUhdSurcharge, withUhdSurcharge, clipCost, DEFAULT_OPTIONS, FPS_COST, PRIORITY_COST, QUALITY_COST, SLOWMO_COST, VICTIM_POV_COST, type ClipTarget, normalizeClipOptions, withHud, withTemplate,
 } from "@/lib/clipOptions";
 import { presetStorageKey } from "@/lib/montagePresets";
 import { sourceRoundCount } from "@/lib/montageSources";
-import { useI18n, type Key } from "@/lib/i18n";
+import { LANGS, useI18n, type Key, type Lang } from "@/lib/i18n";
 import { useAccount } from "./AppShell";
 import { MontagePresets } from "./MontagePresets";
 import { MontagePicker } from "./MontagePicker";
@@ -105,8 +105,10 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
   });
   const [token] = useState(getToken);
   const [uhdSurcharge, setUhdSurcharge] = useState<number | null>(null);
+  const [localizedHud, setLocalizedHud] = useState(false);
   const effectiveSurcharge = effectiveUhdSurcharge(draft.quality, uhdSurcharge);
-  const o = useMemo(() => withUhdSurcharge(draft, effectiveSurcharge), [draft, effectiveSurcharge]);
+  const o = useMemo(() => withHudLanguage(withUhdSurcharge(draft, effectiveSurcharge), draft.hud_lang), [draft, effectiveSurcharge]);
+  const hudBlocked = !!o.hud_lang && !localizedHud;
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [sources, setSources] = useState<MontageSource[]>([]);
@@ -123,8 +125,10 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
   useEffect(() => {
     if (preview || !token) return;
     const controller = new AbortController();
-    renderCapabilities(token, controller.signal).then(availableUhdSurcharge, () => null).then((surcharge) => {
-      if (!controller.signal.aborted && getToken() === token) setUhdSurcharge(surcharge);
+    renderCapabilities(token, controller.signal).catch(() => null).then((response) => {
+      if (controller.signal.aborted || getToken() !== token) return;
+      setUhdSurcharge(availableUhdSurcharge(response));
+      setLocalizedHud(localizedHudAvailable(response));
     });
     return () => controller.abort();
   }, [preview, token]);
@@ -139,7 +143,7 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
   const vertical = o.format === "9:16";
 
   async function start() {
-    if (busy || !token || getToken() !== token) return;
+    if (busy || hudBlocked || !token || getToken() !== token) return;
     setBusy(true);
     setErr(null);
     try {
@@ -153,7 +157,8 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
       }
     } catch (error) {
       const failure = error as Error & { code?: string };
-      setErr(failure.code === "demo_expired" ? t("mont.multiExpired") : failure.message);
+      setErr(failure.code === "hud_lang_unavailable" ? t("hud.agent")
+        : failure.code === "demo_expired" ? t("mont.multiExpired") : failure.message);
       setQuoted(null);
     } finally {
       setBusy(false);
@@ -187,7 +192,7 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
               {target.rounds.map((round) => <li key={round} className="rounded bg-elevated px-2 py-1 font-mono text-xs text-muted">R{round}</li>)}
             </ul>
           )}
-          {storageKey && <MontagePresets key={storageKey} storageKey={storageKey} options={o} onApply={(options) => {
+          {storageKey && <MontagePresets key={storageKey} storageKey={storageKey} options={draft} onApply={(options) => {
             setO(withUhdSurcharge(options, uhdSurcharge));
             setQuoted(null);
             setErr(null);
@@ -238,6 +243,16 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
                   <option value="none">{t("studio.clean")}</option>
                 </select>
                 <p className="text-xs text-muted">{t(o.broadcast_hud ? "studio.broadcastHint" : o.hud ? "dlg.hudX" : "studio.cleanHint")}</p>
+                {o.broadcast_hud && <label className="block space-y-1 text-xs text-muted">
+                  <span>{t("hud.language")}</span>
+                  <select className="block w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink"
+                    value={o.hud_lang ?? "en"} onChange={(event) => set("hud_lang", event.target.value as Lang)}>
+                    {(Object.keys(LANGS) as Lang[]).map((id) => (
+                      <option key={id} lang={id} value={id} disabled={id !== "en" && !localizedHud}>{LANGS[id]}</option>
+                    ))}
+                  </select>
+                  {!localizedHud && !preview && <span className="block">{t("hud.agent")}</span>}
+                </label>}
               </div>
               <div className="space-y-1">
                 <div aria-hidden="true" className="relative h-24 overflow-hidden rounded-lg bg-gradient-to-br from-[#25344e] via-[#151e31] to-[#34444b]">
@@ -345,7 +360,7 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
                 </p>
               )}
             </div>
-            <button type="button" onClick={start} disabled={busy || short || (!!target.crossMatch && sources.length < 2)}
+            <button type="button" onClick={start} disabled={busy || hudBlocked || short || (!!target.crossMatch && sources.length < 2)}
               className="rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-primary/30 transition-opacity hover:bg-primary/90 disabled:opacity-50">
               {t(busy && target.crossMatch ? "mont.multiWorking" : target.crossMatch
                 ? quote ? "mont.multiConfirm" : "mont.multiQuote"

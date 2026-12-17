@@ -1103,6 +1103,8 @@ export const es = {
   "studio.cinemaHint": "Colores cinematográficos y fundidos suaves",
   "studio.overlay": "HUD en pantalla",
   "studio.broadcast": "HUD de torneo",
+  "hud.language": "Idioma del HUD",
+  "hud.agent": "Conecta un agente de renderizado actualizado para usar otros idiomas.",
   "studio.broadcastHint": "Marcador e información del jugador sobre su perspectiva.",
   "studio.clean": "Sin HUD",
   "studio.cleanHint": "Material limpio para que lo edites a tu gusto.",

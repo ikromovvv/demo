@@ -56,6 +56,12 @@ A linked agent only ever receives the clip jobs *you* requested and can only han
 Remove it in Settings to cut it off; a replayed refresh token revokes the device. `RENDER_AGENT_TOKEN` remains for an operator's
 own render farm.
 
+## Console and broadcast languages (v0.5.0)
+
+Run `python agent.py --status --lang uz` or `python agent.py --help --lang ru`. The explicit choice takes precedence over `DEMOLENS_LANG`, then the system language. Unsupported languages fall back to English. The supported codes are `en`, `uz`, `ru`, `tr`, `es`, `pt`, `de` and `fr`. The version string and JSON statistics stay machine-readable.
+
+Choose the HUD language separately for each export. Saved styles keep the current export language. English is the default. A translated broadcast requires Pillow and an installed bold font covering the labels. The agent advertises `hud_i18n_v1` after a glyph check. The API looks for a recent agent that supports all requested effects and formats before charging. If the language choices are unavailable, check the font and agent connection, then reopen the recording dialog after its next poll. The API can reject a later submission if the agent goes offline or lacks another requested feature. The console language does not change the video.
+
 ## Token protection, auto-start, status (v0.3)
 - The refresh token is stored encrypted with **Windows DPAPI** (bound to your Windows user; copying the file to another PC or
   user does not work, you simply link again). Other systems: file readable by its owner only. An older plain file is upgraded
