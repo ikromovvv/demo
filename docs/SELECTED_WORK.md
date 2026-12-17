@@ -80,3 +80,7 @@ Bloklangan akkaunt va faqat ko‘rish huquqi bor admin orqali obunani o‘zgarti
 
 Demo mavjudligini alohida qayd etish va PostgreSQL bilan aralash yuklama tekshiruvi qo‘shildi. 1 280 ta lokal so‘rovda xato aniqlanmadi. Haqiqiy demo oynalari va resurslari cheklangan serverdagi tarmoq sinovi ochiq.
 Tarif API so‘rovlari 6 tadan 2 taga tushdi. [O‘lchovlar va qaytarish tartibi](PRODUCTION_PLAN.md) qayd etildi.
+
+## 2026-12-17 · 4, 15 va 32-bandlar
+
+Mobil akkaunt nusxasi sakkiz tilda tushuntirilgan. Sessiya almashsa eksport to‘xtaydi. Android va iOS paketlari lokal yig‘ildi. Webda Free uchun ixtiyoriy homiy xabari tekshirildi. Jonli reklama o‘chiq. Telefon va staging sinovlari ochiq.
