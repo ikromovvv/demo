@@ -1,3 +1,4 @@
+import type { Lang } from "../i18n.ts";
 import type { RoundCoachAnalysis, RoundCoachEvent } from "../api.ts";
 
 export function selectedRoundAnalysis(rounds: RoundCoachAnalysis[], selected: number | null) {
@@ -6,7 +7,7 @@ export function selectedRoundAnalysis(rounds: RoundCoachAnalysis[], selected: nu
     ?? rounds[0];
 }
 
-export function roundEventTime(event: RoundCoachEvent, lang: "en" | "uz") {
+export function roundEventTime(event: RoundCoachEvent, lang: Lang) {
   if (event.seconds === null || !Number.isFinite(event.seconds) || event.seconds < 0) {
     return { key: "coach.roundAnalysis.tick" as const, value: event.tick };
   }

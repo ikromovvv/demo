@@ -1,3 +1,4 @@
+import type { Lang } from "./i18n.ts";
 import { ApiError, type Api, type TeamAnalytics, type TeamDetail, type TeamRole, type TeamRow } from "./api.ts";
 
 export const comparisonDays = [7, 30, 90] as const;
@@ -55,7 +56,7 @@ export function comparisonLabels(sides: { id: number; name: string }[]) {
   }));
 }
 
-export function comparisonDate(date: string, lang: "en" | "uz") {
+export function comparisonDate(date: string, lang: Lang) {
   return new Date(date).toLocaleDateString(lang, {
     timeZone: "UTC", year: "numeric", month: "numeric", day: "numeric",
   });

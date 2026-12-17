@@ -47,6 +47,9 @@ test("null metrics stay unavailable while valid zero and percentage values are f
   assert.equal(comparisons.comparisonValue(78.2, "en", 1, true), "78.2%");
   assert.equal(comparisons.comparisonDate("2026-11-16T00:00:00Z", "uz"), "16.11.2026");
   assert.equal(comparisons.comparisonDate("2026-11-16T01:30:00+02:00", "uz"), "15.11.2026");
+  assert.equal(comparisons.comparisonDate("2026-11-16T01:30:00+02:00", "uz-UZ"), "15.11.2026");
+  assert.match(comparisons.comparisonDate("2026-11-16T01:30:00+02:00", "ru-RU"), /^15 нояб\./);
+  assert.equal(comparisons.comparisonValue(78.2, "ru-RU", 1, true), "78,2\u00a0%");
   assert.equal(comparisons.comparisonDate("invalid", "uz"), null);
 });
 
@@ -71,6 +74,7 @@ test("a changed filter aborts its request, late results are ignored and permissi
     };
     if (id === "lucide-react") return { GitCompareArrows: "i" };
     if (id === "@/lib/team-comparison") return comparisons;
+    if (id === "@/lib/RegionalContext") return { useRegionalFormats: () => ({ locale: "en" }) };
     if (id === "@/lib/i18n") return { useI18n: () => ({ lang: "en", t: (key) => key }) };
     if (id === "@/lib/api") return {
       compareTeam: (team, query, signal) => new Promise((resolve, reject) => calls.push({ team, query, signal, resolve, reject })),

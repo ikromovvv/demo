@@ -26,12 +26,12 @@ function renderStart(state, lang) {
 
 test("dashboard onboarding offers the right primary action and a public studio preview", () => {
   const scenarios = [
-    ["signedOut", "/login", "Your CS2 match analysis", "CS2 matchlaringiz tahlili"],
-    ["empty", "/matches", "Analyze your first match", "Birinchi matchingizni tahlil qiling"],
-    ["needsPlayer", "/settings#steam", "Check your player profile", "O‘yinchi profilingizni tekshiring"],
+    ["signedOut", "/login", "Your CS2 match analysis", "CS2 matchlaringiz tahlili", "Анализ ваших матчей CS2"],
+    ["empty", "/matches", "Analyze your first match", "Birinchi matchingizni tahlil qiling", "Проанализируйте свой первый матч"],
+    ["needsPlayer", "/settings#steam", "Check your player profile", "O‘yinchi profilingizni tekshiring", "Проверьте профиль игрока"],
   ];
-  for (const [state, href, en, uz] of scenarios) {
-    for (const [lang, title] of [["en", en], ["uz", uz]]) {
+  for (const [state, href, en, uz, ru] of scenarios) {
+    for (const [lang, title] of [["en", en], ["uz", uz], ["ru", ru]]) {
       const html = renderStart(state, lang);
       assert.ok(html.includes(`>${title}</h1>`), `${state} has a heading in ${lang}`);
       assert.ok(html.includes(`href="${href}"`), `${state} links to ${href}`);

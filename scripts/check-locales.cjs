@@ -13,8 +13,9 @@ const optionalDrills = new Set([
   "coach.flash_good.d", "coach.high_kast.d",
 ]);
 
-function checkCatalog(ts, file, locales, allowedEmpty = new Set()) {
-  const program = ts.createProgram([file], {
+function checkCatalog(ts, file, locales, allowedEmpty = new Set(), separate = []) {
+  const files = new Map(separate.map((lang) => [lang, path.join(path.dirname(file), "locales", lang + ".ts")]));
+  const program = ts.createProgram([file, ...files.values()], {
     allowImportingTsExtensions: true,
     jsx: ts.JsxEmit.Preserve,
     module: ts.ModuleKind.Preserve,
@@ -36,7 +37,13 @@ function checkCatalog(ts, file, locales, allowedEmpty = new Set()) {
     errors.push(`${path.relative(process.cwd(), origin.fileName)}:${line + 1} [${locale}] ${message}`);
   }
 
-  for (const locale of locales) {
+  for (const locale of [...locales, ...separate]) {
+    const external = files.get(locale);
+    const module = external ? program.getSourceFile(external) : source;
+    if (!module) {
+      errors.push(`Could not read catalog ${external}`);
+      continue;
+    }
     const entries = new Map();
     catalogs.set(locale, entries);
 
@@ -46,6 +53,10 @@ function checkCatalog(ts, file, locales, allowedEmpty = new Set()) {
         return;
       }
       if (ts.isIdentifier(node)) {
+        if (external && stack.size) {
+          report(locale, node, "Separate catalogs require a literal object");
+          return;
+        }
         let symbol = checker.getSymbolAtLocation(node);
         if (symbol?.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
         const decl = symbol?.valueDeclaration;
@@ -64,6 +75,10 @@ function checkCatalog(ts, file, locales, allowedEmpty = new Set()) {
 
       for (const prop of node.properties) {
         if (ts.isSpreadAssignment(prop)) {
+          if (external) {
+            report(locale, prop, "Separate catalogs require explicit translations without spreads");
+            continue;
+          }
           read(prop.expression, stack);
           continue;
         }
@@ -83,14 +98,18 @@ function checkCatalog(ts, file, locales, allowedEmpty = new Set()) {
       }
     }
 
-    const declaration = source.statements
+    const declaration = module.statements
       .filter(ts.isVariableStatement)
+      .filter((statement) => !external || (
+        statement.declarationList.flags & ts.NodeFlags.Const &&
+        statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
+      ))
       .flatMap((statement) => [...statement.declarationList.declarations])
       .find((decl) => ts.isIdentifier(decl.name) && decl.name.text === locale);
     if (declaration?.initializer) {
       read(declaration.name);
     } else {
-      report(locale, source, "Catalog declaration is missing");
+      report(locale, module, "Catalog declaration is missing");
     }
   }
 
@@ -98,6 +117,9 @@ function checkCatalog(ts, file, locales, allowedEmpty = new Set()) {
   const placeholders = (value) => [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[0]).sort();
   for (const [locale, entries] of catalogs) {
     if (locale === "en") continue;
+    if (files.has(locale) && base.size && [...base].every(([key, original]) => entries.get(key)?.value === original.value)) {
+      report(locale, program.getSourceFile(files.get(locale)), "Catalog duplicates English");
+    }
     for (const [key, original] of base) {
       const entry = entries.get(key);
       if (!entry) {
@@ -126,7 +148,7 @@ if (require.main === module) {
   } else {
     const root = path.resolve(__dirname, "..");
     const ts = require(require.resolve("typescript", { paths: [path.join(root, "apps", target)] }));
-    const errors = checkCatalog(ts, path.join(root, targets[target]), ["en", "uz"], optionalDrills);
+    const errors = checkCatalog(ts, path.join(root, targets[target]), ["en", "uz"], optionalDrills, ["ru"]);
     if (errors.length) {
       console.error(errors.join("\n"));
       process.exitCode = 1;

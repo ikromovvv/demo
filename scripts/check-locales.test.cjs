@@ -1,7 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { mkdtempSync, rmSync, writeFileSync } = require("node:fs");
+const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
@@ -56,4 +56,26 @@ test("rejects computed inputs and unknown spreads instead of silently skipping t
 
 test("rejects an absent locale declaration", (t) => {
   assert.match(check(t, 'const en = {};').join("\n"), /\[uz\] Catalog declaration is missing/);
+});
+
+test("checks separate named catalogs before enabling a language in clients", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "demolens-locales-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(path.join(dir, "locales"));
+  const file = path.join(dir, "catalog.ts");
+  writeFileSync(file, 'export const en = { msg: "Hi {name}", drill: "" };');
+  const run = (catalog) => {
+    if (catalog) writeFileSync(path.join(dir, "locales/ru.ts"), catalog);
+    return checkCatalog(ts, file, ["en"], new Set(["drill"]), ["ru"]).join("\n");
+  };
+  assert.match(run(), /Could not read catalog/);
+  assert.equal(run('export const ru = { msg: "Привет, {name}", drill: "" } as const;'), "");
+  assert.match(run('const ru = {};'), /Catalog declaration is missing/);
+  assert.match(run('export const ru = { msg: "Hi {name}", drill: "" };'), /duplicates English/);
+  assert.match(run('import { en } from "../catalog"; export const ru = { ...en };'), /without spreads/);
+  assert.match(run('import { en } from "../catalog"; export const ru = en;'), /literal object/);
+  const errors = run('export const ru = { msg: "", msg: "Привет", extra: "Да" };');
+  for (const text of ["Empty translation", "Duplicate translation", "needs placeholders", "Unexpected translation", "Missing translation"]) {
+    assert.ok(errors.includes(text), errors);
+  }
 });

@@ -1,6 +1,7 @@
 import { SupportFilePicker, SupportFiles, useSupportFiles } from "../SupportAttachments";
 import { submitSupportMessage, type SupportThread } from "../supportFiles";
 import { MobilePush } from "../account/MobilePush";
+import { AccountLanguage } from "../account/AccountLanguage";
 import { AccountControls } from "../account/AccountControls";
 import { RegionalPanel } from "../account/RegionalPanel";
 import { DevicePanel } from "../account/DevicePanel";
@@ -70,6 +71,7 @@ export function Settings({ signOut }: { signOut: () => void }) {
             </View>
             <View style={s.card}>
               <Text style={s.bold}>{t("notifications")}</Text>
+              <AccountLanguage />
               <MobilePush />
               <Toggle label={t("emailOn")} value={profile.email_notifications} disabled={!profile.email_verified} onChange={(v) => patch({ email_notifications: v })} />
               <Toggle label={t("digest")} value={profile.weekly_digest} disabled={!profile.email_verified} onChange={(v) => patch({ weekly_digest: v })} />

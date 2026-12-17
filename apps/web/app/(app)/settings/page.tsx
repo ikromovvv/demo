@@ -17,7 +17,7 @@ import { disablePush, enablePush, isPushOn, pushConfig, pushSupported } from "@/
 import { API_URL, deleteAccount, downloadMyData, setToken, getEntitlements, type Meter, approveDevice, createApiKey, createWebhook, deleteWebhook, enableWebhook, listWebhooks, testWebhook, listApiKeys, revokeApiKey, updateMe, getMe, getNotifPrefs, requestEmailVerification, telegramLink, telegramStatus, telegramUnlink, getToken, listDevices, logout, oauthUnlink, providerUnlink, revokeDevice, setNotifPrefs, type DeviceDto, type Me, type NotifKind } from "@/lib/api";
 import { DEVICE_FALLBACK_MS, deviceOnline, devicePollDelay, deviceReads, nextDeviceExpiry } from "@/lib/devicePresence";
 import { createLiveRefresh, subscribeLive } from "@/lib/live";
-import { LANGS, useI18n, type Lang } from "@/lib/i18n";
+import { LangSwitch, useI18n } from "@/lib/i18n";
 
 const KINDS: NotifKind[] = ["analysis_done", "highlight", "video_ready", "video_failed", "team_invite", "friend_request", "demo_expiring", "tournament_start", "tournament_end", "appeal_accepted", "appeal_rejected", "pro_ended", "ticket_reply", "new_login"];
 
@@ -540,7 +540,7 @@ function NotificationPrefs() {
 export default function SettingsPage() {
   const { sessionEpoch } = useAccount();
   const router = useRouter();
-  const { t, lang, setLang } = useI18n();
+  const { t } = useI18n();
   const [me, setMe] = useState<Me | null>(null);
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -627,14 +627,7 @@ export default function SettingsPage() {
 
       <section aria-labelledby="lng" className="card p-5">
         <h2 id="lng" className="font-semibold">{t("set.language")}</h2>
-        <div className="mt-3 flex gap-2">
-          {(Object.keys(LANGS) as Lang[]).map((l) => (
-            <button key={l} lang={l} aria-pressed={lang === l} onClick={() => setLang(l)}
-              className={`rounded-xl border px-4 py-2 text-sm ${lang === l ? "border-primary bg-primary/15 font-semibold" : "border-line hover:border-primary/60"}`}>
-              {LANGS[l]}
-            </button>
-          ))}
-        </div>
+        <LangSwitch key={sessionEpoch} className="mt-3" accountSave={authed === true} />
       </section>
 
       <RegionalSettings />

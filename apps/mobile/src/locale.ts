@@ -2,7 +2,8 @@ import type { Lang } from "./i18n.ts";
 
 const requestedLanguages = ["en", "uz", "ru", "tr", "es", "pt", "de", "fr"] as const;
 type RequestedLanguage = (typeof requestedLanguages)[number];
-const enabledLanguages: readonly Lang[] = ["en", "uz"];
+export const languageNames = { en: "English", uz: "O‘zbekcha", ru: "Русский" } satisfies Record<Lang, string>;
+export const enabledLanguages = Object.keys(languageNames) as Lang[];
 const defaultLanguage: Lang = "en";
 
 export function normalizeLocale(tag: string | null | undefined): RequestedLanguage | undefined {
@@ -26,8 +27,4 @@ export function systemLanguage(read = () => Intl.DateTimeFormat().resolvedOption
   } catch {
     return defaultLanguage;
   }
-}
-
-export function nextLanguage(language: Lang): Lang {
-  return enabledLanguages[(enabledLanguages.indexOf(language) + 1) % enabledLanguages.length];
 }

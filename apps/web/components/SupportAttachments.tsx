@@ -17,6 +17,12 @@ const strings = {
     download: "Yuklab olish",
     error: "Faylni yuklab olib boʻlmadi.",
   },
+  ru: {
+    label: "Вложения",
+    help: "До 3 файлов PNG, JPEG, TXT или LOG. Максимум 2 МиБ на файл.",
+    download: "Скачать",
+    error: "Не удалось скачать файл.",
+  },
 };
 
 export function SupportFilePicker({ disabled }: { disabled?: boolean }) {

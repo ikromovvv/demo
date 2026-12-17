@@ -1,4 +1,5 @@
 import { coach_en, coach_uz } from "./coachStrings.ts";
+import { ru } from "./locales/ru.ts";
 import { more_en, more_uz } from "./more.ts";
 
 const uz = {
@@ -210,8 +211,9 @@ const en: typeof uz = {
   "n.ticket_reply": "Support replied", "n.new_login": "New sign-in to your account", "n.other": "New notification",
 };
 
-export type Lang = "uz" | "en";
+export type Lang = "en" | "uz" | "ru";
+const catalogs = { en, uz, ru };
 export type Key = keyof typeof uz;
 export const translate = (lang: Lang) => (key: Key, vars: Record<string, string | number> = {}): string =>
-  (lang === "uz" ? uz : en)[key].replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));
+  catalogs[lang][key].replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));
 export const notifKey = (kind: string): Key => (`n.${kind}` in uz ? (`n.${kind}` as Key) : "n.other");

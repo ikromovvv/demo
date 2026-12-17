@@ -38,6 +38,21 @@ const COPY = {
     },
     checkSteam: "Steam akkauntini tekshirish",
   },
+  ru: {
+    signedOut: {
+      title: "Анализ ваших матчей CS2",
+      description: "Войдите, чтобы загрузить демо, найти ключевые раунды и сделать клипы из лучших моментов.",
+    },
+    empty: {
+      title: "Проанализируйте свой первый матч",
+      description: "Загрузите файл CS2 .dem из Premier, Competitive или FACEIT, чтобы увидеть счёт, разбор раундов и лучшие моменты.",
+    },
+    needsPlayer: {
+      title: "Проверьте профиль игрока",
+      description: "Не удалось найти вас в последнем матче. Проверьте в настройках, привязан ли аккаунт Steam, с которого вы играли.",
+    },
+    checkSteam: "Проверить аккаунт Steam",
+  },
 };
 
 export function DashboardStart({ state }: { state: StartState }) {

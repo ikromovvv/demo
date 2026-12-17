@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState, ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import Svg, { Defs, G, LinearGradient as SvgGradient, Path, Rect, Stop } from "react-native-svg";
 import type { Api, Me } from "./api";
-import type { Key } from "./i18n";
+import type { Key, Lang } from "./i18n";
 import { subscribeLive, type LiveTopic } from "./live";
 import { createLiveRefresh } from "./liveRefresh";
 import { c, F, s } from "./theme";
@@ -11,7 +11,7 @@ import type { regionalFormats } from "./regional";
 
 export { c, F, s };
 export const Ctx = createContext<{ api: Api; me: Me; t: (k: Key, v?: Record<string, string | number>) => string; openMatch: (id: number) => void;
-  lang: "uz" | "en"; regional: ReturnType<typeof regionalFormats>; setRegionalProfile: (profile: Me, credential: string | null) => boolean; setToken: (token: string) => void } | null>(null);
+  lang: Lang; regional: ReturnType<typeof regionalFormats>; setRegionalProfile: (profile: Me, credential: string | null) => boolean; setToken: (token: string) => void } | null>(null);
 export const useApp = () => useContext(Ctx)!;
 
 export function useScreenRefresh(api: Api, kinds: readonly LiveTopic[], refresh: () => void, wait: number) {

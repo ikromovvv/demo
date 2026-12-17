@@ -37,6 +37,10 @@ PER_EMAIL_PER_HOUR = 3
 TEXT = {
     "en": ("DemoLens: reset your password", "Someone (hopefully you) asked to reset the password of your DemoLens account.\nOpen this link within an hour to choose a new one:\n\n{link}\n\nIf it was not you, ignore this message: your password stays as it is."),
     "uz": ("DemoLens: parolni tiklash", "Kimdir (umid qilamizki, siz) DemoLens akkauntingiz parolini tiklashni soʻradi.\nYangi parol tanlash uchun bir soat ichida havolani oching:\n\n{link}\n\nAgar bu siz boʻlmasangiz, bu xatga eʼtibor bermang: parolingiz oʻzgarmaydi."),
+    "ru": (
+        "DemoLens: сброс пароля",
+        "Получен запрос на сброс пароля вашего аккаунта DemoLens. Перейдите по ссылке в течение часа, чтобы задать новый пароль.\n\n{link}\n\nЕсли вы этого не запрашивали, проигнорируйте письмо. Пароль останется прежним.",
+    ),
 }
 
 
@@ -74,7 +78,7 @@ class ForgotPasswordView(APIView):
             u = User.objects.filter(email__iexact=email, is_active=True).first()
             if u and n < PER_EMAIL_PER_HOUR:
                 cache.set(key, n + 1, 3600)
-                subject, body = TEXT["uz" if u.language == "uz" else "en"]
+                subject, body = TEXT.get(u.language, TEXT["en"])
                 link = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={make_reset_token(u)}"
                 try:
                     send_mail(subject, body.format(link=link), settings.DEFAULT_FROM_EMAIL, [u.email], fail_silently=False)

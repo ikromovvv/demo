@@ -21,6 +21,14 @@ const strings = {
     activityLabel: (name: string, map: string) => `${name} ${map} xaritasida oʻynadi`,
     failed: "Doʻstlar roʻyxatini yangilab boʻlmadi. Nomni tekshirib, qayta urinib koʻring.",
   },
+  ru: {
+    activity: "Недавняя активность друзей", activityTab: "Активность", blockedTab: "Заблокированные", noActivity: "Друзья пока не делились активностью.", older: "Ранняя активность", recent: "К недавней активности",
+    blocked: "Заблокированные игроки", noBlocks: "Вы никого не заблокировали.", block: "Заблокировать", unblock: "Разблокировать",
+    blockUsername: "Имя пользователя для блокировки",
+    blockPrompt: (name: string) => `Заблокировать @${name}? Пользователь будет удалён из друзей, а запросы отменятся.`,
+    activityLabel: (name: string, map: string) => `${name} сыграл(а) на карте ${map}`,
+    failed: "Не удалось обновить настройки друзей. Проверьте имя пользователя и повторите попытку.",
+  },
 };
 
 export function Friends() {

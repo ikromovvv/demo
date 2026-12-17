@@ -9,6 +9,12 @@ import { confirm, Field, Head, Item, Link, Toggle, useAction } from "../kit";
 import { useNav } from "../nav";
 import { Button, c, Page, s, Tag, useApp } from "../ui";
 
+const teamUnavailable = {
+  en: "This team is unavailable or you don’t have access.",
+  uz: "Bu jamoa mavjud emas yoki uni koʻrishga ruxsatingiz yoʻq.",
+  ru: "Команда недоступна или у вас нет к ней доступа.",
+};
+
 export { Friends } from "./Friends";
 
 export function Teams() {
@@ -68,9 +74,7 @@ function TeamPage({ id, children }: { id: number; children: (data: TeamSnapshot,
       reader.invalidate();
     };
   }, [reader, reload]);
-  const message = error === "permission"
-    ? lang === "uz" ? "Bu jamoa mavjud emas yoki uni koʻrishga ruxsatingiz yoʻq." : "This team is unavailable or you don’t have access."
-    : t("offline");
+  const message = error === "permission" ? teamUnavailable[lang] : t("offline");
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.pad}
       refreshControl={<RefreshControl refreshing={data === null && !error} onRefresh={reload} tintColor={c.primary} />}>

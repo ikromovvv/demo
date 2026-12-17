@@ -23,6 +23,14 @@ const copy = {
     emptyPage: "Bu sahifa boʻsh. Soʻnggi reytingni koʻrish uchun yangilang.",
     noValue: "maʼlumot yoʻq",
   },
+  ru: {
+    previous: "Предыдущая страница", next: "Следующая страница", jump: "К моему месту", unranked: "Вне рейтинга",
+    place: (rank: string) => `Ваше место: №${rank}`,
+    range: (start: string, end: string, total: string) => `${start}–${end} из ${total} игроков в рейтинге`,
+    unavailable: "Не удалось загрузить таблицу лидеров.", loading: "Загрузка таблицы лидеров…",
+    emptyPage: "На этой странице никого нет. Обновите рейтинг.",
+    noValue: "недоступно",
+  },
 };
 
 type State = { status: "loading" | "error" } | { status: "ready"; data: BoardData; offset: number };

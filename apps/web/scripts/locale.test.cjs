@@ -19,14 +19,15 @@ test("normalizes regional language tags for the eight specified languages", () =
 });
 
 test("saved language overrides browser order and remains persisted", () => {
-  let saved = "uz";
-  assert.equal(resolveLanguage(() => saved, ["en-GB"]), "uz");
+  let saved = "ru";
+  assert.equal(resolveLanguage(() => saved, ["en-GB"]), "ru");
   persistLanguage("en", (language) => { saved = language; });
   assert.equal(resolveLanguage(() => saved, ["uz-Latn-UZ"]), "en");
 });
 
 test("browser preferences select the first enabled language with English as fallback", () => {
-  assert.equal(resolveLanguage(() => null, ["pt-BR", "uz-Latn-UZ", "en-GB"]), "uz");
+  assert.equal(resolveLanguage(() => null, ["pt-BR", "ru-Cyrl-RU", "uz-Latn-UZ"]), "ru");
+  assert.equal(resolveLanguage(() => null, ["pt-BR", "uz-Latn-UZ", "ru-RU"]), "uz");
   assert.equal(resolveLanguage(() => "constructor", ["en-GB", "uz-Latn-UZ"]), "en");
   assert.equal(resolveLanguage(() => "fr", ["pt-BR", "ja-JP"]), "en");
   assert.equal(resolveLanguage(() => null, []), "en");
@@ -61,6 +62,24 @@ test("only a nonempty current session can dispatch a preference update", async (
   }
   await syncAccountLanguage("en", () => { throw new Error("Storage unavailable"); }, countLoad);
   assert.equal(loads, 0);
-  await syncAccountLanguage("uz", () => "current", loadApi);
-  assert.deepEqual(writes, [[{ language: "uz" }, "current"]]);
+  await syncAccountLanguage("ru", () => "current", loadApi);
+  assert.deepEqual(writes, [[{ language: "ru" }, "current"]]);
+});
+
+test("same-as-auto Russian saves only after the API acknowledges Russian for the current session", async () => {
+  let token = "original";
+  const selected = resolveLanguage(() => null, ["ru-RU"]);
+  const ack = (language) => async () => ({ updateMe: async () => ({ language }) });
+  assert.equal(await syncAccountLanguage(selected, () => token, ack("ru")), "saved");
+  assert.equal(await syncAccountLanguage(selected, () => token, ack("en")), "failed");
+  assert.equal(await syncAccountLanguage(selected, () => token, ack(undefined)), "failed");
+  assert.equal(await syncAccountLanguage(selected, () => token, async () => {
+    throw new Error("Offline");
+  }), "failed");
+  const api = async () => ({ updateMe: async (patch, sentToken) => {
+    assert.equal(sentToken, "original");
+    token = "new-session";
+    return patch;
+  } });
+  assert.equal(await syncAccountLanguage(selected, () => token, api), "stale");
 });

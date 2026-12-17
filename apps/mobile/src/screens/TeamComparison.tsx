@@ -27,6 +27,15 @@ const copy = {
     period: (start: string, end: string) => `${start} dan ${end} gacha (UTC)`, formula: "Reyting formulasi", matches: "Matchlar",
     contributors: "Statistikasi hisoblangan oʻyinchilar", missing: "Chiziqcha bu koʻrsatkich mavjud emasligini bildiradi.",
   },
+  ru: {
+    title: "Сравнение", players: "Игроки", teams: "Команды", first: "Первый игрок", second: "Второй игрок", other: "Другая команда", clear: "Сбросить выбор",
+    emptyPlayers: "Как минимум два игрока должны открыть вам доступ к своей статистике.", emptyTeams: "Нужно быть владельцем или тренером другой команды.",
+    noAnalytics: "Не удалось загрузить настройки доступа к статистике игроков.",
+    days: (n: number) => `${n} дн.`, compare: "Сравнить статистику", busy: "Сравнение…", loadingTeams: "Загрузка команд…",
+    failure: "Не удалось загрузить сравнение. Повторите попытку.", noMatches: "За этот период нет матчей с доступной статистикой.",
+    period: (start: string, end: string) => `С ${start} по ${end} (UTC)`, formula: "Формула рейтинга", matches: "Матчи",
+    contributors: "Игроки в расчёте", missing: "Тире означает, что показатель недоступен.",
+  },
 };
 
 type CompareState = { key: string; status: "loading" | "failure" } | { key: string; status: "ready"; data: TeamComparisonResult };

@@ -49,6 +49,25 @@ TEXT = {
         "_open": "DemoLens'da ochish", "_off": "Bu xat email bildirishnomalari yoqilgani uchun keldi. Ularni o'chirish yoki voqealarni tanlash:",
         "_subject": "DemoLens: {text}",
     },
+    "ru": {
+        "analysis_done": "Анализ вашего матча на карте {map} завершён.",
+        "highlight": "Лучший момент «{label}» в раунде {round} вашего матча на карте {map}.",
+        "video_ready": "Ваш клип на карте {map} готов.",
+        "video_failed": "Не удалось создать клип на карте {map}. Кредиты возвращены.",
+        "team_invite": "Вас пригласили в команду {team}. Роль: {role}.",
+        "friend_request": "У вас запрос в друзья от пользователя {who}.",
+        "demo_expiring": "После {date} будут удалены исходные файлы демо: {n}. Анализ, статистика и повторы сохранятся. Для повторного анализа или создания клипов загрузите исходные файлы заново.",
+        "tournament_start": "Турнир «{name}» начался. Ваша турнирная сетка готова.",
+        "tournament_end": "Турнир «{name}» завершён. Победитель: {winner}.",
+        "pro_ended": "Срок подписки Pro истёк. Ваши данные сохранены. Для новых загрузок действуют лимиты бесплатного тарифа. Продлить подписку можно на странице Pro.",
+        "ticket_reply": "Служба поддержки ответила на обращение «{subject}». Откройте обращение, чтобы прочитать ответ.",
+        "new_login": "В ваш аккаунт вошли с устройства {device} (IP {ip}). Если это были не вы, завершите другие сеансы и смените пароль в настройках.",
+        "appeal_accepted": "Ваша апелляция по матчу на карте {map} принята. Отметка с матча снята.",
+        "appeal_rejected": "Ваша апелляция по матчу на карте {map} рассмотрена и отклонена. Откройте матч, чтобы прочитать комментарий проверяющего.",
+        "_open": "Открыть в DemoLens",
+        "_off": "Вы получили это письмо, потому что включили уведомления по электронной почте. Отключить их или выбрать события можно в настройках:",
+        "_subject": "DemoLens: {text}",
+    },
 }
 
 
@@ -59,7 +78,7 @@ class _Safe(dict):
 
 def text_for(user, kind: str, data: dict) -> str:
     """The notification's text in the user's language ("" for a kind without a template)."""
-    t = TEXT["uz" if user.language == "uz" else "en"]
+    t = TEXT.get(user.language, TEXT["en"])
     if kind not in t:
         return ""
     params = _Safe({k: str(v) for k, v in data.items()})
@@ -68,7 +87,7 @@ def text_for(user, kind: str, data: dict) -> str:
 
 
 def render(user, kind: str, data: dict, url: str) -> tuple[str, str] | None:
-    t = TEXT["uz" if user.language == "uz" else "en"]
+    t = TEXT.get(user.language, TEXT["en"])
     if kind not in t:
         return None
     params = _Safe({**{k: str(v) for k, v in data.items()}})

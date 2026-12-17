@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Platform, ScrollView, Text, TextInput, View } from "react-native";
 import { Api, ApiError } from "../api";
 import type { Key, Lang } from "../i18n";
-import { nextLanguage } from "../locale";
+import { LanguagePicker } from "../LanguagePicker";
 import { serverAddress } from "../logic";
 import {
   exchangeSocialCode, loadSocialProviders, openSocialSignIn, socialBase,
@@ -122,7 +122,7 @@ export function Login({ t, lang, setLang, server, onSignedIn }: Props) {
       <Glow>
       <View style={s.row}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}><LogoMark size={34} /><Text style={s.h1}>DemoLens</Text></View>
-        <Button quiet title={nextLanguage(lang).toUpperCase()} onPress={() => setLang(nextLanguage(lang))} />
+        <LanguagePicker lang={lang} onChange={setLang} />
       </View>
       <Text style={s.muted}>{t("loginLead")}</Text>
       <TextInput {...field} accessibilityLabel={t("server")} placeholder={t("server")} value={address} onChangeText={(value) => {

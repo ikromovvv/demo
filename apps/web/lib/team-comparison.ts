@@ -50,7 +50,7 @@ export function validComparison(data: TeamComparisonResult | null, teamId: numbe
 export function comparisonDate(value: string, locale: string): string | null {
   const instant = new Date(value);
   if (!Number.isFinite(instant.getTime())) return null;
-  if (locale === "uz") {
+  if (new Intl.Locale(locale).language === "uz") {
     const day = String(instant.getUTCDate()).padStart(2, "0");
     const month = String(instant.getUTCMonth() + 1).padStart(2, "0");
     return `${day}.${month}.${instant.getUTCFullYear()}`;
