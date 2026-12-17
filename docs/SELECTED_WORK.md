@@ -18,7 +18,7 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | 14 | Jonli yangilanish | Demo holati bitta so‘rovda olinadi. Faol bo‘lmagan sahifa so‘rovlarni to‘xtatadi. WebSocket va qayta ulanish ochiq. |
 | 15 | Lokalizatsiya | EN, UZ, RU, TR, ES, PT, DE, FR va saqlangan tanlov |
 | 16 | AI provayderlari | Anthropic va ixtiyoriy OpenAI-compatible adapter. Provayder, model va tarifni operator belgilaydi. Jonli tekshiruv ochiq. |
-| 17 | Oqimli AI chat | Web chatda Anthropic va OpenAI-mos oqimdan javob uzunligi ko‘rsatiladi. To‘liq matn tekshiruvdan keyin chiqadi. Uzilish va sarf hisobi lokal sinaldi. Mobil chat JSON ishlatadi. Proksi va jonli provayderlar sinovi ochiq. |
+| 17 | Oqimli AI chat | Web va mobil chatda Anthropic va OpenAI-mos oqimdan javob uzunligi ko‘rsatiladi. To‘liq matn tekshiruvdan keyin chiqadi. Uzilish va sarf hisobi lokal sinaldi. Oqim o‘chirilganda JSON javobi olinadi. Telefon, proksi va jonli provayderlar sinovi ochiq. |
 | 18 | Raund tahlili | Web va mobil ilovada qayd etilgan voqealar, vaqt va tahlil savollari. Real demo va qurilma sinovi ochiq. |
 | 19 | Mashq rejasi | Web va mobil ilovada shaxsiy mashqlarni belgilash va belgini olib tashlash mumkin. Holat serverda saqlanadi. Qurilmalararo staging sinovi ochiq. |
 | 20 | AI baholash | Oflayn baholash va xarajat testlari qo‘shildi. Mustaqil etalon va tillar bo‘yicha to‘liq tekshiruv ochiq. |

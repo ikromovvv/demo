@@ -1,10 +1,13 @@
+import { fetch as expoFetch } from "expo/fetch";
 import { Check } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { CareerCoach, CoachProgress, Finding } from "../api";
+import { chatCoach, type ChatReply, type ChatTurn } from "../chatStream";
+import { chatErrorKey, createChatRequests, type ChatRequest } from "../chatState";
 import { completedDrills, type SavedDrill } from "../coachProgress";
 import type { Key } from "../i18n";
-import { Field, Head, useAction } from "../kit";
+import { Field, Head } from "../kit";
 import { Button, c, Page, s, Tag, useApp } from "../ui";
 
 const key = (id: string, part: "t" | "x" | "d") => `coach.${id}.${part}` as Key;
@@ -31,25 +34,81 @@ export function Findings({ items }: { items: Finding[] }) {
 
 function Chat() {
   const { api, t, lang } = useApp();
-  const [turns, setTurns] = useState<{ role: "user" | "assistant"; content: string }[]>([]);
+  const token = api.token;
+  const [requests] = useState(createChatRequests);
+  const [request, setRequest] = useState<ChatRequest | null>(null);
+  const [turns, setTurns] = useState<(ChatTurn & { ungrounded?: string[] })[]>([]);
   const [message, setMessage] = useState("");
-  const act = useAction();
-  const send = () => {
-    const q = message.trim();
-    if (!q) return;
-    act.run(async () => {
-      const r = await api.call<{ reply: string }>("/ai/chat", { message: q, history: turns, lang });
-      setTurns([...turns, { role: "user", content: q }, { role: "assistant", content: r.reply }]);
-      setMessage("");
-    });
+  const [characters, setCharacters] = useState(0);
+  const [error, setError] = useState<Key | null>(null);
+  const [usage, setUsage] = useState<Pick<ChatReply, "spent_usd" | "budget_usd"> | null>(null);
+
+  useEffect(() => {
+    if (!request) return;
+    if (request.api !== api || request.token !== token) {
+      requests.cancel(request);
+      setRequest(null);
+    }
+  }, [api, request, requests, token]);
+  useEffect(() => () => requests.cancelActive(), [requests]);
+
+  const stop = () => {
+    if (request) requests.cancel(request);
+    setRequest(null);
   };
+
+  const send = async () => {
+    const question = message.trim();
+    if (!token || !question) return;
+    const next = requests.start(api, token);
+    if (!next) return;
+    setRequest(next);
+    setCharacters(0);
+    setError(null);
+    try {
+      const history = turns.map(({ role, content }) => ({ role, content }));
+      const result = await chatCoach(api, question, history, lang, next.controller.signal, (count) => {
+        if (requests.isCurrent(next)) setCharacters(count);
+      }, expoFetch);
+      if (!requests.isCurrent(next)) return;
+      setTurns([...turns, { role: "user", content: question }, {
+        role: "assistant", content: result.reply, ungrounded: result.ungrounded,
+      }]);
+      setUsage({ spent_usd: result.spent_usd, budget_usd: result.budget_usd });
+      setMessage("");
+    } catch (e) {
+      if (!requests.isCurrent(next)) return;
+      setError(chatErrorKey(e));
+    } finally {
+      if (requests.finish(next)) setRequest(null);
+    }
+  };
+
   return (
     <View style={s.card}>
       <Text style={s.bold}>{t("chat")}</Text>
-      {turns.map((m, i) => <Text key={i} style={[s.text, m.role === "user" && { color: c.primary }]}>{m.content}</Text>)}
-      <Field label={t("ask")} value={message} onChangeText={setMessage} maxLength={500} />
-      <Button title={t(act.busy ? "thinking" : "send")} disabled={act.busy || !message.trim()} onPress={send} />
-      {act.note}
+      {turns.map((turn, i) => (
+        <View key={i}>
+          <Text style={[s.text, turn.role === "user" && { color: c.primary }]}>{turn.content}</Text>
+          {!!turn.ungrounded?.length && (
+            <Text style={[s.muted, { color: c.warning }]}>{t("chatUnsupported", { numbers: turn.ungrounded.join(", ") })}</Text>
+          )}
+        </View>
+      ))}
+      <Field label={t("ask")} value={message} editable={!request} onChangeText={setMessage} maxLength={600} />
+      {request ? (
+        <>
+          <Text accessibilityLiveRegion="polite" style={s.muted}>
+            {characters ? t("chatProgress", { count: characters.toLocaleString(lang) }) : t("thinking")}
+          </Text>
+          <Button title={t("chatStop")} quiet onPress={stop} />
+          <Text style={s.muted}>{t("chatStopNote")}</Text>
+        </>
+      ) : <Button title={t("send")} disabled={!message.trim() || !token} onPress={() => void send()} />}
+      {error && <Text accessibilityRole="alert" style={s.error}>{t(error)}</Text>}
+      {usage && <Text style={s.muted}>{t("chatUsage", {
+        spent: usage.spent_usd.toFixed(3), budget: usage.budget_usd.toFixed(2),
+      })}</Text>}
       <Text style={s.muted}>{t("aiNote")}</Text>
     </View>
   );
@@ -155,7 +214,7 @@ function CoachContent() {
                 {coach[group].map((f) => <Text key={f.id} style={s.text}>• {t(key(f.id, "t"))} <Text style={s.muted}>({f.matches}/{f.of})</Text></Text>)}
               </View>
             ))}
-            {ai.enabled && <Chat />}
+            {ai.enabled && coach.enough_data && <Chat />}
           </>
         );
       }}
