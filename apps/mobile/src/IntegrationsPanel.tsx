@@ -164,6 +164,7 @@ export function FaceitImports({ onRefresh }: { onRefresh: () => void }) {
   const act = useAction();
   const copy = strings[lang];
   const [revision, refresh] = useState(0);
+  const [all, setAll] = useState(false);
   const [notice, setNotice] = useState<"started" | "existing" | "manual" | null>(null);
   const reload = () => { refresh(n => n + 1); onRefresh(); };
   return <View style={s.card}>
@@ -175,13 +176,13 @@ export function FaceitImports({ onRefresh }: { onRefresh: () => void }) {
           {!linked ? <Text style={s.muted}>{copy.linkFirst}</Text>
             : error ? <Text accessibilityRole="alert" style={s.error}>{copy.unavailable}</Text>
             : pending.length === 0 ? <Text style={s.muted}>{copy.noMatches}</Text>
-            : pending.map(m => <View key={m.faceit_match_id} style={s.row}>
+            : (all ? pending : pending.slice(0, 4)).map(m => <View key={m.faceit_match_id} style={[s.row, { paddingVertical: 4 }]}>
               <View style={{flex:1}}>
                 <Text style={s.bold}>{[m.map, m.score?.join(" – ")].filter(Boolean).join(" · ")}</Text>
                 {!!m.finished_at && <Text style={s.muted}>{regional.date(m.finished_at * 1000)}</Text>}
                 {m.import_state === "failed" && <Text style={s.error}>{copy.failed}</Text>}
               </View>
-              <Button quiet disabled={act.busy || m.import_state === "importing"} title={m.import_state === "importing"
+              <Button quiet compact disabled={act.busy || m.import_state === "importing"} title={m.import_state === "importing"
                 ? copy.importing : m.import_state === "failed" ? t("retry") : copy.importMatch}
                 onPress={() => act.run(async () => {
                   setNotice(null);
@@ -194,7 +195,8 @@ export function FaceitImports({ onRefresh }: { onRefresh: () => void }) {
                   }
                 }, reload)} />
             </View>)}
-          {linked && <Button quiet disabled={act.busy} title={copy.refresh} onPress={reload} />}
+          {pending.length > 4 && <Button quiet compact title={all ? "▲" : `▼ ${pending.length - 4}`} onPress={() => setAll(v => !v)} />}
+          {linked && <Button quiet compact disabled={act.busy} title={copy.refresh} onPress={reload} />}
         </>;
       }}
     </Page>

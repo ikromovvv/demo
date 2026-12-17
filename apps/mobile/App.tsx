@@ -297,7 +297,7 @@ export default function App() {
             <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: tab === k }} onPress={() => { setTab(k); setStack([]); }}
               style={{ flex: 1, alignItems: "center", paddingVertical: 9, gap: 3 }}>
               <Icon size={20} color={tab === k ? c.primary : c.muted} />
-              <Text numberOfLines={1} style={{ color: tab === k ? c.primary : c.muted, fontFamily: tab === k ? F.s : F.r, fontSize: 10 }}>{t(k)}</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={{ color: tab === k ? c.primary : c.muted, fontFamily: tab === k ? F.s : F.r, fontSize: 10, paddingHorizontal: 2 }}>{t(k)}</Text>
             </Pressable>
           ))}
         </View>

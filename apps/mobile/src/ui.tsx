@@ -86,12 +86,12 @@ export function Page<T>({ get, deps, children, inline, every, live = NO_LIVE }: 
   return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.pad} refreshControl={<RefreshControl refreshing={false} onRefresh={run} tintColor={c.primary} />}>{children(data, run)}</ScrollView>;
 }
 
-export function Button({ title, onPress, quiet, disabled, icon }: { title: string; onPress: () => void; quiet?: boolean; disabled?: boolean; icon?: ReactNode }) {
-  const body = <View style={u.buttonBody}>{icon}<Text style={u.buttonText}>{title}</Text></View>;
+export function Button({ title, onPress, quiet, disabled, icon, compact }: { title: string; onPress: () => void; quiet?: boolean; disabled?: boolean; icon?: ReactNode; compact?: boolean }) {
+  const body = <View style={u.buttonBody}>{icon}<Text style={[u.buttonText, compact && { fontSize: 13 }]}>{title}</Text></View>;
   return (
     <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => [(pressed || disabled) && { opacity: 0.6 }]}>
-      {quiet ? <View style={[u.button, u.quiet]}>{body}</View>
-        : <LinearGradient colors={["#9673ff", "#7446f5"]} style={[u.button, u.primary]}>{body}</LinearGradient>}
+      {quiet ? <View style={[u.button, u.quiet, compact && u.compact]}>{body}</View>
+        : <LinearGradient colors={["#9673ff", "#7446f5"]} style={[u.button, u.primary, compact && u.compact]}>{body}</LinearGradient>}
     </Pressable>
   );
 }
@@ -176,6 +176,7 @@ const u = StyleSheet.create({
   button: { borderRadius: 12, paddingVertical: 12, paddingHorizontal: 18, alignItems: "center", justifyContent: "center", minHeight: 46 },
   primary: { borderWidth: 1, borderColor: "rgba(133,92,255,0.6)", shadowColor: c.primary, shadowOpacity: 0.6, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 6 },
   quiet: { borderWidth: 1, borderColor: c.line },
+  compact: { minHeight: 34, paddingVertical: 6, paddingHorizontal: 14, borderRadius: 10 },
   buttonBody: { flexDirection: "row", alignItems: "center", gap: 8 },
   buttonText: { color: "#fff", fontFamily: F.s, fontSize: 15 },
   stat: { flexGrow: 1, flexBasis: "45%", flexDirection: "row", alignItems: "center", gap: 12 },

@@ -20,24 +20,27 @@ export function MatchRow({ m, onPress }: { m: MatchListItem; onPress: () => void
     <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [p.row, pressed && { backgroundColor: c.elevated }]}>
       <View style={[p.stripe, { backgroundColor: sc?.won == null ? c.line : color }]} />
       <View style={p.thumb}><MapBackdrop map={m.map_name} /></View>
-      <View style={{ flex: 1, gap: 3 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text style={s.bold}>{mapLabel(m.map_name)}</Text>
-          {sc && <Text style={[s.mono, { color, fontFamily: F.monoB }]}>{sc.mine}–{sc.theirs}</Text>}
-          {chips.map(([k, n]) => <Tag key={k} label={`${CHIP[k][0]}×${n}`} color={CHIP[k][1]} />)}
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          {m.demo?.source === "faceit" && <Tag label="FACEIT" color={c.primary} />}
-          <Text style={s.muted}>{regional.time(m.played_at ?? m.created_at)}</Text>
-          {m.mine && <Text style={[s.mono, { color: c.muted }]}>{m.mine.kills}/{m.mine.deaths}/{m.mine.assists}</Text>}
-        </View>
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text numberOfLines={1} style={[s.bold, { fontSize: 16 }]}>{mapLabel(m.map_name)}</Text>
+        <Text numberOfLines={1} style={s.muted}>
+          {regional.time(m.played_at ?? m.created_at)}{m.mine ? `  ·  ${m.mine.kills}/${m.mine.deaths}/${m.mine.assists}` : ""}
+        </Text>
+        {(m.demo?.source === "faceit" || chips.length > 0) && (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            {m.demo?.source === "faceit" && <Tag label="FACEIT" color={c.primary} />}
+            {chips.map(([k, n]) => <Tag key={k} label={`${CHIP[k][0]}×${n}`} color={CHIP[k][1]} />)}
+          </View>
+        )}
       </View>
-      {m.mine?.rating != null && (
-        <View style={{ width: 44, gap: 4 }}>
-          <Text style={[s.mono, { fontFamily: F.monoB, textAlign: "center" }]}>{show(m.mine.rating, 2)}</Text>
-          <View style={p.track}><View style={[p.fill, { width: `${Math.min(100, (m.mine.rating / 2) * 100)}%` }]} /></View>
-        </View>
-      )}
+      <View style={{ alignItems: "flex-end", gap: 5, minWidth: 64 }}>
+        {sc && <Text numberOfLines={1} style={[s.mono, { color, fontFamily: F.monoB, fontSize: 18 }]}>{sc.mine}–{sc.theirs}</Text>}
+        {m.mine?.rating != null && (
+          <View style={{ width: 64, gap: 3 }}>
+            <Text style={[s.mono, { color: c.muted, fontSize: 11, textAlign: "right" }]}>{show(m.mine.rating, 2)}</Text>
+            <View style={p.track}><View style={[p.fill, { width: `${Math.min(100, (m.mine.rating / 2) * 100)}%` }]} /></View>
+          </View>
+        )}
+      </View>
       <ChevronRight size={16} color={c.muted} />
     </Pressable>
   );
