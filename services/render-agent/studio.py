@@ -6,6 +6,8 @@ from bisect import bisect_right
 from functools import lru_cache
 from itertools import pairwise
 from pathlib import Path
+import re
+from unicodedata import category, normalize
 
 TEMPLATES = ("classic", "pulse", "cinema", "hype", "square")
 FAST_TEMPLATES = ("pulse", "hype")
@@ -57,6 +59,91 @@ def localized_hud_font() -> str | None:
 
 def supports_localized_hud() -> bool:
     return localized_hud_font() is not None
+
+
+BRANDING_FIELDS = ("intro_text", "outro_text", "logo_text")
+BRANDING_FONTS = (*LOCALIZED_HUD_FONTS, "seguisym.ttf", "msyh.ttc", "YuGothB.ttc")
+
+
+def branding_font(text: str, size: int):
+    from PIL import ImageFont
+
+    for path in (*BRANDING_FONTS, None):
+        try:
+            font = ImageFont.truetype(path, size) if path else ImageFont.load_default(size=size)
+        except OSError:
+            continue
+        missing = font.getmask("\U0010ffff", mode="L")
+        signature = missing.size, bytes(missing)
+        for char in set(text):
+            if char.isspace():
+                continue
+            mask = font.getmask(char, mode="L")
+            if not mask.getbbox() or (mask.size, bytes(mask)) == signature:
+                break
+        else:
+            return font
+    raise ValueError("The render agent has no font covering all branding characters.")
+
+
+def normalize_branding(options: dict) -> dict[str, str]:
+    """Validate optional, single-line branding before preparing any capture."""
+    result = {}
+    for key in BRANDING_FIELDS:
+        if key not in options:
+            continue
+        value = options[key]
+        if not isinstance(value, str) or len(value) > 128 or any(category(char) in {"Cc", "Cf", "Cs", "Zl", "Zp"} for char in value):
+            raise ValueError(f"invalid {key}")
+        value = normalize("NFC", value).strip()
+        if not value:
+            continue
+        if key == "logo_text":
+            if not re.fullmatch(r"[A-Za-z0-9]{1,4}", value):
+                raise ValueError("invalid logo_text")
+            value = value.upper()
+        elif len(value) > 32:
+            raise ValueError(f"invalid {key}")
+        result[key] = value
+    if result:
+        for value in result.values():
+            branding_font(value, 24)
+    return result
+
+
+def branding_tile(path: Path, text: str, size: tuple[int, int], *, logo: bool = False) -> tuple[int, int]:
+    """Rasterize a small tile in the output canvas and return its position."""
+    from PIL import Image, ImageDraw
+
+    width, height = size
+    unit = min(size) / 720
+    padding = round((14 if logo else 28) * unit)
+    max_width = round(width * (.25 if logo else .84))
+    font_size = round((21 if logo else 41) * unit)
+    font = branding_font(text, font_size)
+    while True:
+        left, top, right, bottom = font.getbbox(text)
+        if right - left + padding * 2 <= max_width or font_size <= 8:
+            break
+        font_size -= 1
+        font = font.font_variant(size=font_size)
+    tile_width = min(max_width, max(round((58 if logo else 240) * unit), right - left + 2 * padding))
+    tile_height = max(round((42 if logo else 105) * unit), bottom - top + 2 * padding)
+    image = Image.new("RGBA", (tile_width, tile_height))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((0, 0, tile_width - 1, tile_height - 1), radius=round(14 * unit),
+                           fill=(12, 20, 34, 244), outline=(92, 116, 149, 230), width=max(1, round(unit)))
+    if not logo:
+        rule = round(28 * unit)
+        mid = tile_width // 2
+        draw.line((mid - rule, round(13 * unit), mid + rule, round(13 * unit)),
+                  fill="#64ddff", width=max(1, round(2 * unit)))
+    draw.text(((tile_width - (right - left)) // 2 - left, (tile_height - (bottom - top)) // 2 - top),
+              text, font=font, fill="#f4f6f8")
+    image.save(path)
+    if logo:
+        return round(width * .06), round(height * .74)
+    return (width - tile_width) // 2, round(height * .65) - tile_height // 2
 
 
 def trim_fast_segments(segments: list[list[int]], kills: list[int], rate: int, template: str) -> list[list[int]]:

@@ -39,10 +39,12 @@ UHD_CAPABILITY_TTL = 90
 DEVICE_CLAIM_FLAGS_TTL = 90
 OPERATOR_UHD_KEY = "render-uhd:operators:v1"
 OPERATOR_HUD_KEY = "render-hud-lang:operators:v1"
-RENDER_CAPABILITY_FLAGS = ("studio_v1", "hud_i18n_v1", "hud_palette_v1", "uhd_v1", "multi_match_v1", "format_4_3",
+RENDER_CAPABILITY_FLAGS = ("studio_v1", "hud_i18n_v1", "hud_palette_v1", "branding_v1",
+                           "uhd_v1", "multi_match_v1", "format_4_3",
                            "stretched_v1", "square_v1", "victim_pov_v1")
 LOCALIZED_HUD_FLAGS = frozenset({"studio_v1", "hud_i18n_v1"})
 HUD_PALETTE_FLAGS = frozenset({"studio_v1", "hud_palette_v1"})
+BRANDING_FLAGS = frozenset({"studio_v1", "branding_v1"})
 MAX_OPERATOR_UHD_AGENTS = 256
 _operator_capability_lock = Lock()
 CLAIM_TIMEOUT = timedelta(minutes=15)  # a claimed job with no result and no sign of life after this is handed out again
@@ -308,7 +310,7 @@ def _hud_device_profile_key(device_id: int) -> str:
 def _record_hud_capability(device, flags: frozenset, *, agent: str = "") -> None:
     if device is None and not agent:
         return
-    enabled = LOCALIZED_HUD_FLAGS <= flags or HUD_PALETTE_FLAGS <= flags
+    enabled = any(required <= flags for required in (LOCALIZED_HUD_FLAGS, HUD_PALETTE_FLAGS, BRANDING_FLAGS))
     key = _hud_operator_profile_key(agent) if device is None else _hud_device_profile_key(device.pk)
     try:
         if enabled:
@@ -353,10 +355,16 @@ def _hud_availability(user, *requirements: frozenset) -> tuple[bool, ...]:
         return (False,) * len(requirements)
 
 
+def _has_branding(options: dict) -> bool:
+    return any(options.get(field) for field in pricing.BRANDING_OPTIONS)
+
+
 def _required_claim_flags(options: dict, *, multi_match: bool) -> frozenset:
     required = set(LOCALIZED_HUD_FLAGS) if options.get("hud_lang") else set()
     if options.get("hud_palette"):
         required.update(HUD_PALETTE_FLAGS)
+    if _has_branding(options):
+        required.update(BRANDING_FLAGS)
     format_flag = {"4:3": "format_4_3", "4:3-stretched": "stretched_v1", "1:1": "square_v1"}.get(options["format"])
     if format_flag:
         required.add(format_flag)
@@ -382,14 +390,20 @@ def _require_export_capacity(user, options: dict, *, price: int, multi_match: bo
     return True
 
 
-def _require_hud_available(user, options: dict, *, multi_match: bool) -> None:
+def _require_export_features(user, options: dict, *, multi_match: bool) -> None:
     palette = options.get("hud_palette")
-    if not (palette or options.get("hud_lang")):
+    branding = _has_branding(options)
+    if not (branding or palette or options.get("hud_lang")):
         return
     required = _required_claim_flags(options, multi_match=multi_match)
     (available,) = _hud_availability(user, required)
     if available:
         return
+    if branding:
+        raise ValidationError({
+            "code": "branding_unavailable",
+            "detail": "No recent render agent supports these titles and export settings.",
+        })
     if palette:
         raise ValidationError({
             "code": "hud_palette_unavailable",
@@ -401,9 +415,12 @@ def _require_hud_available(user, options: dict, *, multi_match: bool) -> None:
 class RenderCapabilitiesView(APIView):
     def get(self, request):
         surcharge = _available_uhd_surcharge(request.user)
-        localized, palette = _hud_availability(request.user, LOCALIZED_HUD_FLAGS, HUD_PALETTE_FLAGS)
+        localized, palette, branding = _hud_availability(
+            request.user, LOCALIZED_HUD_FLAGS, HUD_PALETTE_FLAGS, BRANDING_FLAGS,
+        )
         return Response({"uhd_available": surcharge is not None, "uhd_surcharge": surcharge,
-                         "localized_hud_available": localized, "hud_palette_available": palette},
+                         "localized_hud_available": localized, "hud_palette_available": palette,
+                         "branding_available": branding},
                         headers={"Cache-Control": "private, no-store"})
 
 
@@ -465,7 +482,7 @@ class MatchClipsView(APIView):
                     personal_only = _require_export_capacity(owner, options, price=price, multi_match=True)
                     _require_uhd_available(owner, options, personal_only=personal_only)
                     if request.data.get("preview") and not personal_only:
-                        _require_hud_available(owner, options, multi_match=True)
+                        _require_export_features(owner, options, multi_match=True)
                 estimate = montage.quote(request.data, owner.pk, sources, options, 0 if duplicate else price)
                 if estimate:
                     return Response(estimate)
@@ -527,7 +544,7 @@ class MatchClipsView(APIView):
         start, end = segments[0][0], segments[-1][1]
         with transaction.atomic():
             if not personal_only:
-                _require_hud_available(owner, options, multi_match=bool(sources))
+                _require_export_features(owner, options, multi_match=bool(sources))
             # Charge first, atomically: the UPDATE only matches while the balance covers the price.
             if price and not User.objects.filter(pk=request.user.pk, credits__gte=price).update(credits=F("credits") - price):
                 raise ValidationError({"detail": f"Not enough credits: this clip costs {price}.", "code": "insufficient_credits"})
@@ -634,6 +651,8 @@ class ClaimView(AgentView):
                 compatible = compatible.filter(Q(options__hud_lang__isnull=True) | Q(options__hud_lang="en"))
             if not HUD_PALETTE_FLAGS <= flags:
                 compatible = compatible.filter(Q(options__hud_palette__isnull=True) | Q(options__hud_palette="default"))
+            if not BRANDING_FLAGS <= flags:
+                compatible = compatible.filter(**{f"options__{field}__isnull": True for field in pricing.BRANDING_OPTIONS})
             if request.data.get("uhd_v1") is not True:
                 compatible = compatible.filter(Q(options__quality__isnull=True) | ~Q(options__quality=pricing.UHD))
             if request.data.get("multi_match_v1") is not True:

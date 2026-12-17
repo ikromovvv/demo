@@ -60,7 +60,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(list(hud_frames([], 144, 1, 64)), [(0, None, None)])
 
     def test_claim_advertises_studio_only_with_pillow(self):
-        self.assertEqual(VERSION, "0.6.0")
+        self.assertEqual(VERSION, "0.7.0")
         api = Api("https://example.invalid", "test", "local")
         api.post_json = Mock(return_value={"job": None})
         for pillow in (None, object()):
@@ -70,7 +70,8 @@ class StudioTests(unittest.TestCase):
                                                               "multi_match_v1": True, "format_4_3": True,
                                                               "stretched_v1": True, "victim_pov_v1": True, "square_v1": True,
                                                               "uhd_v1": False, "hud_i18n_v1": pillow is not None,
-                                                              "hud_palette_v1": pillow is not None})
+                                                              "hud_palette_v1": pillow is not None,
+                                                              "branding_v1": pillow is not None})
 
     def test_square_uses_wide_capture_and_quality_height_for_output(self):
         for quality, native, side in (("720p", 1280, 720), ("1080p", 1920, 1080), ("1440p", 2560, 1440)):

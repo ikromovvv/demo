@@ -69,3 +69,15 @@ test("saved palettes round trip and legacy styles restore the default", () => {
   const off = addMontagePreset([], "Game HUD", { ...palette, broadcast_hud: false });
   assert.deepEqual(off, { presets: [{ name: "Game HUD", settings: { ...settings, format: "1:1", broadcast_hud: false } }] });
 });
+
+test("save video branding independently of broadcast HUD and read legacy styles", () => {
+  const branded: MontagePresetSettings = { ...settings, broadcast_hud: false,
+    intro_text: " Cafe\u0301 ", outro_text: " ", logo_text: "a1" };
+  const presets = addMontagePreset([], "Video", branded);
+  const expected = { ...settings, format: "1:1", broadcast_hud: false, intro_text: "Café", logo_text: "A1" };
+  assert.deepEqual(presets, { presets: [{ name: "Video", settings: expected }] });
+  assert.deepEqual(readMontagePresets(JSON.stringify([
+    { name: "Old", settings }, { name: "Video", settings: branded },
+    { name: "Unsafe", settings: { ...branded, outro_text: "\n bad" } },
+  ])), [{ name: "Old", settings: { ...settings, format: "1:1" } }, { name: "Video", settings: expected }]);
+});

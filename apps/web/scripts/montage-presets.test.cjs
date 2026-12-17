@@ -122,3 +122,20 @@ test("broadcast palettes round trip and legacy presets clear prior colors", () =
   assert.equal(hudPaletteAvailable({ hud_palette_available: true }), true);
   assert.equal(renderRequestErrorKey(Object.assign(new Error(), { code: "hud_palette_unavailable" })), "hud.paletteAgent");
 });
+
+test("title presets normalize, omit blanks and clear previous branding even without a HUD", () => {
+  const { readBranding, brandingAvailable } = require("../lib/montagePresets.ts");
+  const { renderRequestErrorKey } = require("../lib/clipQueue.ts");
+  const custom = { ...options, intro_text: " Cafe\u0301 ", outro_text: "  ", logo_text: " uz7 " };
+  const [preset] = readPresets(writePresets([makePreset("Intro", custom)]));
+  assert.deepEqual(readBranding(preset.options), { intro_text: "Café", logo_text: "UZ7" });
+  assert.deepEqual(readBranding(applyPreset(custom, makePreset("Old", options))), {});
+  assert.deepEqual(readBranding({ outro_text: "🎯".repeat(32) }), { outro_text: "🎯".repeat(32) });
+  for (const intro_text of [" ".repeat(129), null, 3, "x".repeat(33), "\n", "\u2028", "\u202e", "\ud800"]) {
+    assert.equal(makePreset("Bad", { ...options, intro_text }), null);
+  }
+  for (const logo_text of ["|", "ß", "ABCDE", "A B", 5]) assert.equal(readBranding({ logo_text }), null);
+  assert.equal(brandingAvailable({ branding_available: 1 }), false);
+  assert.equal(brandingAvailable({ branding_available: true }), true);
+  assert.equal(renderRequestErrorKey(Object.assign(new Error(), { code: "branding_unavailable" })), "brand.agent");
+});

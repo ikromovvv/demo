@@ -314,3 +314,27 @@ test("unavailable HUD palettes use the mobile locale for render errors", async (
     return true;
   });
 });
+
+test("single and cross-match branding survives the quote payload without merging export identities", () => {
+  const available = [{ round: 1, types: ["ace"], score: 10 }];
+  const plain = montageRequest("me", available, [1], { template: "classic", format: "4:3" })!;
+  const styled = montageRequest("me", available, [1], { template: "classic", format: "4:3",
+    branding: { intro_text: " Start ", outro_text: "Finish", logo_text: "mx" } })!;
+  assert.equal(styled.options.broadcast_hud, false);
+  assert.equal(clipCost("montage", styled.options), clipCost("montage", plain.options));
+  const clip = { ...styled, status: "ready", all_kills: false } as Clip;
+  assert.equal(existingMontage([clip], plain), undefined);
+  assert.equal(existingMontage([clip], styled), clip);
+  const cross = crossMatchMontageRequest(styled, 1, [{ match_id: 2, rounds: [3] }])!;
+  assert.equal(cross.options.intro_text, "Start");
+  assert.equal(cross.options.outro_text, "Finish");
+  assert.equal(cross.options.logo_text, "MX");
+  const saved = { ...clip, sources: cross.sources };
+  const repeated = repeatCrossMatchMontage(saved, plain.options);
+  assert.deepEqual(repeated.sources, cross.sources);
+  assert.deepEqual(repeated.options, plain.options);
+  assert.deepEqual(repeatCrossMatchMontage(saved, cross.options), cross);
+  assert.equal(montageRequest("me", available, [1], {
+    template: "classic", branding: { logo_text: "INVALID" },
+  }), null);
+});

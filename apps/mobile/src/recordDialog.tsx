@@ -6,6 +6,8 @@ import { Toggle, useAction } from "./kit";
 import { CLIP_DEFAULTS, CLIP_FORMATS, CLIP_HUD_MODES, CLIP_TEMPLATES, clipCost, clipHudMode, effectiveUhdSurcharge, EXTRA_COST, lockedClipFormat, normalizeClipOptions, withClipHud, withHudLanguage, withHudPalette, withUhdSurcharge, type ClipHudMode, type ClipKind, type ClipOptions, type ClipTemplate } from "./logic";
 import { Button, c, Pills, s, useApp } from "./ui";
 
+import { BrandingFields } from "./BrandingFields";
+import { normalizeBranding } from "./branding";
 import { HudLanguage } from "./HudLanguage";
 import { HudPalettePicker } from "./HudPalettePicker";
 import { useRenderCapabilities } from "./useRenderCapabilities";
@@ -21,13 +23,17 @@ export function RecordDialog({ title, kind = "moment", initial, preview, submit,
   const [draft, setO] = useState(() => withUhdSurcharge({ ...CLIP_DEFAULTS, ...initial }, null));
   const [session] = useState(() => ({ api, token: api.token }));
   const current = () => session.api === api && api.isCurrentToken(session.token);
-  const { surcharge, localizedHud, hudPalette } = useRenderCapabilities(api);
+  const { surcharge, localizedHud, hudPalette, branding: brandingAvailable } = useRenderCapabilities(api);
   const effectiveSurcharge = effectiveUhdSurcharge(draft.quality, surcharge);
+  const { intro_text, outro_text, logo_text } = draft;
+  const branding = useMemo(() => normalizeBranding({ intro_text, outro_text, logo_text }), [intro_text, outro_text, logo_text]);
   const o = useMemo(() => {
-    const localized = withHudLanguage(withUhdSurcharge(draft, effectiveSurcharge), draft.hud_lang);
+    const { intro_text: _intro, outro_text: _outro, logo_text: _logo, ...options } = draft;
+    const localized = withHudLanguage(withUhdSurcharge({ ...options, ...branding }, effectiveSurcharge), draft.hud_lang);
     return normalizeClipOptions(withHudPalette(localized, draft.hud_palette));
-  }, [draft, effectiveSurcharge]);
-  const hudBlocked = (!!o.hud_lang && !localizedHud) || (!!o.hud_palette && !hudPalette);
+  }, [draft, effectiveSurcharge, branding]);
+  const blocked = (!!o.hud_lang && !localizedHud) || (!!o.hud_palette && !hudPalette)
+    || !branding || (!brandingAvailable && Object.keys(branding).length > 0);
   const template = o.template ?? "classic";
   const [exists, setExists] = useState(false);
   const [estimate, setQuote] = useState<{ options: ClipOptions; quote: MontageQuote } | null>(null);
@@ -60,7 +66,7 @@ export function RecordDialog({ title, kind = "moment", initial, preview, submit,
   const cost = quote?.credit_cost ?? clipCost(kind, o);
   // The server answers an identical request with the video that is already there.
   const send = () => act.run(async () => {
-    if (!current() || hudBlocked) return;
+    if (!current() || blocked) return;
     if (preview && !quote) {
       const value = await preview(o);
       if (current()) setQuote({ options: o, quote: value });
@@ -100,6 +106,7 @@ export function RecordDialog({ title, kind = "moment", initial, preview, submit,
               onChange={(language) => set("hud_lang", language)} />}
             {o.broadcast_hud && <HudPalettePicker available={hudPalette} value={o.hud_palette} disabled={act.busy}
               onChange={(palette) => set("hud_palette", palette === "default" ? undefined : palette)} />}
+            <BrandingFields value={draft} available={brandingAvailable} disabled={act.busy} onChange={set} />
             <Toggle label={t("dlgXray")} value={o.xray} onChange={(v) => set("xray", v)} />
             <Toggle label={t("dlgVictim") + plus(EXTRA_COST.victim_pov)} value={o.victim_pov} onChange={(v) => set("victim_pov", v)} />
             <Toggle label={t("dlgSlowmo") + plus(EXTRA_COST.slowmo)} value={o.slowmo} onChange={(v) => set("slowmo", v)} />
@@ -112,7 +119,7 @@ export function RecordDialog({ title, kind = "moment", initial, preview, submit,
             {act.note}
             {quote && <Text accessibilityLiveRegion="polite" style={s.text}>{t("m.estimate", { n: quote.duration_s })}</Text>}
             {exists && <Text accessibilityRole="alert" style={[s.muted, { color: c.warning }]}>{t("exists")}</Text>}
-            <Button title={t(preview && !quote ? "m.preview" : "dlgStart")} disabled={act.busy || exists || !current() || hudBlocked} onPress={send} />
+            <Button title={t(preview && !quote ? "m.preview" : "dlgStart")} disabled={act.busy || exists || !current() || blocked} onPress={send} />
           </View>
         </View>
       </View>
