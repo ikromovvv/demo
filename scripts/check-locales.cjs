@@ -117,13 +117,22 @@ function checkCatalog(ts, file, locales, allowedEmpty = new Set(), separate = []
   const placeholders = (value) => [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[0]).sort();
   for (const [locale, entries] of catalogs) {
     if (locale === "en") continue;
-    if (files.has(locale) && base.size && [...base].every(([key, original]) => entries.get(key)?.value === original.value)) {
-      report(locale, program.getSourceFile(files.get(locale)), "Catalog duplicates English");
+    const origin = files.has(locale) ? program.getSourceFile(files.get(locale)) : source;
+    if (files.has(locale) && base.size && entries.size === base.size) {
+      for (const [other, previous] of catalogs) {
+        if (other === locale) break;
+        if (previous.size === base.size && [...base.keys()].every((key) =>
+          previous.has(key) && entries.get(key)?.value === previous.get(key).value
+        )) {
+          report(locale, origin, `Catalog duplicates ${other === "en" ? "English" : other}`);
+          break;
+        }
+      }
     }
     for (const [key, original] of base) {
       const entry = entries.get(key);
       if (!entry) {
-        report(locale, source, `Missing translation "${key}"`);
+        report(locale, origin, `Missing translation "${key}"`);
         continue;
       }
       const expected = placeholders(original.value);
@@ -148,7 +157,7 @@ if (require.main === module) {
   } else {
     const root = path.resolve(__dirname, "..");
     const ts = require(require.resolve("typescript", { paths: [path.join(root, "apps", target)] }));
-    const errors = checkCatalog(ts, path.join(root, targets[target]), ["en", "uz"], optionalDrills, ["ru"]);
+    const errors = checkCatalog(ts, path.join(root, targets[target]), ["en", "uz"], optionalDrills, ["ru", "tr"]);
     if (errors.length) {
       console.error(errors.join("\n"));
       process.exitCode = 1;

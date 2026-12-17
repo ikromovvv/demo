@@ -17,7 +17,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .emails import text_for
+from .emails import notification_language, text_for
 from .models import TelegramLinkCode, User
 
 log = logging.getLogger(__name__)
@@ -39,6 +39,12 @@ REPLY = {
         "bad_code": "Код подключения недействителен или просрочен. Откройте DemoLens → Настройки и снова нажмите «Подключить Telegram».",
         "stopped": "Бот отключён. Уведомления DemoLens больше не будут приходить сюда.",
         "hello": "Это бот уведомлений DemoLens. Чтобы его подключить, откройте DemoLens → Настройки → Уведомления.",
+    },
+    "tr": {
+        "linked": "DemoLens bağlandı. Bildirimleriniz buraya gelecek. Bağlantıyı kesmek için /stop gönderin.",
+        "bad_code": "Bağlantı kodu geçersiz veya süresi dolmuş. DemoLens'in ayarlarından Telegram'ı tekrar bağlayın.",
+        "stopped": "Bağlantı kesildi. DemoLens bildirimleri artık buraya gelmeyecek.",
+        "hello": "Bu, DemoLens bildirim botudur. Bağlamak için DemoLens → Ayarlar → Bildirimler bölümünü açın.",
     },
 }
 
@@ -99,10 +105,8 @@ def handle_update(update: dict) -> None:
     if chat.get("type") != "private" or not text.startswith("/") or not isinstance(chat.get("id"), int):
         return
     chat_id = chat["id"]
-    language_code = (msg.get("from") or {}).get("language_code")
-    code = language_code.lower() if isinstance(language_code, str) else ""
-    lang = "uz" if code.startswith("uz") else code.split("-", 1)[0]
-    replies = REPLY.get(lang, REPLY["en"])
+    language = notification_language((msg.get("from") or {}).get("language_code"))
+    replies = REPLY[language]
     cmd, _, arg = text.partition(" ")
     cmd = cmd.split("@")[0].lower()
     if cmd == "/start" and arg.strip():
@@ -113,7 +117,7 @@ def handle_update(update: dict) -> None:
         User.objects.filter(telegram_chat_id=chat_id).exclude(pk=user.pk).update(telegram_chat_id=None)  # a chat belongs to one account
         User.objects.filter(pk=user.pk).update(telegram_chat_id=chat_id)
         user.telegram_codes.all().delete()
-        _say(chat_id, REPLY.get(user.language, REPLY["en"])["linked"])
+        _say(chat_id, REPLY[notification_language(user.language)]["linked"])
     elif cmd == "/stop":
         User.objects.filter(telegram_chat_id=chat_id).update(telegram_chat_id=None)
         _say(chat_id, replies["stopped"])

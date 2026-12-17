@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { translate } from "./i18n.ts";
-import { enabledLanguages, normalizeLocale, resolveLanguage, systemLanguage } from "./locale.ts";
+import { enabledLanguages, languageNames, normalizeLocale, resolveLanguage, systemLanguage } from "./locale.ts";
 
 test("normalizes regional and script variants of the eight planned languages", () => {
   const examples = ["en-GB", "uz-Latn-UZ", "ru-RU", "tr-TR", "es-MX", "pt-BR", "de_DE", " FR-ca "];
@@ -20,17 +20,22 @@ test("missing and disabled choices fall back to the supported system language or
   assert.equal(resolveLanguage(null, "uz-Latn-UZ"), "uz");
   assert.equal(resolveLanguage("pt-BR", "uz-Latn-UZ"), "uz");
   assert.equal(resolveLanguage(null, "ru-KZ"), "ru");
-  assert.equal(resolveLanguage("tr-TR", "de-DE"), "en");
+  assert.equal(resolveLanguage("de-DE", "it-IT"), "en");
+  assert.equal(resolveLanguage(null, "tr-TR"), "tr");
+  assert.equal(resolveLanguage("tr-TR", "uz-Latn-UZ"), "tr");
+  assert.equal(resolveLanguage("uz", "tr-TR"), "uz");
   assert.equal(resolveLanguage(), "en");
 });
 
 test("Intl locale detection falls back to English when unavailable", () => {
   assert.equal(systemLanguage(() => "uz-Latn-UZ"), "uz");
+  assert.equal(systemLanguage(() => "tr-TR"), "tr");
   assert.equal(systemLanguage(() => { throw new Error("Intl unavailable"); }), "en");
 });
 
 test("both pickers expose only supported languages", () => {
-  assert.deepEqual(enabledLanguages, ["en", "uz", "ru"]);
+  assert.deepEqual(enabledLanguages, ["en", "uz", "ru", "tr"]);
+  assert.equal(languageNames.tr, "Türkçe");
 });
 
 test("Russian regional tags select the Russian catalog and substitute placeholders", () => {
@@ -38,4 +43,10 @@ test("Russian regional tags select the Russian catalog and substitute placeholde
   const t = translate(lang);
   assert.equal(t("regionalTitle"), "Регион и время");
   assert.equal(t("coach.inMatches", { n: 2, of: 5 }), "Матчи: 2 из 5");
+});
+
+test("Turkish regional tags select the Turkish catalog and substitute placeholders", () => {
+  const t = translate(resolveLanguage("tr-TR", "en-US"));
+  assert.equal(t("regionalTitle"), "Bölge ve saat");
+  assert.equal(t("coach.inMatches", { n: 2, of: 5 }), "5 maçın 2 tanesinde");
 });

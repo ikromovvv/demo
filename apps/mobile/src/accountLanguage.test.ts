@@ -17,10 +17,10 @@ function client(reply: (signal?: AbortSignal) => unknown) {
 }
 
 test("saving the current app language updates only the authenticated profile language", async () => {
-  const { api, calls } = client(() => ({ id: 8, language: "ru" }));
+  const { api, calls } = client(() => ({ id: 8, language: "tr" }));
   const { signal } = new AbortController();
-  assert.equal(await saveAccountLanguage(api, "original", 8, "ru", signal), true);
-  assert.deepEqual(calls, [{ url: "/auth/me", body: { language: "ru" }, method: "PATCH", signal }]);
+  assert.equal(await saveAccountLanguage(api, "original", 8, "tr", signal), true);
+  assert.deepEqual(calls, [{ url: "/auth/me", body: { language: "tr" }, method: "PATCH", signal }]);
 });
 
 test("an already stale or aborted session sends no request", async () => {

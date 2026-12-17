@@ -53,6 +53,21 @@ const COPY = {
     },
     checkSteam: "Проверить аккаунт Steam",
   },
+  tr: {
+    signedOut: {
+      title: "CS2 maçlarınızın analizi",
+      description: "Demo yüklemek, önemli rauntları bulmak ve en iyi anlarınızdan klip oluşturmak için giriş yapın.",
+    },
+    empty: {
+      title: "İlk maçınızı analiz edin",
+      description: "Skor tablosunu, raunt analizini ve öne çıkan anları görmek için Premier, Rekabetçi veya FACEIT maçınızın CS2 .dem dosyasını yükleyin.",
+    },
+    needsPlayer: {
+      title: "Oyuncu profilinizi kontrol edin",
+      description: "Son maçta sizi bulamadık. O maçta kullandığınız Steam hesabının Ayarlar'da bağlı olduğunu kontrol edin.",
+    },
+    checkSteam: "Steam hesabını kontrol et",
+  },
 };
 
 export function DashboardStart({ state }: { state: StartState }) {

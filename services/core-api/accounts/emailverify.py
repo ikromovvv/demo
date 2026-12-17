@@ -12,6 +12,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .emails import notification_language
+
 from .models import User
 
 SALT = "email-verify"
@@ -24,6 +26,10 @@ TEXT = {
     "ru": (
         "DemoLens: подтвердите адрес электронной почты",
         "Перейдите по ссылке, чтобы подтвердить, что этот адрес электронной почты принадлежит вам. Ссылка действует два дня.\n\n{link}\n\nЕсли вы этого не запрашивали, проигнорируйте письмо.",
+    ),
+    "tr": (
+        "DemoLens: e-posta adresinizi doğrulayın",
+        "Bu e-posta adresinin size ait olduğunu doğrulamak için bağlantıyı açın. Bağlantı iki gün geçerlidir:\n\n{link}\n\nBu isteği siz göndermediyseniz e-postayı yok sayın.",
     ),
 }
 
@@ -46,7 +52,7 @@ class VerifyRequestView(APIView):
         if n >= MAX_REQUESTS_PER_HOUR:
             return Response({"detail": "Too many requests. Try again later.", "code": "rate_limited"}, status=429)
         cache.set(key, n + 1, 3600)
-        subject, body = TEXT.get(u.language, TEXT["en"])
+        subject, body = TEXT[notification_language(u.language)]
         link = f"{settings.FRONTEND_URL.rstrip('/')}/verify-email?token={make_token(u)}"
         try:
             send_mail(subject, body.format(link=link), settings.DEFAULT_FROM_EMAIL, [u.email], fail_silently=False)

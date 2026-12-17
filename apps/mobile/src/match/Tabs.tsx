@@ -6,7 +6,7 @@ import { Findings } from "../screens/Coach";
 import { Link, useAction } from "../kit";
 import { Button, c, F, Page, s, Tag, useApp, useScreenRefresh } from "../ui";
 import { createLiveRefresh } from "../liveRefresh";
-import { day, isNewClip, mapLabel, primaryMomentClips, score, weaponName, type ClipOptions } from "../logic";
+import { isNewClip, mapLabel, primaryMomentClips, score, weaponName, type ClipOptions } from "../logic";
 import { RecordDialog } from "../recordDialog";
 import { useSeen } from "../seen";
 import { ClipCard } from "../video";
@@ -219,7 +219,7 @@ function MatchVideos({ m, loaded, openMontage }: { m: MatchDetail; loaded: Clip[
 function VideoCard({ clip, match, tag, children, onRepeat }: {
   clip: Clip; match: MatchDetail; tag?: string; children?: ReactNode; onRepeat: (clip: Clip) => void;
 }) {
-  const { t } = useApp();
+  const { t, regional } = useApp();
   const template = clip.options?.template;
   const montage = clip.kind === "montage";
   const sources = clip.sources ?? [];
@@ -241,7 +241,7 @@ function VideoCard({ clip, match, tag, children, onRepeat }: {
       <ClipCard id={clip.id} url={clip.url} matchId={match.id} format={clip.options?.format} poster={clip.poster}
         seconds={clip.duration_s} readyAt={clip.finished_at} title={sources.length ? title : `${match.map_name} · ${title}`}
         tag={tag ?? (details || t("roundTag"))} score={result ? [result.mine, result.theirs] : null}
-        map={sources.length ? undefined : mapLabel(match.map_name)} date={sources.length ? undefined : day(match.played_at ?? match.created_at)}>
+        map={sources.length ? undefined : mapLabel(match.map_name)} date={sources.length ? undefined : regional.date(match.played_at ?? match.created_at)}>
         {children}
         <Text style={s.muted}>{version}</Text>
         <Link title={t("again")} onPress={() => onRepeat(clip)} />

@@ -7,6 +7,7 @@ import { c, F, s } from "./theme";
 const pickerCopy = {
   en: { title: "Language", close: "Close" },
   uz: { title: "Til", close: "Yopish" },
+  tr: { title: "Dil", close: "Kapat" },
   ru: { title: "Язык", close: "Закрыть" },
 } satisfies Record<Lang, { title: string; close: string }>;
 

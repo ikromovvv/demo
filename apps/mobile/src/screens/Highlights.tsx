@@ -4,7 +4,7 @@ import { Pressable, Text, View } from "react-native";
 import type { Clip, Highlight } from "../api";
 import { Link } from "../kit";
 import { RecordDialog } from "../recordDialog";
-import { day, isNewClip, mapLabel, weaponName } from "../logic";
+import { isNewClip, mapLabel, weaponName } from "../logic";
 import { c, Page, Pills, s, Tag, useApp } from "../ui";
 import { useSeen } from "../seen";
 import { ClipCard } from "../video";
@@ -17,7 +17,7 @@ const ORDER = ["ace", "4k", "clutch", "3k", "multi_kill", "wallbang", "noscope",
 const LIVE = ["demos", "clips"] as const;
 
 export function Highlights() {
-  const { api, t, openMatch } = useApp();
+  const { api, t, openMatch, regional } = useApp();
   const [type, setType] = useState("");
   const [weapon, setWeapon] = useState("");
   const [editing, setEditing] = useState<Highlight | null>(null);
@@ -60,7 +60,7 @@ export function Highlights() {
               const h = group[0];
               return (
                 <ClipCard key={h.clip_id} id={h.clip_id!} matchId={h.match_id} format={h.clip_options?.format} url={h.clip_url!} poster={h.poster_url} seconds={h.clip_seconds} readyAt={h.clip_ready_at}
-                  title={`${h.map} · ${t("round", { n: h.round })}`} tag={group.map((x) => x.label).join(", ")} score={h.score} map={mapLabel(h.map)} date={day(h.at)}>
+                  title={`${h.map} · ${t("round", { n: h.round })}`} tag={group.map((x) => x.label).join(", ")} score={h.score} map={mapLabel(h.map)} date={regional.date(h.at)}>
                   <Link title={t("again")} onPress={() => setEditing(h)} />
                   <Pressable accessibilityRole="button" onPress={() => openMatch(h.match_id)} style={{ alignSelf: "flex-start", borderWidth: 1, borderColor: c.line, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
                     <Text style={[s.text, { fontSize: 12 }]}>{t("open")}</Text>
@@ -73,7 +73,7 @@ export function Highlights() {
               return (
                 <View key={h.id} style={s.card}>
                   <View style={s.row}><Text style={[s.bold, { flex: 1 }]}>{h.label}</Text><Tag label={`R${h.round}`} color={c.muted} /></View>
-                  <Text style={s.muted}>{mapLabel(h.map)} · {day(h.at)} · {t("kills", { n: h.kills })}</Text>
+                  <Text style={s.muted}>{mapLabel(h.map)} · {regional.date(h.at)} · {t("kills", { n: h.kills })}</Text>
                   {h.clip_url && h.clip_id && (
                     <ClipCard id={h.clip_id} matchId={h.match_id} format={h.clip_options?.format} url={h.clip_url} poster={h.poster_url} seconds={h.clip_seconds} readyAt={h.clip_ready_at} title={`${h.map} · ${t("round", { n: h.round })}`} tag="">
                       <Link title={t("again")} onPress={() => setEditing(h)} />

@@ -1201,6 +1201,10 @@ const uz: Record<Key, string> = {
 
 type Catalog = Record<Key, string>;
 const BUILT_IN = { en, uz };
+const LAZY_CATALOGS = {
+  ru: async () => (await import("./locales/ru")).ru,
+  tr: async () => (await import("./locales/tr")).tr,
+} satisfies Record<Exclude<Lang, keyof typeof BUILT_IN>, () => Promise<Catalog>>;
 
 export type T = (key: Key, vars?: Record<string, string | number>) => string;
 
@@ -1264,7 +1268,7 @@ export function LangProvider({ children }: { children: React.ReactNode }) {
     setLoadFailed(false);
     let nextCatalog: Catalog;
     try {
-      nextCatalog = next === "ru" ? (await import("./locales/ru")).ru : BUILT_IN[next];
+      nextCatalog = next === "en" || next === "uz" ? BUILT_IN[next] : await LAZY_CATALOGS[next]();
     } catch {
       if (attempt === selection.current) setLoadFailed(true);
       return;
@@ -1298,12 +1302,14 @@ const LOAD_ERRORS: Record<Lang, string> = {
   en: "The language could not load. Try again.",
   uz: "Til yuklanmadi. Qayta urinib ko‘ring.",
   ru: "Не удалось загрузить язык. Попробуйте ещё раз.",
+  tr: "Dil yüklenemedi. Yeniden deneyin.",
 };
 
 const ACCOUNT_LANGUAGE_COPY = {
   en: { save: "Save language to account", saved: "Account language saved.", failed: "Could not save the account language." },
   uz: { save: "Tilni akkauntga saqlash", saved: "Akkaunt tili saqlandi.", failed: "Akkaunt tilini saqlab bo‘lmadi." },
   ru: { save: "Сохранить язык в аккаунте", saved: "Язык аккаунта сохранён.", failed: "Не удалось сохранить язык аккаунта." },
+  tr: { save: "Dili hesaba kaydet", saved: "Hesap dili kaydedildi.", failed: "Hesap dili kaydedilemedi." },
 } satisfies Record<Lang, Record<"save" | "saved" | "failed", string>>;
 
 function AccountLanguageSave({ lang, save }: { lang: Lang; save: () => Promise<LanguageSaveResult> }) {
