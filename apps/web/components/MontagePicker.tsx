@@ -1,5 +1,6 @@
 "use client";
 
+import { useRegionalFormats } from "@/lib/RegionalContext";
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Check, X } from "lucide-react";
 import { getMatch, listMatches, type MatchListDto, type MontageSource } from "@/lib/api";
@@ -13,7 +14,8 @@ export function MontagePicker({ steamid, sources, onChange }: {
   sources: MontageSource[];
   onChange: (sources: MontageSource[]) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
+  const format = useRegionalFormats();
   const [matches, setMatches] = useState<MatchListDto[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -24,9 +26,8 @@ export function MontagePicker({ steamid, sources, onChange }: {
   const [retry, setRetry] = useState(0);
   const count = sourceRoundCount(sources);
   const selectedRounds = sources.find((source) => source.match_id === matchId)?.rounds ?? [];
-  const date = new Intl.DateTimeFormat(lang, { day: "2-digit", month: "2-digit", year: "numeric" });
   const label = (match: MatchListDto) =>
-    `${mapLabel(match.map_name)} · ${date.format(new Date(match.played_at ?? match.created_at))} · #${match.id}`;
+    `${mapLabel(match.map_name)} · ${format.date(match.played_at ?? match.created_at, { dateStyle: "medium" })} · #${match.id}`;
 
   useEffect(() => {
     let active = true;

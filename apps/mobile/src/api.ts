@@ -1,3 +1,4 @@
+import type { RegionalPreferences } from "./regional.ts";
 import { leaderboardPath, paginatedLeaderboard, type LeaderboardPayload } from "./leaderboardData.ts";
 import { serverAddress, type ClipTemplate, type ClipOptions, type Row, type Team } from "./logic.ts";
 
@@ -7,7 +8,7 @@ export class ApiError extends Error {
   constructor(message: string, status: number, code?: string) { super(message); this.status = status; this.code = code; }
 }
 
-export interface Me { id: number; username: string; steam_id?: string | null; faceit_nickname?: string | null; credits?: number }
+export interface Me extends Partial<RegionalPreferences> { id: number; username: string; steam_id?: string | null; faceit_nickname?: string | null; credits?: number }
 export interface MatchListItem { id: number; map_name: string; rounds_played: number; teams: Team[]; created_at: string; played_at: string | null;
   verification: "verified" | "partially_verified" | "unverified"; demo: { source: string }; top_highlights: Record<string, number>;
   mine: { steamid: string; kills: number; deaths: number; assists: number; rating: number | null } | null }

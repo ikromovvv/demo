@@ -42,6 +42,15 @@ class User(AbstractUser):
     show_steam_id = models.BooleanField(default=False)  # §10.2: public only with consent
     language = models.CharField(max_length=5, default="en")
     timezone = models.CharField(max_length=64, default="UTC")
+    timezone_auto = models.BooleanField(default=True, db_default=True)
+    region = models.CharField(max_length=2, blank=True, default="", db_default="")
+
+    class HourCycle(models.TextChoices):
+        AUTO = "auto", "Automatic"
+        H12 = "h12", "12-hour"
+        H23 = "h23", "24-hour"
+
+    hour_cycle = models.CharField(max_length=4, choices=HourCycle.choices, default=HourCycle.AUTO, db_default="auto")
     # Privacy-first: private by default, granular per surface (§5.9, §10.2)
     profile_visibility = models.CharField(max_length=10, choices=Visibility.choices, default=Visibility.PRIVATE)
     match_visibility = models.CharField(max_length=10, choices=Visibility.choices, default=Visibility.PRIVATE)

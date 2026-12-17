@@ -7,11 +7,15 @@ import {
   BarChart3, Brain, Clapperboard, Crown, Flag, LayoutDashboard, LifeBuoy, Menu, Search, Settings, ShieldCheck, Swords, Trophy, UserRoundPlus, UsersRound, X,
 } from "lucide-react";
 import { accountSession } from "@/lib/accountSession";
-import { getMe, getToken, SESSION_CHANGED, TOKEN_KEY, type Me } from "@/lib/api";
+import { getMe, getToken, updateMe, SESSION_CHANGED, TOKEN_KEY, type Me } from "@/lib/api";
 import { LangSwitch, useT, type Key } from "@/lib/i18n";
 import { playerProfilePath } from "@/lib/player-navigation";
 import { Logo } from "./Logo";
+import { RegionalProvider } from "@/lib/RegionalContext";
+import { regionalPreferences, saveRegionalPreferences, type RegionalPatch, type RegionalPreferences } from "@/lib/regional";
 import { NotificationBell } from "./NotificationBell";
+
+type SignedInProfile = { profile: Me; token: string };
 
 type Section = { href: string; label: Key; icon: typeof Swords };
 
@@ -96,7 +100,16 @@ function BottomBar() {
   );
 }
 
-const AccountContext = createContext<{ id: number | null; sessionEpoch: number }>({ id: null, sessionEpoch: 0 });
+const AccountContext = createContext<{
+  id: number | null;
+  sessionEpoch: number;
+  profile: Me | null;
+  updateRegion: (patch: RegionalPatch) => Promise<RegionalPreferences | null>;
+}>({ id: null, sessionEpoch: 0, profile: null, updateRegion: async () => null });
+
+function readToken() {
+  try { return getToken(); } catch { return null; }
+}
 export const useAccount = () => useContext(AccountContext);
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -105,15 +118,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const drawer = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [invalidName, setInvalidName] = useState(false);
-  const [me, setMe] = useState<Me | null>(null);
+  const [signedIn, setSignedIn] = useState<SignedInProfile | null>(null);
+  const me = signedIn?.profile ?? null;
   const [sessionEpoch, setSessionEpoch] = useState(0);
-  const account = useMemo(() => ({ id: me?.id ?? null, sessionEpoch }), [me?.id, sessionEpoch]);
+  const account = useMemo(() => {
+    const token = signedIn?.token ?? null;
+    return {
+      id: me?.id ?? null,
+      sessionEpoch,
+      profile: me,
+      async updateRegion(patch: RegionalPatch) {
+        if (!me) return null;
+        const profile = await saveRegionalPreferences(patch, me.id, readToken, updateMe, token);
+        if (!profile) return null;
+        const preferences = regionalPreferences(profile);
+        setSignedIn((current) => current?.profile.id === profile.id && current.token === token
+          ? { ...current, profile: { ...current.profile, ...preferences } }
+          : current);
+        return preferences;
+      },
+    };
+  }, [me, sessionEpoch, signedIn?.token]);
   const t = useT();
   const closeDrawer = () => drawer.current?.close();
   useEffect(() => {
-    const session = accountSession(() => {
-      try { return getToken(); } catch { return null; }
-    }, getMe, setMe, () => setSessionEpoch((epoch) => epoch + 1));
+    const session = accountSession<SignedInProfile | null>(readToken, async () => {
+      const token = readToken();
+      if (!token) return null;
+      const profile = await getMe();
+      return readToken() === token ? { profile, token } : null;
+    }, setSignedIn, () => setSessionEpoch((epoch) => epoch + 1));
     const onStorage = (event: StorageEvent) => {
       if (event.key === TOKEN_KEY || event.key === null) session.refresh();
     };
@@ -135,6 +169,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
   const name = me?.faceit_nickname || me?.username;
   return (
+    <AccountContext.Provider value={account}><RegionalProvider profile={me}>
     <div className="min-h-dvh lg:grid lg:grid-cols-[248px_1fr]">
       <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-[#0d1220] px-4 py-5 lg:flex">
         <div className="mb-8 px-2">
@@ -210,10 +245,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <main id="main" className="mx-auto max-w-7xl px-4 py-6 pb-24 md:px-8 lg:pb-6">
-          <AccountContext.Provider value={account}>{children}</AccountContext.Provider>
+          {children}
         </main>
       </div>
       <BottomBar />
     </div>
+    </RegionalProvider></AccountContext.Provider>
   );
 }

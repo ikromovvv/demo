@@ -12,6 +12,7 @@ import { translate, type Key, type Lang } from "./src/i18n";
 import { createLiveSession, createNotificationBadgeRefresh, liveOrigin, liveSocketUrl, subscribeLive } from "./src/live";
 import { serverAddress } from "./src/logic";
 import { nextLanguage, resolveLanguage, systemLanguage } from "./src/locale";
+import { regionalFormats, regionalPreferences, systemTimeZone } from "./src/regional";
 import { Nav, type Route } from "./src/nav";
 import { More, Pro, Settings, Support, TicketPage } from "./src/screens/Account";
 import { Alerts } from "./src/screens/Alerts";
@@ -144,6 +145,22 @@ export default function App() {
     return () => { cancelled = true; };
   }, [api, guard, needsProfile, profileAttempt, token]);
 
+  const [detectedTimeZone, setDetectedTimeZone] = useState(systemTimeZone);
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") setDetectedTimeZone(systemTimeZone());
+    });
+    return () => subscription.remove();
+  }, []);
+  const regional = useMemo(() => regionalFormats(lang, me ?? {}, detectedTimeZone), [lang, me, detectedTimeZone]);
+  const setRegionalProfile = (profile: Me, credential: string | null) => {
+    if (!api || !api.isCurrentToken(credential) || !guard.isCurrent(api, credential) || me?.id !== profile.id) return false;
+    setMe((previous) => api.isCurrentToken(credential) && guard.isCurrent(api, credential) && previous?.id === profile.id
+      ? { ...previous, ...regionalPreferences(profile) }
+      : previous);
+    return true;
+  };
+
   const nav = useMemo(() => ({ push: (r: Route) => setStack((x) => [...x, r]), back: () => setStack((x) => x.slice(0, -1)) }), []);
   const top = stack[stack.length - 1];
 
@@ -250,7 +267,7 @@ export default function App() {
   } else {
     const name = me.faceit_nickname || me.username;
     body = (
-      <Ctx.Provider value={{ api, me, t, lang, setToken, openMatch: (id) => nav.push({ name: "match", id }) }}>
+      <Ctx.Provider value={{ api, me, t, lang, regional, setRegionalProfile, setToken, openMatch: (id) => nav.push({ name: "match", id }) }}>
       <Nav.Provider value={nav}>
         <View style={[s.row, { paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 1, borderColor: c.line }]}>
           <Pressable accessibilityRole="button" accessibilityLabel="DemoLens" onPress={() => { setTab("dashboard"); setStack([]); }} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>

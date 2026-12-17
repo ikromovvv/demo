@@ -1,5 +1,6 @@
 "use client";
 
+import { useRegionalFormats } from "@/lib/RegionalContext";
 import { Check, Crown } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { cancelPro, getBilling, redeemPromo, resumePro, type BillingState } from "@/lib/api";
@@ -9,6 +10,7 @@ const GB = 1024 ** 3;
 
 export default function ProPage() {
   const { t } = useI18n();
+  const format = useRegionalFormats();
   const [b, setB] = useState<BillingState | null>(null);
   const [code, setCode] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -17,13 +19,13 @@ export default function ProPage() {
   if (!b) return <p className="card p-6 text-muted" aria-live="polite">{t("mp.loading")}</p>;
   const act = (p: Promise<BillingState>, ok?: string) => p.then((s) => { setB(s); setMsg(ok ? { ok: true, text: ok } : null); }).catch((e: Error) => setMsg({ ok: false, text: e.message }));
   const rows: [string, (l: BillingState["plans"]["free"]) => string][] = [
-    [t("pro.storage"), (l) => `${Math.round(l.storage_bytes / GB)} GB`],
-    [t("pro.apiKeys"), (l) => String(l.api_keys)],
-    [t("pro.webhooks"), (l) => String(l.webhooks)],
-    [t("pro.ai"), (l) => `×${l.ai_budget_x}`],
+    [t("pro.storage"), (l) => `${format.number(Math.round(l.storage_bytes / GB))} GB`],
+    [t("pro.apiKeys"), (l) => format.number(l.api_keys)],
+    [t("pro.webhooks"), (l) => format.number(l.webhooks)],
+    [t("pro.ai"), (l) => `×${format.number(l.ai_budget_x)}`],
   ];
   const sub = b.subscription;
-  const date = (s: string) => new Date(s).toLocaleDateString();
+  const date = (s: string) => format.date(s, { dateStyle: "medium" });
   return (
     <div className="space-y-6">
       <header>

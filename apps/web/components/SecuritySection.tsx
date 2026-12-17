@@ -1,5 +1,7 @@
 "use client";
 
+import { useRegionalFormats } from "@/lib/RegionalContext";
+
 import { useCallback, useEffect, useState } from "react";
 import { changePassword, endOtherSessions, endSession, getSessions, setToken, type LoginSessionRow, twoFactorDisable, twoFactorEnable, twoFactorSetup, twoFactorStatus, type TwoFactorStatus } from "@/lib/api";
 import { useT } from "@/lib/i18n";
@@ -121,11 +123,12 @@ function TwoFactor({ st, reload }: { st: TwoFactorStatus; reload: () => void }) 
 
 function Sessions() {
   const t = useT();
+  const format = useRegionalFormats();
   const [rows, setRows] = useState<LoginSessionRow[] | null>(null);
   const [note, setNote] = useState("");
   const load = useCallback(() => { getSessions().then((r) => setRows(r.results)).catch(() => setRows([])); }, []);
   useEffect(load, [load]);
-  const when = (s: string | null) => (s ? new Date(s).toLocaleString() : "—");
+  const when = (s: string | null) => (s ? format.date(s) : "—");
   if (!rows) return null;
   const others = rows.filter((r) => !r.current).length;
   return (

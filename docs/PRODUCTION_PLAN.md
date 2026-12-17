@@ -360,6 +360,23 @@ Hisob birligi [TZ §14](PROJECT_REQUIREMENTS.md) ichidagi bitta vazifa. 56 ta va
 | 6 | Reyting (1) | Yangi CS2 manbalari (1) | Mobil platforma, turnir va developer vositalari (3) | [Reyting](../services/core-api/matches/leaderboard.py) |
 | 7 | 0 | Reklama, to‘lov, Team huquqlari, tur bo‘yicha kvotalar, mintaqalar (5) | Masshtablash (1) | [Tariflar](../services/core-api/accounts/entitlements.py), [billing](../services/core-api/billing) |
 
+### 2026-12-17 · TZ §14 bo‘yicha umumiy hisob
+
+Asos sifatida `main` dagi `c46d07b` olindi. Yuqorida ajratilgan 22 vazifaning 15 tasida asosiy yechim bor, 7 tasi ochiq yoki qisman bajarilgan. Tanlangan 25 ish bu 22 vazifaga birma-bir mos kelmaydi.
+
+| Bosqich | Ajratilgan vazifalardan asosiy yechim bor | Ochiq yoki qisman |
+|---|---|---|
+| 0 | — | FACEIT ruxsati, parser etaloni, real video zanjiri (3) |
+| 1 | CI va kuzatuv asosi (1) | — |
+| 2 | Highlight va bildirishnoma (2) | — |
+| 3 | Jamoa va murabbiy, hamjamiyat (2) | — |
+| 4 | 2D replay, render agenti, MP4 formatlari (3) | Maxsus grafikalar bilan shablonlar (1) |
+| 5 | AI gateway, dalilli hisobot, ishonch izohi, provayder tanlovi, chat va mashq (5) | Mustaqil baholash etaloni (1) |
+| 6 | Turnir va developer vositalari (2) | To‘liq mobil qamrov (1) |
+| 7 | — | Masshtablash (1) |
+
+Jami 19 + 15 = 34 ta asosiy yechim (34/56 ≈ 61%). 15 + 7 = 22 ta ochiq yoki qisman bajarilgan vazifa (22/56 ≈ 39%). Har bir vazifa bir marta sanaldi. Bu qo‘pol baho, unda qisman yozilgan kodga alohida ball berilmagan. Real tekshiruvning o‘zi maqsad bo‘lgan vazifalar dalil olinguncha ochiq qoladi. TZ §13 bo‘yicha reliz qarori alohida.
+
 ### Parallel ish taqsimoti
 
 Har navbatda o‘zaro mustaqil fayllarda ishlang. Oldingi vazifani integratsiya qilishdan oldin mustaqil ko‘rik va tegishli testlarni o‘tkazing. Bitta faylga tegadigan o‘zgarishlarni ketma-ket kiriting.
@@ -396,3 +413,12 @@ Har navbatda o‘zaro mustaqil fayllarda ishlang. Oldingi vazifani integratsiya 
 - Web va mobil mijoz narxni qayta tekshiradi. Eski 4K eksportni tahrirlashda 4K ni foydalanuvchi qayta tanlaydi. Kech kelgan narx 1080p montaj hisobini o‘zgartirmaydi. Agent montajdan oldin har bir manba o‘lchamini, keyin yakuniy fayl o‘lchamlari va bayt chegarasini tekshiradi. Xatoda shu vazifaning vaqtinchalik yozuvlari tozalanadi.
 - 64 MiB sintetik MP4 yuklashda avval va keyin bir xil fayl xeshi tekshirildi. Alohida mijoz jarayonlari va lokal qabul qiluvchi bilan 3 qizdirish, 25 o‘lchovda maksimal RSS 163.8 dan 36.8 MiB ga, o‘rtacha CPU 17.47 dan 17.07 ms ga, p95 80.11 dan 58.97 ms ga o‘zgardi. Tezlik 1252 va 1441 MiB/s. Tartib teskarilanganda RSS 162.1 va 34.8 MiB bo‘ldi. Barqaror foyda xotira sarfida. Internet tezligi va uzoq yozuvning GPU xarajati alohida o‘lchanadi.
 - Qayta ko‘rikdan so‘ng lokal PostgreSQL va Redis bilan 524 testdan 522 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. 54 agent testi, jumladan FFmpeg bilan sintetik 2160×3840 klip va ovozli montaj, noto‘g‘ri manbani rad etish va HTTP oqimi o‘tdi. TypeScript, 99 web testi va build, 135 mobil test va Expo eksportlari o‘tdi. Windows GPU, haqiqiy CS2 va HLAE, uzluksiz 60/120 FPS, uzoq video, telefon va staging sinalmagan.
+
+### 2026-12-17 · Hudud, sana va vaqt formati (15)
+
+- [Til tanlash](https://github.com/ikromovvv/demo/actions/runs/50032436614) hamda [4K va MP4 uzatish](https://github.com/ikromovvv/demo/actions/runs/50033491192) uchun `main` CI o‘tdi.
+- TZ §6.6 bo‘yicha web va mobil akkaunt uchun hudud, avtomatik yoki qo‘lda tanlangan vaqt mintaqasi, 12 va 24 soatlik ko‘rinish qo‘shildi. Yangi akkaunt ekranda qurilma vaqtini ishlatadi. Avtomatik rejimda email xulosasi UTC bo‘yicha yuboriladi. Mavjud akkauntlarning vaqt mintaqasi, jumladan UTC, saqlanadi. Valyuta almashtirilmaydi.
+- Klientlar faqat o‘zgargan maydonlarni yuboradi. API yangilangan profilni qayta o‘qiydi. Ikki sessiya, kredit qoldig‘i, eski API, yozgi vaqt va Toshkentda match keyingi kunga o‘tishi tekshirildi.
+- Avval `accounts.0027` migratsiyasi, keyin API va klientlar chiqariladi. Oldingi server yangi ustunlarga qiymat bermasa ham baza standartlari ishlaydi. Muammo bo‘lsa klient va API versiyalarini qaytaring, yangi ustunlarni saqlang. Migratsiya va profil PATCH xatolarini kuzating.
+- Dockersiz PostgreSQL va Redis bilan Django tekshiruvi, migratsiya va 530 testdan 528 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Mobil TypeScript, 142 test, Android, iOS va web Expo eksportlari hamda EN/UZ kataloglari o‘tdi. Staging, real brauzer, telefon va qolgan olti til bo‘yicha tekshiruv ochiq.
+- Web TypeScript, 108 test va Next.js production build o‘tdi. Mustaqil qayta ko‘rikda eski sessiya, eski API, matchlarni kun bo‘yicha guruhlash va saqlangan qiymatlarni formaga qaytarish tekshirildi.

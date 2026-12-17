@@ -59,14 +59,13 @@ export const mapLabel = (map: string): string => {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const day = (iso: string): string => { const d = new Date(iso); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`; };
-export const clock = (iso: string): string => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
 /** Newest first, cut into one group per calendar day. */
-export function byDay<T extends { created_at: string; played_at: string | null }>(items: T[]): { day: string; items: T[] }[] {
+export function byDay<T extends { created_at: string; played_at: string | null }>(items: T[], formatDay = day): { day: string; items: T[] }[] {
   const at = (x: T) => x.played_at ?? x.created_at;
   const out: { day: string; items: T[] }[] = [];
   for (const item of [...items].sort((a, b) => +new Date(at(b)) - +new Date(at(a)))) {
-    const d = day(at(item));
+    const d = formatDay(at(item));
     const last = out[out.length - 1];
     if (last && last.day === d) last.items.push(item); else out.push({ day: d, items: [item] });
   }

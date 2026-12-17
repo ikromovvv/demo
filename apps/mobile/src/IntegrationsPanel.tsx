@@ -32,7 +32,7 @@ export function TelegramPanel() {
 }
 
 export function FaceitImports({ onRefresh }: { onRefresh: () => void }) {
-  const { api, lang, t } = useApp();
+  const { api, lang, t, regional } = useApp();
   const act = useAction();
   const uz = lang === "uz";
   const [revision, refresh] = useState(0);
@@ -50,7 +50,7 @@ export function FaceitImports({ onRefresh }: { onRefresh: () => void }) {
             : pending.map(m => <View key={m.faceit_match_id} style={s.row}>
               <View style={{flex:1}}>
                 <Text style={s.bold}>{[m.map, m.score?.join(" – ")].filter(Boolean).join(" · ")}</Text>
-                {!!m.finished_at && <Text style={s.muted}>{new Date(m.finished_at * 1000).toLocaleDateString(lang)}</Text>}
+                {!!m.finished_at && <Text style={s.muted}>{regional.date(m.finished_at * 1000)}</Text>}
                 {m.import_state === "failed" && <Text style={s.error}>{uz ? "Import amalga oshmadi. Qayta urining." : "Import failed. Please retry."}</Text>}
               </View>
               <Button quiet disabled={act.busy || m.import_state === "importing"} title={m.import_state === "importing"

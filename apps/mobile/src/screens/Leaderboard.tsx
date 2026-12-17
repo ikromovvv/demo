@@ -33,7 +33,7 @@ export function Leaderboard() {
 }
 
 function LeaderboardSession() {
-  const { api, t, lang } = useApp();
+  const { api, t, lang, regional } = useApp();
   const labels = copy[lang];
   const [state, setState] = useState<State>({ status: "loading" });
   const [reader] = useState(() => new LeaderboardReader());
@@ -68,7 +68,7 @@ function LeaderboardSession() {
   const data = state.status === "ready" ? state.data : null;
   const page = state.status === "ready" ? leaderboardPage(state.offset, state.data.total, state.data.results.length) : null;
   const jumpOffset = offsetForRank(data?.me?.rank);
-  const number = (n: number) => n.toLocaleString(lang);
+  const number = regional.number;
   const revealMyRow = (y: number, rank: number) => {
     list.current?.scrollTo({ y, animated: true });
     AccessibilityInfo.announceForAccessibility(labels.place(number(rank)));

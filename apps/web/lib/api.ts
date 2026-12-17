@@ -2,6 +2,7 @@
 
 import { readChatReply } from "./chatStream.ts";
 import { getToken, TOKEN_KEY } from "./sessionToken.ts";
+import type { RegionalPreferences } from "./regional";
 import type { HighlightInfo, KillEvent, MatchView, PlayerStat, RoundInfo, Side, TeamInfo } from "./types";
 
 export { getToken, TOKEN_KEY } from "./sessionToken.ts";
@@ -70,7 +71,7 @@ export const register = (username: string, email: string, password: string) =>
     body: JSON.stringify({ username, email, password }),
   });
 
-export interface Me {
+export interface Me extends Partial<RegionalPreferences> {
   id: number;
   username: string;
   email: string | null;
@@ -94,7 +95,7 @@ export interface Me {
 }
 
 export const getMe = () => call<Me>("/auth/me");
-export const updateMe = (patch: Partial<Pick<Me, "username" | "show_steam_id" | "profile_visibility" | "stats_visibility" | "match_visibility" | "highlight_visibility" | "email_notifications" | "weekly_digest">> & { language?: string }, token?: string) =>
+export const updateMe = (patch: Partial<Pick<Me, "username" | "show_steam_id" | "profile_visibility" | "stats_visibility" | "match_visibility" | "highlight_visibility" | "email_notifications" | "weekly_digest">> & Partial<RegionalPreferences> & { language?: string }, token?: string) =>
   call<Me>("/auth/me", {
     method: "PATCH",
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Token ${token}` } : {}) },

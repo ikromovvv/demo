@@ -7,6 +7,7 @@ import { demoProgress, getToken, importFaceitMatch, listDemos, listFaceitMatches
 import { DONE, mergeDemos, mergeHistory, nextPollDelay, refreshOnFocus } from "@/lib/progress";
 import { createLiveRefresh, subscribeLive } from "@/lib/live";
 import { mapLabel } from "@/lib/data";
+import { useRegionalFormats } from "@/lib/RegionalContext";
 import { useT, type T } from "@/lib/i18n";
 import { fmtDuration } from "@/lib/moments";
 import type { TeamInfo } from "@/lib/types";
@@ -41,8 +42,6 @@ interface CardData {
   sample?: boolean;
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const fmtDay = (d: Date) => `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
 
 function Wrap({ c, className, children }: { c: CardData; className: string; children: React.ReactNode }) {
   return c.pending ? <div className={className}>{children}</div> : <Link href={c.href} className={className}>{children}</Link>;
@@ -50,6 +49,7 @@ function Wrap({ c, className, children }: { c: CardData; className: string; chil
 
 function MatchRow({ c, onImport }: { c: CardData; onImport: (id: string) => void }) {
   const t = useT();
+  const format = useRegionalFormats();
   const [a, b] = c.teams ?? [];
   const left = c.meTeam ?? a;
   const right = c.teams ? (left === a ? b : a) : undefined;
@@ -94,7 +94,7 @@ function MatchRow({ c, onImport }: { c: CardData; onImport: (id: string) => void
             {hint && <span role="status" className="max-w-[28rem] text-warning">{hint}</span>}
             {c.pending && <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-bold text-warning">{t("ml.noDemo")}</span>}
             {c.source && <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${c.source === "faceit" ? "bg-primary/15 text-primary" : "bg-elevated"}`}>{c.source === "faceit" ? "FACEIT" : t("ml.other")}</span>}
-            {time ? `${fmtDay(time)} · ${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}` : fmtDuration(c.duration, t)}
+            {time ? format.date(time, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : fmtDuration(c.duration, t)}
           </p>
         </div>
       </div>
@@ -144,6 +144,7 @@ export function MatchesClient() {
   const [drag, setDrag] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const t: T = useT();
+  const format = useRegionalFormats();
 
   const refresh = useCallback(() => {
     const token = getToken();
@@ -298,7 +299,7 @@ export function MatchesClient() {
     .sort((x, y) => (new Date(y.date ?? 0).getTime() - new Date(x.date ?? 0).getTime()) * (order === "new" ? 1 : -1));
   const groups: { day: string; items: CardData[] }[] = [];
   for (const c of shown) {
-    const day = c.date ? fmtDay(new Date(c.date)) : "";
+    const day = c.date ? format.date(c.date, { dateStyle: "medium" }) : "";
     const g = groups[groups.length - 1];
     if (g && g.day === day) g.items.push(c); else groups.push({ day, items: [c] });
   }
