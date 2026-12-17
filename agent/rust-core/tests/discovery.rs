@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::path::Path;
+use std::path::{Component, MAIN_SEPARATOR_STR, Path};
 use std::time::{Duration, SystemTime};
 
 use demolens_core::discovery::{
@@ -80,8 +80,38 @@ fn rejects_parent_traversal_and_non_directories() {
     fs::create_dir(path.join("nested")).unwrap();
     write_old(&path.join("match.dem"), BODY);
     assert!(approved_folder(&path.join("match.dem")).is_err());
-    assert!(approved_folder(&path.join("nested/..")).is_err());
+    for base in traversal_bases(&path) {
+        // PathBuf::join normalizes Windows verbatim paths. Build the raw input
+        // just as a caller can type it so the traversal reaches validation.
+        let mut input = base.to_os_string();
+        input.push(MAIN_SEPARATOR_STR);
+        input.push("nested");
+        input.push(MAIN_SEPARATOR_STR);
+        input.push("..");
+        let traversal = Path::new(&input);
+        assert!(
+            traversal
+                .components()
+                .any(|part| part == Component::ParentDir)
+        );
+        let error = approved_folder(traversal).unwrap_err();
+        assert!(error.to_string().contains("Parent directory components"));
+    }
     assert!(approved_folder(Path::new("")).is_err());
+}
+
+#[cfg(not(windows))]
+fn traversal_bases(path: &Path) -> [&std::ffi::OsStr; 1] {
+    [path.as_os_str()]
+}
+
+#[cfg(windows)]
+fn traversal_bases(path: &Path) -> [&std::ffi::OsStr; 2] {
+    let verbatim = path.to_str().expect("test temp path is Unicode");
+    let ordinary = verbatim
+        .strip_prefix(r"\\?\")
+        .expect("canonical Windows temp directory uses a verbatim prefix");
+    [path.as_os_str(), std::ffi::OsStr::new(ordinary)]
 }
 
 #[cfg(unix)]
