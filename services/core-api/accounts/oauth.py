@@ -12,8 +12,7 @@ profile; Discord: identify, email). Same shape as accounts/faceit.py:
 
 Rules: accounts are never merged by email (that would let anyone claim an account by registering a provider with its address); a
 new account takes the provider's email only when the provider verified it and nobody else has it. Linking needs a signed-in user
-(it is in the signed state). Sign-in through a provider is not asked for the DemoLens 2FA code (the provider authenticated the
-person, as with Steam and FACEIT). The redirect URI must be on the SAME origin as the web app (so the cookie arrives): register
+(it is in the signed state). The shared exchange endpoint checks DemoLens 2FA before creating a session. The redirect URI must be on the SAME origin as the web app (so the cookie arrives): register
 {web origin}/api/v1/auth/oauth/<provider>/callback with the provider.
 """
 from __future__ import annotations
@@ -37,6 +36,7 @@ from rest_framework.views import APIView
 
 from .models import OAuthIdentity, User
 from .serializers import MeSerializer
+from . import mobile_auth
 from .steam import _frontend, _safe_next, _unique_username, issue_login_code
 
 STATE_SALT = "demolens.oauth.state"
@@ -187,6 +187,15 @@ class CallbackView(APIView):
             st = signing.loads(q.get("state", ""), salt=STATE_SALT, max_age=STATE_MAX_AGE)
         except signing.BadSignature:
             return _frontend("/auth/callback", error="Sign-in link expired. Please try again.")
+        if "mobile" in st:
+            verifier = mobile_auth.claim_browser(request, st, provider)
+            if not verifier or len(q.getlist("code")) != 1 or not q["code"] or q.get("error") or (st.get("p") != provider):
+                return mobile_auth.complete(st)
+            try:
+                user = link_or_login(provider, fetch_userinfo(provider, exchange_code(provider, q["code"], verifier)), None)
+            except Exception:
+                return mobile_auth.complete(st)
+            return mobile_auth.complete(st, user)
         nxt = st.get("n", "/matches")
         label = PROVIDERS[provider]["label"]
         if st.get("p") != provider:

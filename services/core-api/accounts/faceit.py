@@ -35,6 +35,7 @@ from rest_framework.views import APIView
 
 from .models import User
 from .serializers import MeSerializer
+from . import mobile_auth
 from .steam import _frontend, _safe_next, _unique_username, claim_match_stats, issue_login_code
 
 AUTHORIZE_URL = "https://accounts.faceit.com"
@@ -177,6 +178,16 @@ class FaceitCallbackView(APIView):
             st = signing.loads(q.get("state", ""), salt=STATE_SALT, max_age=STATE_MAX_AGE)
         except signing.BadSignature:
             return _frontend("/auth/callback", error="Sign-in link expired. Please try again.")
+        if "mobile" in st:
+            verifier = mobile_auth.claim_browser(request, st, "faceit")
+            if not verifier or len(q.getlist("code")) != 1 or not q["code"] or q.get("error") or (q.get("iss") and q.get("iss") != ISSUER):
+                return mobile_auth.complete(st)
+            try:
+                info = fetch_userinfo(exchange_code(q["code"], verifier))
+                user = link_or_login(info, None, fetch_steam_id(info["id"]))
+            except Exception:
+                return mobile_auth.complete(st)
+            return mobile_auth.complete(st, user)
         nxt = st.get("n", "/matches")
         if q.get("error"):
             return _frontend("/auth/callback", error="FACEIT sign-in was cancelled.", next=nxt)

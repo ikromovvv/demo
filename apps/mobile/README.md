@@ -17,7 +17,15 @@ After a `.dem` upload, the app checks the analysis status for up to three minute
 
 Clips stream through the native `expo-video` player. The server must support HTTP byte-range requests for playback and seeking on iOS.
 
-Remaining work includes live push delivery checks, Steam / FACEIT / Google / Discord sign-in, store builds (needs Apple and Google developer accounts). Settings includes 2FA setup, API keys, webhooks and account deletion. OAuth application registration and data export are available on the website. Open the FACEIT filter under Matches to import a linked match. Open Settings to connect or disconnect Telegram.
+Remaining work includes live push delivery checks, live Steam / FACEIT / Google / Discord sign-in tests and store builds (needs Apple and Google developer accounts). Settings includes 2FA setup, API keys, webhooks and account deletion. OAuth application registration and data export are available on the website. Open the FACEIT filter under Matches to import a linked match. Open Settings to connect or disconnect Telegram.
+
+### Social sign-in on iOS and Android
+
+Use a rebuilt native app with the [Expo browser session](https://docs.expo.dev/versions/latest/sdk/webbrowser/). Before distribution, verify control of the domain used for the [reverse-domain scheme](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.1) and check for conflicting handlers. The app and API must agree on `uz.demolens.app://auth/callback`. Keep the provider callbacks on the API, never on the custom scheme.
+
+1. Set `PUBLIC_API_URL` to the trusted HTTPS API origin. Register the corresponding Google, Discord and FACEIT callbacks on this same origin under `/api/v1/auth/`. Configure credentials only on the server. Use a shared Redis cache across all API processes. Exclude query strings and redirect headers from proxy logs and telemetry.
+2. Upgrade every API process with `MOBILE_SOCIAL_ENABLED=0`. Enable it on staging only after the upgrade. The system browser receives a single-use launch ticket. The app retains its own state and [S256 verifier](https://www.rfc-editor.org/rfc/rfc7636.html#section-4.2) in memory. Complete any second factor within two minutes of the callback. Restart sign-in if the app exits.
+3. On each OS test all configured providers, cancellation, switching server, an expired code, 2FA and a recovery code. Check that web sign-in and account linking still work. For rollback disable the flag on all workers, wait at least ten minutes for signed browser state to expire before downgrading, then verify password and web sign-in.
 
 ### Mobile push
 
