@@ -3,6 +3,7 @@ name = "demolens-core"
 version = "0.1.0"
 edition = "2024"
 publish = false
+default-run = "demolens-local"
 
 [[bin]]
 name = "demolens-local"
@@ -14,6 +15,8 @@ anyhow = "1"
 dirs = "6"
 ctrlc = { version = "3", features = ["termination"] }
 hex = "0.4"
+ring = "0.17"
+semver = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }
 sha2 = "0.11"
 sys-locale = "0.3"
