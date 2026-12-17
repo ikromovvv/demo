@@ -60,3 +60,21 @@ class PromoRedemption(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["code", "user"], name="one_redemption_per_user")]
+
+
+class TeamRenderGrantQuerySet(models.QuerySet):
+    def active(self, at):
+        return self.filter(expires_at__gt=at, revoked_at__isnull=True, user_id=models.F("membership__user_id"))
+
+
+class TeamRenderGrant(models.Model):
+    """An explicit shared-operator render priority grant for a team member."""
+
+    membership = models.OneToOneField(
+        "accounts.TeamMembership", on_delete=models.CASCADE, related_name="render_grant",
+    )
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    expires_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    objects = TeamRenderGrantQuerySet.as_manager()

@@ -1,7 +1,7 @@
 from django.contrib import admin, messages
 
 from . import service
-from .models import LedgerEntry, PromoCode, Subscription
+from .models import LedgerEntry, PromoCode, Subscription, TeamRenderGrant
 
 
 @admin.register(Subscription)
@@ -48,3 +48,36 @@ class LedgerAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(TeamRenderGrant)
+class TeamRenderGrantAdmin(admin.ModelAdmin):
+    list_display = ("user", "membership_team", "expires_at", "revoked_at")
+    list_select_related = ("user", "membership__team")
+    raw_id_fields = ("membership",)
+    search_fields = ("user__username", "membership__team__name")
+    exclude = ("user",)
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_add_permission(self, request):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def get_readonly_fields(self, request, obj=None):
+        return ("membership",) if obj else ()
+
+    @admin.display(description="Team", ordering="membership__team__name")
+    def membership_team(self, obj):
+        return obj.membership.team
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.user_id = obj.membership.user_id
+        super().save_model(request, obj, form, change)

@@ -27,7 +27,7 @@ from rest_framework.views import APIView
 from accounts.entitlements import mp4_storage_rejection
 from accounts.models import Device, User
 
-from . import broadcast, montage, pricing, render_capacity
+from . import broadcast, montage, pricing, render_capacity, render_queue
 from .posters import make_poster, poster_url
 from .models import Clip, Match, PlayerMatchStat
 
@@ -720,8 +720,8 @@ class ClaimView(AgentView):
             compatible = compatible.filter(status=Clip.Status.QUEUED, match__demo__file__gt="")
             if operator:
                 compatible = render_capacity.eligible_jobs(compatible)
-            clip = (compatible.select_for_update(of=("self",), skip_locked=True).select_related("match__demo")
-                    .order_by("-priority", "created_at", "pk").first())
+            ordered = render_queue.order_jobs(compatible, now=now, operator=operator)
+            clip = ordered.select_for_update(of=("self",), skip_locked=True).select_related("match__demo").first()
             if not clip:
                 return None
             clip.status, clip.agent, clip.claimed_at = Clip.Status.RENDERING, agent, timezone.now()

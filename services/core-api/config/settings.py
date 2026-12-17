@@ -173,6 +173,19 @@ DISCORD_REDIRECT_URI = os.environ.get("DISCORD_REDIRECT_URI", "")
 RENDER_AGENT_TOKEN = os.environ.get("RENDER_AGENT_TOKEN", "")
 RENDER_OPERATOR_MAX_ACTIVE = os.environ.get("RENDER_OPERATOR_MAX_ACTIVE")
 RENDER_OPERATOR_MAX_ACTIVE_CREDITS = os.environ.get("RENDER_OPERATOR_MAX_ACTIVE_CREDITS")
+
+
+def _render_queue_aging_seconds(raw: str) -> int:
+    # Queued jobs that stop progressing expire after 24 hours (matches.render_recovery).
+    raw = raw.strip()
+    if not 0 < len(raw) <= 5 or not raw.isascii() or not raw.isdecimal():
+        return 0
+    seconds = int(raw)
+    return seconds if seconds < 86_400 else 0
+
+
+RENDER_QUEUE_AGING_SECONDS = _render_queue_aging_seconds(os.environ.get("RENDER_QUEUE_AGING_SECONDS", "0"))
+
 # UHD is opt-in. Both eligible plan names and a surcharge must be supplied.
 # Optional per-plan derived media limits in bytes. Enforcement is separately opt-in.
 STORAGE_REPLAY_FREE_BYTES = os.environ.get("STORAGE_REPLAY_FREE_BYTES")
