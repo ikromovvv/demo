@@ -1,6 +1,6 @@
 # DemoLens offline discovery
 
-This experimental desktop component runs only on explicit invocation. It can pass one verified snapshot to an installed Python parser. It has no network client, background watcher, login or uploader. Keep the separate Python Downloads importer stopped during testing. Its consent and retry files are independent. Rendering-only mode uses `--worker` on the Python agent.
+This experimental desktop component runs only on explicit invocation. It can pass one verified snapshot to an installed Python parser. Only explicit account commands contact a server. Discovery and parsing stay offline. There is no background watcher or demo uploader. Keep the separate Python Downloads importer stopped during testing. Its consent and retry files are independent. Rendering-only mode uses `--worker` on the Python agent.
 
 ## Windows quick check
 
@@ -40,6 +40,22 @@ Run `parse-one` once for each ready task. On Unix, use the absolute path of the 
 The agent runs one parser at a time. It verifies the current grant, copies a single demo into a private temporary directory and checks the SHA-256 before launching Python. Allow free space for a full copy. The readiness check times out after 30 seconds and parsing after five minutes. Pause or revoke from a second terminal to stop the active parser. A failed readiness check consumes no queue attempt. Parse failures use the queue retry policy.
 
 The result contains the schema version, digest, size, parser version, round count and highlight count. The local transaction records the summary and marks the task complete together. A stale lease cannot publish a result. Revoke clears the summaries too. Ctrl+C requests cleanup. A hard crash can leave a raw copy in the private queue directory until a later `status`, `revoke`, `scan` or parser invocation recovers it. Stop the old process before recovering.
+
+## Optional device pairing
+
+Use a trusted HTTPS API origin without a path. Replace the example address with the address of your own installation. Its FRONTEND_URL must also use HTTPS. The HTTP development server cannot be paired.
+
+```powershell
+& $cli --lang uz link https://api.example.org
+& $cli --lang uz whoami
+& $cli --lang uz unlink
+```
+
+Check the server and website before entering the displayed code on the signed-in website. Never share the code. Check the account name, account ID, device ID and API origin shown on success. Pairing grants no directory access. The server receives the device name, OS and version. No demo or summary is sent by these commands.
+
+Tokens are stored together in Windows Credential Manager, macOS Keychain or Linux Secret Service. An unlocked OS credential store is required. A private installation identifier in local app data separates key lookups even if Windows credentials roam. Do not clone the local state directory between PCs. Rotation removes the old refresh token from the stored record before sending it. If the response is lost, revoke the device on the website, run `forget-local` and pair again.
+
+`unlink` revokes the verified device and clears its local credentials. `forget-local` only removes local credentials. Neither changes the local queue. `revoke` affects only the offline folder and queue. Before rolling back to an older binary, unlink while the API still supports it or revoke on the website and run `forget-local`.
 
 ## Storage and handoff
 

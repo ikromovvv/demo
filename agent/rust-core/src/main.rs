@@ -1,3 +1,7 @@
+mod account;
+mod account_text;
+mod credentials;
+mod device;
 use std::env;
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder};
@@ -14,7 +18,7 @@ mod handoff;
 mod parser_text;
 mod scratch;
 
-const HELP: &str = "demolens-local [--lang en|uz|ru|tr|es|pt|de|fr] <allow FOLDER|scan|status|pause|resume|revoke|parse-one PYTHON>";
+const HELP: &str = "demolens-local [--lang en|uz|ru|tr|es|pt|de|fr] <allow FOLDER|scan|status|pause|resume|revoke|parse-one PYTHON|link HTTPS_ORIGIN|whoami|unlink|forget-local>";
 
 struct Copy {
     ready: &'static str,
@@ -379,6 +383,19 @@ fn main() -> ExitCode {
         .to_ascii_lowercase();
     let lang = language(&locale);
     let words = copy(lang);
+    if let Some(action) = account::action(args) {
+        let text = account_text::words(lang);
+        return match action.and_then(|a| account::run(a, text)) {
+            Ok(message) => {
+                println!("{message}");
+                ExitCode::SUCCESS
+            }
+            Err(_) => {
+                eprintln!("{}", text.error);
+                ExitCode::FAILURE
+            }
+        };
+    }
     match parse(args) {
         Some(Command::Help) => println!("{HELP}\n{}", words.parser.help),
         Some(Command::ParseOne(python)) if !python.is_absolute() => {
