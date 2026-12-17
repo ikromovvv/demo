@@ -257,14 +257,41 @@ class Api:
 WATCH_DIR = Path(os.environ.get("DEMO_WATCH_DIR") or Path.home() / "Downloads")
 FACEIT_FILE = re.compile(r"^(1-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}).*\.dem(\.zst)?$", re.I)
 SEEN = WORK_ROOT / "imported-demos.json"
+QUOTA_RETRY_SECONDS = 300
+MAX_QUOTA_RETRY_SECONDS = 24 * 60 * 60
+
+
+def _save_import_state(path: Path, state) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False) as out:
+            tmp = Path(out.name)
+            json.dump(state, out)
+        tmp.replace(path)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
 
 
 def import_downloads(api: Api) -> None:
     done = set(json.loads(SEEN.read_text())) if SEEN.exists() else set()
+    retry_path = SEEN.with_suffix(".quota-retry.json")
+    try:
+        saved_retries = json.loads(retry_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        saved_retries = {}
     try:
         files = sorted(WATCH_DIR.iterdir())
     except OSError:
         return
+    names = {p.name for p in files}
+    retries = {
+        name: entry for name, entry in saved_retries.items()
+        if name in names and name not in done and isinstance(entry, dict)
+    } if isinstance(saved_retries, dict) else {}
+    if retries != saved_retries:
+        _save_import_state(retry_path, retries)
     for p in files:
         m = FACEIT_FILE.match(p.name)
         if not m or p.name in done:
@@ -273,7 +300,18 @@ def import_downloads(api: Api) -> None:
             st = p.stat()
         except OSError:
             continue
-        if time.time() - st.st_mtime < 5:  # browser may still be writing it
+        now = time.time()
+        if now - st.st_mtime < 5:  # browser may still be writing it
+            continue
+        signature = [st.st_mtime_ns, st.st_size]
+        retry = retries.get(p.name, {})
+        delay = retry.get("delay")
+        blocked_at = retry.get("blocked_at")
+        if (retry.get("file") != signature or type(delay) is not int
+                or not QUOTA_RETRY_SECONDS <= delay <= MAX_QUOTA_RETRY_SECONDS
+                or type(blocked_at) not in (int, float) or not 0 <= blocked_at <= now):
+            delay = None
+        if delay is not None and now - blocked_at < delay:
             continue
         log(f"FACEIT demo {p.name} ({st.st_size / 1e6:.0f} MB): sending")
         try:
@@ -281,14 +319,29 @@ def import_downloads(api: Api) -> None:
             log(f"demo accepted (status {res['status']}, {res['users']} user(s))")
             done.add(p.name)
         except urllib.error.HTTPError as e:
-            detail = e.read()[:200].decode("utf-8", "replace")
-            log(f"demo rejected: HTTP {e.code} {detail}")
+            with e:
+                body = e.read(4096)
+            if e.code == 403:
+                try:
+                    error = json.loads(body)
+                except ValueError:
+                    error = None
+                if isinstance(error, dict) and error.get("code") == "storage_quota":
+                    next_delay = QUOTA_RETRY_SECONDS if delay is None else min(delay * 2, MAX_QUOTA_RETRY_SECONDS)
+                    retries[p.name] = {"file": signature, "delay": next_delay, "blocked_at": time.time()}
+                    _save_import_state(retry_path, retries)
+                    log(f"demo storage quota reached, retrying in {next_delay // 60} minutes")
+                    continue
+            log(f"demo rejected: HTTP {e.code} {body[:200].decode('utf-8', 'replace')}")
             if 400 <= e.code < 500:
                 done.add(p.name)  # will not get better by retrying
         except (urllib.error.URLError, OSError) as e:
             log(f"demo upload failed, will retry: {e}")
-        SEEN.parent.mkdir(parents=True, exist_ok=True)
-        SEEN.write_text(json.dumps(sorted(done)))
+        if p.name in done:
+            _save_import_state(SEEN, sorted(done))
+            if p.name in retries:
+                del retries[p.name]
+                _save_import_state(retry_path, retries)
 
 
 def keep_alive(api: Api, job_id: int) -> threading.Event:

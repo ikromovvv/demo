@@ -51,8 +51,8 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 | 0–2 | Auth, qo‘lda import, qurilma bog‘lash, integrity, bildirishnomalar, Windows ZIP | Steam/Premier va FACEIT Downloads ruxsatlari, avtomatik aniqlash, real demo etaloni, Rust/Tauri desktop, imzolangan installer va avtomatik yangilash. Haqiqiy import, email, Telegram va push sinovlari. |
 | 3–4 | Dashboard, jamoa taqqoslash, feed, bloklash, web va mobil jonli yangilanish, 2D replay, 3D prototip, ko‘p matchli montaj, HUD | §6.6 bo‘yicha 8 til va inglizcha standart, radar huquqlari, 3D geometriya, GPU sig‘imi, 4K narxi va imkoniyati, maxsus grafikalar. Haqiqiy MP4 sifati va narxini o‘lchash. |
 | 5 | Qoidalar, Anthropic va OpenAI-mos gateway, oqimli chat, raund tahlili va mashq progressi | Real API, mustaqil etalon, tillar bo‘yicha aniqlik, xarajat va maxfiylik tekshiruvlari. Sonning aynan qaysi ko‘rsatkichga tegishli ekanini tekshirish. |
-| 6 | Expo, mobil push, social login, heatmap, jamoaviy turnirlar, OAuth boshqaruvi, yordam fayllari, SDK va webhooklar | Mobil agentlarni boshqarish, haqiqiy telefon, OAuth va push provayderlari. Store buildlari, yangi adapterlar va SDK paketlari toza muhitda sinaladi. |
-| 7 | Free/Pro kvotalar, promo, eksport | Parallel importda va FACEIT orqali kvotalarni tekshirish. Provayder, narx, Team, trial, kreditlar, reklama va mintaqalar. Sandboxda checkout, qayta kelgan webhook, refund, bekor qilish va hisob-faktura tekshiriladi. |
+| 6 | Expo, mobil push, social login, heatmap, jamoaviy turnirlar, OAuth boshqaruvi, yordam fayllari, SDK va webhooklar | Mobil agentlarni haqiqiy telefonda boshqarish, OAuth va push provayderlari. Store buildlari, yangi adapterlar va SDK paketlari toza muhitda sinaladi. |
+| 7 | Free/Pro, parallel demo importi kvotalari, promo, eksport | Replay va MP4 hajmlarini alohida hisoblash. Provayder, narx, Team, trial, kreditlar, reklama va mintaqalar. Sandboxda checkout, qayta kelgan webhook, refund, bekor qilish va hisob-faktura tekshiriladi. |
 
 ## 4. Reliz qarori
 
@@ -344,3 +344,40 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 - HUD faqat tekshirilgan qarama-qarshi jamoalar uchun kill va assistni qo‘shadi. Noaniq hisoblagich o‘rnida tire ko‘rinadi. Lokal PostgreSQL bilan 53 API testi va sintetik FFmpeg sinovlarini o‘z ichiga olgan 14 ta Studio testi o‘tdi. Haqiqiy demo va Windows GPU tekshiruvi ochiq.
 - AI javobida 7 ta kill 700 taga aylanib ketishi yoki mashq soni boshqa dalilsiz raqamga ruxsat berishi tuzatildi. Qayta ko‘rikda topilgan 700ta va 700marta shakllari sinovga qo‘shildi. 62 ta oflayn AI testi o‘tdi. Bir xil qiymatli turli metrikalarni semantik ajratish ochiq. Ortga qaytishda qoidalarga asoslangan tahlilni qoldirish va HUD ni o‘chirish mumkin.
 - Lokal PostgreSQL bilan 510 testdan 508 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. PowerShell 7.7.1 bilan macOS’da ikki nusxani alohida olib tashlash, buzilgan paketni rad etish, xatodan keyin tiklash hamda sozlamalarni saqlash tekshirildi. Mustaqil qayta ko‘rik o‘tdi. Windows CI uchun ZIP yig‘ish, tekshirish, o‘rnatish va olib tashlash sinovi qo‘shildi. Haqiqiy Windows profilida avtomatik ishga tushish, Start menyusi va imzolash ochiq.
+
+### 2026-12-17 · Tanlangan ro‘yxatdan tashqari qamrov
+
+Hisob birligi [TZ §14](PROJECT_REQUIREMENTS.md) ichidagi bitta vazifa. 56 ta vazifadan [tanlangan ishlar](SELECTED_WORK.md) bilan bevosita bog‘liq 22 tasini alohida qoldirdik. Quyidagi 34 vazifa §14 dan qayta guruhlangan. Ularning raqamlari eski buyurtma ro‘yxatiga mos kelmaydi. Shu sanada 19 tasida asosiy yechim yoki dastlabki qaror bor, 15 tasi ochiq yoki qisman bajarilgan (15/34 ≈ 44%). Har bir satr ichidagi vazifalar teng og‘irlikda sanaldi. Bu ulushdan qolgan soatlar yoki §13.2 bo‘yicha relizga tayyorlikni chiqarib bo‘lmaydi.
+
+| Bosqich | Asosiy yechim bor | Ochiq yoki qisman | Tanlovga kirgani uchun ajratilgan | Dalil |
+|---|---|---|---|---|
+| 0 | Dastlabki risk qarori (1) | Steam tarixi, GC, manba saqlash muddatlari, OS mosligi (4) | FACEIT tekshiruvi, parser etaloni, video sinovi (3) | [Phase 0](PHASE0_REPORT.md) |
+| 1 | Akkaunt, sxema, API, qo‘lda import, parser, match ma’lumoti, bazaviy tahlil, admin (8) | 0 | CI va monitoring asosi (1) | [API](../services/core-api), [parser](../services/parser-worker) |
+| 2 | Qurilma ruxsati, avtomatik tahlil, match ishonchliligi (3) | Desktop agentni tarqatish, match aniqlash, avtomatik olish (3) | Highlight va bildirishnoma (2) | [Agent](../services/render-agent/README.md), [integrity](INTEGRITY.md) |
+| 3 | Dashboard, o‘yinchi profili, matchlar tarixi, analitika, highlight kutubxonasi, maxfiylikli profil (6) | 0 | Jamoa va hamjamiyat (2) | [Web](../apps/web/app), [profil](../services/core-api/matches/analytics.py) |
+| 4 | 0 | 3D xarita va GPU navbati xarajatlari (2) | 2D, render, MP4, shablonlar (4) | [3D](../apps/web/components/Replay3D.tsx), [GPU](GPU_WORKER_RUNBOOK.md) |
+| 5 | 0 | 0 | AI gateway, hisobot, ishonchlilik, routing, etalon, chat (6) | [AI](../services/core-api/aigw) |
+| 6 | Reyting (1) | Yangi CS2 manbalari (1) | Mobil platforma, turnir va developer vositalari (3) | [Reyting](../services/core-api/matches/leaderboard.py) |
+| 7 | 0 | Reklama, to‘lov, Team huquqlari, tur bo‘yicha kvotalar, mintaqalar (5) | Masshtablash (1) | [Tariflar](../services/core-api/accounts/entitlements.py), [billing](../services/core-api/billing) |
+
+### Parallel ish taqsimoti
+
+Har navbatda o‘zaro mustaqil fayllarda ishlang. Oldingi vazifani integratsiya qilishdan oldin mustaqil ko‘rik va tegishli testlarni o‘tkazing. Bitta faylga tegadigan o‘zgarishlarni ketma-ket kiriting.
+
+| Mas’ul worker | Keyingi vazifalar | Qabul uchun dalil |
+|---|---|---|
+| Server va ma’lumot | Import kvotasi, replay va MP4 hisoblagichlari, saqlash bo‘yicha ogohlantirish, Team huquqlari, to‘lov hodisalari qayta kelishi, mintaqa sozlamalari | Parallel PostgreSQL, saqlangan fayllar, takroriy so‘rovlar, sozlama yo‘q bo‘lganda xavfsiz rad etish |
+| Web va mobil | Agentni uzish, OS va brauzer tili, inglizcha standart, qolgan olti til, ekranlar mosligi, mobil imkoniyatlarni tenglashtirish, do‘kon buildlari | Kalitlar va o‘rinbosarlar tengligi, til tanlovi saqlanishi, kichik ekran, akkaunt almashishi, Expo eksporti |
+| Desktop va media | Paket tekshiruvi, xavfsiz yangilash va qaytish, Rust orkestratsiyasi, ruxsatli manbalarni ulash, format va grafikalar, 4K imkoniyati, GPU navbati, 3D xaritalar | Eski agent bilan moslik, imzosiz yangilanishni rad etish, FFprobe, GPU bo‘lmaganda to‘lovsiz rad etish, sinov geometriyasi |
+| Keyingi bo‘sh worker | AI dalillari va etalon, parser hamda highlight mezonlari, maxfiylik auditi, yuklama, signal va tiklash | Oflayn regressiya, o‘lchovlar, tiklash mashqi va §13.2 dalillari |
+
+§16 bo‘yicha manba ruxsatlari, sertifikatlar, real xaritalar va litsenziyalar, tarif va reklama provayderi, RPO/RTO, bozorlar va yuridik qarorlar tasdiqlanishi kerak. Haqiqiy qurilma, staging va live tekshiruvlari alohida qoladi.
+
+### 2026-12-17 · Import limiti va mobil agentlar (4, 5, 14, 32, 33)
+
+- [Windows paketi va statistika](https://github.com/ikromovvv/demo/pull/23) main dagi d36c875 commitiga qo‘shildi. [Oltita CI tekshiruvi o‘tdi](https://github.com/ikromovvv/demo/actions/runs/50028195858). Windows PowerShell 5.1 sinovida qavsli yo‘l uchun junction yaratish tuzatildi. Windows runnerda ikkala PowerShell muhiti, ZIP yig‘ish, SHA-256, o‘rnatilgan EXE va begona faylni saqlagan holda o‘chirish sinaldi. Haqiqiy GPU, tizimga kirish va Start menyusi ochiq.
+- PostgreSQL bir xil demo xeshini, keyin mavjud demo va tegishli akkauntlarni tartib bilan qulflaydi. Turgan faylni ayni egasi qayta yuborsa joy ikkinchi marta hisoblanmaydi. Muddati tugagan umumiy demo tiklanishi uchun barcha avvalgi egalarda joy bo‘lishi kerak. Shaxsiy agent egasi qabul qilinmasa import rad etiladi. Tegishli joyi bor FACEIT o‘yinchilarigina yangi faylga bog‘lanadi.
+- Lokal PostgreSQL 18 da 10 akkauntga bog‘langan 100 ta sun’iy demo bilan hajmni hisoblash solishtirildi. Har usulda 5 qizdirish va 100 o‘lchov, aynan bir xil natija. Har bir akkauntni alohida so‘rashdan guruhlashga o‘tganda SQL 10 dan 1 ga, bir amal uchun CPU 1.998 dan 0.257 ms ga, p95 2.933 dan 0.523 ms ga, test jarayoni maksimal RSS 82.7 dan 81.5 MiB ga o‘zgardi. Tezlik 372 dan 2284 amal/s ga chiqdi. Bu faqat hajmni hisoblashni o‘lchaydi. To‘liq yuklash va kichik serverdagi umumiy xarajat alohida sinaladi.
+- Mobil sozlamalarda qurilmalar holati, vaqt va tasdiqlab uzish mavjud. Ulanish uzilsa REST so‘rovi qoladi. Akkaunt almashishi, kech kelgan javob, 404, ikki marta bosish va oflayn holatdan chiqish sinovlari qo‘shildi. Ortga qaytishda mobil ilovani mustaqil qaytarish mumkin. Serverni qaytarishdan oldin qo‘lda, agent va FACEIT orqali importni to‘xtating, fayllar va akkaunt aloqalarini saqlang. Sxema migratsiyasi yo‘q.
+- Ko‘rikdan so‘ng FACEIT identifikatori yuklashdan oldin va akkaunt qulflanganda qayta tekshiriladi. Agent kvota bo‘yicha rad etilgan faylni muvaffaqiyatli importlar ro‘yxatiga qo‘shmaydi. Kutish 5 daqiqadan 24 soatgacha ikki baravar oshadi. Agent qayta ishga tushganda kutish saqlanadi. Fayl hajmi yoki o‘zgartirilgan vaqti o‘zgarsa kutish yangidan boshlanadi.
+- Lokal PostgreSQL bilan 519 testdan 517 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Ikkita parallel so‘rov oxirgi joyni bir marta olishi hamda ayni xesh uchun bitta fayl va bitta tahlil vazifasi yaratilishi sinaldi. Agentning 44 ta va mobil ilovaning 128 ta testi, toza npm ci, TypeScript va Expo iOS, Android, web eksporti o‘tdi. Eksportdan so‘ng TypeScript dist fayllarini ham tahlil qilib xotira stekini to‘ldirishi tuzatildi va takroriy tekshiruv o‘tdi. Mustaqil qayta ko‘rikda to‘siq qolmadi. FACEIT taqlid qilindi. Staging, haqiqiy telefon, masofaviy obyekt saqlash tizimi va jonli import ochiq.

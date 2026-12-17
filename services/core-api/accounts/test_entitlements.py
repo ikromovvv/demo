@@ -63,3 +63,55 @@ class EntitlementTests(TestCase):
         self.assertEqual(ent.ai_budget_usd(self.u), 1.0)
         self.u.role = "pro"
         self.assertEqual(ent.ai_budget_usd(self.u), 5.0)
+
+    def test_expired_shared_demo_requires_capacity_for_existing_owners(self):
+        import hashlib
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from matches.views import CS2_DEMO_MAGIC
+
+        payload = CS2_DEMO_MAGIC + b"a" * 64
+        other = User.objects.create_user("shared", email="shared@example.com")
+        held = self.demo("expired.dem", len(payload))
+        Demo.objects.filter(pk=held.pk).update(file=None, sha256=hashlib.sha256(payload).hexdigest())
+        DemoUpload.objects.create(user=other, demo=held)
+        filling = self.demo("other-full.dem", ent.PLANS["free"]["storage_bytes"], user=other)
+
+        with TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
+            denied = self.c.post("/api/v1/demos/upload", {"file": SimpleUploadedFile("again.dem", payload)},
+                                 format="multipart")
+            self.assertEqual((denied.status_code, denied.json()["code"]), (403, "storage_quota"))
+            self.assertEqual(denied.json()["detail"], "This shared demo cannot be restored within storage limits.")
+            self.assertFalse(list(Path(media).rglob("*")))
+            self.assertEqual(held.uploads.count(), 2)
+            Demo.objects.filter(pk=filling.pk).update(file=None)
+            admitted = self.c.post("/api/v1/demos/upload", {"file": SimpleUploadedFile("again.dem", payload)},
+                                   format="multipart")
+            self.assertEqual(admitted.status_code, 200, admitted.content)
+            held.refresh_from_db()
+            self.assertEqual((Path(media) / held.file.name).read_bytes(), payload)
+            self.assertEqual([ent.storage_used(user) for user in (self.u, other)], [len(payload), len(payload)])
+
+    def test_failed_database_write_cleans_new_blob_and_suppresses_dispatch(self):
+        import hashlib
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.db import IntegrityError
+        from matches.ingest import ingest_demo
+        from matches.views import CS2_DEMO_MAGIC
+
+        payload = CS2_DEMO_MAGIC + b"race"
+        with TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media), \
+                patch("matches.ingest.DemoUpload.objects.bulk_create", side_effect=IntegrityError), \
+                self.captureOnCommitCallbacks(execute=False) as callbacks:
+            with self.assertRaises(IntegrityError):
+                ingest_demo(SimpleUploadedFile("data.dem", payload), hashlib.sha256(payload).hexdigest(),
+                            len(payload), "data.dem", [self.u.pk])
+            self.assertFalse(Demo.objects.exists())
+            self.assertFalse(any(path.is_file() for path in Path(media).rglob("*")))
+        self.assertEqual(callbacks, [])

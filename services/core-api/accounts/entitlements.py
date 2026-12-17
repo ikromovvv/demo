@@ -33,18 +33,28 @@ def ai_budget_usd(user) -> float:
     return float(settings.AI_MONTHLY_BUDGET_USD) * limit(user, "ai_budget_x")
 
 
+def storage_usage(user_ids) -> dict[int, int]:
+    """Count stored raw-demo bytes for each owner, including each owner of shared files."""
+    from matches.models import DemoUpload
+
+    rows = (DemoUpload.objects.filter(user_id__in=user_ids, demo__file__isnull=False)
+            .exclude(demo__file="").order_by().values("user_id").annotate(total=Sum("demo__size_bytes")))
+    return {row["user_id"]: row["total"] for row in rows}
+
+
 def storage_used(user) -> int:
-    """Raw-demo bytes of every demo this user uploaded or imported (a demo shared with others counts for each uploader)."""
-    from matches.models import Demo
-
-    return Demo.objects.filter(uploads__user=user).exclude(file="").exclude(file__isnull=True).aggregate(n=Sum("size_bytes"))["n"] or 0
+    return storage_usage([user.pk]).get(user.pk, 0)
 
 
-def storage_check(user, incoming: int) -> str | None:
-    """None if `incoming` more bytes fit, else the message to show."""
+def storage_check(user, incoming: int, *, used: int | None = None) -> str | None:
+    """None if the additional raw bytes fit, else the message to show this owner."""
+    if incoming == 0:
+        return None
+    if used is None:
+        used = storage_used(user)
     quota = limit(user, "storage_bytes")
-    if storage_used(user) + incoming > quota:
-        return (f"Your storage is full ({storage_used(user) / GB:.1f} of {quota / GB:.0f} GB). Nothing was deleted; "
+    if used + incoming > quota:
+        return (f"Your storage is full ({used / GB:.1f} of {quota / GB:.0f} GB). Nothing was deleted; "
                 "remove demos you no longer need or upgrade to Pro for more space.")
     return None
 
