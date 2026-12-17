@@ -5,10 +5,11 @@ import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
 import { BarChart3, Bell, Clapperboard, LayoutDashboard, Swords, Trophy } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, KeyboardAvoidingView, PanResponder, Platform, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, AppState, BackHandler, KeyboardAvoidingView, PanResponder, Platform, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { Api, ApiError, type Me } from "./src/api";
 import { translate, type Key, type Lang } from "./src/i18n";
+import { createLiveSession, createNotificationBadgeRefresh, liveOrigin, liveSocketUrl, subscribeLive } from "./src/live";
 import { serverAddress } from "./src/logic";
 import { Nav, type Route } from "./src/nav";
 import { More, Pro, Settings, Support, TicketPage } from "./src/screens/Account";
@@ -27,6 +28,11 @@ import { createSessionGuard, isSessionToken } from "./src/sessionGuard";
 import { createSessionStore } from "./src/sessionStore";
 import { drop, load, save } from "./src/store";
 import { Button, c, Ctx, F, LogoMark, s } from "./src/ui";
+
+// React Native supports headers on its third constructor argument. The Expo web type only exposes two.
+const NativeWebSocket = WebSocket as unknown as new (
+  url: string, protocols: string[], options: { headers: Record<string, string> },
+) => WebSocket;
 
 const DEFAULT_SERVER = process.env.EXPO_PUBLIC_API_URL ?? "";
 const SERVER_PREFERENCE = "serverPreference";
@@ -173,14 +179,54 @@ export default function App() {
     persistSession(api, credential);
   };
 
-  useEffect(() => { // the bell badge; refreshed whenever the person moves between screens
-    if (!api || !token) return;
+  useEffect(() => {
+    if (!api || !token || needsProfile) return;
+    const native = Platform.OS !== "web";
+    const origin = native ? liveOrigin(api.base, process.env.EXPO_PUBLIC_FRONTEND_ORIGIN) : null;
+    if (native && !origin) return;
+    const url = liveSocketUrl(api.base);
+    const live = createLiveSession(api, token, {
+      connect: () => origin ? new NativeWebSocket(url, [], { headers: { Origin: origin } }) : new WebSocket(url),
+      isCurrent: () => guard.isCurrent(api, token),
+    });
+    const appState = AppState.addEventListener("change", (state) => live.setForeground(state === "active"));
+    live.setForeground(AppState.currentState === "active");
+    return () => { appState.remove(); live.dispose(); };
+  }, [api, guard, needsProfile, token]);
+
+  useEffect(() => {
+    if (!api || !token || needsProfile) return;
     let cancelled = false;
-    api.notifications().then((r) => {
-      if (!cancelled && guard.isCurrent(api, token)) setUnread(r.unread);
-    }).catch(() => {});
-    return () => { cancelled = true; };
-  }, [api, guard, tab, stack, token]);
+    let foreground = AppState.currentState === "active";
+    const badge = createNotificationBadgeRefresh(
+      api,
+      () => !cancelled && foreground && guard.isCurrent(api, token),
+      setUnread,
+    );
+    const { refresh } = badge;
+    const unsubscribe = subscribeLive(api, "notifications", refresh);
+    let poll = foreground ? setInterval(refresh, 60_000) : undefined;
+    const appState = AppState.addEventListener("change", (state) => {
+      const visible = state === "active";
+      if (foreground === visible) return;
+      foreground = visible;
+      if (visible) {
+        poll = setInterval(refresh, 60_000);
+        refresh();
+      } else {
+        clearInterval(poll);
+        badge.reset();
+      }
+    });
+    refresh();
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      appState.remove();
+      clearInterval(poll);
+      badge.reset();
+    };
+  }, [api, guard, needsProfile, tab, stack, token]);
 
   let body;
   if (!ready || (!fonts && !fontError)) body = <View style={s.center}><ActivityIndicator color={c.primary} /></View>;

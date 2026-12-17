@@ -54,3 +54,9 @@ Set `EXPO_PUBLIC_RADAR_URL=https://your-web-host.example/radars` before bundling
 ### Dependency checks
 
 Use Node 24 for installs and checks. The lockfile pins the minimatch implementation used by Expo fingerprinting and the selector parser used by react-native-svg. When updating these dependencies run `npm ci`, `npm audit`, `npm test`, `npm run typecheck` and both native Expo exports. Remove overrides once the parent packages include compatible fixes.
+
+## Foreground live updates
+
+Follow the [relay setup](../../docs/REALTIME.md). The app exchanges its authenticated session for a single-use ticket and connects to the API host while active. For native builds with a separate website origin, set `EXPO_PUBLIC_FRONTEND_ORIGIN` to the exact relay `FRONTEND_URL` (scheme, host and optional port only) before building. Otherwise native clients use the API origin. Expo web uses the browser origin. Keep the relay origin check enabled.
+
+Test on Android and iOS with two accounts. Check the badge and Alerts, the dashboard and match list after analysis, Highlights and a pending video. Background the app, then resume after an update. Switch accounts while a read is outstanding. Stop the relay and confirm manual refresh and periodic REST reads still work. Reconnect and verify a new ticket is used without submitting any new render.

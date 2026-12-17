@@ -15,7 +15,7 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | 11 | Faollik va bloklash | Web va mobil bloklash hamda o‘yinlar lentasi qo‘shildi. Haqiqiy qurilma va staging tekshiruvlari ochiq. |
 | 12 | Yordam | Web, admin va mobil tiketlar uchun yopiq fayllar qo‘shildi. Staging va telefon sinovi ochiq. |
 | 13 | Turnirlar | Jamoa egasi ro‘yxatdan o‘tadi. Hisobni raqib tasdiqlaydi yoki tashkilotchi hal qiladi. Staging va mobil qurilma sinovi ochiq. |
-| 14 | Jonli yangilanish | Webda demo tahlili, bildirishnomalar, render navbati va agent holati uchun WebSocket, qayta ulanish va REST orqali davriy tekshirish qo‘shildi. Mobil va staging tekshiruvi ochiq. |
+| 14 | Jonli yangilanish | Webda demo tahlili, bildirishnomalar, render navbati va agent holati uchun WebSocket, qayta ulanish va REST orqali davriy tekshirish qo‘shildi. Mobil ilovada bosh sahifa, matchlar, highlight, video va bildirishnomalar yangilanadi. Faol demo yuklash REST orqali tekshiriladi. Agentlar ro‘yxati webda. Haqiqiy telefon va staging tekshiruvi ochiq. |
 | 15 | Lokalizatsiya | EN, UZ, RU, TR, ES, PT, DE, FR va saqlangan tanlov |
 | 16 | AI provayderlari | Anthropic va ixtiyoriy OpenAI-compatible adapter. Provayder, model va tarifni operator belgilaydi. Jonli tekshiruv ochiq. |
 | 17 | Oqimli AI chat | Web va mobil chatda Anthropic va OpenAI-mos oqimdan javob uzunligi ko‘rsatiladi. To‘liq matn tekshiruvdan keyin chiqadi. Uzilish va sarf hisobi lokal sinaldi. Oqim o‘chirilganda JSON javobi olinadi. Telefon, proksi va jonli provayderlar sinovi ochiq. |

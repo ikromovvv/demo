@@ -5,15 +5,19 @@ import { Hero } from "../parts";
 import { Profile } from "../radar";
 import { Button, c, Glow, LogoMark, Page, s, Stat, useApp } from "../ui";
 
+const LIVE = ["demos"] as const;
+
 export function Dashboard() {
   const { api, me, t, openMatch } = useApp();
-  const get = async () => {
-    const [{ results }, stats] = await Promise.all([api.matches(), api.myStats().catch(() => null)]);
+  const get = async (signal: AbortSignal) => {
+    const token = api.token;
+    const [{ results }, stats] = await Promise.all([api.matches(signal), api.myStats(signal).catch(() => null)]);
+    if (!api.isCurrentToken(token, signal)) throw new Error("Session ended");
     const newest = [...results].sort((a, b) => +new Date(b.played_at ?? b.created_at) - +new Date(a.played_at ?? a.created_at))[0];
-    return { latest: newest ? await api.match(newest.id) : null, stats: stats?.available ? stats : null };
+    return { latest: newest ? await api.match(newest.id, signal) : null, stats: stats?.available ? stats : null };
   };
   return (
-    <Page get={get} deps={[api]}>
+    <Page get={get} deps={[api]} live={LIVE} every={() => 60_000}>
       {({ latest, stats }) => {
         const own = latest?.highlights.filter((h) => h.steamid === latest.mine?.steamid && !["entry_frag", "round_winner"].includes(h.type)) ?? [];
         return (

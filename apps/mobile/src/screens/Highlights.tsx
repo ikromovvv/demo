@@ -14,6 +14,8 @@ import { WeaponList } from "../weapons";
 const ROUTINE = ["entry_frag", "round_winner"];
 const ORDER = ["ace", "4k", "clutch", "3k", "multi_kill", "wallbang", "noscope", "entry_frag", "round_winner"];
 
+const LIVE = ["demos", "clips"] as const;
+
 export function Highlights() {
   const { api, t, openMatch } = useApp();
   const [type, setType] = useState("");
@@ -28,7 +30,7 @@ export function Highlights() {
     api.rate(h.id, next).catch(() => setMarks((m) => ({ ...m, [h.id]: before })));
   };
   return (
-    <Page key={weapon} get={() => Promise.all([api.highlights(), api.weaponKills(weapon)])} deps={[api, weapon]} every={() => 10000}>
+    <Page key={weapon} get={(signal) => Promise.all([api.highlights(signal), api.weaponKills(weapon, signal)])} deps={[api, weapon]} live={LIVE} every={() => 10_000}>
       {([{ results, counts }, guns], reload) => {
         const notable = results.filter((h) => !ROUTINE.includes(h.type));
         // one card per video (several highlights of a round share it): new ones first, then the most recently recorded

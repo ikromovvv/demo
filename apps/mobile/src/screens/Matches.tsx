@@ -6,11 +6,13 @@ import { MatchRow, p } from "../parts";
 import { c, Page, Pills, s, useApp } from "../ui";
 import { UploadDemo } from "../upload";
 
+const LIVE = ["demos"] as const;
+
 export function Matches() {
   const { api, t, openMatch } = useApp();
   const [source, setSource] = useState<"all" | "faceit" | "other">("all");
   return (
-    <Page get={api.matches} deps={[api]}>
+    <Page get={api.matches} deps={[api]} live={LIVE} every={() => 60_000}>
       {({ results }, reload) => {
         const shown = results.filter((m) => source === "all" || (source === "faceit") === (m.demo?.source === "faceit"));
         return (
