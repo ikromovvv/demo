@@ -1,0 +1,346 @@
+//! Local demo discovery consent and a durable SQLite task queue.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::{Result, ensure};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+
+use crate::discovery::{Demo, folder_id};
+
+const MAX_ATTEMPTS: u32 = 4;
+const LEASE_SECONDS: i64 = 120;
+const RETRY_SECONDS: i64 = 15;
+
+pub struct Queue {
+    connection: Connection,
+}
+
+#[derive(Debug)]
+pub struct Status {
+    pub folder: Option<PathBuf>,
+    pub paused: bool,
+    pub pending: u64,
+    pub failed: u64,
+}
+
+#[derive(Debug)]
+pub struct Permission {
+    pub folder: PathBuf,
+    pub folder_id: Vec<u8>,
+    generation: Vec<u8>,
+}
+
+#[derive(Debug)]
+pub struct Lease {
+    pub id: i64,
+    pub path: PathBuf,
+    pub sha256: String,
+    pub size: u64,
+    pub attempt: u32,
+    token: Vec<u8>,
+}
+
+impl Queue {
+    pub fn open(path: &Path) -> Result<Self> {
+        #[cfg(unix)]
+        {
+            use std::fs::OpenOptions;
+            use std::os::unix::fs::OpenOptionsExt;
+
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(path)
+            {
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+
+        let connection = Connection::open(path)?;
+        connection.busy_timeout(Duration::from_secs(5))?;
+        connection.pragma_update(None, "secure_delete", "ON")?;
+        connection.execute_batch(
+            "CREATE TABLE IF NOT EXISTS consent (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                folder BLOB NOT NULL,
+                folder_id BLOB NOT NULL,
+                generation BLOB NOT NULL,
+                paused INTEGER NOT NULL CHECK (paused IN (0, 1))
+            );
+            CREATE TABLE IF NOT EXISTS tasks (
+                id INTEGER PRIMARY KEY,
+                path BLOB NOT NULL,
+                sha256 TEXT NOT NULL UNIQUE,
+                size INTEGER NOT NULL,
+                state TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (state IN ('pending','leased','done','failed')),
+                attempt INTEGER NOT NULL DEFAULT 0,
+                ready_at INTEGER NOT NULL DEFAULT 0,
+                lease_until INTEGER,
+                lease_token BLOB
+            );
+            CREATE INDEX IF NOT EXISTS tasks_ready ON tasks(state, ready_at, id);
+            CREATE INDEX IF NOT EXISTS tasks_leased ON tasks(state, lease_until);",
+        )?;
+        Ok(Self { connection })
+    }
+
+    /// Grant a folder already validated by discovery. Revoke the current grant before changing folders.
+    pub fn allow(&mut self, folder: &Path) -> Result<()> {
+        ensure!(folder.is_absolute(), "the approved folder must be absolute");
+        let identity = folder_id(folder)?;
+        let folder = encode_path(folder);
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let previous = transaction
+            .query_row(
+                "SELECT folder, folder_id FROM consent WHERE id = 1",
+                [],
+                |row| Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?)),
+            )
+            .optional()?;
+        if let Some((old_folder, old_identity)) = previous {
+            ensure!(
+                old_folder == folder && old_identity == identity,
+                "revoke the current folder before approving another"
+            );
+        } else {
+            transaction.execute(
+                "INSERT INTO consent (id, folder, folder_id, generation, paused)
+                 VALUES (1, ?1, ?2, randomblob(16), 0)",
+                params![folder, identity],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn pause(&mut self) -> Result<()> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "UPDATE consent SET paused = 1, generation = randomblob(16) WHERE paused = 0",
+            [],
+        )?;
+        transaction.execute(RESET_LEASES, [])?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn resume(&mut self) -> Result<()> {
+        self.connection.execute(
+            "UPDATE consent SET paused = 0, generation = randomblob(16) WHERE paused = 1",
+            [],
+        )?;
+        Ok(())
+    }
+
+    pub fn revoke(&mut self) -> Result<()> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute("DELETE FROM tasks", [])?;
+        transaction.execute("DELETE FROM consent", [])?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn status(&self) -> Result<Status> {
+        let (folder, paused, pending, failed) = self.connection.query_row(
+            "SELECT
+                (SELECT folder FROM consent WHERE id = 1),
+                coalesce((SELECT paused FROM consent WHERE id = 1), 0),
+                (SELECT count(*) FROM tasks WHERE state IN ('pending', 'leased')),
+                (SELECT count(*) FROM tasks WHERE state = 'failed')",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, Option<Vec<u8>>>(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                ))
+            },
+        )?;
+        Ok(Status {
+            folder: folder.map(decode_path).transpose()?,
+            paused,
+            pending,
+            failed,
+        })
+    }
+
+    pub fn permission(&self) -> Result<Permission> {
+        let row = self
+            .connection
+            .query_row(
+                "SELECT folder, folder_id, generation FROM consent WHERE id = 1 AND paused = 0",
+                [],
+                |row| Ok((row.get::<_, Vec<u8>>(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let (folder, folder_id, generation) =
+            row.ok_or_else(|| anyhow::anyhow!("demo discovery is disabled"))?;
+        Ok(Permission {
+            folder: decode_path(folder)?,
+            folder_id,
+            generation,
+        })
+    }
+
+    pub fn enqueue(&mut self, permission: &Permission, demo: &Demo) -> Result<bool> {
+        ensure!(
+            demo.path.parent() == Some(permission.folder.as_path()),
+            "demo is outside the approved folder"
+        );
+        ensure!(
+            demo.sha256.len() == 64 && demo.sha256.as_bytes().iter().all(u8::is_ascii_hexdigit),
+            "invalid demo digest"
+        );
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let allowed: bool = transaction.query_row(
+            "SELECT EXISTS (SELECT 1 FROM consent WHERE id = 1
+                AND folder = ?1 AND folder_id = ?2 AND generation = ?3 AND paused = 0)",
+            params![
+                encode_path(&permission.folder),
+                permission.folder_id,
+                permission.generation
+            ],
+            |row| row.get(0),
+        )?;
+        ensure!(allowed, "demo discovery permission changed");
+        let path = encode_path(&demo.path);
+        let sha256 = demo.sha256.to_ascii_lowercase();
+        let size = i64::try_from(demo.size)?;
+        let inserted = transaction.execute(
+            "INSERT INTO tasks (path, sha256, size) VALUES (?1, ?2, ?3)
+             ON CONFLICT(sha256) DO NOTHING",
+            params![path, sha256, size],
+        )?;
+        if inserted == 0 {
+            // Keep queued work reachable after a rename. An active lease keeps its own path.
+            transaction.execute(
+                "UPDATE tasks SET path = ?1, size = ?3
+                 WHERE sha256 = ?2 AND state = 'pending' AND (path != ?1 OR size != ?3)",
+                params![path, sha256, size],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(inserted != 0)
+    }
+
+    /// Claim one task. Times supplied to the queue are Unix seconds.
+    pub fn claim(&mut self, now: u64) -> Result<Option<Lease>> {
+        let now = i64::try_from(now)?;
+        let lease_until = now
+            .checked_add(LEASE_SECONDS)
+            .ok_or_else(|| anyhow::anyhow!("lease time overflow"))?;
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "UPDATE tasks SET state = CASE WHEN attempt >= ?1 THEN 'failed' ELSE 'pending' END,
+                 lease_until = NULL, lease_token = NULL
+             WHERE state = 'leased' AND lease_until <= ?2",
+            params![MAX_ATTEMPTS, now],
+        )?;
+        let row = transaction
+            .query_row(
+                "UPDATE tasks SET state = 'leased', attempt = attempt + 1, lease_until = ?1,
+                     lease_token = randomblob(16)
+                 WHERE id = (SELECT id FROM tasks WHERE state = 'pending' AND ready_at <= ?2
+                     ORDER BY ready_at, id LIMIT 1)
+                 AND EXISTS (SELECT 1 FROM consent WHERE id = 1 AND paused = 0)
+                 RETURNING id, path, sha256, size, attempt, lease_token",
+                params![lease_until, now],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get::<_, Vec<u8>>(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let lease = row
+            .map(|(id, path, sha256, size, attempt, token)| {
+                Ok::<_, anyhow::Error>(Lease {
+                    id,
+                    path: decode_path(path)?,
+                    sha256,
+                    size,
+                    attempt,
+                    token,
+                })
+            })
+            .transpose()?;
+        transaction.commit()?;
+        Ok(lease)
+    }
+
+    pub fn complete(&mut self, lease: &Lease, now: u64) -> Result<bool> {
+        Ok(self.connection.execute(
+            "UPDATE tasks SET state = 'done', lease_until = NULL, lease_token = NULL
+             WHERE id = ?1 AND state = 'leased' AND lease_token = ?2 AND lease_until > ?3",
+            params![lease.id, lease.token, i64::try_from(now)?],
+        )? == 1)
+    }
+
+    pub fn retry(&mut self, lease: &Lease, now: u64) -> Result<bool> {
+        let now = i64::try_from(now)?;
+        // attempt is informational on the public Lease. Apply the stored value for policy.
+        Ok(self.connection.execute(
+            "UPDATE tasks SET state = CASE WHEN attempt >= ?1 THEN 'failed' ELSE 'pending' END,
+                 ready_at = ?2 + (?3 << (attempt - 1)), lease_until = NULL, lease_token = NULL
+             WHERE id = ?4 AND state = 'leased' AND lease_token = ?5 AND lease_until > ?2",
+            params![MAX_ATTEMPTS, now, RETRY_SECONDS, lease.id, lease.token],
+        )? == 1)
+    }
+}
+
+const RESET_LEASES: &str = "UPDATE tasks SET state = 'pending', attempt = attempt - 1,
+    lease_until = NULL, lease_token = NULL WHERE state = 'leased'";
+
+#[cfg(unix)]
+fn encode_path(path: &Path) -> Vec<u8> {
+    use std::os::unix::ffi::OsStrExt;
+    path.as_os_str().as_bytes().to_vec()
+}
+
+#[cfg(unix)]
+fn decode_path(bytes: Vec<u8>) -> Result<PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    Ok(OsString::from_vec(bytes).into())
+}
+
+#[cfg(windows)]
+fn encode_path(path: &Path) -> Vec<u8> {
+    use std::os::windows::ffi::OsStrExt;
+    path.as_os_str()
+        .encode_wide()
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+#[cfg(windows)]
+fn decode_path(bytes: Vec<u8>) -> Result<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    let words = bytes.chunks_exact(2);
+    ensure!(words.remainder().is_empty(), "invalid UTF-16 path data");
+    let wide: Vec<_> = words
+        .map(|word| u16::from_le_bytes([word[0], word[1]]))
+        .collect();
+    Ok(OsString::from_wide(&wide).into())
+}
