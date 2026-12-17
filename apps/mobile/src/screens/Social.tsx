@@ -12,6 +12,7 @@ import { Button, c, Page, s, Tag, useApp } from "../ui";
 const teamUnavailable = {
   en: "This team is unavailable or you don’t have access.",
   uz: "Bu jamoa mavjud emas yoki uni koʻrishga ruxsatingiz yoʻq.",
+  tr: "Bu takım mevcut değil veya takıma erişiminiz yok.",
   ru: "Команда недоступна или у вас нет к ней доступа.",
 };
 

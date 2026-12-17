@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ApiError, type Clip, type MatchDetail, type MontageOptions, type MontageQuote, type MontageTemplate } from "../api";
 import type { Key } from "../i18n";
-import { CLIP_FORMATS, CLIP_TEMPLATES, clipCost, day, EXTRA_COST, lockedClipFormat, mapLabel } from "../logic";
+import { CLIP_FORMATS, CLIP_TEMPLATES, clipCost, EXTRA_COST, lockedClipFormat, mapLabel } from "../logic";
 import { Link, Toggle } from "../kit";
 import { Button, c, F, Glow, Page, Pills, s, Tag, useApp } from "../ui";
 import { useRenderCapabilities } from "../useRenderCapabilities";
@@ -45,14 +45,12 @@ function RoundChoices({ candidates, selected, remaining, busy, onToggle }: {
   );
 }
 
-function matchLabel(match: Pick<MatchDetail, "map_name" | "played_at" | "created_at">) {
-  return `${mapLabel(match.map_name)} · ${day(match.played_at ?? match.created_at)}`;
-}
-
 export function Montage({ match, clips, onQueued, initiallyOpen }: {
   match: MatchDetail; clips: Clip[]; onQueued: (clip: Clip) => void; initiallyOpen: boolean;
 }) {
-  const { api, me, t } = useApp();
+  const { api, me, t, regional } = useApp();
+  const matchLabel = (source: Pick<MatchDetail, "map_name" | "played_at" | "created_at">) =>
+    `${mapLabel(source.map_name)} · ${regional.date(source.played_at ?? source.created_at)}`;
   const presetStorageKey = useMemo(() => montagePresetKey(api.base, me.id), [api.base, me.id]);
   const candidates = useMemo(() => montageRounds(match), [match]);
   const suggested = useMemo(() => autoMontageRounds(candidates), [candidates]);

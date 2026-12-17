@@ -1,4 +1,4 @@
-export const LANGS = { en: "English", uz: "Oʻzbekcha", ru: "Русский" } as const;
+export const LANGS = { en: "English", uz: "Oʻzbekcha", ru: "Русский", tr: "Türkçe" } as const;
 export type Lang = keyof typeof LANGS;
 export const DEFAULT_LANG = "en" satisfies Lang;
 export const LANGUAGE_STORAGE_KEY = "demolens.lang";

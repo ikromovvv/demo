@@ -23,6 +23,14 @@ const copy = {
     emptyPage: "Bu sahifa boʻsh. Soʻnggi reytingni koʻrish uchun yangilang.",
     noValue: "maʼlumot yoʻq",
   },
+  tr: {
+    previous: "Önceki sayfa", next: "Sonraki sayfa", jump: "Sıralamadaki yerime git", unranked: "Sıralama dışı",
+    place: (rank: string) => `Sıranız #${rank}`,
+    range: (start: string, end: string, total: string) => `Sıralamadaki oyuncular · ${start}–${end} / ${total}`,
+    unavailable: "Sıralama yüklenemedi.", loading: "Sıralama yükleniyor…",
+    emptyPage: "Bu sayfa boş. Güncel sıralamayı görmek için sayfayı yenileyin.",
+    noValue: "kullanılamıyor",
+  },
   ru: {
     previous: "Предыдущая страница", next: "Следующая страница", jump: "К моему месту", unranked: "Вне рейтинга",
     place: (rank: string) => `Ваше место: №${rank}`,

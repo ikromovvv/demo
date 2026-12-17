@@ -11,6 +11,8 @@ from django.core.mail import send_mail
 from django.db.models import Avg, Count, Q, Sum
 from django.utils import timezone
 
+from .emails import notification_language
+
 log = logging.getLogger(__name__)
 SEND_WEEKDAY, SEND_FROM_HOUR = 0, 9  # Monday, 09:00 local; a later hour that day still counts if the worker was down
 MIN_GAP = timedelta(days=6)
@@ -45,6 +47,16 @@ TEXT = {
         "worst": "Самый сложный матч: {map}, рейтинг {rating} ({kills}/{deaths}): {url}",
         "off": "Вы получили эту сводку, потому что включили еженедельную рассылку. Отключить её можно в настройках:",
         "cta": "Открыть DemoLens",
+    },
+    "tr": {
+        "subject": "DemoLens haftanız: {n} maç",
+        "head": "DemoLens haftanız ({a} – {b})",
+        "line": "Analiz edilen maç: {n}\nOrtalama puan: {rating}{delta}\nK/D: {kd}   ADR: {adr}   Kafa vuruşu: %{hs}",
+        "delta": " (önceki haftaya göre {sign}{d})",
+        "best": "En iyi maç: {map}, puan {rating} ({kills}/{deaths}): {url}",
+        "worst": "En zorlu maç: {map}, puan {rating} ({kills}/{deaths}): {url}",
+        "off": "Haftalık özeti etkinleştirdiğiniz için bu e-postayı alıyorsunuz. Özeti Ayarlar'dan kapatabilirsiniz:",
+        "cta": "DemoLens'i aç",
     },
 }
 
@@ -87,19 +99,19 @@ def _digest_zone(user):
 
 
 def render(user, s: dict) -> tuple[str, str]:
-    lang = user.language
-    t = TEXT.get(lang, TEXT["en"])
+    lang = notification_language(user.language)
+    t = TEXT[lang]
     base = settings.FRONTEND_URL.rstrip("/")
     zone = _digest_zone(user)
+    uses_decimal_comma = lang in {"ru", "tr"}
 
     def date(value):
         local = value.astimezone(zone).date()
-        # The Russian client locale uses day.month.year for regions as well.
-        return local.strftime("%d.%m.%Y") if lang == "ru" else local.isoformat()
+        # Russian and Turkish use day.month.year with numeric components.
+        return local.strftime("%d.%m.%Y") if lang in {"ru", "tr"} else local.isoformat()
 
     def number(value):
-        # Intl uses the Russian decimal separator for ru and ru-<region>.
-        return str(value).replace(".", ",") if lang == "ru" else str(value)
+        return str(value).replace(".", ",") if uses_decimal_comma else str(value)
 
     delta = ""
     if s["delta"] is not None:

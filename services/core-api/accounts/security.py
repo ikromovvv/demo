@@ -28,6 +28,8 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from . import sessions, totp
+from .emails import notification_language
+
 from .models import RecoveryCode, User
 
 SALT = "password-reset"
@@ -40,6 +42,10 @@ TEXT = {
     "ru": (
         "DemoLens: сброс пароля",
         "Получен запрос на сброс пароля вашего аккаунта DemoLens. Перейдите по ссылке в течение часа, чтобы задать новый пароль.\n\n{link}\n\nЕсли вы этого не запрашивали, проигнорируйте письмо. Пароль останется прежним.",
+    ),
+    "tr": (
+        "DemoLens: parolanızı sıfırlayın",
+        "DemoLens hesabınız için parola sıfırlama isteği alındı. Yeni parola belirlemek için bağlantıyı bir saat içinde açın:\n\n{link}\n\nBu isteği siz göndermediyseniz e-postayı yok sayın. Parolanız değişmez.",
     ),
 }
 
@@ -78,7 +84,7 @@ class ForgotPasswordView(APIView):
             u = User.objects.filter(email__iexact=email, is_active=True).first()
             if u and n < PER_EMAIL_PER_HOUR:
                 cache.set(key, n + 1, 3600)
-                subject, body = TEXT.get(u.language, TEXT["en"])
+                subject, body = TEXT[notification_language(u.language)]
                 link = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={make_reset_token(u)}"
                 try:
                     send_mail(subject, body.format(link=link), settings.DEFAULT_FROM_EMAIL, [u.email], fail_silently=False)

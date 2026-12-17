@@ -27,6 +27,15 @@ const copy = {
     period: (start: string, end: string) => `${start} dan ${end} gacha (UTC)`, formula: "Reyting formulasi", matches: "Matchlar",
     contributors: "Statistikasi hisoblangan oʻyinchilar", missing: "Chiziqcha bu koʻrsatkich mavjud emasligini bildiradi.",
   },
+  tr: {
+    title: "Karşılaştır", players: "Oyuncular", teams: "Takımlar", first: "Birinci oyuncu", second: "İkinci oyuncu", other: "Diğer takım", clear: "Seçimi temizle",
+    emptyPlayers: "En az iki oyuncunun istatistiklerini sizinle paylaşması gerekir.", emptyTeams: "Başka bir takımda sahip veya koç rolünüz olmalıdır.",
+    noAnalytics: "Oyuncuların paylaşım ayarları yüklenemedi.",
+    days: (n: number) => `${n} gün`, compare: "İstatistikleri karşılaştır", busy: "Karşılaştırılıyor…", loadingTeams: "Takımlar yükleniyor…",
+    failure: "Karşılaştırma yüklenemedi. Tekrar deneyin.", noMatches: "Bu dönemde paylaşılan maç yok.",
+    period: (start: string, end: string) => `${start} – ${end} (UTC)`, formula: "Puan formülü", matches: "Maçlar",
+    contributors: "Katkıda bulunan oyuncular", missing: "Kullanılamayan ölçümler kısa çizgiyle gösterilir.",
+  },
   ru: {
     title: "Сравнение", players: "Игроки", teams: "Команды", first: "Первый игрок", second: "Второй игрок", other: "Другая команда", clear: "Сбросить выбор",
     emptyPlayers: "Как минимум два игрока должны открыть вам доступ к своей статистике.", emptyTeams: "Нужно быть владельцем или тренером другой команды.",

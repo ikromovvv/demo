@@ -21,6 +21,13 @@ const strings = {
     activityLabel: (name: string, map: string) => `${name} ${map} xaritasida oʻynadi`,
     failed: "Doʻstlar roʻyxatini yangilab boʻlmadi. Nomni tekshirib, qayta urinib koʻring.",
   },
+  tr: {
+    activity: "Arkadaşlarınızın son etkinlikleri", activityTab: "Etkinlik", blockedTab: "Engellenenler", noActivity: "Henüz paylaşılan etkinlik yok.", older: "Önceki etkinlikler", recent: "Son etkinliklere dön",
+    blocked: "Engellenen oyuncular", noBlocks: "Henüz kimseyi engellemediniz.", block: "Engelle", unblock: "Engeli kaldır",
+    blockUsername: "Engellenecek kullanıcı adı", blockPrompt: (name: string) => `@${name} engellensin mi? Arkadaşlık ilişkiniz ve istekleriniz kaldırılır.`,
+    activityLabel: (name: string, map: string) => `${name} · ${map} haritasında oynadı`,
+    failed: "Arkadaş ayarları güncellenemedi. Kullanıcı adını kontrol edip tekrar deneyin.",
+  },
   ru: {
     activity: "Недавняя активность друзей", activityTab: "Активность", blockedTab: "Заблокированные", noActivity: "Друзья пока не делились активностью.", older: "Ранняя активность", recent: "К недавней активности",
     blocked: "Заблокированные игроки", noBlocks: "Вы никого не заблокировали.", block: "Заблокировать", unblock: "Разблокировать",

@@ -151,11 +151,23 @@ const TERMS: Record<"en" | "uz", Doc> = {
 const LABELS = {
   en: { legal: "Legal", privacy: "Privacy Policy", terms: "Terms of Service" },
   uz: { legal: "Huquqiy", privacy: "Maxfiylik siyosati", terms: "Foydalanish shartlari" },
-  ru: { legal: "Правовая информация", privacy: "Политика конфиденциальности", terms: "Условия использования" },
+  ru: {
+    legal: "Правовая информация",
+    privacy: "Политика конфиденциальности",
+    terms: "Условия использования",
+    fallback: "Документ доступен на английском языке.",
+  },
+  tr: {
+    legal: "Yasal bilgiler",
+    privacy: "Gizlilik politikası",
+    terms: "Kullanım koşulları",
+    fallback: "Bu belge İngilizce olarak sunulmaktadır.",
+  },
 };
 
 export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
   const { lang } = useI18n();
+  const labels = LABELS[lang];
   const documentLanguage = lang === "uz" ? "uz" : "en";
   const d = (kind === "privacy" ? PRIVACY : TERMS)[documentLanguage];
   const other = kind === "privacy" ? "terms" : "privacy";
@@ -163,7 +175,7 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
     <div className="mx-auto min-h-dvh max-w-3xl px-4 py-8">
       <div className="flex items-center justify-between"><Logo href="/" /><LangSwitch /></div>
       <main id="main" className="mt-8">
-        {lang === "ru" && <p role="note" className="mb-4 text-sm text-muted">Документ доступен на английском языке.</p>}
+        {"fallback" in labels && <p role="note" className="mb-4 text-sm text-muted">{labels.fallback}</p>}
         <article lang={documentLanguage}>
           <h1 className="text-3xl font-bold">{d.title}</h1>
           <p className="mt-1 text-sm text-muted">{d.updated}</p>
@@ -175,7 +187,7 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
             </section>
           ))}
         </article>
-        <p className="mt-10 border-t border-line pt-4 text-sm"><Link href={`/${other}`} className="text-primary hover:underline">{LABELS[lang][other]}</Link></p>
+        <p className="mt-10 border-t border-line pt-4 text-sm"><Link href={`/${other}`} className="text-primary hover:underline">{labels[other]}</Link></p>
       </main>
     </div>
   );

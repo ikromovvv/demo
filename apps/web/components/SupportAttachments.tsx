@@ -23,6 +23,12 @@ const strings = {
     download: "Скачать",
     error: "Не удалось скачать файл.",
   },
+  tr: {
+    label: "Ekler",
+    help: "En fazla 3 PNG, JPEG, TXT veya LOG dosyası ekleyebilirsiniz. Her dosya en fazla 2 MiB olabilir.",
+    download: "İndir",
+    error: "Dosya indirilemedi.",
+  },
 };
 
 export function SupportFilePicker({ disabled }: { disabled?: boolean }) {

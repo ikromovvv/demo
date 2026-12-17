@@ -24,6 +24,14 @@ test("saved hour cycle works with DST and region controls number formatting", ()
   assert.equal(regionalFormats("en", { ...manual, region: "IN" }).number(1234567), "12,34,567");
 });
 
+test("Turkish formats local dates and numeric separators", () => {
+  const istanbul = regionalFormats("tr", { ...manual, region: "TR", timezone: "Europe/Istanbul" }, "UTC");
+  assert.match(istanbul.dateTime(timestamp), /17 Ara 2026.*01:00/);
+  assert.equal(istanbul.date("2026-12-17T22:30:00Z"), "18 Ara 2026");
+  assert.equal(istanbul.date("2026-12-17"), "17 Ara 2026");
+  assert.equal(istanbul.number(1234.5), "1.234,5");
+});
+
 test("calendar dates preserve their day and invalid time zones fall back to UTC", () => {
   const la = regionalFormats("en", { ...manual, timezone: "America/Los_Angeles" });
   assert.match(la.dateTime("2026-12-17"), /Dec 17/);

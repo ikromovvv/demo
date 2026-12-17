@@ -79,3 +79,20 @@ test("checks separate named catalogs before enabling a language in clients", (t)
     assert.ok(errors.includes(text), errors);
   }
 });
+
+test("checks Turkish independently and rejects a copied Russian catalog", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "demolens-locales-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(path.join(dir, "locales"));
+  const file = path.join(dir, "catalog.ts");
+  writeFileSync(file, 'const en = { hello: "Hi {name}", brand: "DemoLens" };');
+  writeFileSync(path.join(dir, "locales/ru.ts"), 'export const ru = { hello: "Привет, {name}", brand: "DemoLens" };');
+  const checkTurkish = (text) => {
+    writeFileSync(path.join(dir, "locales/tr.ts"), `export const tr = { ${text} };`);
+    return checkCatalog(ts, file, ["en"], new Set(), ["ru", "tr"]).join("\n");
+  };
+  assert.equal(checkTurkish('hello: "Merhaba {name}", brand: "DemoLens"'), "");
+  assert.match(checkTurkish('brand: "DemoLens", hello: "Привет, {name}"'), /tr\.ts:1 \[tr\] Catalog duplicates ru/);
+  assert.match(checkTurkish('brand: "DemoLens"'), /tr\.ts:1 \[tr\] Missing translation "hello"/);
+  assert.match(checkTurkish('hello: "Merhaba", brand: "DemoLens"'), /\[tr\].*needs placeholders/);
+});

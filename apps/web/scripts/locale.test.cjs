@@ -19,13 +19,14 @@ test("normalizes regional language tags for the eight specified languages", () =
 });
 
 test("saved language overrides browser order and remains persisted", () => {
-  let saved = "ru";
-  assert.equal(resolveLanguage(() => saved, ["en-GB"]), "ru");
+  let saved = "tr-TR";
+  assert.equal(resolveLanguage(() => saved, ["ru-RU"]), "tr");
   persistLanguage("en", (language) => { saved = language; });
   assert.equal(resolveLanguage(() => saved, ["uz-Latn-UZ"]), "en");
 });
 
 test("browser preferences select the first enabled language with English as fallback", () => {
+  assert.equal(resolveLanguage(() => null, ["pt-BR", "tr-TR", "ru-RU"]), "tr");
   assert.equal(resolveLanguage(() => null, ["pt-BR", "ru-Cyrl-RU", "uz-Latn-UZ"]), "ru");
   assert.equal(resolveLanguage(() => null, ["pt-BR", "uz-Latn-UZ", "ru-RU"]), "uz");
   assert.equal(resolveLanguage(() => "constructor", ["en-GB", "uz-Latn-UZ"]), "en");

@@ -4,6 +4,7 @@ Text is rendered here in the user's language from the same kind + parameters the
 from __future__ import annotations
 
 import logging
+import re
 
 from django.conf import settings
 from django.core.cache import cache
@@ -68,7 +69,34 @@ TEXT = {
         "_off": "Вы получили это письмо, потому что включили уведомления по электронной почте. Отключить их или выбрать события можно в настройках:",
         "_subject": "DemoLens: {text}",
     },
+    "tr": {
+        "analysis_done": "{map} haritasındaki maçınız analiz edildi.",
+        "highlight": "{map} haritasındaki maçınızın {round}. raundunda öne çıkan an: {label}.",
+        "video_ready": "{map} haritasındaki klibiniz hazır.",
+        "video_failed": "{map} haritasındaki klibiniz oluşturulamadı. Kredileriniz iade edildi.",
+        "team_invite": "{team} takımına davet edildiniz. Rol: {role}.",
+        "friend_request": "{who} size arkadaşlık isteği gönderdi.",
+        "demo_expiring": "{n} ham demo dosyanız {date} tarihinden sonra kaldırılacak. Analiz, istatistik ve tekrar verileriniz saklanır. Yeniden analiz veya yeni klip için dosyayı tekrar yükleyin.",
+        "tournament_start": "{name} turnuvası başladı. Eşleşmeleriniz hazır.",
+        "tournament_end": "{name} turnuvası sona erdi. Kazanan: {winner}.",
+        "pro_ended": "Pro aboneliğiniz sona erdi. Verileriniz saklanır. Yeni yüklemelerde Ücretsiz planın sınırları geçerlidir. Aboneliğinizi Pro sayfasından uzatabilirsiniz.",
+        "ticket_reply": "Destek ekibi “{subject}” başlıklı talebinize yanıt verdi. Yanıtı okumak için talebi açın.",
+        "new_login": "Hesabınıza {device} cihazından giriş yapıldı (IP: {ip}). Bu giriş size ait değilse Ayarlar'dan diğer oturumları kapatın ve parolanızı değiştirin.",
+        "appeal_accepted": "{map} haritasındaki maçla ilgili itirazınız kabul edildi. Maçtaki işaret kaldırıldı.",
+        "appeal_rejected": "{map} haritasındaki maçla ilgili itirazınız incelendi ve reddedildi. İnceleme notunu okumak için maçı açın.",
+        "_open": "DemoLens'te aç",
+        "_off": "E-posta bildirimleri açık olduğu için bu mesajı alıyorsunuz. Bildirimleri kapatmak veya olayları seçmek için Ayarlar'ı açın:",
+        "_subject": "DemoLens: {text}",
+    },
 }
+
+
+def notification_language(code: object) -> str:
+    """Resolve a supported base language from an account or Telegram locale."""
+    if not isinstance(code, str) or not re.fullmatch(r"[a-z]{2}(?:-[a-z0-9]{2,8})*", code, re.ASCII | re.IGNORECASE):
+        return "en"
+    language = code.lower().split("-", 1)[0]
+    return language if language in TEXT else "en"
 
 
 class _Safe(dict):
@@ -78,7 +106,7 @@ class _Safe(dict):
 
 def text_for(user, kind: str, data: dict) -> str:
     """The notification's text in the user's language ("" for a kind without a template)."""
-    t = TEXT.get(user.language, TEXT["en"])
+    t = TEXT[notification_language(user.language)]
     if kind not in t:
         return ""
     params = _Safe({k: str(v) for k, v in data.items()})
@@ -87,7 +115,7 @@ def text_for(user, kind: str, data: dict) -> str:
 
 
 def render(user, kind: str, data: dict, url: str) -> tuple[str, str] | None:
-    t = TEXT.get(user.language, TEXT["en"])
+    t = TEXT[notification_language(user.language)]
     if kind not in t:
         return None
     params = _Safe({**{k: str(v) for k, v in data.items()}})

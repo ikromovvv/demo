@@ -76,7 +76,7 @@ test("revoking or deleting the record clears only its one-time secret", () => {
 });
 
 test("account deletion errors identify an incorrect password and owned teams in both languages", () => {
-  for (const lang of ["en", "uz", "ru"] as const) {
+  for (const lang of ["en", "uz", "ru", "tr"] as const) {
     const words = accountStrings[lang];
     assert.equal(accountErrorLabel(lang, 400, "invalid_password"), words.invalidPassword);
     assert.equal(accountErrorLabel(lang, 400, "team_owner"), words.teamOwner);
