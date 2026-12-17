@@ -1,3 +1,4 @@
+from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 from django.db import transaction
@@ -17,8 +18,20 @@ class DemoLensUserAdmin(UserAdmin):
     )
 
 
+class MembershipInlineForm(forms.ModelForm):
+    class Meta:
+        model = TeamMembership
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk and "user" in self.fields:
+            self.fields["user"].disabled = True
+
+
 class MembershipInline(admin.TabularInline):
     model = TeamMembership
+    form = MembershipInlineForm
     extra = 0
 
 

@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
@@ -9,13 +10,21 @@ from rest_framework.views import APIView
 from accounts.entitlements import PLANS, plan_of
 
 from . import service
-from .models import LedgerEntry, PromoCode, PromoRedemption, Subscription
+from .models import LedgerEntry, PromoCode, PromoRedemption, Subscription, TeamRenderGrant
 
 
 def _state(user) -> dict:
     sub = Subscription.objects.filter(user=user).first()
+    plan = plan_of(user)
+    operator_queue_tier = None
+    if getattr(settings, "RENDER_QUEUE_AGING_SECONDS", 0) > 0:
+        has_team_grant = (
+            TeamRenderGrant.objects.active(timezone.now()).filter(user_id=user.pk).exists()
+        )
+        operator_queue_tier = "team" if has_team_grant else plan
     return {
-        "plan": plan_of(user),
+        "plan": plan,
+        "operator_queue_tier": operator_queue_tier,
         "subscription": ({"active": service.active(sub), "period_end": sub.period_end, "source": sub.source,
                           "cancel_at_period_end": sub.cancel_at_period_end} if sub else None),
         "history": [{"id": e.id, "kind": e.kind, "days": e.days, "amount_minor": e.amount_minor, "currency": e.currency,
