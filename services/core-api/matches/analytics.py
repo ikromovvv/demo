@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections import defaultdict
 
 from config.media import clip_url
-from django.db.models import Q
+from django.db.models import F, Q
+from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -252,8 +253,21 @@ def _visible(request, match_id, *, fields=()):
 
     from .models import Match
 
-    visible = Match.objects.filter(demo__uploads__user=request.user).distinct()
+    # Reuse the membership join for the requesting owner's replay access.
+    visible = (Match.objects.filter(demo__uploads__user=request.user)
+               .annotate(replay_denial=F("demo__uploads__replay_denial"),
+                         replay_pending=F("demo__uploads__replay_pending")).distinct())
     return get_object_or_404(visible.only(*fields) if fields else visible, pk=match_id)
+
+
+def _require_replay(match):
+    if match.replay_denial:
+        detail = ("This replay exceeds your replay storage limit."
+                  if match.replay_denial == "replay_storage_full"
+                  else "Your replay storage usage is unknown.")
+        raise PermissionDenied({"code": match.replay_denial, "detail": detail})
+    if match.replay_pending:
+        raise NotFound("Replay data is not yet available.")
 
 
 class PositionsView(APIView):
@@ -261,9 +275,10 @@ class PositionsView(APIView):
     (the viewer fits the picture to the data's own extent; no radar image is shipped yet)."""
 
     def get(self, request, match_id):
-        from rest_framework.exceptions import NotFound, ValidationError
+        from rest_framework.exceptions import ValidationError
 
         match = _visible(request, match_id)
+        _require_replay(match)
         try:
             n = int(request.query_params["round"])
         except (KeyError, ValueError):
@@ -292,11 +307,10 @@ class HeatmapView(APIView):
     GRID×GRID grid over the match's bounds. Dead samples are not counted."""
 
     def get(self, request, match_id):
-        from rest_framework.exceptions import NotFound
-
         from .heatmap import get_heatmap
 
         match = _visible(request, match_id, fields=("map_name",))
+        _require_replay(match)
         result = get_heatmap(match, request.query_params.get("steamid") or "", request.query_params.get("side", "all"))
         if result is None:
             raise NotFound("No positions for this match.")
@@ -308,9 +322,8 @@ class UtilityView(APIView):
     rounds played) and every throw's landing point (round, kind, x, y, thrower) for the replay's utility view."""
 
     def get(self, request, match_id):
-        from rest_framework.exceptions import NotFound
-
         match = _visible(request, match_id)
+        _require_replay(match)
         pos = getattr(match, "positions", None)
         if pos is None or "utility" not in pos.data:
             raise NotFound("No utility data for this match (analyzed before it was recorded).")

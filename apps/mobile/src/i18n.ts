@@ -8,6 +8,8 @@ import { tr } from "./locales/tr.ts";
 import { more_en, more_uz } from "./more.ts";
 
 const uz = {
+  "replayStorage.full": "Replay uchun joy yetarli emas. Sozlamalarda xotira sarfini tekshiring, keyin shu demoni qayta yuklang. Match statistikasi mavjud.",
+  "replayStorage.unknown": "Ayrim replay hajmlari noma’lum. Xotira sarfini tekshirish uchun yordam xizmatiga murojaat qiling, keyin shu demoni qayta yuklang. Match statistikasi mavjud.",
   "storage.title": "Xotira sarfi",
   "storage.raw": "Demo fayllari",
   "storage.replay": "Replay ma’lumotlari",
@@ -165,6 +167,8 @@ const uz = {
   "n.ticket_reply": "Yordam xizmati javob berdi", "n.new_login": "Yangi qurilmadan kirildi", "n.other": "Yangi xabar",
 };
 const en: typeof uz = {
+  "replayStorage.full": "There isn’t enough replay storage. Check storage in Settings, then re-upload the same demo. Match stats are still available.",
+  "replayStorage.unknown": "Some replay sizes are unknown. Contact support to check storage, then re-upload the same demo. Match stats are still available.",
   "storage.title": "Storage usage",
   "storage.raw": "Demo files",
   "storage.replay": "Replay data",

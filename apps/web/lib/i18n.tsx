@@ -8,6 +8,8 @@ export { DEFAULT_LANG, LANGS, type Lang } from "./locale";
 
 /* English is the source of truth; every other language must have every key (type-checked). */
 const en = {
+  "replayStorage.full": "There isn’t enough replay storage. Check storage in Settings, then re-upload the same demo. Match stats are still available.",
+  "replayStorage.unknown": "Some replay sizes are unknown. Contact support to check storage, then re-upload the same demo. Match stats are still available.",
   // shell
   "nav.dashboard": "Dashboard",
   "nav.shortDashboard": "Home",
@@ -658,6 +660,8 @@ const en = {
 export type Key = keyof typeof en;
 
 const uz: Record<Key, string> = {
+  "replayStorage.full": "Replay uchun joy yetarli emas. Sozlamalarda xotira sarfini tekshiring, keyin shu demoni qayta yuklang. Match statistikasi mavjud.",
+  "replayStorage.unknown": "Ayrim replay hajmlari noma’lum. Xotira sarfini tekshirish uchun yordam xizmatiga murojaat qiling, keyin shu demoni qayta yuklang. Match statistikasi mavjud.",
   "nav.dashboard": "Bosh panel",
   "nav.shortDashboard": "Asosiy",
   "nav.shortMatches": "Matchlar",

@@ -9,6 +9,7 @@ from accounts.entitlements import storage_check, storage_usage
 from accounts.models import User
 
 from .models import Demo, DemoUpload
+from .replay_quota import replay_admission
 from .tasks import dispatch_demo
 
 log = logging.getLogger(__name__)
@@ -46,7 +47,13 @@ def ingest_demo(file, digest: str, size: int, name: str, user_ids, *,
         with transaction.atomic():
             _lock_digest(digest)
             demo = Demo.objects.select_for_update().filter(sha256=digest).first()
-            held = set(DemoUpload.objects.filter(demo=demo).values_list("user_id", flat=True)) if demo else set()
+            links = {
+                owner_id: (denial, pending)
+                for owner_id, denial, pending in DemoUpload.objects.filter(demo=demo).values_list(
+                    "user_id", "replay_denial", "replay_pending",
+                )
+            } if demo else {}
+            held = links.keys()
             retained = bool(demo and demo.file)
             restoring = held if not retained else set()
             owners = (User.objects.select_for_update().filter(pk__in=targets | restoring)
@@ -85,8 +92,20 @@ def ingest_demo(file, digest: str, size: int, name: str, user_ids, *,
                 else:
                     demo.save(update_fields=["file", "size_bytes", "raw_retention_until", "retention_warned_at"])
             new_links = admitted - held
+            retry = required_user_id in admitted and any(links.get(required_user_id, ()))
+            replay_candidates = new_links | ({required_user_id} if retry else set())
+            denials, pending = replay_admission(demo, [users[pk] for pk in replay_candidates], created=created)
             if new_links:
-                DemoUpload.objects.bulk_create([DemoUpload(demo=demo, user_id=pk) for pk in sorted(new_links)])
+                DemoUpload.objects.bulk_create([
+                    DemoUpload(demo=demo, user_id=pk, replay_denial=denials.get(pk, ""), replay_pending=pk in pending)
+                    for pk in sorted(new_links)
+                ])
+            if retry:
+                state = denials.get(required_user_id, ""), required_user_id in pending
+                if state != links[required_user_id]:
+                    DemoUpload.objects.filter(demo=demo, user_id=required_user_id).update(
+                        replay_denial=state[0], replay_pending=state[1],
+                    )
             if created or Demo.objects.filter(pk=demo.pk, status=Demo.Status.FAILED).update(status=Demo.Status.DOWNLOADED):
                 transaction.on_commit(lambda: dispatch_demo(demo.pk), robust=True)
     except Exception:

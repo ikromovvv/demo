@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { getHeatmap, getPositions, getUtility, type Heatmap, type RoundPositions, type UtilityData } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import { replayStorageErrorKey, type ReplayStorageErrorKey } from "@/lib/replayStorage";
 
 const SIZE = 640;
 const PAD = 28;
@@ -44,6 +45,9 @@ export function Replay2D({ matchId, rounds, me, previewTick }: {
   const [round, setRound] = useState(rounds[0] ?? 1);
   const [data, setData] = useState<RoundPositions | null>(null);
   const [bounds, setBounds] = useState<[number, number, number, number] | null>(null);
+  const [replayError, setReplayError] = useState<ReplayStorageErrorKey>();
+  const [heatError, setHeatError] = useState<ReplayStorageErrorKey>();
+  const [utilityError, setUtilityError] = useState<ReplayStorageErrorKey>();
   const [missing, setMissing] = useState(false);
   const [cur, setCur] = useState(0); // ticks since the first sample of the round
   const [playing, setPlaying] = useState(false);
@@ -57,10 +61,10 @@ export function Replay2D({ matchId, rounds, me, previewTick }: {
   const [side, setSide] = useState("all");
 
   useEffect(() => {
-    setData(null); setCur(0); setPlaying(false);
-    let active = true;
-    getPositions(matchId, round).then((d) => {
-      if (!active) return;
+    setData(null); setCur(0); setPlaying(false); setMissing(false); setReplayError(undefined);
+    const controller = new AbortController();
+    getPositions(matchId, round, controller.signal).then((d) => {
+      if (controller.signal.aborted) return;
       if (!d.t.length) { setMissing(true); return; }
       setData(d);
       setBounds(d.bounds);
@@ -69,11 +73,36 @@ export function Replay2D({ matchId, rounds, me, previewTick }: {
         const first = d.t[0];
         setCur(Math.max(0, Math.min(d.t[d.t.length - 1] - first, previewTick - first - 3 * d.tickrate)));
       }
-    }).catch(() => { if (active) setMissing(true); });
-    return () => { active = false; };
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      const key = replayStorageErrorKey(error);
+      setReplayError(key);
+      setMissing(!key);
+    });
+    return () => controller.abort();
   }, [matchId, round, previewTick, rounds[0]]);
-  useEffect(() => { if (mode === "utility" && !util) getUtility(matchId).then(setUtil).catch(() => setUtil(null)); }, [mode, matchId, util]);
-  useEffect(() => { if (mode === "heat") getHeatmap(matchId, who, side).then(setHeat).catch(() => setHeat(null)); }, [mode, matchId, who, side]);
+  useEffect(() => {
+    if (mode !== "utility") return;
+    const controller = new AbortController();
+    setUtil(null); setUtilityError(undefined);
+    getUtility(matchId, controller.signal).then((value) => {
+      if (!controller.signal.aborted) setUtil(value);
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) setUtilityError(replayStorageErrorKey(error));
+    });
+    return () => controller.abort();
+  }, [mode, matchId]);
+  useEffect(() => {
+    if (mode !== "heat") return;
+    const controller = new AbortController();
+    setHeat(null); setHeatError(undefined);
+    getHeatmap(matchId, who, side, controller.signal).then((value) => {
+      if (!controller.signal.aborted) setHeat(value);
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) setHeatError(replayStorageErrorKey(error));
+    });
+    return () => controller.abort();
+  }, [mode, matchId, who, side]);
 
   const mapName = data?.map;
   useEffect(() => {
@@ -233,6 +262,7 @@ export function Replay2D({ matchId, rounds, me, previewTick }: {
   }, [cur, data, bounds, mode, heat, order, me, radar, util, who, kind]);
 
   if (missing && mode === "replay") return <section className="card p-5"><h2 className="font-semibold">{t("rp.title")}</h2><p className="mt-2 text-sm text-muted">{t("rp.none")}</p></section>;
+  const storageError = mode === "replay" ? replayError : mode === "heat" ? heatError : utilityError;
   const secs = (v: number) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, "0")}`;
   const players = data ? order.map((s) => [s, data.names[s] ?? s] as const) : [];
   return (
@@ -246,7 +276,7 @@ export function Replay2D({ matchId, rounds, me, previewTick }: {
           ))}
         </div>
       </div>
-      <div className="flex flex-col gap-4 lg:flex-row">
+      {storageError ? <p role="alert" className="text-sm text-muted">{t(storageError)}</p> : <div className="flex flex-col gap-4 lg:flex-row">
         <canvas ref={canvas} width={SIZE} height={SIZE} role="img" aria-label={t("rp.alt")} className="aspect-square w-full max-w-[640px] rounded-xl border border-line" />
         <div className="min-w-0 flex-1 space-y-3 text-sm">
           {mode === "replay" ? (
@@ -337,7 +367,7 @@ export function Replay2D({ matchId, rounds, me, previewTick }: {
           )}
           <p className="text-xs text-muted">{radar ? t("rp.legendRadar") : t("rp.legend")}</p>
         </div>
-      </div>
+      </div>}
     </section>
   );
 }

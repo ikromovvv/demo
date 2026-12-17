@@ -174,9 +174,10 @@ RENDER_AGENT_TOKEN = os.environ.get("RENDER_AGENT_TOKEN", "")
 RENDER_OPERATOR_MAX_ACTIVE = os.environ.get("RENDER_OPERATOR_MAX_ACTIVE")
 RENDER_OPERATOR_MAX_ACTIVE_CREDITS = os.environ.get("RENDER_OPERATOR_MAX_ACTIVE_CREDITS")
 # UHD is opt-in. Both eligible plan names and a surcharge must be supplied.
-# Optional per-plan display limits for derived media, in bytes.
+# Optional per-plan derived media limits in bytes. Enforcement is separately opt-in.
 STORAGE_REPLAY_FREE_BYTES = os.environ.get("STORAGE_REPLAY_FREE_BYTES")
 STORAGE_REPLAY_PRO_BYTES = os.environ.get("STORAGE_REPLAY_PRO_BYTES")
+STORAGE_REPLAY_LINK_ENFORCE = os.environ.get("STORAGE_REPLAY_LINK_ENFORCE", "0") == "1"
 STORAGE_MP4_FREE_BYTES = os.environ.get("STORAGE_MP4_FREE_BYTES")
 STORAGE_MP4_PRO_BYTES = os.environ.get("STORAGE_MP4_PRO_BYTES")
 STORAGE_MP4_ENFORCE = os.environ.get("STORAGE_MP4_ENFORCE", "0") == "1"

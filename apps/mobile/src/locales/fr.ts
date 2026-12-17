@@ -1,6 +1,8 @@
 import type { Key } from "../i18n";
 
 export const fr = {
+  "replayStorage.full": "L’espace de stockage des replays est insuffisant. Vérifiez le stockage dans les paramètres, puis importez à nouveau la même démo. Les statistiques du match restent disponibles.",
+  "replayStorage.unknown": "La taille de certains replays est inconnue. Contactez l’assistance pour vérifier le stockage, puis importez à nouveau la même démo. Les statistiques du match restent disponibles.",
   "storage.title": "Utilisation du stockage",
   "storage.raw": "Fichiers démo",
   "storage.replay": "Données de replay",

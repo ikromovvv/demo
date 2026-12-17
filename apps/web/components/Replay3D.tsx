@@ -7,6 +7,7 @@ import { REPLAY_FOV, replayCameraDistance, replayExtents } from "@/lib/replayCam
 import { buildReplaySurface, SURFACE_CELL } from "@/lib/replaySurface";
 import { bombAt, buildReplayTimeline, clampSeek, replayFrame, sampleAt } from "@/lib/replayTimeline";
 import { useT } from "@/lib/i18n";
+import { replayStorageErrorKey, type ReplayStorageErrorKey } from "@/lib/replayStorage";
 
 /* 3D tactical replay (preview). It draws the same recorded samples as the 2D replay as moving players in 3D space, with height,
    over the calibrated radar picture when the viewer has one locally. It does NOT draw the real map geometry: that needs licensed
@@ -30,6 +31,7 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
   const host = useRef<HTMLDivElement>(null);
   const [round, setRound] = useState(rounds[0] ?? 1);
   const [data, setData] = useState<RoundPositions | null>(null);
+  const [storageError, setStorageError] = useState<ReplayStorageErrorKey>();
   const [error, setError] = useState(false);
   const [cur, setCur] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -47,11 +49,13 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
 
   useEffect(() => {
     const controller = new AbortController();
-    setData(null); setCur(0); setPlaying(false); setError(false); setFollow("");
+    setData(null); setCur(0); setPlaying(false); setError(false); setStorageError(undefined); setFollow("");
     getPositions(matchId, round, controller.signal).then((positions) => {
       if (!controller.signal.aborted) setData(positions);
-    }).catch(() => {
-      if (!controller.signal.aborted) setError(true);
+    }).catch((failure: unknown) => {
+      if (controller.signal.aborted) return;
+      setStorageError(replayStorageErrorKey(failure));
+      setError(true);
     });
     return () => controller.abort();
   }, [matchId, round, retry]);
@@ -359,7 +363,7 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
         {t("r3.surface")}
       </label>}
       {error && <div role="status" className="mb-3 flex items-center gap-3 text-sm text-muted">
-        <p>{t("r3.missing")}</p>
+        <p>{t(storageError ?? "r3.missing")}</p>
         <button type="button" className="rounded border border-line px-2 py-1" onClick={() => setRetry((n) => n + 1)}>
           {t("r3.retry")}
         </button>
