@@ -1,5 +1,6 @@
 "use client";
 
+import { useRegionalFormats } from "@/lib/RegionalContext";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Map } from "lucide-react";
 import { getFriendFeed, type FriendFeed } from "@/lib/api";
@@ -10,7 +11,8 @@ import { useI18n } from "@/lib/i18n";
 export const friendActionClass = "rounded-lg border border-line px-3 py-2 text-sm hover:border-primary focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50";
 
 export function FriendActivity({ isCurrent }: { isCurrent: () => boolean }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
+  const format = useRegionalFormats();
   const active = useRef<AbortController | null>(null);
   const [feed, setFeed] = useState<FriendFeed | null>(null);
   const [busy, setBusy] = useState(true);
@@ -57,7 +59,7 @@ export function FriendActivity({ isCurrent }: { isCurrent: () => boolean }) {
                 <p className="mt-0.5 text-muted">{t("fr.played", { map: mapLabel(row.map_name) })}</p>
               </div>
               {Number.isFinite(timestamp.getTime()) && <time dateTime={row.played_at} className="shrink-0 text-xs text-muted">
-                {timestamp.toLocaleDateString(lang, { day: "numeric", month: "short", year: "numeric" })}
+                {format.date(timestamp, { dateStyle: "medium" })}
               </time>}
             </li>;
           })}

@@ -33,7 +33,7 @@ export function Findings({ items }: { items: Finding[] }) {
 }
 
 function Chat() {
-  const { api, t, lang } = useApp();
+  const { api, t, lang, regional } = useApp();
   const token = api.token;
   const [requests] = useState(createChatRequests);
   const [request, setRequest] = useState<ChatRequest | null>(null);
@@ -99,7 +99,7 @@ function Chat() {
       {request ? (
         <>
           <Text accessibilityLiveRegion="polite" style={s.muted}>
-            {characters ? t("chatProgress", { count: characters.toLocaleString(lang) }) : t("thinking")}
+            {characters ? t("chatProgress", { count: regional.number(characters) }) : t("thinking")}
           </Text>
           <Button title={t("chatStop")} quiet onPress={stop} />
           <Text style={s.muted}>{t("chatStopNote")}</Text>

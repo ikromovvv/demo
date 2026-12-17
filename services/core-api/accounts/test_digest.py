@@ -36,10 +36,20 @@ class DigestTests(TestCase):
         self.assertEqual(digest.send_due(MON_9 + timedelta(days=7)), 0)  # a week on, but nothing was played in that week
 
     def test_uses_the_users_time_zone_and_language(self):
-        User.objects.filter(pk=self.u.pk).update(timezone="Asia/Tashkent", language="uz")  # UTC+5: 09:30 UTC is already 14:30 there
+        c = APIClient()
+        c.force_authenticate(self.u)
+        self.assertEqual(c.patch("/api/v1/auth/me", {"timezone": "Asia/Tashkent", "language": "uz"}, format="json").status_code, 200)
         self.assertEqual(digest.send_due(MON_9.replace(hour=3, minute=30)), 0)  # 08:30 in Tashkent: too early
         self.assertEqual(digest.send_due(MON_9.replace(hour=4, minute=30)), 1)  # 09:30 in Tashkent
         self.assertIn("haftangiz", mail.outbox[0].subject)
+
+    def test_switching_back_to_automatic_schedules_digest_in_utc(self):
+        c = APIClient()
+        c.force_authenticate(self.u)
+        self.assertEqual(c.patch("/api/v1/auth/me", {"timezone": "Asia/Tashkent"}, format="json").status_code, 200)
+        self.assertEqual(c.patch("/api/v1/auth/me", {"timezone_auto": True}, format="json").status_code, 200)
+        self.assertEqual(digest.send_due(MON_9.replace(hour=4)), 0)
+        self.assertEqual(digest.send_due(MON_9), 1)
 
     def test_off_unverified_or_quiet_users_get_nothing(self):
         User.objects.filter(pk=self.u.pk).update(weekly_digest=False)

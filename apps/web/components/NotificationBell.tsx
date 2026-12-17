@@ -1,5 +1,6 @@
 "use client";
 
+import { useRegionalFormats } from "@/lib/RegionalContext";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Bell } from "lucide-react";
@@ -12,6 +13,7 @@ const POLL_MS = 30_000;
 /** Header bell with live invalidation and visible-tab polling. */
 export function NotificationBell() {
   const t = useT();
+  const format = useRegionalFormats();
   const [items, setItems] = useState<Notif[]>([]);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
@@ -101,7 +103,7 @@ export function NotificationBell() {
                   <span aria-hidden="true" className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? "bg-transparent" : "bg-primary"}`} />
                   <span>
                     {text(n)}
-                    <span className="block text-[11px] text-muted">{new Date(n.created_at).toLocaleString()}</span>
+                    <span className="block text-[11px] text-muted">{format.date(n.created_at)}</span>
                   </span>
                 </Link>
               </li>

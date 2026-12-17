@@ -1,5 +1,6 @@
 "use client";
 
+import { useRegionalFormats } from "@/lib/RegionalContext";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Clapperboard, Download, Loader2, Play, RotateCcw, SlidersHorizontal, X } from "lucide-react";
@@ -284,7 +285,8 @@ const templateLabels: Record<ClipOptions["template"], Key> = {
 };
 
 export function ClipVersions() {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
+  const format = useRegionalFormats();
   const { clips, play, lastMontage } = useClips();
   const versions = useRef<HTMLDetailsElement>(null);
   const hasClips = clips.length > 0;
@@ -296,7 +298,7 @@ export function ClipVersions() {
   }, [hasClips, lastMontage]);
   if (!hasClips) return null;
 
-  const date = new Intl.DateTimeFormat(lang, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const date = (value: string) => format.date(value);
   return (
     <details ref={versions} id="clip-versions" className="card scroll-mt-32 sm:scroll-mt-24 p-4">
       <summary className="cursor-pointer text-sm font-semibold">{t("studio.versions", { n: clips.length })}</summary>
@@ -318,12 +320,12 @@ export function ClipVersions() {
                   {clip.options.broadcast_hud && ` · ${t("studio.broadcast")}`}
                   {clip.options.beat && ` · ${t("studio.beat")}`}
                   {clip.options.victim_pov && ` · ${t("dlg.opp")}`}
-                  { ` · ${date.format(new Date(clip.created_at))}`}
+                  { ` · ${date(clip.created_at)}`}
                 </p>
               </div>
               {clip.status === "ready" ? (
                 <button type="button" onClick={() => play(clip)} className="inline-flex items-center gap-1.5 rounded-lg bg-elevated px-3 py-1.5 text-xs font-semibold ring-1 ring-line hover:ring-primary"
-                  aria-label={`${t("clip.watch")} · ${clip.player_name} · ${t(templateLabels[clip.options.template ?? "classic"])} · ${date.format(new Date(clip.created_at))}`}>
+                  aria-label={`${t("clip.watch")} · ${clip.player_name} · ${t(templateLabels[clip.options.template ?? "classic"])} · ${date(clip.created_at)}`}>
                   <Play size={14} aria-hidden="true" /> {t("clip.watch")}
                 </button>
               ) : <span className="text-xs text-muted">{t(clip.status === "queued" ? "clip.queued" : clip.status === "rendering" ? "clip.rendering" : "studio.failed")}</span>}

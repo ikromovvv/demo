@@ -1,5 +1,6 @@
 "use client";
 
+import { useRegionalFormats } from "@/lib/RegionalContext";
 import { useCallback, useEffect, useState } from "react";
 import { SupportFilePicker, SupportFiles } from "@/components/SupportAttachments";
 import { closeTicket, myTicket, myTickets, type Ticket } from "@/lib/api";
@@ -8,11 +9,11 @@ import { submitTicket, ticketFiles, type AttachmentTicket } from "@/lib/support-
 
 const field = "w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-primary focus:outline-none";
 const btn = "rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
-const when = (s: string) => new Date(s).toLocaleString();
 const STATUS: Record<Ticket["status"], Key> = { open: "sp.open", answered: "sp.answered", closed: "sp.closed" };
 
 function Thread({ id, back }: { id: number; back: () => void }) {
   const t = useT();
+  const { date: when } = useRegionalFormats();
   const [d, setD] = useState<AttachmentTicket | null>(null);
   const [busy, setBusy] = useState(false);
   const [body, setBody] = useState("");
@@ -67,6 +68,7 @@ function Thread({ id, back }: { id: number; back: () => void }) {
 
 export default function SupportPage() {
   const t = useT();
+  const { date: when } = useRegionalFormats();
   const [rows, setRows] = useState<Ticket[] | null>(null);
   const [cats, setCats] = useState<{ value: string }[]>([]);
   const [openId, setOpenId] = useState<number | null>(null);

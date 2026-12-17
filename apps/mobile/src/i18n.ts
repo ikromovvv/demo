@@ -2,6 +2,18 @@ import { coach_en, coach_uz } from "./coachStrings.ts";
 import { more_en, more_uz } from "./more.ts";
 
 const uz = {
+  regionalTitle: "Hudud va vaqt",
+  regionalAuto: "Qurilma vaqt mintaqasidan foydalanish",
+  regionalDetected: "Qurilma vaqt mintaqasi {zone}. Avtomatik rejimda dayjest UTC vaqtidan foydalanadi.",
+  regionalZone: "Vaqt mintaqasi",
+  regionalBadZone: "Vaqt mintaqasini Asia/Tashkent kabi kiriting.",
+  regionalRegion: "Hudud kodi (ixtiyoriy)",
+  regionalBadRegion: "UZ kabi ikki harfli davlat kodini kiriting.",
+  regionalHour: "Soat formati",
+  regionalSystem: "Avtomatik",
+  regional12: "12 soat",
+  regional24: "24 soat",
+  regionalSave: "Hudud sozlamalarini saqlash",
   devTitle: "Bog‘langan desktop agentlar",
   devLoading: "Agentlar yuklanmoqda",
   devEmpty: "Hali birorta desktop agent bog‘lanmagan.",
@@ -94,6 +106,18 @@ const uz = {
   "n.ticket_reply": "Yordam xizmati javob berdi", "n.new_login": "Yangi qurilmadan kirildi", "n.other": "Yangi xabar",
 };
 const en: typeof uz = {
+  regionalTitle: "Region and time",
+  regionalAuto: "Use device time zone",
+  regionalDetected: "Device time zone {zone}. In automatic mode, the digest uses UTC.",
+  regionalZone: "Time zone",
+  regionalBadZone: "Enter a time zone such as Asia/Tashkent.",
+  regionalRegion: "Region code (optional)",
+  regionalBadRegion: "Enter a two-letter country code such as UZ.",
+  regionalHour: "Clock format",
+  regionalSystem: "Automatic",
+  regional12: "12-hour",
+  regional24: "24-hour",
+  regionalSave: "Save regional settings",
   devTitle: "Linked desktop agents",
   devLoading: "Loading agents",
   devEmpty: "No desktop agents are linked yet.",

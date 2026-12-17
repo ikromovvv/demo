@@ -66,6 +66,7 @@ test("unmounted friend activity discards a late page and never creates a match o
     if (id === "lucide-react") return { Map: "i" };
     if (id === "@/lib/data") return { mapLabel: (map) => map };
     if (id === "@/lib/i18n") return { useI18n: () => ({ lang: "en", t: (key, args) => `${key} ${args?.map ?? ""}`.trim() }) };
+    if (id === "@/lib/RegionalContext") return { useRegionalFormats: () => ({ date: (value) => new Date(value).toISOString() }) };
     if (id === "@/lib/friend-feed") return helpers;
     if (id === "@/lib/api") return {
       getFriendFeed: (before, signal) => new Promise((resolve) => requests.push({ before, signal, resolve })),

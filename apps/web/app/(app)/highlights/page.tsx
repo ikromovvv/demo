@@ -1,5 +1,6 @@
 "use client";
 
+import { useRegionalFormats } from "@/lib/RegionalContext";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Play } from "lucide-react";
@@ -15,6 +16,7 @@ const ORDER = ["ace", "4k", "clutch", "3k", "multi_kill", "wallbang", "noscope",
 
 export default function HighlightsPage() {
   const t = useT();
+  const format = useRegionalFormats();
   const [rows, setRows] = useState<LibraryHighlight[] | null>(null);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [type, setType] = useState("all");
@@ -68,7 +70,7 @@ export default function HighlightsPage() {
               <p className="font-semibold">{h.label}</p>
               <span className="rounded-md bg-elevated px-2 py-0.5 font-mono text-[11px] text-muted">R{h.round}</span>
             </div>
-            <p className="text-sm text-muted">{mapLabel(h.map)} · {new Date(h.at).toLocaleDateString()} · {t("hl.kills", { n: h.kills })}</p>
+            <p className="text-sm text-muted">{mapLabel(h.map)} · {format.date(h.at, { dateStyle: "medium" })} · {t("hl.kills", { n: h.kills })}</p>
             <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
               {h.clip_id != null && (
                 <button onClick={() => setPlaying(h)} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary/85">

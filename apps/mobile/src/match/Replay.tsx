@@ -62,7 +62,7 @@ function RadarCanvas({ map, bounds, label, children }: MapProps) {
 }
 
 function MatchHeatmap({ matchId, me }: Pick<ReplayProps, "matchId" | "me">) {
-  const { api, lang, t } = useApp();
+  const { api, lang, t, regional } = useApp();
   const strings = replayStrings[lang];
   const [player, setPlayer] = useState<"all" | "mine">("all");
   const [side, setSide] = useState<HeatSide>("all");
@@ -99,7 +99,7 @@ function MatchHeatmap({ matchId, me }: Pick<ReplayProps, "matchId" | "me">) {
           {(project) => heatmapCells(heat, project).map(({ key, ...cell }) => <Rect key={key} {...cell} fill="#fb553b" />)}
         </RadarCanvas>
         <Text style={s.muted}>{strings.density}</Text>
-        <Text style={s.mono}>{strings.samples} · {heat.samples.toLocaleString(lang)}</Text>
+        <Text style={s.mono}>{strings.samples} · {regional.number(heat.samples)}</Text>
       </>}
     </>
   );

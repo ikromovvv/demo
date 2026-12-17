@@ -29,7 +29,7 @@ export function Friends() {
 }
 
 function FriendsSession() {
-  const { api, t, lang } = useApp();
+  const { api, t, lang, regional } = useApp();
   const copy = strings[lang];
   const [reader] = useState(() => new FriendsReader());
   const mutation = useRef<AbortController | null>(null);
@@ -152,7 +152,7 @@ function FriendsSession() {
         {feed?.results.length === 0 && <Text style={s.muted}>{copy.noActivity}</Text>}
         {feed?.results.map((event) => (
           <Item key={`${event.id}:${event.username}`} title={copy.activityLabel(event.name || event.username, event.map_name)}
-            sub={new Date(event.played_at).toLocaleString(lang)} />
+            sub={regional.dateTime(event.played_at)} />
         ))}
         {feed?.next_before != null && <Button quiet title={copy.older} onPress={() => refresh(feed.next_before ?? undefined)} />}
         {snapshot?.before !== undefined && <Button quiet title={copy.recent} onPress={() => refresh()} />}

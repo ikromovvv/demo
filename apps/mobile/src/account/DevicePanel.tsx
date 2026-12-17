@@ -6,7 +6,7 @@ import { Button, c, s, Tag, useApp, useScreenRefresh } from "../ui";
 const DEVICE_EVENTS = ["devices"] as const;
 
 export function DevicePanel() {
-  const { api, t, lang } = useApp();
+  const { api, t, regional } = useApp();
   const token = api.token;
   const scope = useMemo(() => ({ api, token }), [api, token]);
   type Panel = ReturnType<typeof createDevicePanel>;
@@ -47,7 +47,7 @@ export function DevicePanel() {
     if (device.last_seen === null) return t("devNever");
     const date = new Date(device.last_seen);
     if (!Number.isFinite(date.getTime())) return t("devNever");
-    return t("devLastSeen", { date: date.toLocaleString(lang) });
+    return t("devLastSeen", { date: regional.dateTime(date) });
   }
 
   return (

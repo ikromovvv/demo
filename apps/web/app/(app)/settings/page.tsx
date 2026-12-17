@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, LogOut, ShieldCheck } from "lucide-react";
 import { useAccount } from "@/components/AppShell";
+import { RegionalSettings } from "@/components/RegionalSettings";
+import { useRegionalFormats } from "@/lib/RegionalContext";
 import { InstallApp } from "@/components/InstallApp";
 import { ConnectedApps, DeveloperApps } from "@/components/AppsSection";
 import { KeyUsage } from "@/components/KeyUsage";
@@ -64,15 +66,16 @@ function Privacy() {
 
 function Usage() {
   const { t } = useI18n();
+  const format = useRegionalFormats();
   const [e, setE] = useState<Awaited<ReturnType<typeof getEntitlements>> | null>(null);
   useEffect(() => { getEntitlements().then(setE).catch(() => {}); }, []);
   if (!e) return null;
   const GB = 1024 ** 3;
   const rows: [string, Meter, (n: number) => string][] = [
-    [t("us.storage"), e.storage, (n) => `${(n / GB).toFixed(1)} GB`],
-    [t("us.ai"), e.ai_usd, (n) => `$${n.toFixed(2)}`],
-    [t("us.keys"), e.api_keys, (n) => String(n)],
-    [t("us.hooks"), e.webhooks, (n) => String(n)],
+    [t("us.storage"), e.storage, (n) => `${format.number(n / GB, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`],
+    [t("us.ai"), e.ai_usd, (n) => format.number(n, { style: "currency", currency: "USD" })],
+    [t("us.keys"), e.api_keys, (n) => format.number(n)],
+    [t("us.hooks"), e.webhooks, (n) => format.number(n)],
   ];
   return (
     <section id="usage" aria-labelledby="usg" className="card p-5">
@@ -251,6 +254,7 @@ function Webhooks() {
 }
 
 function Devices() {
+  const format = useRegionalFormats();
   const { t } = useI18n();
   const [list, setList] = useState<DeviceDto[]>([]);
   const [code, setCode] = useState("");
@@ -358,7 +362,7 @@ function Devices() {
               <span className="flex-1">
                 {d.name} <span className="text-muted">· {d.os || "?"} · v{d.version || "?"}</span>
                 <span className="block text-[11px] text-muted">
-                  {online ? t("dev.online") : d.last_seen ? t("dev.seen", { t: new Date(d.last_seen).toLocaleString() }) : t("dev.never")}
+                  {online ? t("dev.online") : d.last_seen ? t("dev.seen", { t: format.date(d.last_seen) }) : t("dev.never")}
                   {d.health?.state ? ` · ${d.health.state}` : ""}{typeof d.health?.cpu === "number" ? ` · CPU ${Math.round(d.health.cpu)}%` : ""}
                 </span>
               </span>
@@ -632,6 +636,8 @@ export default function SettingsPage() {
           ))}
         </div>
       </section>
+
+      <RegionalSettings />
 
       <section aria-labelledby="faceit" className="card p-5">
         <h2 id="faceit" className="font-semibold">{t("set.faceit")}</h2>

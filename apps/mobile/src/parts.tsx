@@ -2,7 +2,7 @@
 import { ChevronRight } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { MatchListItem } from "./api";
-import { clock, mapLabel, score, show } from "./logic";
+import { mapLabel, score, show } from "./logic";
 import { c, F, MapBackdrop, s, Tag, useApp } from "./ui";
 
 const CHIP: Record<string, [string, string]> = { ace: ["ACE", c.warning], "4k": ["4K", c.primary], clutch: ["CLUTCH", c.cyan], "3k": ["3K", c.primary] };
@@ -12,6 +12,7 @@ export function teamName(name: string, t: ReturnType<typeof useApp>["t"]): strin
 }
 
 export function MatchRow({ m, onPress }: { m: MatchListItem; onPress: () => void }) {
+  const { regional } = useApp();
   const sc = score(m.teams, m.mine?.steamid);
   const color = sc?.won === true ? c.success : sc?.won === false ? c.error : c.muted;
   const chips = Object.entries(m.top_highlights ?? {}).filter(([k, n]) => n > 0 && CHIP[k]).slice(0, 2);
@@ -27,7 +28,7 @@ export function MatchRow({ m, onPress }: { m: MatchListItem; onPress: () => void
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           {m.demo?.source === "faceit" && <Tag label="FACEIT" color={c.primary} />}
-          <Text style={s.muted}>{clock(m.played_at ?? m.created_at)}</Text>
+          <Text style={s.muted}>{regional.time(m.played_at ?? m.created_at)}</Text>
           {m.mine && <Text style={[s.mono, { color: c.muted }]}>{m.mine.kills}/{m.mine.deaths}/{m.mine.assists}</Text>}
         </View>
       </View>
