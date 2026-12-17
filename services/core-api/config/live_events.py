@@ -42,9 +42,21 @@ def _publish(user_ids, event_type: str) -> None:
         logger.warning("Could not publish real-time invalidation")
 
 
+def _user_changed(user_id: int | None, event_type: str) -> None:
+    if user_id is not None and _enabled():
+        transaction.on_commit(lambda: _publish((user_id,), event_type), robust=True)
+
+
 def notification_changed(user_id: int) -> None:
-    if _enabled():
-        transaction.on_commit(lambda: _publish((user_id,), "notifications"), robust=True)
+    _user_changed(user_id, "notifications")
+
+
+def clip_changed(user_id: int | None) -> None:
+    _user_changed(user_id, "clips")
+
+
+def device_changed(user_id: int) -> None:
+    _user_changed(user_id, "devices")
 
 
 def demo_changed(demo_id: int) -> None:

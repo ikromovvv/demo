@@ -15,7 +15,7 @@ from django.db.models import Q
 from django.utils import timezone
 from kombu.exceptions import OperationalError as BrokerOperationalError
 
-from config.live_events import demo_changed
+from config.live_events import clip_changed, demo_changed
 
 from .models import Demo, Highlight, Match, MatchPositions, PlayerMatchStat, Round
 
@@ -312,6 +312,7 @@ def expire_clip_queue():
             job.finished_at = now
             job.error = "Render queue expired. Connect an updated desktop agent and retry."
             job.save(update_fields=["status", "finished_at", "error", "refunded"])
+            clip_changed(job.requested_by_id)
             transaction.on_commit(lambda clip=job: _notify_clip(clip, "video_failed"), robust=True)
             count += 1
     return count

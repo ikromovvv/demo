@@ -5,6 +5,7 @@ import logging
 import time
 from datetime import timedelta
 
+from config.live_events import clip_changed, device_changed
 from config.media import clip_url
 from django.conf import settings
 from django.core.cache import cache
@@ -30,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 PAD_BEFORE_S, PAD_AFTER_S = 3, 2
 MAX_ACTIVE_PER_USER = 5
+DEVICE_ONLINE_WINDOW = timedelta(seconds=90)
 CLAIM_TIMEOUT = timedelta(minutes=15)  # a claimed job with no result and no sign of life after this is handed out again
 RENDER_OPERATOR_LAST_SEEN_KEY = "render-operator-last-seen"
 # An agent renders one job at a time and pings it every minute. So if the same agent asks for work while a job of its own has been
@@ -274,6 +276,7 @@ class MatchClipsView(APIView):
             else:
                 clip = Clip.objects.create(match=match, kind=kind, round_number=round_number, rounds=rounds,
                                            steamid=steamid, player_name=player.name, **fields)
+            clip_changed(clip.requested_by_id)
         return Response(ClipSerializer(clip).data, status=status.HTTP_201_CREATED)
 
 
@@ -327,7 +330,7 @@ class ClaimView(AgentView):
         _record_render_heartbeat("render-agent-last-seen")
         device = request.device
         if device:
-            Device.objects.filter(pk=device.pk).update(last_seen=timezone.now())
+            _touch_device(device, timezone.now())
         job = self.claim_job(request, agent, device)
         if device is None:
             _record_render_heartbeat(RENDER_OPERATOR_LAST_SEEN_KEY)
@@ -384,6 +387,7 @@ class ClaimView(AgentView):
             else:
                 job = _capture(clip, clip.match, clip.segments or [[clip.start_tick, clip.end_tick]],
                                clip.player_name, clip.match.tickrate or 64)
+            clip_changed(clip.requested_by_id)
         return {**job, "id": clip.id, "options": {**pricing.DEFAULTS, **clip.options}}
 
 
@@ -445,6 +449,7 @@ class JobCompleteView(AgentView):
         clip.status, clip.error, clip.finished_at = Clip.Status.READY, "", timezone.now()
         clip.save()
         transaction.on_commit(lambda: make_poster(clip), robust=True)
+        clip_changed(clip.requested_by_id)
         _notify_clip(clip, "video_ready")
         return Response(ClipSerializer(clip).data)
 
@@ -458,6 +463,7 @@ def _fail(clip, reason, *, terminal=False):
         User.objects.filter(pk=clip.requested_by_id).update(credits=F("credits") + clip.credit_cost)
         clip.refunded = True
     clip.save()
+    clip_changed(clip.requested_by_id)
     if clip.status == Clip.Status.FAILED:
         _notify_clip(clip, "video_failed")
 
@@ -481,6 +487,8 @@ class JobAliveView(AgentView):
             clip = self.job(job_id, agent, lock=True)
             clip.claimed_at = timezone.now()
             clip.save(update_fields=["claimed_at"])
+            if request.device is not None:
+                _touch_device(request.device, clip.claimed_at)
         if request.device is None:
             _record_render_heartbeat(RENDER_OPERATOR_LAST_SEEN_KEY)
         return Response({"ok": True})
@@ -489,11 +497,31 @@ class JobAliveView(AgentView):
 class JobReleaseView(AgentView):
     """POST {agent}: the agent is stopping before it finished. The job goes back to the queue and the try is not counted."""
 
+    @transaction.atomic
     def post(self, request, job_id):
-        clip = self.job(job_id, request.data.get("agent"))
-        Clip.objects.filter(pk=clip.pk, status=Clip.Status.RENDERING).update(
+        agent = request.data.get("agent")
+        if not isinstance(agent, str) or not agent.strip():
+            raise ValidationError({"agent": "Provide the agent that claimed this job."})
+        clip = self.job(job_id, agent, lock=True)
+        updated = Clip.objects.filter(pk=clip.pk, status=Clip.Status.RENDERING).update(
             status=Clip.Status.QUEUED, claimed_at=None, attempts=max(0, clip.attempts - 1))
+        if updated:
+            clip_changed(clip.requested_by_id)
         return Response({"status": Clip.Status.QUEUED})
+
+
+def _was_offline(device, now):
+    return device.last_seen is None or now - device.last_seen >= DEVICE_ONLINE_WINDOW
+
+
+def _touch_device(device, now):
+    devices = Device.objects.filter(pk=device.pk, revoked_at__isnull=True)
+    if _was_offline(device, now):
+        # A concurrent request that refreshed the same device already owns this transition.
+        if devices.filter(last_seen=device.last_seen).update(last_seen=now):
+            device_changed(device.user_id)
+    else:
+        devices.filter(last_seen__lt=now).update(last_seen=now)
 
 
 class AgentHeartbeatView(AgentView):
@@ -505,7 +533,12 @@ class AgentHeartbeatView(AgentView):
             return Response({"detail": "Heartbeats come from authorised devices."}, status=status.HTTP_403_FORBIDDEN)
         d = request.data
         health = {k: d[k] for k in ("state", "cpu", "ram", "gpu") if isinstance(d.get(k), (str, int, float))}
-        Device.objects.filter(pk=device.pk).update(
-            last_seen=timezone.now(), version=str(d.get("version") or device.version)[:32],
-            os=str(d.get("os") or device.os)[:32], health=health)
+        now = timezone.now()
+        version = str(d.get("version") or device.version)[:32]
+        os = str(d.get("os") or device.os)[:32]
+        updated = Device.objects.filter(pk=device.pk, revoked_at__isnull=True).update(
+            last_seen=now, version=version, os=os, health=health)
+        if updated and (_was_offline(device, now) or version != device.version
+                        or os != device.os or health.get("state") != (device.health or {}).get("state")):
+            device_changed(device.user_id)
         return Response({"ok": True})

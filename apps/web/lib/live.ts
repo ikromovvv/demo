@@ -1,6 +1,7 @@
 import { API_URL, SESSION_CHANGED, TOKEN_KEY, call, getToken } from "./api.ts";
 
-type LiveEvent = "ready" | "disconnected" | "demos" | "notifications";
+type LiveTopic = "demos" | "notifications" | "clips" | "devices";
+type LiveEvent = "ready" | "disconnected" | LiveTopic;
 type Listener = (event: LiveEvent) => void;
 type Socket = Pick<WebSocket, "onopen" | "onmessage" | "onclose" | "onerror" | "close" | "send">;
 type Attempt = { controller: AbortController; socket?: Socket; timeout?: ReturnType<typeof setTimeout> };
@@ -114,7 +115,7 @@ export function createLiveConnection(io: LiveIO) {
           connectedAt = Date.now();
           ready = true;
           emit("ready");
-        } else if (ready && (event?.type === "demos" || event?.type === "notifications")) {
+        } else if (ready && (event?.type === "demos" || event?.type === "notifications" || event?.type === "clips" || event?.type === "devices")) {
           emit(event.type);
         }
       };
@@ -176,6 +177,7 @@ interface RefreshOptions {
   refresh: (signal: AbortSignal) => Promise<number>;
   fallbackMs: number;
   liveMs: number;
+  shouldPoll?: () => boolean;
 }
 
 /** One active read. Hints coalesce while busy or waiting on a server rate limit. */
@@ -192,6 +194,7 @@ export function createLiveRefresh(options: RefreshOptions) {
   function schedule(immediate = false) {
     clearTimeout(timer);
     if (controller.signal.aborted || !options.visible() || active) return;
+    if (!immediate && options.shouldPoll?.() === false && blockedUntil <= Date.now()) return;
     const wait = Math.max(blockedUntil - Date.now(), lastStarted + 500 - Date.now(), immediate ? 0 : live ? Math.max(delay, options.liveMs) : delay);
     timer = setTimeout(() => { void tick(); }, wait);
   }
@@ -220,9 +223,9 @@ export function createLiveRefresh(options: RefreshOptions) {
 
   return {
     wake,
-    onLive(event: LiveEvent, topic: "demos" | "notifications") {
+    onLive(event: LiveEvent, topic: LiveTopic) {
       if (event === "ready" || event === "disconnected") live = event === "ready";
-      if (event === "ready" || event === "disconnected" || event === topic) wake();
+      if (event === "ready" || event === topic || (event === "disconnected" && options.shouldPoll?.() !== false)) wake();
     },
     close() {
       controller.abort();
