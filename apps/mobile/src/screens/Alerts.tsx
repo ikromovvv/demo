@@ -2,10 +2,12 @@ import { Pressable, Text, View } from "react-native";
 import { notifKey } from "../i18n";
 import { Button, c, Page, s, useApp } from "../ui";
 
+const LIVE = ["notifications"] as const;
+
 export function Alerts() {
   const { api, t, openMatch } = useApp();
   return (
-    <Page get={api.notifications} deps={[api]}>
+    <Page get={api.notifications} deps={[api]} live={LIVE} every={() => 60_000}>
       {(d, reload) => (
         <>
           <View style={s.row}><Text style={s.h1}>{t("alerts")}</Text>{d.unread > 0 && <Button quiet title={t("readAll")} onPress={() => { api.readAll().then(reload).catch(() => {}); }} />}</View>

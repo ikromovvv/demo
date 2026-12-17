@@ -1,9 +1,11 @@
 import { LinearGradient } from "expo-linear-gradient";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState, ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import Svg, { Defs, G, LinearGradient as SvgGradient, Path, Rect, Stop } from "react-native-svg";
 import type { Api, Me } from "./api";
 import type { Key } from "./i18n";
+import { subscribeLive, type LiveTopic } from "./live";
+import { createLiveRefresh } from "./liveRefresh";
 import { c, F, s } from "./theme";
 
 export { c, F, s };
@@ -11,22 +13,72 @@ export const Ctx = createContext<{ api: Api; me: Me; t: (k: Key, v?: Record<stri
   lang: "uz" | "en"; setToken: (token: string) => void } | null>(null);
 export const useApp = () => useContext(Ctx)!;
 
-/** Load once (and again on pull or retry), showing a spinner, the error with a retry, or a scrolling page of the data. */
-export function Page<T>({ get, deps, children, inline, every }: { get: () => Promise<T>; deps: unknown[]; children: (data: T, reload: () => void) => ReactNode; inline?: boolean;
-  every?: (data: T) => number }) { // every: check again after this many ms while the screen is open
-  const { t } = useApp();
-  const [data, setData] = useState<T | null>(null);
-  const [err, setErr] = useState("");
-  const run = useCallback(() => { setErr(""); get().then(setData).catch((e: Error) => setErr("status" in e ? e.message : t("offline"))); }, deps);
-  useEffect(() => { run(); }, [run]);
-  const wait = data !== null && every ? every(data) : 0;
+export function useScreenRefresh(api: Api, kinds: readonly LiveTopic[], refresh: () => void, wait: number) {
+  const token = api.token;
   useEffect(() => {
-    if (!wait) return;
-    const quiet = () => { get().then(setData).catch(() => {}); }; // a failed check keeps what is on screen
-    const timer = setInterval(quiet, wait);
-    const back = AppState.addEventListener("change", (state) => { if (state === "active") quiet(); }); // timers sleep in the background
-    return () => { clearInterval(timer); back.remove(); };
-  }, [run, wait]);
+    if (!kinds.length && !wait) return;
+    const foreground = () => {
+      if (api.isCurrentToken(token) && (AppState.currentState === "active" || AppState.currentState === null)) refresh();
+    };
+    const cleanups = kinds.map((kind) => subscribeLive(api, kind, foreground));
+    const timer = wait ? setInterval(foreground, wait) : undefined;
+    const back = AppState.addEventListener("change", (state) => {
+      if (state === "active" && api.isCurrentToken(token)) refresh();
+    });
+    return () => {
+      cleanups.forEach((cleanup) => cleanup());
+      clearInterval(timer);
+      back.remove();
+    };
+  }, [api, token, kinds, refresh, wait]);
+}
+
+const NO_LIVE: readonly LiveTopic[] = [];
+
+/** Load once and refresh on demand, on live hints or at the optional polling interval. */
+export function Page<T>({ get, deps, children, inline, every, live = NO_LIVE }: {
+  get: (signal: AbortSignal) => Promise<T>; deps: unknown[]; children: (data: T, reload: () => void) => ReactNode; inline?: boolean;
+  every?: (data: T) => number; live?: readonly LiveTopic[];
+}) {
+  const { api, t } = useApp();
+  const token = api.token;
+  const read = useCallback(get, deps);
+  const scope = useMemo(() => ({ read, api, token }), [read, api, token]);
+  const requests = useRef<{ scope: typeof scope; refresh: (showError?: boolean) => void } | null>(null);
+  const [result, setResult] = useState<{ scope: typeof scope; data: T | null; err: string } | null>(null);
+  const current = result?.scope === scope ? result : null;
+  const data = current?.data ?? null;
+  const err = current?.err ?? "";
+  const scopedReload = useCallback((showError: boolean) => {
+    const request = requests.current;
+    if (request?.scope !== scope || !api.isCurrentToken(token)) return;
+    if (showError) setResult((previous) => previous?.scope === scope && previous.err
+      ? { ...previous, err: "" } : previous);
+    request.refresh(showError);
+  }, [scope, api, token]);
+  const run = useCallback(() => scopedReload(true), [scopedReload]);
+  const quiet = useCallback(() => scopedReload(false), [scopedReload]);
+
+  useEffect(() => {
+    const { api, read, token } = scope;
+    const loader = createLiveRefresh(read, () => api.isCurrentToken(token), {
+      accept: (data) => setResult({ scope, data, err: "" }),
+      reject: (error) => {
+        const err = error instanceof Error && "status" in error ? error.message : t("offline");
+        setResult({ scope, data: null, err });
+      },
+    });
+    const request = { scope, refresh: loader.refresh };
+    requests.current = request;
+    loader.refresh(true);
+    return () => {
+      loader.close();
+      if (requests.current === request) requests.current = null;
+    };
+  }, [scope, t]);
+
+  const wait = data !== null && every ? every(data) : 0;
+  useScreenRefresh(api, live, quiet, wait);
   if (err) return <View style={s.center}><Text style={s.error}>{err}</Text><Button title={t("retry")} onPress={run} quiet /></View>;
   if (data === null) return <View style={s.center}><ActivityIndicator color={c.primary} /></View>;
   if (inline) return <>{children(data, run)}</>;

@@ -75,9 +75,9 @@ export class Api {
   login = (username: string, password: string, otp?: string) => this.call<{ token: string }>("/auth/login", { username, password, ...(otp ? { otp } : {}) });
   logout = () => this.call<null>("/auth/logout", {});
   me = () => this.call<Me>("/auth/me");
-  matches = () => this.call<{ results: MatchListItem[] }>("/matches");
+  matches = (signal?: AbortSignal) => this.call<{ results: MatchListItem[] }>("/matches", undefined, "GET", signal);
   matchesPage = (page: number) => this.call<{ results: MatchListItem[]; next: string | null }>(`/matches?page=${page}`);
-  match = (id: number) => this.call<MatchDetail>(`/matches/${id}`);
+  match = (id: number, signal?: AbortSignal) => this.call<MatchDetail>(`/matches/${id}`, undefined, "GET", signal);
   clips = (id: number, signal?: AbortSignal) => this.call<Clip[]>(`/matches/${id}/clips`, undefined, undefined, signal);
   createMontage = (id: number, request: MontageRequest) => this.call<Clip>(`/matches/${id}/clips`, request);
   previewCrossMatchMontage = (request: CrossMatchMontageRequest) =>
@@ -85,13 +85,13 @@ export class Api {
   createCrossMatchMontage = (request: CrossMatchMontageRequest, quote: string) =>
     this.call<Clip>(`/matches/${request.sources[0].match_id}/clips`, { ...request, quote });
   analytics = () => this.call<Analytics>("/analytics");
-  myStats = () => this.call<MyStats>("/me/stats");
-  highlights = () => this.call<{ results: Highlight[]; counts: Record<string, number> }>("/highlight-library");
-  weaponKills = (weapon: string) => this.call<WeaponKills>(`/weapon-kills?weapon=${encodeURIComponent(weapon)}`);
+  myStats = (signal?: AbortSignal) => this.call<MyStats>("/me/stats", undefined, "GET", signal);
+  highlights = (signal?: AbortSignal) => this.call<{ results: Highlight[]; counts: Record<string, number> }>("/highlight-library", undefined, "GET", signal);
+  weaponKills = (weapon: string, signal?: AbortSignal) => this.call<WeaponKills>(`/weapon-kills?weapon=${encodeURIComponent(weapon)}`, undefined, "GET", signal);
   rate = (id: number, feedback: "correct" | "wrong" | "") => this.call<unknown>(`/highlights/${id}`, { feedback }, "PATCH");
   leaderboard = async (offset: number, signal?: AbortSignal): Promise<Leaderboard> =>
     paginatedLeaderboard(await this.call<LeaderboardPayload>(leaderboardPath(offset), undefined, "GET", signal), offset);
-  notifications = () => this.call<{ results: Notif[]; unread: number }>("/auth/notifications");
+  notifications = (signal?: AbortSignal) => this.call<{ results: Notif[]; unread: number }>("/auth/notifications", undefined, "GET", signal);
   readAll = () => this.call<{ unread: number }>("/auth/notifications", { all: true });
 }
 

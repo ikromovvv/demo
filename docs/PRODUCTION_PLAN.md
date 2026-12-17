@@ -322,3 +322,17 @@ Har satr alohida PR. P0-1 va P0-2 mustaqil boshlanadi. P0-3 parser o‘zgarishla
 - [Qaytarish tartibi](REALTIME.md) bo‘yicha REALTIME_ENABLED=0 bilan REST ishlaydi. Migratsiya yo‘q. Mobil ulanish, staging proksisi, kichik serverda yuklama va haqiqiy Windows/GPU renderi hali ochiq.
 - Qayta ko‘rikdan so‘ng lokal PostgreSQL bilan 502 testdan 500 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Eski agent so‘rovi ketma-ket sinovdan o‘tdi, parallel ikkita tranzaksiya alohida sinalmadi. Node 24 TypeScript, 90 web testi va production build o‘tdi.
 - Lokal Redis va WebSocket bilan ikki akkauntda agent va render xabarlari ajratildi. Oddiy heartbeat uchun 5 qizdirish va 100 o‘lchovda oqim o‘chiq va yoqilgan holatda 2 tadan SQL, CPU 0.857 va 0.567 ms, p95 2.496 va 1.086 ms, 871 va 1352 amal/s, maksimal RSS 83.2 va 90.3 MiB. Yoqilgan sinov jarayoniga ikkita mijoz kiradi, alohida relay kirmaydi. Lokal yuk o‘zgaruvchan, tezlik oshgani tasdiqlanmagan.
+
+### 2026-12-17 · Windows sinoviga tayyorgarlik (21)
+
+- [Webdagi agent va render yangilanishlari](https://github.com/ikromovvv/demo/pull/21) main dagi fe54e91 commitiga qo‘shildi. [PR CI](https://github.com/ikromovvv/demo/actions/runs/50023716819) o‘tdi. Qo‘shimcha lokal PostgreSQL tajribasida ikkinchi tranzaksiya yangi agentni yozguncha eski agentning release so‘rovi kutdi. Yangi tranzaksiya tasdiqlangach eski agent 404 oldi, yangi vazifa saqlandi.
+- [Uy kompyuteridagi tekshiruv](HOME_PC.md) FFprobe va NVENC bilan bir kadrni p5 rejimida kodlashni tekshiradi. Bir kadrli sinov fayl saqlamaydi. Har bir buyruq 20 soniya bilan chegaralangan. CLI avval .env ni o‘qiydi, PowerShell orqali berilgan yo‘llar ustun turadi. Foydalanuvchi yo‘llari va manzillari xato xabarlariga qo‘shilmaydi.
+- Mustaqil ko‘rikda topilgan .env tartibi va fayl turi muammolari tuzatildi. Lokal 41 test va qayta ko‘rik o‘tdi. macOS’da GPU yo‘qligi to‘g‘ri aniqlandi. Windowsda haqiqiy NVENC, CS2, HLAE, 4:3, HUD, ovoz va ko‘p matchli eksportni sinash kerak. Ortga qaytishda agentni to‘xtating va avvalgi versiyada kataloglarni muhit orqali aniq belgilang. Baza o‘zgarmaydi.
+
+### 2026-12-17 · Mobil ilovada jonli yangilanish (14)
+
+- Ochiq mobil ilova bir martalik kod bilan bitta WebSocket ulaydi. Demo, video va bildirishnoma xabarlari ro‘yxatni REST orqali qayta o‘qishga sabab bo‘ladi. Ulanish fon rejimida yopiladi. Faol yuklama holati oldingidek REST orqali olinadi. Qurilmalar ro‘yxati webda qoladi.
+- Ko‘rikda javobsiz qolgan so‘rov keyingi yangilanishni to‘xtatishi aniqlandi. Ro‘yxat uchun 15, videolar uchun 5, bildirishnomalar soni uchun 12 soniyalik chegaralar qo‘shildi. Akkaunt almashsa yoki ekran yopilsa eski javob tashlanadi.
+- Node 24 da alohida npm keshi bilan toza o‘rnatish, TypeScript va 123 mobil test o‘tdi. Lokal PostgreSQL, Redis va relay bilan mobil TypeScript mijozini Node ws orqali uladik. Bir martalik kod qabul qilindi, ready va clips xabarlari keldi. Ikkinchi akkauntga render xabari bormadi.
+- [Mobil sozlash](../apps/mobile/README.md) bo‘yicha Android va iOS qurilmalarida Origin, fon rejimi, qayta ulanish va ikki akkauntni stagingda tekshirish kerak. REALTIME_ENABLED=0 bilan davriy tekshiruvga qaytiladi. Keyingi ishlar TZ §14 bo‘yicha to‘liq qamrov, §16 bo‘yicha ochiq qarorlar va §13.2 reliz tekshiruvlarini o‘z ichiga oladi.
+- Mustaqil qayta ko‘rikda to‘siq qolmadi. Toza o‘rnatishda Android, iOS va web uchun Expo eksporti o‘tdi.

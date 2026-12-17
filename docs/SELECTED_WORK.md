@@ -15,14 +15,14 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 | 11 | Faollik va bloklash | Web va mobil bloklash hamda o‘yinlar lentasi qo‘shildi. Haqiqiy qurilma va staging tekshiruvlari ochiq. |
 | 12 | Yordam | Web, admin va mobil tiketlar uchun yopiq fayllar qo‘shildi. Staging va telefon sinovi ochiq. |
 | 13 | Turnirlar | Jamoa egasi ro‘yxatdan o‘tadi. Hisobni raqib tasdiqlaydi yoki tashkilotchi hal qiladi. Staging va mobil qurilma sinovi ochiq. |
-| 14 | Jonli yangilanish | Webda demo tahlili, bildirishnomalar, render navbati va agent holati uchun WebSocket, qayta ulanish va REST orqali davriy tekshirish qo‘shildi. Mobil va staging tekshiruvi ochiq. |
+| 14 | Jonli yangilanish | Webda demo tahlili, bildirishnomalar, render navbati va agent holati uchun WebSocket, qayta ulanish va REST orqali davriy tekshirish qo‘shildi. Mobil ilovada bosh sahifa, matchlar, highlight, video va bildirishnomalar yangilanadi. Faol demo yuklash REST orqali tekshiriladi. Agentlar ro‘yxati webda. Haqiqiy telefon va staging tekshiruvi ochiq. |
 | 15 | Lokalizatsiya | EN, UZ, RU, TR, ES, PT, DE, FR va saqlangan tanlov |
 | 16 | AI provayderlari | Anthropic va ixtiyoriy OpenAI-compatible adapter. Provayder, model va tarifni operator belgilaydi. Jonli tekshiruv ochiq. |
 | 17 | Oqimli AI chat | Web va mobil chatda Anthropic va OpenAI-mos oqimdan javob uzunligi ko‘rsatiladi. To‘liq matn tekshiruvdan keyin chiqadi. Uzilish va sarf hisobi lokal sinaldi. Oqim o‘chirilganda JSON javobi olinadi. Telefon, proksi va jonli provayderlar sinovi ochiq. |
 | 18 | Raund tahlili | Web va mobil ilovada qayd etilgan voqealar, vaqt va tahlil savollari. Real demo va qurilma sinovi ochiq. |
 | 19 | Mashq rejasi | Web va mobil ilovada shaxsiy mashqlarni belgilash va belgini olib tashlash mumkin. Holat serverda saqlanadi. Qurilmalararo staging sinovi ochiq. |
 | 20 | AI baholash | Oflayn baholash va xarajat testlari qo‘shildi. Mustaqil etalon va tillar bo‘yicha to‘liq tekshiruv ochiq. |
-| 21 | Montaj | 1:1 MP4, Kvadrat shabloni va agentning mosligini tekshirish qo‘shildi. Web va mobil ilovada 5 tagacha shaxsiy uslub qurilmada saqlanadi. 4K, maxsus grafikalar va Windows GPU sinovi ochiq. |
+| 21 | Montaj | 1:1 MP4, Kvadrat shabloni va agentning mosligini tekshirish qo‘shildi. Web va mobil ilovada 5 tagacha shaxsiy uslub qurilmada saqlanadi. Agent avval FFprobe va NVENC bilan bir kadrni tekshiradi. 4K, maxsus grafikalar va Windows GPU sinovi ochiq. |
 | 22 | Highlight | Lokal klassifikatsiya va baholash sinovlari o‘tdi. Real etalon bilan tekshirish kerak. |
 | 23 | Parser statistikasi | Solishtirish vositasi tayyor. Ruxsatli demo va tekshirilgan natijalar yo‘q. |
 | 24 | Team flash | O‘zini ko‘r qilish ajratildi, o‘lchov yo‘q bo‘lsa xulosa berilmaydi. Real etalon kerak. |

@@ -63,6 +63,10 @@ own render farm.
 - `python agent.py --install-autostart` starts the agent when you sign in (per user, no admin rights: a Run registry value on
   Windows, a `.desktop` file on Linux, a LaunchAgent on macOS). `--uninstall-autostart` removes exactly that entry.
 - `python agent.py --status` shows version, whether it is linked, how the token is protected and whether auto-start is on.
+- `python agent.py --preflight` (or `DemoLensAgent.exe --preflight`) checks that FFmpeg can encode a synthetic frame with
+  `h264_nvenc` and preset `p5`. It also runs `ffprobe -version`. Each tool command times out after 20 seconds. The frame is
+  discarded locally. The check does not start CS2 or upload footage. A pass confirms basic encoder startup. Use a real demo to
+  verify capture, full-resolution encoding and audio sync.
 - Tests: `python -m unittest discover -s tests` (no network, no registry changes).
 
 Not done yet: a packaged installer (.exe/MSI) and code signing, an update channel, macOS/Linux recording (HLAE is Windows only).

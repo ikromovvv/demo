@@ -43,8 +43,13 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 $env:API_URL = "http://127.0.0.1:18000/api/v1"
 $env:RENDER_WORK_DIR = "C:\DemoLens\NativeRender"
+New-Item -ItemType Directory -Force -Path $env:RENDER_WORK_DIR | Out-Null
+.\.venv\Scripts\python.exe agent.py --preflight
+if ($LASTEXITCODE -ne 0) { throw "Render tekshiruvidagi FAIL sababini tuzating." }
 .\.venv\Scripts\python.exe agent.py --worker
 ```
+
+Avval agent FFprobe, NVIDIA drayveri, NVENC orqali bir kadrni kodlash, CS2, HLAE, disk va API ulanishini tekshiradi. Kamida 20 GiB bo‘sh joy kerak. Bu sinov o‘yinni ishga tushirmaydi. Yakuniy tekshiruvda bitta qisqa videodan boshlang, so‘ng 90 soniyadan uzun render davomida sozlamalardagi agent holatini kuzating.
 
 Docker Desktop profili uchun `API_URL` portini `18080` ga o‘zgartiring va agent uchun alohida yozish papkasini tanlang. `--worker` rejimida agent Downloads papkasini tekshirmaydi.
 

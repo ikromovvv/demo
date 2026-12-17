@@ -1,10 +1,11 @@
 /* The match page's other tabs: coach, economy, utility, videos. */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { orEmpty, type BuyType, type Clip, type Economy, type MatchCoach, type MatchDetail, type Utility } from "../api";
 import { Findings } from "../screens/Coach";
 import { Link, useAction } from "../kit";
-import { Button, c, F, Page, s, Tag, useApp } from "../ui";
+import { Button, c, F, Page, s, Tag, useApp, useScreenRefresh } from "../ui";
+import { createLiveRefresh } from "../liveRefresh";
 import { day, isNewClip, mapLabel, primaryMomentClips, score, weaponName, type ClipOptions } from "../logic";
 import { RecordDialog } from "../recordDialog";
 import { useSeen } from "../seen";
@@ -96,10 +97,12 @@ export function UtilityTab({ id }: { id: number }) {
   );
 }
 
+const CLIP_EVENTS = ["clips"] as const;
+
 export function VideoTab({ m, openMontage }: { m: MatchDetail; openMontage: boolean }) {
   const { api } = useApp();
   return (
-    <Page get={() => api.clips(m.id)} deps={[api, m.id]} inline>
+    <Page get={(signal) => api.clips(m.id, signal)} deps={[api, m.id]} inline>
       {(clips) => <MatchVideos key={m.id} m={m} loaded={clips} openMontage={openMontage} />}
     </Page>
   );
@@ -114,27 +117,34 @@ function MatchVideos({ m, loaded, openMontage }: { m: MatchDetail; loaded: Clip[
   const revision = useRef(0);
   const tracking = clips.some((clip) => clip.status === "queued" || clip.status === "rendering");
 
+  const token = api.token;
+  const refreshRef = useRef<{ refresh: () => void } | null>(null);
+  const refresh = useCallback(() => refreshRef.current?.refresh(), []);
+
   useEffect(() => {
-    let request: AbortController | null = null;
-    const interval = setInterval(() => {
-      if (request) return;
-      const current = new AbortController();
+    const requests = createLiveRefresh(async (signal) => {
       const before = revision.current;
-      request = current;
-      const timeout = setTimeout(() => current.abort(), 5_000);
-      api.clips(m.id, current.signal).then((latest) => {
-        if (!current.signal.aborted && revision.current === before) setClips(latest);
-      }).catch(() => {}).finally(() => {
-        clearTimeout(timeout);
-        request = null;
-      });
-    }, tracking ? 4_000 : 15_000);
-    return () => { clearInterval(interval); request?.abort(); };
-  }, [api, m.id, tracking]);
+      const latest = await api.clips(m.id, signal);
+      return { before, latest };
+    }, () => api.isCurrentToken(token), {
+      timeoutMs: 5_000,
+      accept: ({ before, latest }) => {
+        if (revision.current === before) setClips(latest);
+      },
+    });
+    refreshRef.current = requests;
+    return () => {
+      refreshRef.current = null;
+      requests.close();
+    };
+  }, [api, m.id, token]);
+  useScreenRefresh(api, CLIP_EVENTS, refresh, tracking ? 4_000 : 15_000);
 
   const acceptClip = (clip: Clip) => {
+    if (!api.isCurrentToken(token) || refreshRef.current === null) return;
     revision.current += 1;
     setClips((current) => [clip, ...current.filter(({ id }) => id !== clip.id)]);
+    refresh();
   };
   const rounds = new Map<number, string[]>();
   for (const h of m.highlights) if (h.steamid === me) rounds.set(h.round_number, [...(rounds.get(h.round_number) ?? []), h.label]);
@@ -155,7 +165,7 @@ function MatchVideos({ m, loaded, openMontage }: { m: MatchDetail; loaded: Clip[
     ? (options: ClipOptions) => api.previewCrossMatchMontage(repeatCrossMatchMontage(editing, options))
     : undefined;
   const submit = async (options: ClipOptions, quote?: string) => {
-    if (!asking) throw new Error("No recording selected");
+    if (!asking || !api.isCurrentToken(token)) throw new Error("No recording selected");
     const kind = editing?.kind ?? "moment";
     const clip = editing && quote
       ? await api.createCrossMatchMontage(repeatCrossMatchMontage(editing, options), quote)
