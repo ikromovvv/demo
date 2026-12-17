@@ -319,3 +319,74 @@ fn request_deadline_does_not_restart_for_each_body_read() {
     assert_eq!(error.downcast_ref(), Some(&Failure::Timeout));
     server.join().unwrap();
 }
+
+fn local_summary() -> Summary {
+    Summary {
+        schema_version: "1".into(),
+        sha256: "a".repeat(64),
+        file_size: 600,
+        parser_version: "0.1.1".into(),
+        rounds: 16,
+        highlights: 2,
+    }
+}
+
+#[test]
+fn sync_sends_only_confirmed_summary_fields_and_accepts_create_or_replay() {
+    for status in ["200 OK", "201 Created"] {
+        let (client, handle) = serve(
+            "POST /api/v1/auth/device/summaries ",
+            &format!("HTTP/1.1 {status}\r\nContent-Type: application/json"),
+            r#"{"id":8}"#,
+        );
+        assert_eq!(client.sync_one(ACCESS, &local_summary()).unwrap(), 8);
+        let request = handle.join().unwrap();
+        let (headers, body) = request.split_at(request.find('{').unwrap());
+        assert!(headers.to_ascii_lowercase().contains(&format!(
+            "authorization: device {}",
+            ACCESS.to_ascii_lowercase()
+        )));
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(body).unwrap(),
+            json!({
+                "schema_version": "1",
+                "sha256": "a".repeat(64),
+                "file_size": 600,
+                "parser_version": "0.1.1",
+                "rounds": 16,
+                "highlights": 2,
+            })
+        );
+    }
+}
+
+#[test]
+fn sync_rejects_invalid_summary_or_receipt_and_redirect() {
+    let (client, handle) = serve(
+        "POST /api/v1/auth/device/summaries ",
+        "HTTP/1.1 200 OK",
+        r#"{"id":8}"#,
+    );
+    let invalid = Summary {
+        parser_version: "/private/path".into(),
+        ..local_summary()
+    };
+    assert!(client.sync_one(ACCESS, &invalid).is_err());
+    assert_eq!(client.sync_one(ACCESS, &local_summary()).unwrap(), 8);
+    handle.join().unwrap();
+
+    for (headers, body) in [
+        ("HTTP/1.1 200 OK", r#"{"id":0}"#),
+        ("HTTP/1.1 200 OK", r#"{"id":"8"}"#),
+        ("HTTP/1.1 200 OK", r#"{"id":8,"extra":1}"#),
+        ("HTTP/1.1 409 Conflict", r#"{"id":8}"#),
+        (
+            "HTTP/1.1 307 Temporary Redirect\r\nLocation: https://example.org/",
+            r#"{"id":8}"#,
+        ),
+    ] {
+        let (client, handle) = serve("POST /api/v1/auth/device/summaries ", headers, body);
+        assert!(client.sync_one(ACCESS, &local_summary()).is_err());
+        handle.join().unwrap();
+    }
+}

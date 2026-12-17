@@ -51,3 +51,14 @@ fn credentials_are_never_accepted_as_cli_arguments() {
         assert!(!String::from_utf8_lossy(&output.stderr).contains("private-token"));
     }
 }
+
+#[test]
+fn sync_requires_an_interactive_terminal() {
+    let output = Command::new(CLIENT)
+        .args(["--lang", "uz", "sync-one"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Saqlash tasdiqlanmadi"));
+    assert!(output.stdout.is_empty());
+}

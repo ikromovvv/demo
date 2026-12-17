@@ -41,3 +41,5 @@ Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qa
 Hot path o‘zgarishlarida bir xil kirish va bir xil javob bilan vaqt va xotira sarfini solishtiring. Go yoki Rust yordamchisi faqat o‘lchangan foyda bo‘lsa qo‘llanadi. Doimiy qo‘shimcha jarayonlar va parallel ishlar sonini cheklang. TZ §4 dagi desktop Rust orkestratsiyasi va Python parser chegarasini saqlang.
 
 2026-12-17 · 29 va 32 bilan bog‘liq [Rust qurilma boshqaruvi](../agent/rust-core/README.md#optional-device-pairing) uchun akkauntni tekshirish, uzish va kalitni bir marta yangilash lokal sinovlardan o‘tdi. Haqiqiy OS omborlari va staging tekshiruvi ochiq. Bu §14 dagi desktop vazifasining bir qismi.
+
+2026-12-17 · 32 bo‘yicha [shaxsiy xulosani yuborish](../agent/rust-core/README.md#send-one-private-summary) alohida tasdiq talab qiladi. Yuborishni o‘chirganda ham egasi eksport va o‘chirishdan foydalana oladi. Haqiqiy HTTPS va qurilma sinovi ochiq.

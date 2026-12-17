@@ -11,6 +11,8 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::json;
 use url::Url;
 
+use demolens_core::queue::Summary;
+
 const MAX_RESPONSE: u64 = 16 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(12);
 const MAX_CODE_AGE: u64 = 600;
@@ -85,6 +87,12 @@ struct TokenResponse {
 #[derive(Deserialize)]
 struct ErrorResponse {
     error: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SummaryReceipt {
+    id: u64,
 }
 
 enum Poll {
@@ -202,6 +210,31 @@ impl Client {
                 .header(header::AUTHORIZATION, authorization(access)?),
         )?;
         Ok(require_status(response.status(), StatusCode::NO_CONTENT)?)
+    }
+
+    pub fn sync_one(&self, access: &str, summary: &Summary) -> Result<u64> {
+        summary.validate()?;
+        let response = send(
+            self.request(Method::POST, "summaries")
+                .header(header::AUTHORIZATION, authorization(access)?)
+                .json(&json!({
+                    "schema_version": summary.schema_version,
+                    "sha256": summary.sha256,
+                    "file_size": summary.file_size,
+                    "parser_version": summary.parser_version,
+                    "rounds": summary.rounds,
+                    "highlights": summary.highlights,
+                })),
+        )?;
+        if response.status() != StatusCode::CREATED {
+            require_status(response.status(), StatusCode::OK)?;
+        }
+        let receipt: SummaryReceipt = decode(response)?;
+        ensure!(
+            receipt.id > 0 && receipt.id <= i64::MAX as u64,
+            Failure::Protocol
+        );
+        Ok(receipt.id)
     }
 
     fn request(&self, method: Method, name: &str) -> RequestBuilder {

@@ -1,3 +1,4 @@
+pub mod sync;
 use crate::account_text::Text;
 use crate::credentials::{Record, Store, Vault};
 use crate::device::{Client, Identity, Tokens};

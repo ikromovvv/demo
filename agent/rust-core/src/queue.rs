@@ -26,7 +26,7 @@ pub struct Status {
     pub failed: u64,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Permission {
     pub folder: PathBuf,
     pub folder_id: Vec<u8>,
@@ -458,6 +458,22 @@ impl Queue {
                 },
             )
             .optional()?)
+    }
+
+    /// Read the exact input to a one-time summary confirmation.
+    /// Read it again after confirmation and before starting the request.
+    pub fn sync_candidate(&self) -> Result<(Permission, Summary)> {
+        let permission = self.permission()?;
+        let summary = self
+            .latest_summary()?
+            .ok_or_else(|| anyhow::anyhow!("no completed local summary"))?;
+        summary.validate()?;
+        ensure!(
+            folder_id(&permission.folder)? == permission.folder_id
+                && self.permission_current(&permission)?,
+            "the approved folder changed"
+        );
+        Ok((permission, summary))
     }
 
     pub fn retry(&mut self, lease: &Lease, now: u64) -> Result<bool> {

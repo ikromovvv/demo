@@ -7,6 +7,8 @@ from .apikeys import ApiKeyDetailView, ApiKeysView, ApiKeyUsageView
 from .provider import AppDetailView, AppsView, AuthorizeView, ConnectedAppsView, ConnectedAppView, RotateAppSecretView
 from .webhooks import WebhookDeliveriesView, WebhookDetailView, WebhooksView, WebhookTestView
 from .entitlements import EntitlementsView
+from .local_summaries import DeviceSummaryView
+from .summary_privacy import LocalSummaryDeleteView
 from .privacy import DeleteAccountView, ExportView
 from .telegram import TelegramLinkView, TelegramStatusView, TelegramUnlinkView
 from .sessions import RevokeOthersView, SessionDetailView, SessionsView
@@ -59,6 +61,8 @@ urlpatterns = [
     path("device/refresh", DeviceRefreshView.as_view()),
     path("device/approve", DeviceApproveView.as_view()),
     path("device/self", DeviceSelfView.as_view()),
+    path("device/summaries", DeviceSummaryView.as_view()),
+    path("me/local-summaries/<int:pk>", LocalSummaryDeleteView.as_view()),
     path("devices", DevicesView.as_view()),
     path("devices/<int:pk>", DeviceDetailView.as_view()),
     path("webhooks", WebhooksView.as_view()),
