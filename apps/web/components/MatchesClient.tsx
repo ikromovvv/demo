@@ -7,10 +7,14 @@ import { demoProgress, getToken, importFaceitMatch, listDemos, listFaceitMatches
 import { DONE, faceitMatchDate, mergeDemos, mergeHistory, nextPollDelay, refreshOnFocus } from "@/lib/progress";
 import { createLiveRefresh, subscribeLive } from "@/lib/live";
 import { mapLabel } from "@/lib/data";
+import { claimFaceitImport, newestFaceitImport } from "@/lib/faceit-auto";
 import { useRegionalFormats } from "@/lib/RegionalContext";
+import { matchDateOptions } from "@/lib/regional";
 import { useT, type T } from "@/lib/i18n";
 import { fmtDuration } from "@/lib/moments";
 import type { TeamInfo } from "@/lib/types";
+import { useAccount } from "./AppShell";
+import { MatchOverview, type MatchFilter } from "./MatchOverview";
 import { MapBackdrop } from "./matchpage";
 
 const CS2_MAGIC = "PBDEMS2\0";
@@ -48,7 +52,12 @@ function Wrap({ c, className, children }: { c: CardData; className: string; chil
   return c.pending ? <div className={className}>{children}</div> : <Link href={c.href} className={className}>{children}</Link>;
 }
 
-function MatchRow({ c, onImport }: { c: CardData; onImport: (id: string) => void }) {
+function MatchRow({ c, canDownload, onImport, onExisting }: {
+  c: CardData;
+  canDownload: boolean;
+  onImport: (id: string) => void;
+  onExisting: () => void;
+}) {
   const t = useT();
   const format = useRegionalFormats();
   const [a, b] = c.teams ?? [];
@@ -58,22 +67,28 @@ function MatchRow({ c, onImport }: { c: CardData; onImport: (id: string) => void
   const score = c.pending ? c.pending.score : left && right ? [left.score, right.score] : null;
   const time = c.date ? new Date(c.date) : null;
   const [fetching, setFetching] = useState(false);
-  const [hint, setHint] = useState("");
+  const [feedback, setFeedback] = useState<{ kind: "unavailable" | "existing" } | { kind: "error"; message: string } | null>(null);
   const importing = fetching || c.pending?.state === "importing";
-  // One button: the server fetches the demo itself. Until FACEIT grants this server the Downloads API, fall back to opening the
-  // match room (the PC agent then imports the file from Downloads) and point at the drop zone above for a manual upload.
+  const unavailable = feedback?.kind === "unavailable";
+  const existing = feedback?.kind === "existing";
   const download = () => {
-    if (!c.pending) return;
+    const token = getToken();
+    if (!c.pending || !canDownload || !token || importing) return;
     const id = c.pending.id;
-    setHint("");
+    setFeedback(null);
     setFetching(true);
     importFaceitMatch(id)
-      .then(() => onImport(id))
+      .then(({ state }) => {
+        if (getToken() !== token) return;
+        if (state === "importing") onImport(id);
+        else {
+          setFeedback({ kind: "existing" });
+          onExisting();
+        }
+      })
       .catch((e: Error & { code?: string }) => {
-        if (e.code === "downloads_scope") {
-          window.open(`https://www.faceit.com/en/cs2/room/${id}`, "_blank", "noopener,noreferrer");
-          setHint(t("ml.fallbackHint"));
-        } else setHint(e.message);
+        if (getToken() !== token) return;
+        setFeedback(e.code === "downloads_scope" ? { kind: "unavailable" } : { kind: "error", message: e.message });
       })
       .finally(() => setFetching(false));
   };
@@ -90,13 +105,17 @@ function MatchRow({ c, onImport }: { c: CardData; onImport: (id: string) => void
             )}
             {c.sample && <span className="rounded bg-cyan/20 px-1.5 py-0.5 text-[10px] font-bold text-cyan">{t("ml.sample")}</span>}
           </p>
-          <p className="flex items-center gap-2 text-xs text-muted">
-            {c.pending?.state === "failed" && <span className="max-w-[28rem] truncate text-error" title={c.pending.error}>{c.pending.error}</span>}
-            {hint && <span role="status" className="max-w-[28rem] text-warning">{hint}</span>}
-            {c.pending && <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-bold text-warning">{t("ml.noDemo")}</span>}
+          <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
+            {!feedback && c.pending?.state === "failed" && <span className="max-w-[28rem] truncate text-error" title={c.pending.error}>{c.pending.error}</span>}
+            {c.pending && canDownload && !existing && <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-bold text-warning">{t("ml.noDemo")}</span>}
             {c.source && <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${c.source === "faceit" ? "bg-primary/15 text-primary" : "bg-elevated"}`}>{c.source === "faceit" ? "FACEIT" : t("ml.other")}</span>}
-            {time ? format.date(time, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : fmtDuration(c.duration, t)}
+            {time ? format.date(time, matchDateOptions(format.locale, true)) : fmtDuration(c.duration, t)}
           </p>
+          {feedback && (
+            <p role="status" className={`mt-1 text-xs ${feedback.kind === "error" ? "text-error" : "text-muted"}`}>
+              {feedback.kind === "error" ? feedback.message : t(unavailable ? "ml.autoUnavailable" : "ml.alreadyUploaded")}
+            </p>
+          )}
         </div>
       </div>
       <p className="whitespace-nowrap text-center font-mono text-sm max-md:hidden">
@@ -119,11 +138,13 @@ function MatchRow({ c, onImport }: { c: CardData; onImport: (id: string) => void
         {c.clips > 0 && <span className="inline-flex items-center gap-1 rounded-full bg-error/10 px-2 py-0.5 text-xs font-bold text-error ring-1 ring-error/40"><Clapperboard size={12} aria-hidden="true" /> {c.clips}</span>}
       </p>
       {c.pending ? (
-        <button type="button" onClick={download} disabled={importing} title={t("ml.agentHint")}
-          className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60">
-          {importing && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}
-          {importing ? t("ml.importing") : c.pending.state === "failed" ? t("ml.retry") : t("ml.download")}
-        </button>
+        unavailable || existing || (!canDownload && !importing) ? null : (
+          <button type="button" onClick={download} disabled={importing}
+            className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60">
+            {importing && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}
+            {importing ? t("ml.importing") : c.pending.state === "failed" ? t("ml.retry") : t("ml.download")}
+          </button>
+        )
       ) : (
         <ChevronRight size={16} className="text-muted transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
       )}
@@ -132,11 +153,23 @@ function MatchRow({ c, onImport }: { c: CardData; onImport: (id: string) => void
 }
 
 export function MatchesClient() {
+  const { id: accountId, ownsSession, sessionEpoch, profile } = useAccount();
+  const [filter, setFilter] = useState<MatchFilter>("all");
   const [authed, setAuthed] = useState(false);
   const [demos, setDemos] = useState<DemoDto[]>([]);
   const [matches, setMatches] = useState<MatchListDto[]>([]);
   const [matchesLoaded, setMatchesLoaded] = useState(false);
   const [faceit, setFaceit] = useState<FaceitMatchDto[]>([]);
+  const [autoHistory, setAutoHistory] = useState<{
+    token: string;
+    candidate: ReturnType<typeof newestFaceitImport>;
+    unavailable: boolean;
+    downloadsUnavailable: boolean;
+  } | null>(null);
+  const [autoNotice, setAutoNotice] = useState<{
+    token: string;
+    key: "ml.autoUnavailable" | "ml.autoFailed" | "ml.alreadyUploaded";
+  } | null>(null);
   const [msg, setMsg] = useState<{ tone: "error" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [source, setSource] = useState<"all" | "faceit" | "other">("all");
@@ -159,20 +192,74 @@ export function MatchesClient() {
         setMatchesLoaded(true);
       }
     }).catch(() => {});
-    listFaceitMatches().then((r) => { if (current()) setFaceit((prev) => mergeHistory(prev, r)); }).catch(() => {});
+    listFaceitMatches().then((r) => {
+      if (!current()) return;
+      setFaceit((prev) => mergeHistory(prev, r));
+      setAutoHistory({
+        token,
+        candidate: newestFaceitImport(r),
+        unavailable: r.linked && r.auto_import_enabled === false && r.results.some((match) => match.match_id === null),
+        downloadsUnavailable: r.linked && r.downloads_available === false,
+      });
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
     const ok = !!getToken();
     setAuthed(ok);
+    setDemos([]);
+    setMatches([]);
+    setMatchesLoaded(false);
+    setFaceit([]);
+    setAutoHistory(null);
+    setAutoNotice(null);
     if (!ok) return;
     refresh();
     return refreshOnFocus(window, refresh);
-  }, [refresh]);
+  }, [refresh, sessionEpoch]);
 
-  const onImport = (id: string) => {
+  const onImport = useCallback((id: string) => {
     setFaceit((items) => items.map((f) => f.faceit_match_id === id ? { ...f, import_state: "importing", import_error: "" } : f));
-  };
+  }, []);
+
+  const autoId = autoHistory?.candidate?.id;
+  const autoFinishedAt = autoHistory?.candidate?.finishedAt;
+  const autoToken = autoHistory?.token;
+  useEffect(() => {
+    if (!accountId || !autoToken || !autoId || !autoFinishedAt || !navigator.locks) return;
+    let active = true;
+    const current = () => active && ownsSession(autoToken);
+    if (!current()) return;
+    const run = () => {
+      if (document.hidden) return;
+      const canStart = () => current() && !document.hidden;
+      claimFaceitImport(accountId, autoFinishedAt, window.localStorage, navigator.locks, canStart, () => {
+        setAutoNotice(null);
+        return importFaceitMatch(autoId, true);
+      }).then((result) => {
+        if (!result || !current()) return;
+        if (result.state === "importing") onImport(autoId);
+        else {
+          setAutoNotice({ token: autoToken, key: "ml.alreadyUploaded" });
+          refresh();
+        }
+      }).catch((error: Error & { code?: string; status?: number }) => {
+        if (!current()) return;
+        const unavailable = error.code === "downloads_scope" || error.code === "auto_import_unavailable" || error.status === 403;
+        setAutoNotice({ token: autoToken, key: unavailable ? "ml.autoUnavailable" : "ml.autoFailed" });
+      });
+    };
+    run();
+    document.addEventListener("visibilitychange", run);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", run);
+    };
+  }, [accountId, autoToken, autoId, autoFinishedAt, ownsSession, onImport, refresh]);
+
+  const downloadsUnavailable = Boolean(autoHistory?.downloadsUnavailable && ownsSession(autoHistory.token));
+  const autoStatus = downloadsUnavailable ? "ml.downloadsUnavailable" : autoNotice && ownsSession(autoNotice.token) ? autoNotice.key
+    : autoHistory?.unavailable && ownsSession(autoHistory.token) ? "ml.autoUnavailable" : null;
   // Leave idle history alone. An accepted import moves from downloading to a local demo.
   const importing = faceit.some((f) => !f.match_id && f.import_state === "importing");
   useEffect(() => {
@@ -301,6 +388,7 @@ export function MatchesClient() {
   const sources = { all: cards.length, faceit: cards.filter((c) => c.source === "faceit").length };
   const maps = [...new Set(cards.map((c) => c.map).filter(Boolean))].sort();
   const shown = cards
+    .filter((c) => filter === "all" || (filter === "ready" ? !c.pending : c.clips > 0))
     .filter((c) => (source === "all" || (source === "faceit") === (c.source === "faceit")) && (mapSel === "all" || c.map === mapSel))
     .sort((x, y) => {
       if (!x.date || !y.date) return Number(!x.date) - Number(!y.date);
@@ -308,7 +396,7 @@ export function MatchesClient() {
     });
   const groups: { day: string; items: CardData[] }[] = [];
   for (const c of shown) {
-    const day = c.date ? format.date(c.date, { dateStyle: "medium" }) : "";
+    const day = c.date ? format.date(c.date, matchDateOptions(format.locale)) : "";
     const g = groups[groups.length - 1];
     if (g && g.day === day) g.items.push(c); else groups.push({ day, items: [c] });
   }
@@ -317,21 +405,30 @@ export function MatchesClient() {
     && processing.length === 0 && !cards.some((c) => c.source !== "faceit");
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5">
       <section aria-labelledby="up">
+        {authed && cards.length > 0 && (
+          <MatchOverview matches={matches} total={cards.length} name={profile?.faceit_nickname || profile?.username || ""}
+            filter={filter} change={(next) => {
+              setFilter(next);
+              setMapSel("all");
+              setSource("all");
+              setClosed(new Set());
+            }} />
+        )}
         <h2 id="up" className="sr-only">{t("ml.upload")}</h2>
         <div
           onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
           onDragLeave={() => setDrag(false)}
           onDrop={(e) => { e.preventDefault(); setDrag(false); handle(e.dataTransfer.files[0]); }}
-          className={`card-glow flex flex-col items-center gap-4 p-5 text-center transition-colors sm:flex-row sm:text-left ${drag ? "bg-primary/10" : ""}`}
+          className={`flex flex-wrap items-center gap-3 rounded-xl transition-colors ${cards.length ? "border border-dashed border-line px-4 py-2.5" : "card-glow p-5"} ${drag ? "bg-primary/10" : ""}`}
         >
-          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-primary/15 text-primary ring-1 ring-primary/40">
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
             {busy ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <FileUp aria-hidden="true" />}
           </span>
           <div className="flex-1">
-            <p className="font-semibold">{t("ml.drop")}</p>
-            <p className="text-sm text-muted">{t("ml.dropX")}</p>
+            <p className="text-sm font-semibold">{cards.length ? t("ml.upload") : t("ml.drop")}</p>
+            {!cards.length && <p className="text-sm text-muted">{t("ml.dropX")}</p>}
           </div>
           {authed && <button type="button" onClick={refresh} className="rounded-lg px-3 py-2 text-sm font-semibold text-primary hover:bg-elevated">
             {t("ml.refresh")}
@@ -342,8 +439,9 @@ export function MatchesClient() {
           </button>
           <input ref={input} type="file" accept=".dem" className="sr-only" aria-label={t("ml.chooseAria")} onChange={(e) => handle(e.target.files?.[0])} />
         </div>
-        <div aria-live="polite" className="min-h-6">
+        <div aria-live="polite">
           {msg && <p className={`mt-3 text-sm ${msg.tone === "error" ? "text-error" : "text-cyan"}`}>{msg.text}</p>}
+          {autoStatus && <p className="mt-2 text-xs text-muted">{t(autoStatus)}</p>}
         </div>
         {!authed && (
           <Link href="/login" className="inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline">
@@ -420,7 +518,7 @@ export function MatchesClient() {
                 <ChevronDown size={14} className={`transition-transform ${closed.has(g.day) ? "-rotate-90" : ""}`} aria-hidden="true" />
                 {g.day && <b>{g.day}</b>}<span className="text-xs text-muted">{g.day && "· "}{t("ml.nGames", { n: g.items.length })}</span>
               </button>
-              {!closed.has(g.day) && g.items.map((c) => <MatchRow key={c.href} c={c} onImport={onImport} />)}
+              {!closed.has(g.day) && g.items.map((c) => <MatchRow key={c.href} c={c} canDownload={!downloadsUnavailable} onImport={onImport} onExisting={refresh} />)}
             </div>
           ))}
         </div>

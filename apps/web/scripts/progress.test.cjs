@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { faceitMatchDate, mergeDemos, mergeHistory, refreshOnFocus } = require("../lib/progress.ts");
-const { demoProgress, listFaceitMatches } = require("../lib/api.ts");
+const { demoProgress, importFaceitMatch, listFaceitMatches } = require("../lib/api.ts");
 
 test("fallback imports refresh on return and remove the handler on unmount", () => {
   const target = new EventTarget();
@@ -37,6 +37,25 @@ test("FACEIT history opts in to nullable stats", async t => {
     return Response.json({ results: [row], linked: true });
   });
   assert.deepEqual(await listFaceitMatches(), { results: [row], linked: true });
+});
+
+test("FACEIT imports accept only a confirmed download or an existing upload", async t => {
+  const id = "1-00000000-0000-0000-0000-000000000001";
+  let result = { state: "importing" };
+  const request = t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.ok(url.endsWith(`/faceit/matches/${id}/import`));
+    assert.equal(init.method, "POST");
+    return Response.json(result);
+  });
+  assert.deepEqual(await importFaceitMatch(id), { state: "importing" });
+  result = { state: "done" };
+  assert.deepEqual(await importFaceitMatch(id, true), { state: "done" });
+  assert.equal(request.mock.calls[0].arguments[1].body, undefined);
+  assert.deepEqual(JSON.parse(request.mock.calls[1].arguments[1].body), { automatic: true });
+  assert.equal(request.mock.calls[1].arguments[1].headers["Content-Type"], "application/json");
+  result = { state: "invalid" };
+  await assert.rejects(importFaceitMatch(id), /Unexpected FACEIT import status/);
+  assert.equal(request.mock.callCount(), 3);
 });
 
 test("one cancellable request polls a batch", async t => {

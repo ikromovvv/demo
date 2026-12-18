@@ -1,5 +1,7 @@
 import json
 import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
@@ -7,6 +9,22 @@ from scripts import native_faceit as faceit
 
 
 class LocalProfileTests(unittest.TestCase):
+    def setUp(self):
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(faceit, "DATA", folder))
+
+    def test_separate_downloads_opt_in(self):
+        values = json.dumps(dict.fromkeys(faceit.FIELDS, "test")).encode()
+        with patch.object(faceit, "decrypt", side_effect=[values, values, b"dedicated"]):
+            api = faceit.api_config()
+            self.assertEqual(api["FACEIT_LEGACY_DOWNLOADS"], "0")
+            self.assertNotIn("FACEIT_AUTO_IMPORT_ENABLED", api)
+            (faceit.DATA / "downloads.dpapi").touch()
+            enabled = faceit.api_config()
+            self.assertEqual(enabled["FACEIT_AUTO_IMPORT_ENABLED"], "1")
+            self.assertEqual(enabled["FACEIT_DOWNLOADS_TOKEN"], "dedicated")
+            self.assertEqual(enabled["FACEIT_API_KEY"], "test")
+
     def test_direct_launch_rebuilds_isolated_environment(self):
         with (patch.dict(os.environ, DATABASE_URL="postgres://external", DJANGO_SETTINGS_MODULE="external"),
               patch("scripts.native.load_secret", return_value="example"),

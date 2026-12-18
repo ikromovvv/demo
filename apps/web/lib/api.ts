@@ -184,8 +184,22 @@ export interface FaceitMatchDto {
   import_state: "importing" | "failed" | null;
   import_error: string;
 }
-export const importFaceitMatch = (id: string) => call<{ state: string }>(`/faceit/matches/${encodeURIComponent(id)}/import`, { method: "POST" });
-export const listFaceitMatches = () => call<{ results: FaceitMatchDto[]; linked: boolean; error?: string }>("/faceit/matches?sparse=1");
+export async function importFaceitMatch(id: string, automatic = false) {
+  const init: RequestInit = automatic
+    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ automatic: true }) }
+    : { method: "POST" };
+  const result = await call<{ state?: unknown } | null>(`/faceit/matches/${encodeURIComponent(id)}/import`, init);
+  if (result?.state !== "done" && result?.state !== "importing") throw new Error("Unexpected FACEIT import status");
+  return { state: result.state };
+}
+export interface FaceitHistoryDto {
+  results: FaceitMatchDto[];
+  linked: boolean;
+  error?: string;
+  auto_import_enabled?: boolean;
+  downloads_available?: boolean;
+}
+export const listFaceitMatches = () => call<FaceitHistoryDto>("/faceit/matches?sparse=1");
 
 export interface MyStats {
   available: boolean;
@@ -261,6 +275,7 @@ export interface MontageQuote {
 }
 
 export interface Clip {
+  poster?: string | null;
   id: number;
   kind: "moment" | "round" | "montage";
   round_number: number; // 0 for montages

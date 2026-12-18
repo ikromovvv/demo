@@ -1,8 +1,8 @@
 # TZ bo‘yicha dastlabki 19 ta ishning holati
 
-**2026-12-18 · [§14 dagi 56 banddan](TZ_AUDIT.md) 39 tasida asosiy yechim bor (69,6%).** Qolgan 17 bandning 14 tasi qisman bajarilgan, 3 tasi ochiq. [Ish rejasi](PRODUCTION_PLAN.md) sinovlar va reliz dalillarini alohida yuritadi.
+**2026-12-18 · [§14 dagi 56 banddan](TZ_AUDIT.md) 41 tasida asosiy yechim bor (73,2%).** Qolgan 15 bandning 12 tasi qisman bajarilgan, 3 tasi ochiq. [Ish rejasi](PRODUCTION_PLAN.md) sinovlar va reliz dalillarini alohida yuritadi.
 
-`09117db` holatida 37 ta bandda asosiy yechim bor edi. Quyidagi 19 banddan avval 15-banddagi homiy xabari qo‘shildi, keyin 7-banddagi minimal video sinovi o‘tdi. Solishtirish uchun dastlabki raqamlar saqlandi. Har bir band bir xil vaznga ega.
+Dastlabki `09117db` holatidagi 37 bandga quyidagi ro‘yxatdan 15, 7, 3 va 8-bandlar qo‘shildi. Solishtirish uchun dastlabki raqamlar saqlandi. Har bir band bir xil vaznga ega.
 
 ## A guruhi · Manbalar va haqiqiy sinovlar
 
@@ -10,13 +10,13 @@
 |---|---|---|
 | 1 | Steam kirishi va match tarixi | Foydalanuvchi [OpenID](../services/core-api/accounts/steam.py) orqali kirish paytida o‘z akkauntini ko‘rdi. Match tarixiga alohida ruxsat va yangi matchni takroran topish sinovi kerak. Steam paroli yoki sessiya cookie fayli olinmaydi. |
 | 2 | GC orqali demo olish | Ruxsatli usul, protokol chegaralari va takroriy sinov. |
-| 3 | FACEIT | Metadata va demo olish huquqlarini alohida tasdiqlash. Foydalanuvchi boshlagan parallel importlar PostgreSQL va Redis bilan lokal tekshirildi. |
+| 3 | FACEIT | Asosiy yechim bor. Data API orqali 71 ta match olindi va tanlangan tarkib tasdiqlandi. Data kaliti bilan demo havolasini imzolashga HTTP 403 qaytdi. [Huquqlar alohida tekshirildi](FACEIT_DOWNLOADS_REQUEST.md). |
 | 4 | Demo mavjudligi muddati | [Manba bo‘yicha vaqt tamg‘ali kuzatuvlar](../scripts/DEMO_AVAILABILITY.md), oxirgi muvaffaqiyat va birinchi rad javobi. |
 | 5 | Parser aniqligi | [Anonim hisobot](../services/parser-worker/BENCHMARK.md), [oldingi 14 ta FACEIT matchi](PHASE0_REPORT.md), wallbang va no-scope uchun alohida hodisalar hisobi lokal sinaldi. Yangi mustaqil highlight yorliqlari, boshqa manbalar va xato sabablari. |
 | 6 | Desktop OS mosligi | Almashgan papkaga eski oynadan buyruq berish lokal sinovda rad etildi. Xato bilan tugagan vazifani SHA-256 orqali qayta navbatga olish lokal sinaldi. Ruxsatli papkani sessiya davomida kuzatish qo‘shildi. Har bir OS’da papka tanlash, ruxsatni bekor qilish va navbatni tiklashni tekshirish ochiq. |
-| 7 | Replay va video | Asosiy yechim bor. [Windows sinovida](WINDOWS_HANDOFF.md) CS2 1.41.3.5 va HLAE 2.189.4 bilan Mirage xaritasida botlar qatnashgan oflayn demo yozildi. NVENC orqali 720p, 60 kadr/s tezlikda 358 kadrli POV video olindi. Video 5,967 soniya, AAC ovozi 5,956 soniya. O‘q ovozi tekshirildi. Onlayn match va operator navbati sinalmadi. |
-| 8 | Mos matchni aniqlash | Brauzer orqali olingan FACEIT demosi uchun match UUID, akkaunt, xesh va qayta urinish lokal tekshirildi. Yangi tugagan mos matchni ruxsatli manbada aniqlash ochiq. |
-| 9 | Avtomatik olish | Faol renderdagi ruxsatli faylni uzilishdan so‘ng davom ettirish va xesh tekshiruvi lokal sinaldi. Foydalanuvchi boshlagan FACEIT importida CDN manzili va qayta yo‘naltirishlar sun’iy javoblarda sinaldi. Yangi manbadan avtomatik olish ochiq. |
+| 7 | Replay va video | Asosiy yechim bor. [Windows sinovida](WINDOWS_HANDOFF.md) oflayn Mirage va FACEIT de_dust2 demolaridan POV yozildi. Ikkinchi yozuvda 12-raundning ikki fragi 1080p60 formatida ko‘rib tekshirildi. Operator navbati ochiq. |
+| 8 | Mos matchni aniqlash | Asosiy yechim bor. [FACEIT tarixidagi](../services/core-api/matches/faceit_history.py) eng so‘nggi o‘yin tarkibi, tugagan holati va demo havolasi tekshirildi. Avval import qilingan haqiqiy match takroran olinmadi. |
+| 9 | Avtomatik olish | Qisman. [Windows profilida](FACEIT_DOWNLOADS_REQUEST.md) alohida Downloads tokeni bilan yoqiladi. Chrome’da **Watch Demo** orqali olingan fayl mahalliy tahlildan o‘tdi. Ruxsat berilgach, keyingi yangi demoni server avtomatik olishi va takroriy importdan saqlanishini tekshirish kerak. |
 | 10 | Qo‘shimcha CS2 manbasi | Ruxsatli adapter, manba qoidalari va real javob bilan moslik testi. |
 
 ## B guruhi · Desktop, replay va mobil

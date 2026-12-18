@@ -24,7 +24,12 @@ def api_config():
     values = json.loads(decrypt("faceit.dpapi"))
     if set(values) != set(FIELDS) or not all(isinstance(v, str) and v.strip() for v in values.values()):
         raise ValueError("Incomplete FACEIT configuration")
-    return dict(values, FACEIT_REDIRECT_URI=ORIGIN + CALLBACK, DJANGO_ALLOWED_HOSTS="127.0.0.1,localhost",
+    if (DATA / "downloads.dpapi").is_file():
+        token = decrypt("downloads.dpapi").decode("ascii").strip()
+        if not token or not token.isprintable():
+            raise ValueError("Invalid Downloads token")
+        values.update(FACEIT_DOWNLOADS_TOKEN=token, FACEIT_AUTO_IMPORT_ENABLED="1")
+    return dict(values, FACEIT_LEGACY_DOWNLOADS="0", FACEIT_REDIRECT_URI=ORIGIN + CALLBACK, DJANGO_ALLOWED_HOSTS="127.0.0.1,localhost",
                 DJANGO_DEBUG="0", SECURE_SSL_REDIRECT="0", SECURE_HSTS_SECONDS="0")
 
 

@@ -1,6 +1,12 @@
 # Tanlangan 25 band
 
-## 2026-12-18 · Takroriy POV sinovi
+## 2026-12-18 · FACEIT va haqiqiy POV
+
+[Dastlabki 19 ish](OPEN_REQUIREMENTS.md) ichida FACEIT huquqlari (3) va mos matchni aniqlash (8) tasdiqlandi. Data API 71 ta match qaytardi. Tarixdagi eng so‘nggi o‘yin tarkibi, holati, demo havolasi va takroriy import tekshirildi. Imzolash so‘roviga HTTP 403 qaytgani sababli [avtomatik yuklash](FACEIT_DOWNLOADS_REQUEST.md) (9) qisman bajarilgan.
+
+Chrome’dagi **Watch Demo** orqali olingan de_dust2 demosida 22 raund va K/D/A 10/19/7 tasdiqlandi. [Windows’da yozilgan](WINDOWS_HANDOFF.md) 12-raund lavhasi yopiq saqlandi. Operator navbati ochiq. [§14 hisobi va CSdemo bilan solishtirish](TZ_AUDIT.md) alohida yuritiladi. 56 banddan 41 tasida asosiy yechim bor (73,2%).
+
+## 2026-12-18 · FACEIT tarixini tekshirishdan oldingi takroriy POV sinovi
 
 0.8.13 bilan oflayn CS2 POV va ovoz tasdiqlandi. [Windows jurnali](WINDOWS_HANDOFF.md) va [56 band bo‘yicha hisob](TZ_AUDIT.md) yangilandi. Steam va FACEIT tarixidan haqiqiy matchni avtomatik topish hamda yuklash alohida tekshiruv talab qiladi.
 

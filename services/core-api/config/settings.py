@@ -157,6 +157,9 @@ STEAM_WEB_API_KEY = os.environ.get("STEAM_WEB_API_KEY", "")  # optional: persona
 FACEIT_CLIENT_ID = os.environ.get("FACEIT_CLIENT_ID", "")
 FACEIT_CLIENT_SECRET = os.environ.get("FACEIT_CLIENT_SECRET", "")
 FACEIT_API_KEY = os.environ.get("FACEIT_API_KEY", "")
+FACEIT_DOWNLOADS_TOKEN = os.environ.get("FACEIT_DOWNLOADS_TOKEN", "").strip()
+FACEIT_AUTO_IMPORT_ENABLED = os.environ.get("FACEIT_AUTO_IMPORT_ENABLED", "0") == "1"
+FACEIT_LEGACY_DOWNLOADS = os.environ.get("FACEIT_LEGACY_DOWNLOADS", "1") == "1"
 # Must match the client's Redirect URI exactly. FACEIT requires https (local: https://localhost:3000/...).
 FACEIT_REDIRECT_URI = os.environ.get("FACEIT_REDIRECT_URI", "")
 

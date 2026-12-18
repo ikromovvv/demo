@@ -42,6 +42,18 @@ export function deviceTimeZone(read = () => Intl.DateTimeFormat().resolvedOption
   }
 }
 
+export function matchDateOptions(locale: string, withTime = false): Intl.DateTimeFormatOptions {
+  // Some Intl implementations display abbreviated Uzbek months as M01–M12.
+  const numeric = /^uz(?:-|$)/i.test(locale);
+  if (!withTime && !numeric) return { dateStyle: "medium" };
+  return {
+    day: numeric ? "2-digit" : "numeric",
+    month: numeric ? "2-digit" : "short",
+    year: "numeric",
+    ...(withTime ? { hour: "2-digit", minute: "2-digit" } as const : {}),
+  };
+}
+
 export function regionalFormats(language: string, preferences: RegionalPreferences, systemZone: string) {
   const region = normalizeRegion(preferences.region);
   const locale = region ? `${language}-${region}` : language;

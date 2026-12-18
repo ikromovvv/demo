@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const {
-  deviceTimeZone, normalizeRegion, regionalFormats, regionalPatch, regionalPreferences, saveRegionalPreferences, supportsRegionalSettings, validTimeZone,
+  deviceTimeZone, matchDateOptions, normalizeRegion, regionalFormats, regionalPatch, regionalPreferences, saveRegionalPreferences, supportsRegionalSettings, validTimeZone,
 } = require("../lib/regional.ts");
 
 const time = (zone, hour_cycle = "h23") => regionalFormats("en", regionalPreferences({
@@ -23,9 +23,20 @@ test("match group date and row time cross midnight in the selected zone", () => 
   const format = regionalFormats("en", regionalPreferences({
     timezone: "Asia/Tashkent", timezone_auto: false, hour_cycle: "h12", region: "US",
   }), "UTC");
-  assert.equal(format.date(instant, { dateStyle: "medium" }), "Dec 18, 2026");
-  const row = { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" };
-  assert.match(format.date(instant, row), /^Dec 18, 2026, 03:30\sAM$/);
+  assert.equal(format.date(instant, matchDateOptions(format.locale)), "Dec 18, 2026");
+  assert.match(format.date(instant, matchDateOptions(format.locale, true)), /^Dec 18, 2026, 03:30\sAM$/);
+});
+
+test("Uzbek match dates use numeric months and keep the selected timezone", () => {
+  const format = regionalFormats("uz", regionalPreferences({
+    timezone: "Asia/Tashkent", timezone_auto: false, hour_cycle: "h23", region: "UZ",
+  }), "UTC");
+  const instant = "2026-12-17T22:30:00Z";
+  const day = format.date(instant, matchDateOptions(format.locale));
+  const row = format.date(instant, matchDateOptions(format.locale, true));
+  assert.match(day, /^18\D12\D2026$/);
+  assert.ok(row.startsWith(day));
+  assert.match(row, /03:30$/);
 });
 
 test("date and time reflect daylight saving and the chosen hour cycle", () => {

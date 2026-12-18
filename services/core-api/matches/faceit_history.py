@@ -44,6 +44,7 @@ CS2_MAGIC = b"PBDEMS2\x00"
 BASE = "https://open.faceit.com/data/v4/players/"
 TTL = 300
 IMPORT_TTL = 3600
+AUTO_IMPORT_PAUSE_SECONDS = 3600
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 MAX_FINISHED_AT = 253_402_300_799  # 9999-12-31 23:59:59 UTC
 _local_import_lock = threading.Lock()
@@ -192,6 +193,21 @@ def _api_json(url: str) -> dict:
         return json.load(r)
 
 
+def _auto_import_pause_key(token: str) -> str:
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    return f"faceit-auto-import-paused:{digest}"
+
+
+def _auto_import_enabled() -> bool:
+    if (not settings.FACEIT_AUTO_IMPORT_ENABLED or not settings.FACEIT_API_KEY
+            or not settings.FACEIT_DOWNLOADS_TOKEN):
+        return False
+    try:
+        return not cache.get(_auto_import_pause_key(settings.FACEIT_DOWNLOADS_TOKEN))
+    except Exception:
+        return False
+
+
 def _require_cdn_url(url: str) -> None:
     if isinstance(url, str) and url.isascii() and not re.search(r"[\x00-\x20\x7f\\]", url):
         try:
@@ -204,7 +220,7 @@ def _require_cdn_url(url: str) -> None:
     raise ValidationError({"detail": "Unexpected demo host. Upload the demo file manually."})
 
 
-def _demo_url(faceit_id: str, faceit_match_id: str) -> str:
+def _eligible_resource(faceit_id: str, faceit_match_id: str) -> str:
     """The match's demo URL, only if the match is finished and the user played in it."""
     m = _api_json(MATCH_API + urllib.parse.quote(faceit_match_id))
     players = [p for f in (m.get("teams") or {}).values() for p in f.get("roster", [])]
@@ -213,21 +229,39 @@ def _demo_url(faceit_id: str, faceit_match_id: str) -> str:
     urls = m.get("demo_url") or []
     if m.get("status") != "FINISHED" or not urls:
         raise ValidationError({"detail": "FACEIT has no demo for this match (yet, or it expired)."})
-    return _signed(urls[0])
+    _require_cdn_url(urls[0])
+    return urls[0]
+
+
+def _demo_url(faceit_id: str, faceit_match_id: str) -> str:
+    return _signed(_eligible_resource(faceit_id, faceit_match_id))
+
+
+def newest_played(rows):
+    """Select a single newest match. Never backfill an older game on refresh."""
+    return max((r for r in rows if r.get("finished_at")), key=lambda r: r["finished_at"], default=None)
 
 
 def _signed(resource_url: str) -> str:
     """FACEIT's demo_url is not downloadable as is: the Downloads API swaps it for a short-lived signed
-    URL, but only for keys granted the downloads scope (FACEIT enables that on request)."""
+    URL using a credential with the Downloads scope."""
     _require_cdn_url(resource_url)
+    token = settings.FACEIT_DOWNLOADS_TOKEN or (settings.FACEIT_API_KEY if settings.FACEIT_LEGACY_DOWNLOADS else "")
+    if not token:
+        raise ValidationError({"detail": "FACEIT downloads unavailable.", "code": "downloads_scope"})
     req = urllib.request.Request(
         "https://open.faceit.com/download/v2/demos/download", data=json.dumps({"resource_url": resource_url}).encode(),
-        headers={"Authorization": f"Bearer {settings.FACEIT_API_KEY}", "Content-Type": "application/json"})
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
     try:
         with _open_faceit(req, timeout=15) as r:
             body = json.load(r)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
+            if token and token == settings.FACEIT_DOWNLOADS_TOKEN:
+                try:
+                    cache.set(_auto_import_pause_key(token), True, AUTO_IMPORT_PAUSE_SECONDS)
+                except Exception:
+                    log.warning("Could not record FACEIT automatic import pause")
             raise ValidationError({"detail": "Automatic download needs FACEIT's Downloads API access for this server's API key. "
                                              "Upload the demo file manually for now.", "code": "downloads_scope"}) from None
         raise ValidationError({"detail": f"FACEIT refused the download ({e.code}). Upload the demo file manually."}) from None
@@ -382,6 +416,10 @@ class FaceitImportView(APIView):
             raise ValidationError({"detail": "Link your FACEIT account first."})
         if not FACEIT_MATCH_ID.fullmatch(faceit_match_id):
             raise NotFound()
+        automatic = isinstance(request.data, dict) and request.data.get("automatic") is True
+        if automatic and not _auto_import_enabled():
+            return Response({"detail": "Automatic FACEIT import is unavailable.", "code": "auto_import_unavailable"},
+                            status=status.HTTP_403_FORBIDDEN)
         faceit_match_id = faceit_match_id.lower()
         key = _state_key(u.id, faceit_match_id)
         reservation = ("importing", uuid4().hex)
@@ -398,6 +436,14 @@ class FaceitImportView(APIView):
                 raise ValidationError({"detail": "FACEIT is unavailable right now."}) from None
             if not any(r["faceit_match_id"] == faceit_match_id for r in rows):
                 raise NotFound()
+            if automatic:
+                latest = newest_played(rows)
+                if not latest or latest["faceit_match_id"] != faceit_match_id:
+                    return Response({"code": "newer_match"}, status=status.HTTP_409_CONFLICT)
+                pair_rows(u, rows)
+                if latest.get("match_id"):
+                    previous = None
+                    return Response({"state": "done"})
             uploads = DemoUpload.objects.filter(user=u, demo__original_name=f"{faceit_match_id}.dem")
             if uploads.exists():
                 previous = None
@@ -515,11 +561,12 @@ class FaceitMatchesView(APIView):
     def get(self, request):
         u = request.user
         if not u.faceit_id or not settings.FACEIT_API_KEY:
-            return Response({"results": [], "linked": bool(u.faceit_id), "error": "unavailable" if u.faceit_id else None})
+            return Response({"results": [], "linked": bool(u.faceit_id), "error": "unavailable" if u.faceit_id else None,
+                             "auto_import_enabled": False})
         try:
             rows = history(u.faceit_id)
         except Exception:
-            return Response({"results": [], "linked": True, "error": "unavailable"})
+            return Response({"results": [], "linked": True, "error": "unavailable", "auto_import_enabled": False})
         pair_rows(u, rows)
         crosscheck(u, rows)
 
@@ -540,4 +587,5 @@ class FaceitMatchesView(APIView):
                         "faceit_link_changed": "The FACEIT link changed during import. Check your linked account and retry."}
             r["import_error"] = messages.get(st, "Import failed. Please retry.") if r["import_state"] == "failed" else ""
             results.append(r)
-        return Response({"results": results, "linked": True})
+        return Response({"results": results, "linked": True, "auto_import_enabled": _auto_import_enabled(),
+                         "downloads_available": bool(settings.FACEIT_DOWNLOADS_TOKEN or settings.FACEIT_LEGACY_DOWNLOADS)})

@@ -104,8 +104,9 @@ const AccountContext = createContext<{
   id: number | null;
   sessionEpoch: number;
   profile: Me | null;
+  ownsSession: (token: string) => boolean;
   updateRegion: (patch: RegionalPatch) => Promise<RegionalPreferences | null>;
-}>({ id: null, sessionEpoch: 0, profile: null, updateRegion: async () => null });
+}>({ id: null, sessionEpoch: 0, profile: null, ownsSession: () => false, updateRegion: async () => null });
 
 function readToken() {
   try { return getToken(); } catch { return null; }
@@ -127,6 +128,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       id: me?.id ?? null,
       sessionEpoch,
       profile: me,
+      ownsSession: (candidate: string) => token === candidate && readToken() === candidate,
       async updateRegion(patch: RegionalPatch) {
         if (!me) return null;
         const profile = await saveRegionalPreferences(patch, me.id, readToken, updateMe, token);

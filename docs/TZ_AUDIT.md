@@ -1,22 +1,22 @@
 # DemoLens · ZIP dagi texnik topshiriq bilan solishtirish
 
-**2026-12-18 · 56 banddan 39 tasida asosiy yechim bor (69,6%).** Qolgan 17 band (30,4%) ichida 14 tasi qisman bajarilgan, 3 tasi ochiq. [§13.2 bo‘yicha ommaviy reliz](PROJECT_REQUIREMENTS.md#132-production-launch-gate) uchun dalillar hali yetarli emas.
+**2026-12-18 · 56 banddan 41 tasida asosiy yechim bor (73,2%).** Qolgan 15 band (26,8%) ichida 12 tasi qisman bajarilgan, 3 tasi ochiq. [§13.2 bo‘yicha ommaviy reliz](PROJECT_REQUIREMENTS.md#132-production-launch-gate) uchun dalillar hali yetarli emas.
 
-Hisob `893533a` va undan keyingi mahalliy Windows sinovini qamraydi. 7-banddagi minimal video sinovi o‘tgach, asosiy yechimi mavjud bandlar soni 38 tadan 39 taga ko‘tarildi.
+FACEIT’da tarix va demo olish huquqlari alohida tekshirildi. Eng so‘nggi matchning mosligi ham tasdiqlandi. Shu sababli 3 va 20-bandlar hisobga qo‘shildi. 21-banddagi avtomatik yuklash uchun alohida ruxsat va jonli sinov kerak.
 
 ZIP dan ajratilgan texnik topshiriq bilan [loyihadagi 1.0 nusxa](PROJECT_REQUIREMENTS.md) satrma-satr bir xil. Hisobga [§14 dagi sakkiz bosqich](PROJECT_REQUIREMENTS.md#14-roadmap) ostida sanalgan 56 ish kirdi. Har bir ish bir xil vaznga ega. Ichki talablar, bosqichdan chiqish shartlari va KPIlar yana bir marta sanalmadi.
 
 | Bosqich | Jami | Asos bor | Qisman | Ochiq | Asos bor, % |
 |---|---:|---:|---:|---:|---:|
-| 0 · Imkoniyatlarni sinash | 8 | 2 | 5 | 1 | 25 |
+| 0 · Imkoniyatlarni sinash | 8 | 3 | 4 | 1 | 37,5 |
 | 1 · Asosiy platforma | 9 | 9 | 0 | 0 | 100 |
-| 2 · Sinxronlash va lavhalar | 8 | 5 | 3 | 0 | 62,5 |
+| 2 · Sinxronlash va lavhalar | 8 | 6 | 2 | 0 | 75 |
 | 3 · Web va jamoalar | 8 | 8 | 0 | 0 | 100 |
 | 4 · Replay va video | 6 | 5 | 1 | 0 | 83,3 |
 | 5 · AI murabbiy | 6 | 5 | 1 | 0 | 83,3 |
 | 6 · Mobil, hamjamiyat va dasturchilar | 5 | 3 | 1 | 1 | 60 |
 | 7 · Daromad va kengayish | 6 | 2 | 3 | 1 | 33,3 |
-| **Jami** | **56** | **39** | **14** | **3** | **69,6** |
+| **Jami** | **56** | **41** | **12** | **3** | **73,2** |
 
 **Asos bor** deganda bandning asosiy funksiyasi kodda mavjud yoki talab qilingan qaror hujjatlashtirilgani tushuniladi. **Qisman** bo‘lsa, asosiy jarayonning bir qismi yoki bandning o‘zida talab qilingan sinov yetishmaydi. **Ochiq** bo‘lsa, aynan shu imkoniyat ishga tushirilgani yoki sinalganiga dalil topilmadi. Qisman ishlarga ball berilmadi. Foiz faqat §14 bo‘yicha qamrovni bildiradi. Qolgan mehnat hajmi va relizga tayyorlik uchun foiz hisoblanmadi.
 
@@ -28,11 +28,11 @@ Quyidagi raqamlar ZIP dagi tartib bo‘yicha berildi. Qavsdagi raqam [ochiq ishl
 |---|---|---|---|
 | 1 | Steam orqali kirish va match topish (1) | Qisman | Foydalanuvchi [Steam OpenID](../services/core-api/accounts/steam.py) orqali kirish paytida o‘z akkauntini ko‘rdi. Match tarixiga alohida ruxsat va yangi matchni takroran topish sinovi kerak. |
 | 2 | Game Coordinator orqali demo olish (2) | Ochiq | [Manbalar tahlili](PHASE0_REPORT.md) GC ruxsati, cheklovlari va ishlaydigan yuklash usulini ochiq qoldirgan. Steam paroli yoki sessiya cookie fayli olinmaydi. |
-| 3 | FACEIT ma’lumoti va demo huquqini alohida sinash (3) | Qisman | [Tarix va import](../services/core-api/matches/faceit_history.py) hamda [import testlari](../services/core-api/matches/test_faceit_import.py) bor. Serverdan demo olish uchun [alohida ruxsat](FACEIT_DOWNLOADS_REQUEST.md) va jonli tekshiruv kerak. |
+| 3 | FACEIT ma’lumoti va demo huquqini alohida sinash (3) | Asos bor | Data API orqali 71 ta match olindi va tanlangan match tarkibi tekshirildi. Shu kalit bilan demo havolasini imzolashga HTTP 403 qaytdi. [Downloads uchun alohida ruxsat](FACEIT_DOWNLOADS_REQUEST.md) kerak. |
 | 4 | Demo qancha vaqt mavjudligini o‘lchash (4) | Qisman | [Kuzatuv vositasi](../scripts/DEMO_AVAILABILITY.md) bor. Har bir manbada oxirgi muvaffaqiyat va birinchi rad javobi vaqti kerak. |
 | 5 | Ruxsatli real demolarda parser aniqligi (5) | Qisman | [14 FACEIT matchida](PHASE0_REPORT.md) K/D/A 11 tasida to‘liq mos kelgan. [Mirage testi](../services/core-api/matches/test_real_demo.py) takroriy natijani tekshiradi. Mustaqil belgilangan lavhalar va boshqa manbalar uchun [etalon](../services/parser-worker/BENCHMARK.md) kerak. |
 | 6 | Desktop agentini turli OS larda sinash (6) | Qisman | [Rust navbati](../agent/rust-core/README.md) va [Tauri oynasi](../apps/desktop/README.md) bor. Har uch OS da papka tanlash, ruxsatni bekor qilish va tiklashni qurilmada tasdiqlash kerak. |
-| 7 | Minimal replay va video jarayonini sinash (7) | Asos bor | [Windows sinovida](WINDOWS_HANDOFF.md) Mirage xaritasida botlar bilan oflayn o‘yin demosidan o‘yinchi nigohidagi video (POV) yozildi. O‘q ovozi tekshirildi. Onlayn match va operator navbati sinovga kirmadi. |
+| 7 | Minimal replay va video jarayonini sinash (7) | Asos bor | [Windows’da](WINDOWS_HANDOFF.md) oflayn Mirage va haqiqiy FACEIT Dust2 demolaridan o‘yinchi nigohidagi video (POV) yozildi. Dust2 lavhasi mahalliy Django’da yopiq saqlandi. Operator navbati sinalmadi. |
 | 8 | Xavflar va davom etish qarori | Asos bor | [0-bosqich hisoboti](PHASE0_REPORT.md) foydalanuvchi boshlagan importni davom ettirishni va ruxsatsiz avtomatik yuklashni yoqmaslikni belgilaydi. |
 
 ## 1 · Asosiy platforma
@@ -55,8 +55,8 @@ Quyidagi raqamlar ZIP dagi tartib bo‘yicha berildi. Qavsdagi raqam [ochiq ishl
 |---|---|---|---|
 | 18 | Desktop uchun birinchi qo‘llab-quvvatlangan OS (11) | Qisman | [Windows render paketi](WINDOWS_HANDOFF.md) yangilangan. [Rust navbati migratsiyasi](../agent/rust-core/tests/upgrade.rs) alohida. Imzolangan desktop yangilanishi va Windows da navbat saqlanishi tasdiqlanishi kerak. |
 | 19 | Qurilmani akkauntga ulash | Asos bor | [Qurilma API](../services/core-api/accounts/devices.py) va [sinovlar](../services/core-api/accounts/test_devices.py) ulash va uzishni qamraydi. |
-| 20 | Yangi mos matchni aniqlash (8) | Qisman | [Ruxsatli papka skaneri](../agent/rust-core/src/discovery.rs) va [import tarixi](../services/render-agent/tests/test_import_history.py) tayyor faylni ajratadi. Manbada tugagan matchni avtomatik aniqlash ochiq. |
-| 21 | Qo‘llab-quvvatlangan manbadan demo olish (9) | Qisman | [FACEIT importini](../services/core-api/matches/faceit_history.py) foydalanuvchi boshlaydi. [Uzilgan yuklamani davom ettirish](../services/core-api/matches/test_job_demo_range.py) faol renderga tegishli. Yangi demoni avtomatik olish uchun ruxsat va jonli sinov kerak. |
+| 20 | Yangi mos matchni aniqlash (8) | Asos bor | [Tarixda](../services/core-api/matches/faceit_history.py) `newest_played` eng so‘nggi matchni tanladi. `_eligible_resource` tarkib, `FINISHED` holati va demo havolasini tekshirdi. Haqiqiy import qayta aniqlanganda ikkinchi nusxa yaratilmagan. |
+| 21 | Qo‘llab-quvvatlangan manbadan demo olish (9) | Qisman | [Avtomatik import](../apps/web/lib/faceit-auto.ts) uchun alohida tasdiqlangan token kerak. Sinovda demo Chrome’da FACEIT’ning **Watch Demo** tugmasi orqali olindi. Serverdan avtomatik yuklash hali tasdiqlanmagan. |
 | 22 | Avtomatik tahlil | Asos bor | [Navbat](../services/core-api/matches/tasks.py) va [tiklanish testlari](../services/core-api/matches/test_parse_recovery.py) uzilgan va takror yetkazilgan vazifalarni qamraydi. |
 | 23 | E’tiborga loyiq lavhalarni topish | Asos bor | [Aniqlash qoidalari](../services/parser-worker/demolens_parser/highlights.py) va [regressiya testlari](../services/parser-worker/tests/test_highlights.py) bor. Mustaqil sifat o‘lchovi 5-bandda. |
 | 24 | Foydalanuvchiga xabar berish | Asos bor | [Bildirishnomalar](../services/core-api/accounts/notifications.py) va [mobil yetkazish testlari](../services/core-api/accounts/test_mobile_delivery.py) mavjud. Jonli push va email yetkazilishi alohida sinaladi. |
@@ -120,7 +120,29 @@ Quyidagi raqamlar ZIP dagi tartib bo‘yicha berildi. Qavsdagi raqam [ochiq ishl
 
 ## Qabul uchun qolgan dalillar
 
+- **Haqiqiy FACEIT demosi.** [Windows jurnalidagi](WINDOWS_HANDOFF.md) de_dust2 matchida 22 raund bor. Bog‘langan o‘yinchining 10/19/7 K/D/A natijasi manba bilan to‘liq mos keldi. 12-raunddagi ikki frag 1080p60 formatida yozildi. Bitta match asosida umumiy parser aniqligi hisoblanmadi.
 - **Lokal video.** CS2 1.41.3.5 va HLAE 2.193.2 bilan dastlabki yozuvda xato kuzatildi. HLAE 2.189.4 bilan alohida oflayn Mirage demosidan NVENC orqali 1280×720 o‘lchamda, 60 kadr/s tezlikda 358 kadr olindi. Video 5,967 soniya, AAC ovoz yo‘li 5,956 soniya davom etdi. O‘q ovozi tekshirildi. Uzun yozuvda ovoz va tasvir mosligini alohida tekshirish kerak.
 - **Lokal parser.** [Boshqa Mirage demosi bilan sinov](../services/core-api/matches/test_real_demo.py) SQLite va PostgreSQL da takrorlangan. 9 raund, 10 o‘yinchi, 64 ta kill va 28 ta lavha shu sinov demosiga tegishli. Bu qiymatlar boshqa matchlar uchun aniqlik mezoni bo‘la olmaydi.
 - **CI.** [Workflow](../.github/workflows/ci.yml) tekshiruvlar tarkibini belgilaydi. Mahalliy o‘zgarishlar uchun yangi CI natijasi [rejada](PRODUCTION_PLAN.md) qayd etilmagan. Oldingi PR natijalari alohida saqlanadi.
 - **Staging va jonli xizmatlar.** Real qurilma, ruxsatli provayder, GPU, xizmat uzilishi va zaxiradan tiklash dalillari tegishli bandlarga qo‘shilishi kerak. [§13.1](PROJECT_REQUIREMENTS.md#131-strict-definition-of-done) bo‘yicha yakuniy qabul va [§13.2](PROJECT_REQUIREMENTS.md#132-production-launch-gate) bo‘yicha reliz uchun xavfsizlik auditi, yuklama, ogohlantirish, hodisaga javob, ortga qaytish sinovi hamda o‘lchangan KPI chegaralari alohida tekshiriladi.
+
+## CSdemo bilan 14 bo‘lim bo‘yicha solishtirish
+
+[CSdemo](https://csdemo.uz/) sahifalari Chrome’da tizimga kirilgan holda ko‘rib chiqildi. Hech narsa sotib olinmadi va ma’lumot o‘zgartirilmadi. Sonlar faqat ko‘rilgan profilga tegishli. Bu jadval §14 hisobiga qo‘shilmaydi.
+
+| Bo‘lim | CSdemo’da ko‘rilgan imkoniyat | DemoLens’da nima bor va nimalar yetishmaydi |
+|---|---|---|
+| Statistika | Manba tanlash va 8 bo‘limga tez o‘tish | [Shaxsiy tahlil](../services/core-api/matches/analytics.py), taqqoslash va issiqlik xaritasi bor. Har bir manbadagi bo‘limlar qamrovini solishtirish kerak. |
+| Matchlar | 70 ta o‘yin, 18 tasi tayyor, 52 tasi tayyorlanmagan. Import narxi 2 tanga. Fayl yuborish va sinxronlash bor. | [Matchlar tarixi](../apps/web/components/MatchesClient.tsx), fayl yuborish va FACEIT holati bor. Avtomatik yuklash uchun Downloads ruxsati kerak. |
+| 3D replay | 3D ko‘rish bo‘limi | [3D replay](../apps/web/components/Replay3D.tsx) balandlikni ko‘rsatadi. Xarita geometriyasi va vertikal qarash burchagini tekshirish kerak. |
+| Lavhalar | Videolar bo‘limi | Lavhalar kutubxonasi va shaxsiy MP4 bor. Operator navbatini real demoda sinash kerak. |
+| Shablonlar | Kerakli fraglar soni va narx | [Montaj sozlamalarini](../apps/web/components/MontagePresets.tsx) saqlash mumkin. Frag talabi va narxi ko‘rsatilgan katalog topilmadi. |
+| Jihozlar | CT va T tomonlari uchun qurol bezaklari | Qurol statistikasi bor. Tomonlar bo‘yicha bezak tanlash sahifasi topilmadi. |
+| Rekordlar | Rekordlar bo‘limi | [Reyting](../services/core-api/matches/leaderboard.py) bor. Alohida shaxsiy rekordlar sahifasi topilmadi. |
+| Lenta | Reels’da obunalar, tavsiyalar va haftalik tanlov | [Do‘stlar faolligi](../services/core-api/accounts/friend_feed.py) bor. Tavsiyali video lenta va haftalik tanlov topilmadi. |
+| Profil | Shaxsiy va Reels varaqlari | [Profil maxfiyligi](../services/core-api/accounts/test_privacy.py) boshqariladi. Alohida Reels varag‘i topilmadi. |
+| Nishon | Kod muharriri va tayyor variantlar | Nishon kodini tahrirlash va namuna tanlash vositasi topilmadi. |
+| Turnirlar | Turnirlar bo‘limi | [Turnir jadvali](../services/core-api/tournaments/bracket.py) va hisobni tasdiqlash bor. Jonli musobaqada sinov kerak. |
+| Do‘stlar | Do‘stlar bo‘limi | Faollik lentasi va [bloklash](../services/core-api/accounts/test_blocks.py) bor. Ikki real akkaunt bilan tekshirish kerak. |
+| Qo‘llanmalar | Qo‘llanmalar bo‘limi | Loyiha hujjatlari va AI murabbiy bor. Ilova ichidagi qo‘llanmalar katalogi topilmadi. |
+| Ko‘p beriladigan savollar | FAQ bo‘limi | Yordam so‘rovlari bor. Alohida savol-javob sahifasi topilmadi. |

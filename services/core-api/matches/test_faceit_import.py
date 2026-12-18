@@ -47,7 +47,7 @@ class _MockHTTPS(urllib.request.HTTPSHandler):
         return self.response
 
 
-@override_settings(FACEIT_API_KEY="test-key")
+@override_settings(FACEIT_API_KEY="test-key", FACEIT_DOWNLOADS_TOKEN="")
 class FaceitDownloadTransportTests(SimpleTestCase):
     def mock_transport(self, code, payload=b"", location=None):
         transport = _MockHTTPS(code, payload, location)
@@ -99,6 +99,19 @@ class FaceitDownloadTransportTests(SimpleTestCase):
         self.assertEqual(downloading.requests[0].full_url, SIGNED_URL)
         self.assertIsNone(downloading.requests[0].get_header("Authorization"))
 
+    @override_settings(FACEIT_DOWNLOADS_TOKEN="downloads-token")
+    def test_downloads_credential_is_only_used_for_signing(self):
+        data_transport, use_data = self.mock_transport(200, b"{}")
+        with use_data:
+            faceit_history._api_json(f"{faceit_history.MATCH_API}{MID}")
+        self.assertEqual(data_transport.requests[0].get_header("Authorization"), "Bearer test-key")
+
+        payload = json.dumps({"payload": {"download_url": SIGNED_URL}}).encode()
+        signing, use_signing = self.mock_transport(200, payload)
+        with use_signing:
+            self.assertEqual(faceit_history._signed(RESOURCE_URL), SIGNED_URL)
+        self.assertEqual(signing.requests[0].get_header("Authorization"), "Bearer downloads-token")
+
     def test_membership_finished_status_and_download_scope_are_required(self):
         match = {"status": "ONGOING", "teams": {"team": {"roster": [{"player_id": "player"}]}},
                  "demo_url": [RESOURCE_URL]}
@@ -136,19 +149,85 @@ class FaceitDownloadTransportTests(SimpleTestCase):
         self.assertEqual(len(transport.requests), 1)
 
 
-@override_settings(FACEIT_API_KEY="k")
+@override_settings(FACEIT_API_KEY="k", FACEIT_DOWNLOADS_TOKEN="")
 class FaceitImportGuards(TestCase):
     def setUp(self):
         cache.clear()
         self.u = User.objects.create_user("fi", email="fi@example.com", password="x" * 12, faceit_id="fid-1")
         self.c = APIClient()
         self.c.force_authenticate(self.u)
-        p = mock.patch("matches.faceit_history.history", return_value=[{"faceit_match_id": MID}])
+        p = mock.patch("matches.faceit_history.history", return_value=[{"faceit_match_id": MID, "finished_at": 123}])
         self.history = p.start()
         self.addCleanup(p.stop)
 
     def post(self):
         return self.c.post(f"/api/v1/faceit/matches/{MID}/import")
+
+    def automatic_post(self):
+        return self.c.post(f"/api/v1/faceit/matches/{MID}/import", {"automatic": True}, format="json")
+
+    def automatic_enabled(self):
+        return self.c.get("/api/v1/faceit/matches?sparse=1").json()["auto_import_enabled"]
+
+    def test_native_data_only_profile_omits_download_action(self):
+        endpoint = "/api/v1/faceit/matches?sparse=1"
+        with override_settings(FACEIT_LEGACY_DOWNLOADS=True):
+            self.assertTrue(self.c.get(endpoint).json()["downloads_available"])
+        with override_settings(FACEIT_LEGACY_DOWNLOADS=False):
+            self.assertFalse(self.c.get(endpoint).json()["downloads_available"])
+            with override_settings(FACEIT_DOWNLOADS_TOKEN="dedicated"):
+                self.assertTrue(self.c.get(endpoint).json()["downloads_available"])
+
+    @override_settings(FACEIT_DOWNLOADS_TOKEN="dedicated", FACEIT_AUTO_IMPORT_ENABLED=True)
+    def test_automatic_never_backfills_or_downloads_already_matched_games(self):
+        self.history.return_value = [{"faceit_match_id": MID, "finished_at": 123},
+                                     {"faceit_match_id": "1-11111111-1111-1111-1111-111111111111", "finished_at": 124}]
+        with mock.patch("matches.faceit_history._demo_url") as sign:
+            self.assertEqual(self.automatic_post().status_code, 409)
+            self.history.return_value.pop()
+            with mock.patch("matches.faceit_history.pair_rows", side_effect=lambda u, rows: rows[0].update(match_id=1)):
+                self.assertEqual(self.automatic_post().json(), {"state": "done"})
+            sign.assert_not_called()
+
+    def test_automatic_requires_both_explicit_server_enablement_and_dedicated_token(self):
+        with override_settings(FACEIT_AUTO_IMPORT_ENABLED=False, FACEIT_DOWNLOADS_TOKEN="dedicated"):
+            self.assertFalse(self.automatic_enabled())
+            self.assertEqual(self.automatic_post().status_code, 403)
+        with override_settings(FACEIT_AUTO_IMPORT_ENABLED=True):
+            self.assertFalse(self.automatic_enabled())
+            self.assertEqual(self.automatic_post().status_code, 403)
+        with mock.patch("matches.faceit_history._demo_url", return_value=SIGNED_URL) as sign, \
+                mock.patch("matches.faceit_history.threading.Thread"):
+            self.assertEqual(self.post().status_code, 202)
+        sign.assert_called_once_with(self.u.faceit_id, MID)
+
+    @override_settings(FACEIT_DOWNLOADS_TOKEN="dedicated", FACEIT_AUTO_IMPORT_ENABLED=True)
+    def test_downloads_denial_pauses_automatic_posts_without_blocking_manual_import(self):
+        for status in (401, 403):
+            with self.subTest(status=status):
+                cache.clear()
+                self.assertTrue(self.automatic_enabled())
+                details = {"status": "FINISHED", "teams": {"team": {"roster": [{"player_id": self.u.faceit_id}]}},
+                           "demo_url": [RESOURCE_URL]}
+                transport = _MockHTTPS(status)
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), faceit_history._NoRedirect, transport)
+                with mock.patch.object(faceit_history, "_api_json", return_value=details), \
+                        mock.patch.object(faceit_history, "_faceit_http", opener):
+                    response = self.automatic_post()
+                self.assertEqual((response.status_code, response.json()["code"]), (400, "downloads_scope"))
+                self.assertFalse(self.automatic_enabled())
+                self.history.reset_mock()
+                with mock.patch("matches.faceit_history._demo_url", return_value=SIGNED_URL) as sign, \
+                        mock.patch("matches.faceit_history.threading.Thread"):
+                    response = self.automatic_post()
+                    self.assertEqual((response.status_code, response.json()["code"]), (403, "auto_import_unavailable"))
+                    self.history.assert_not_called()
+                    sign.assert_not_called()
+                    self.assertEqual(self.post().status_code, 202)
+                    sign.assert_called_once_with(self.u.faceit_id, MID)
+                self.assertFalse(self.automatic_enabled())
+                with override_settings(FACEIT_DOWNLOADS_TOKEN="new-dedicated"):
+                    self.assertTrue(self.automatic_enabled())
 
     @override_settings(FACEIT_API_KEY="")
     def test_linked_but_unconfigured_is_unavailable(self):

@@ -1,6 +1,16 @@
 # DemoLens — prodgacha ish rejasi
 
-## 2026-12-18 · Lokal sinovlar
+## 2026-12-18 · FACEIT huquqlari, match va video
+
+[§14 bo‘yicha hisob](TZ_AUDIT.md) 41/56 (73,2%). 12 band qisman, 3 band ochiq. [Dastlabki ro‘yxat](OPEN_REQUIREMENTS.md) bo‘yicha 3 va 8-bandlar tasdiqlandi. 9-band qisman bajarilgan.
+
+- **Jonli FACEIT.** Data API’dan 71 ta match olindi. Eng so‘nggi matchda o‘yinchi, tugagan holat va demo havolasi tekshirildi. Haqiqiy import takrorlanmadi. Data kaliti bilan imzolash so‘roviga HTTP 403 qaytdi. [FACEIT](https://docs.faceit.com/getting-started/Guides/download-api/) Downloads uchun alohida token talab qiladi va yangi arizalarni vaqtincha qabul qilmayapti.
+- **Windows.** Chrome’da **Watch Demo** orqali olingan de_dust2 demosida 22 raund va bog‘langan o‘yinchi uchun K/D/A 10/19/7 tasdiqlandi. [12-raunddagi ikki frag](WINDOWS_HANDOFF.md) mahalliy Django’da yopiq saqlandi. Server avtomatik yuklashi va operator navbati bu sinovga kirmadi.
+- **Mahalliy tekshiruv.** Web uchun 196 ta, PostgreSQL bilan 47 ta va Windows profilida 14 ta test o‘tdi. Chrome’da 71 ta o‘yin, Dust2 filtri bilan 23 ta o‘yin ko‘rindi. Video kartasidan 1920×1080 oqim ishga tushdi. [CSdemo bo‘yicha 14 bo‘lim](TZ_AUDIT.md#csdemo-bilan-14-bolim-boyicha-solishtirish) alohida solishtirildi.
+- **Keyingi ish.** CI va staging dalillari ochiq. Ruxsat olingach, yangi matchni avtomatik olish, tahlil qilish va qayta ochganda dublikat chiqmasligini jonli tekshiring. Operator navbatida xususiy lavha yaratish va uni faqat ruxsatli akkaunt ko‘ra olishini tekshiring. §13.2 shartlari ochiq.
+- **Ortga qaytish.** [Windows profilida](FACEIT_DOWNLOADS_REQUEST.md) Downloads tokenini faol sozlamadan ajrating va `up-faceit` bilan qayta boshlang. Mavjud matchlar, fayllar va OAuth sozlamalarini saqlang.
+
+## 2026-12-18 · FACEIT tarixini tekshirishdan oldingi lokal sinovlar
 
 [ZIP bo‘yicha hisob](TZ_AUDIT.md) 39/56 (69,6%). 14 ta qisman va 3 ta ochiq band bor. §13.2 bo‘yicha relizga ruxsat berilmagan.
 

@@ -1,43 +1,34 @@
-# Request: Downloads API access for DemoLens
+# FACEIT tarixini ko‘rish va demo olish
 
-Send this through FACEIT's developer support / app dashboard contact. Fill the bracketed parts first. Do not send API keys.
+**2026-12-18.** [FACEIT’ning rasmiy Downloads qo‘llanmasi](https://docs.faceit.com/getting-started/Guides/download-api/) bo‘yicha yangi arizalar vaqtincha qabul qilinmaydi. Oldin yuborilgan arizalar ko‘rib chiqilishi ham to‘xtatilgan. Takroriy ariza yubormang. Elektron pochta yoki boshqa kanal orqali so‘rov qabul qilinmaydi. Holatni rasmiy sahifadan tekshiring.
 
----
+## Hozir nima ishlaydi
 
-**Subject:** Downloads API scope request for a CS2 demo-analysis app (DemoLens)
+Data API orqali 71 ta match olindi. Tanlangan o‘yin tarkibi va demo manzili tasdiqlandi. Shu Data kaliti bilan `POST /download/v2/demos/download` so‘roviga HTTP 403 qaytdi. Demo manzilini qisqa muddatli yuklash havolasiga almashtirish uchun serverda Downloads huquqiga ega alohida token kerak.
 
-Hello FACEIT Developer team,
+Hozir FACEIT’da o‘zingiz o‘ynagan matchni oching va **Watch Demo** tugmasini bosing. Siqilgan faylni o‘z kompyuteringizda `.dem` formatiga ochib, DemoLens orqali yuborishingiz mumkin. [Haqiqiy sinovda](WINDOWS_HANDOFF.md) Chrome orqali olingan fayl mahalliy `_ingest` yordamida tahlil qilindi. Server orqali avtomatik yuklash hali tasdiqlanmagan.
 
-I am the developer of **DemoLens**, a CS2 match-analysis web app (analysis, 2D replay, coaching tips, highlights). Players sign in with
-their FACEIT account and see their own matches. I would like to ask for the **Downloads API scope** (`open.faceit.com/download/v2/demos/download`)
-for my server-side API key, so a player can import the demo of a match they played with one click.
+## Windows profilini sozlash
 
-**App:** [app name / app ID in the FACEIT developer portal] · **Site:** [URL once public; currently in private development]
-**Contact:** [your name and email]
+[Mahalliy muhit va HTTPS qaytish manzilini](WINDOWS_HANDOFF.md) tayyorlang. Loyiha ildizidan PowerShell’da [sozlash oynasini](../scripts/configure-faceit.ps1) oching. Data API va OAuth ma’lumotlari allaqachon saqlangan bo‘lsa, birinchi buyruqni takrorlash shart emas.
 
-**What we would do with it**
-- Only when the signed-in player presses "Download demo" on one of their own finished CS2 matches. No bulk or background crawling.
-- Before requesting a link we check, with the Data API, that the match is `FINISHED` and that the signed-in player's FACEIT ID is on its roster.
-- We fetch the signed URL immediately, stream the file once, verify it is a CS2 demo, analyse it, and keep it only for the owner. Raw demo files
-  are deleted after a configurable retention period (planned default 30-60 days); the analysis statistics stay.
-- We do not publish, share, resell or redistribute demo files, and we do not offer them to anyone who was not in the match.
-- Per-user and global rate limits on imports (we will agree on any limit you require), caching of results so a match is never downloaded twice,
-  and size limits on the files we accept.
-- We never ask for FACEIT passwords or session cookies. Sign-in uses FACEIT's own OAuth flow.
+```powershell
+.\scripts\configure-faceit.ps1
+py -3.12 scripts/native.py up-faceit
+```
 
-**Why we need it**
-Today the `demo_url` field is not downloadable without this scope, so users must download the file in a browser and upload it by hand.
-The one-click import removes that friction and avoids users sending large files twice.
+**Faqat tasdiqlangan alohida Downloads tokeni bo‘lsa**, ishlayotgan profilni to‘xtating va quyidagi buyruqlarni bajaring.
 
-**Expected volume:** [for example: closed beta of 20-50 players, a few matches per player per week; will report growth before scaling].
+```powershell
+.\scripts\configure-faceit.ps1 -EnableAutomaticDownloads
+py -3.12 scripts/native.py up-faceit
+```
 
-I am happy to share a demo of the app, our privacy policy and data-deletion process, or to adjust the scope of use. Please tell me if you need
-anything else (legal entity details, terms of service link, security questions).
+Tokenni faqat himoyalangan oynaga kiriting. Windows DPAPI uni joriy foydalanuvchi uchun `out/native/downloads.dpapi` faylida alohida saqlaydi. Kalitlarni buyruq satri yoki jurnalga yozmang. Parol va sessiya cookie fayli kerak emas. Token, imzolangan havola, demo va mahalliy sozlamalarni Gitga qo‘shmang.
 
-Thank you,
-[name]
+## Tekshirish va o‘chirish
 
----
-
-Before sending, have ready: the privacy policy and terms pages (drafts exist at /privacy and /terms; fill the placeholders and get them reviewed), the app's public URL, and a screenshot or short video of
-the import button.
+1. Bog‘langan akkauntda **Matchlar** sahifasini oching. [Web ilova](../apps/web/lib/faceit-auto.ts) faol sahifada eng so‘nggi matchni tanlaydi. Yopiq brauzerda tekshiruv davom etmaydi. Eski o‘yinlar ketma-ket yuklanmaydi.
+2. [Server](../services/core-api/matches/faceit_history.py) qayta tekshiradigan shartlar orasida eng so‘nggi match, `FINISHED` holati, tarkibdagi o‘yinchi, ruxsatli demo manzili va avvalgi import bor. Alohida token bilan HTTP 401 yoki 403 qaytsa, avtomatik import keshda bir soatga to‘xtatiladi.
+3. Ruxsat olingach yangi matchning tahlili tayyor bo‘lishini va sahifani qayta ochganda ikkinchi nusxa chiqmasligini tekshiring. [Web testlari](../apps/web/scripts/faceit-auto.test.cjs), [API testlari](../services/core-api/matches/test_faceit_import.py) va [profil testlari](../scripts/test_native_faceit.py) jonli tekshiruvdan alohida yuritiladi.
+4. Faqat avtomatik olishni o‘chirish uchun profilni to‘xtating. `downloads.dpapi` faylini faol papkadan shaxsiy himoyalangan zaxiraga ko‘chiring. `faceit.dpapi` faylini saqlang. `py -3.12 scripts/native.py up-faceit` bilan tarixni qayta yoqing. Barcha tashqi provayderlarni o‘chirib ishga tushirish uchun `py -3.12 scripts/native.py up` dan foydalaning.

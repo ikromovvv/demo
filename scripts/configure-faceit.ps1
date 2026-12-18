@@ -1,7 +1,9 @@
+param([switch]$EnableAutomaticDownloads)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Security
 $path = Join-Path $PSScriptRoot '..\out\native\faceit.dpapi'
+if ($EnableAutomaticDownloads) { $path = Join-Path $PSScriptRoot '..\out\native\downloads.dpapi' }
 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
 $form = New-Object Windows.Forms.Form
 $form.Text = 'DemoLens | FACEIT Connect'
@@ -12,7 +14,9 @@ $form.MaximizeBox = $false
 $form.FormBorderStyle = 'FixedDialog'
 $fields = @{}
 $y = 18
-foreach ($name in 'FACEIT_CLIENT_ID','FACEIT_CLIENT_SECRET','FACEIT_API_KEY') {
+$names = 'FACEIT_CLIENT_ID','FACEIT_CLIENT_SECRET','FACEIT_API_KEY'
+if ($EnableAutomaticDownloads) { $names = @('Downloads token') }
+foreach ($name in $names) {
     $label = New-Object Windows.Forms.Label
     $label.Text = $name
     $label.SetBounds(12, $y, 160, 25)
@@ -25,6 +29,9 @@ foreach ($name in 'FACEIT_CLIENT_ID','FACEIT_CLIENT_SECRET','FACEIT_API_KEY') {
 }
 $label = New-Object Windows.Forms.Label
 $label.Text = "Local Windows DPAPI. No password or session cookie required.`nhttps://localhost:3000/api/v1/auth/faceit/callback"
+if ($EnableAutomaticDownloads) {
+    $label.Text = 'Enable automatic import for the latest match with an approved FACEIT Downloads token. This is separate from your Data API key.'
+}
 $label.SetBounds(12,150,480,40)
 $save = New-Object Windows.Forms.Button
 $save.Text = 'Save locally'
@@ -33,13 +40,14 @@ $save.Add_Click({
     $values = @{}
     foreach ($name in $fields.Keys) {
         $value = $fields[$name].Text.Trim()
-        if ($value -notmatch '^[!-~]{8,256}$') {
+        if ($value -notmatch '^[!-~]{8,8192}$') {
             $fields[$name].Focus()
             return
         }
         $values[$name] = $value
     }
     $bytes = [Text.Encoding]::UTF8.GetBytes(($values | ConvertTo-Json -Compress))
+    if ($EnableAutomaticDownloads) { $bytes = [Text.Encoding]::ASCII.GetBytes($values['Downloads token']) }
     $entropy = [Text.Encoding]::UTF8.GetBytes('demolens-local-v1')
     $encrypted = [Security.Cryptography.ProtectedData]::Protect($bytes,$entropy,'CurrentUser')
     [Array]::Clear($bytes,0,$bytes.Length)
@@ -60,7 +68,7 @@ $save.Add_Click({
 $form.Controls.AddRange(@($label,$save))
 $form.AcceptButton = $save
 try {
-    if ($env:DEMOLENS_FACEIT_PUBLIC_ID) {
+    if (!$EnableAutomaticDownloads -and $env:DEMOLENS_FACEIT_PUBLIC_ID) {
         $fields['FACEIT_CLIENT_ID'].Text = $env:DEMOLENS_FACEIT_PUBLIC_ID
         $form.Add_Shown({ $fields['FACEIT_CLIENT_SECRET'].Focus() })
     }

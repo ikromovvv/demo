@@ -1,5 +1,17 @@
 # DemoLens · Windows agenti uchun ish jurnali
 
+## 2026-12-18 · FACEIT tarixidan Dust2 lavhasigacha
+
+[§14 hisobida](TZ_AUDIT.md) 41/56 bandda asosiy yechim bor (73,2%). Quyidagi sinov avvalgi Mirage yozuvidan keyin o‘tkazildi. HLAE mosligini CS2 versiyasi bilan birga tekshiring.
+
+1. **Jonli FACEIT.** Data API 71 ta match qaytardi. Eng so‘nggi match tarkibida bog‘langan o‘yinchi borligi, `FINISHED` holati va demo havolasi tasdiqlandi. Avval import qilingan match qayta tanlanganda ikkinchi nusxa yaratilmagan. Data API kaliti bilan demo uchun imzolangan havola so‘ralganda HTTP 403 qaytdi.
+2. **Brauzer orqali olish.** Chrome’da FACEIT’ning **Watch Demo** tugmasi ishlatildi. Siqilgan fayl 195 615 210 bayt, ochilgan `.dem` 270 120 276 bayt. Server orqali avtomatik yuklash sinalmadi.
+3. **Mahalliy tahlil.** Shu sinovda `_ingest` faqat bog‘langan akkaunt egasi uchun chaqirildi. de_dust2 xaritasida 22 raund. O‘yinchining 10 ta frag, 19 ta o‘lim va 7 ta yordam natijasi FACEIT bilan to‘liq mos keldi.
+4. **Mahalliy video.** CS2 1.42.0.2 (ClientVersion 2000955), HLAE 2.193.2 va AfxHookSource2 0.42.2 bilan 12-raunddagi ikki frag yozildi. NVENC 1920×1080, 60 kadr/s, 682 kadr. Video 11,366667 soniya, stereo AAC 11,366168 soniya. Lavha ko‘rib tekshirildi va operator navbatidan tashqarida mahalliy Django’da yopiq saqlandi.
+5. **Mahalliy testlar.** Web uchun 192 ta, PostgreSQL bilan 47 ta va Windows profilida 14 ta test o‘tdi. CI va staging uchun alohida tasdiq kerak.
+
+Windows’da tarixni ochish uchun sozlangan profilda `py -3.12 scripts/native.py up-faceit` buyrug‘ini ishlating. Faqat tasdiqlangan Downloads tokeni bo‘lsa, `.\scripts\configure-faceit.ps1 -EnableAutomaticDownloads` ni ishga tushiring va profilni qayta boshlang. [Ruxsat, tekshirish va o‘chirish tartibi](FACEIT_DOWNLOADS_REQUEST.md).
+
 ## 2026-12-18 · 0.8.13 va ikkita CS2 POV yozuvi
 
 CS2 1.41.3.5 (ClientVersion 2000728) bilan HLAE 2.189.4 va AfxHookSource2 0.38.4 ishladi. 2.193.2 va 2.189.5 shu kompyuterda ishga tushishda xato ko‘rsatdi. 0.8.13 ZIP SHA-256 tekshirildi, alohida o‘rnatilgan agentda barcha 12 tekshiruv o‘tdi. Boshqa CS2 buildlari bilan qayta sinang.
@@ -27,7 +39,7 @@ Real demo testini `services/core-api` papkasidan `python manage.py test matches.
 
 Bu sahifadan boshlang. Oxirgi sinovning commitini quyidagi jadvaldan oling. Joriy HEAD va CI holatini GitHub bilan solishtiring. Har PRda ushbu jurnalni, [sinov dalillarini](PRODUCTION_PLAN.md) va [tanlangan 25 bandni](SELECTED_WORK.md) yangilang.
 
-## 2026-12-18 · Qabul qilish chegarasi
+## 2026-12-18 · Dastlabki qabul holati, real POV sinovlaridan oldin
 
 [TZ §14](PROJECT_REQUIREMENTS.md) bo‘yicha 56 bandning 38 tasida asosiy yechim bor (67,9%). [18 band](OPEN_REQUIREMENTS.md) qisman yoki ochiq. Windows CI haqiqiy CS2 yoki GPU’da video yaratmaydi. Reliz uchun §13.2 dagi yuklama, xavfsizlik, tiklash, staging va boshqa dalillar alohida kerak.
 
