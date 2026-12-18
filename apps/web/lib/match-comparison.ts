@@ -10,6 +10,33 @@ export function comparisonNumber(value: number | null | undefined): number | nul
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
+export type ScoredMetric = {
+  left: number | null;
+  right: number | null;
+  digits?: number;
+  direction?: "higher" | "lower";
+  comparable?: boolean;
+};
+
+export function metricLeader(metric: ScoredMetric): "left" | "right" | "tie" | null {
+  const { direction, digits = 0 } = metric;
+  if (!direction || metric.comparable === false) return null;
+  const a = comparisonNumber(metric.left), b = comparisonNumber(metric.right);
+  if (a === null || b === null) return null;
+  const format = new Intl.NumberFormat("en", { useGrouping: false, maximumFractionDigits: digits });
+  if (format.format(a) === format.format(b)) return "tie";
+  return (a > b) === (direction === "higher") ? "left" : "right";
+}
+
+export function comparisonTally(metrics: ScoredMetric[]) {
+  const scores = { left: 0, right: 0, tie: 0 };
+  for (const metric of metrics) {
+    const leader = metricLeader(metric);
+    if (leader) scores[leader] += 1;
+  }
+  return scores;
+}
+
 export function friendLookup(query: string, friends: { username: string; name: string }[]): string | null {
   const name = query.trim();
   if (!name) return null;

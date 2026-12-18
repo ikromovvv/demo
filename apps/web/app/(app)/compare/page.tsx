@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ArrowUpRight, ChevronLeft, ChevronRight, GitCompareArrows, Search, Shield, Users } from "lucide-react";
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, GitCompareArrows, Search, Shield, Trophy, Users } from "lucide-react";
 import { useAccount } from "@/components/AppShell";
 import { call, getFriends, getPublicProfile, getToken, type Analytics, type FriendsData, type MatchListDto, type PublicProfile } from "@/lib/api";
 import { mapLabel } from "@/lib/data";
 import { useI18n, useT } from "@/lib/i18n";
 import {
-  comparableRatingFormula, compareMatchTeams, comparisonNumber, defaultMatchPair, faceitCompareError, faceitComparePath, friendLookup, matchPlayers, pairedBarWidths,
-  playerTeam, publicCareer, type ComparisonMatch,
+  comparableRatingFormula, compareMatchTeams, comparisonNumber, comparisonTally, defaultMatchPair, faceitCompareError, faceitComparePath, friendLookup, matchPlayers, metricLeader, pairedBarWidths,
+  playerTeam, publicCareer, type ComparisonMatch, type ScoredMetric,
 } from "@/lib/match-comparison";
 import { playerProfilePath } from "@/lib/player-navigation";
 import { useRegionalFormats } from "@/lib/RegionalContext";
@@ -19,7 +19,7 @@ import { ProviderFriends } from "./ProviderFriends";
 
 type HistoryPage = { results: MatchListDto[]; next?: string | null; previous?: string | null };
 type Load<T> = { state: "loading" | "error" | "signin" } | { state: "ready"; data: T };
-type Metric = { label: string; left: number | null; right: number | null; digits?: number; percent?: boolean; comparable?: boolean };
+type Metric = ScoredMetric & { label: string; percent?: boolean };
 type FaceitRow = { name: string; matches: number; elo: number | null; level: number | null; kd: number | null;
   adr: number | null; win_rate: number | null; kills: number | null; deaths: number | null; assists: number | null };
 type FaceitComparisonResult = { left: FaceitRow; right: FaceitRow | null };
@@ -67,8 +67,43 @@ function teamName(team: TeamInfo) {
   return team.name?.trim() || team.start_side || "—";
 }
 
+function useVerdictCopy() {
+  const { lang } = useI18n();
+  if (lang === "uz") return {
+    tie: "Natija teng", empty: "Xulosa uchun maʼlumot yetarli emas", leads: "Ustun", heading: "Koʻrsatkichlar boʻyicha ustun",
+    wins: "Ustun ko‘rsatkichlar", ties: "Teng",
+  };
+  if (lang === "ru") return {
+    tie: "Равный результат", empty: "Недостаточно данных для вывода", leads: "Преимущество", heading: "Лидер по показателям",
+    wins: "Лучшие показатели", ties: "Равных",
+  };
+  return {
+    tie: "Even result", empty: "Not enough data to compare", leads: "Leads", heading: "Overall leader",
+    wins: "Metrics led", ties: "Tied",
+  };
+}
+
+function ComparisonVerdict({ left, right, metrics }: { left: string; right: string; metrics: Metric[] }) {
+  const copy = useVerdictCopy();
+  const { number } = useRegionalFormats();
+  const score = comparisonTally(metrics);
+  const total = score.left + score.right + score.tie;
+  const winner = score.left === score.right ? null : score.left > score.right ? left : right;
+  return <div role="status" className="flex min-w-0 items-start gap-3 rounded-xl border border-primary/25 bg-primary/[0.07] px-4 py-3">
+    <Trophy size={19} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+    <div className="min-w-0">
+      <p className="break-words text-sm font-semibold text-ink">{winner ? `${copy.heading} · ${winner}` : total ? copy.tie : copy.empty}</p>
+      {total > 0 && <p className="mt-1 break-words text-xs text-muted">
+        {copy.wins} · {left} {number(score.left)}/{number(total)} · {right} {number(score.right)}/{number(total)}
+        {score.tie > 0 && ` · ${copy.ties} ${number(score.tie)}`}
+      </p>}
+    </div>
+  </div>;
+}
+
 function ComparisonMetrics({ left, right, metrics }: { left: string; right: string; metrics: Metric[] }) {
   const t = useT();
+  const copy = useVerdictCopy();
   const { number } = useRegionalFormats();
   const value = (raw: number | null, digits = 0, percent = false) => {
     const n = comparisonNumber(raw);
@@ -87,19 +122,27 @@ function ComparisonMetrics({ left, right, metrics }: { left: string; right: stri
           </tr>
         </thead>
         <tbody className="divide-y divide-line/75">
-          {metrics.map(({ label, left: a, right: b, digits, percent, comparable = true }) => {
+          {metrics.map((metric) => {
+            const { label, left: a, right: b, digits, percent, comparable = true } = metric;
             const widths = comparable ? pairedBarWidths(a, b) : null;
+            const leader = metricLeader(metric);
             return (
               <tr key={label} className="hover:bg-primary/5">
                 <td className="px-3 py-3 text-left sm:px-5">
-                  <span className="font-mono text-sm font-semibold tabular-nums text-ink sm:text-base">{value(a, digits, percent)}</span>
+                  <span className="inline-flex items-center gap-1 font-mono text-sm font-semibold tabular-nums text-ink sm:text-base">
+                    {value(a, digits, percent)}
+                    {leader === "left" && <><Check size={14} className="text-primary" aria-hidden="true" /><span className="sr-only">{copy.leads}</span></>}
+                  </span>
                   <div aria-hidden="true" className="mt-1.5 flex h-1.5 justify-end overflow-hidden rounded-full bg-line/80">
                     {widths && <span className="rounded-full bg-primary" style={{ width: `${widths[0]}%` }} />}
                   </div>
                 </td>
                 <th scope="row" className="break-words px-1 py-3 text-center text-xs font-medium text-muted sm:text-sm">{label}</th>
                 <td className="px-3 py-3 text-right sm:px-5">
-                  <span className="font-mono text-sm font-semibold tabular-nums text-ink sm:text-base">{value(b, digits, percent)}</span>
+                  <span className="inline-flex items-center gap-1 font-mono text-sm font-semibold tabular-nums text-ink sm:text-base">
+                    {leader === "right" && <><Check size={14} className="text-primary" aria-hidden="true" /><span className="sr-only">{copy.leads}</span></>}
+                    {value(b, digits, percent)}
+                  </span>
                   <div aria-hidden="true" className="mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-line/80">
                     {widths && <span className="rounded-full bg-ink/55" style={{ width: `${widths[1]}%` }} />}
                   </div>
@@ -487,13 +530,13 @@ function CareerComparison({ steamTarget, ...scope }: OpponentScope & { steamTarg
   const leftFormula = account?.rating_formula, rightFormula = second ? other?.rating_formula : undefined;
   const metrics: Metric[] = [
     { label: t("an.matches"), left: first?.matches ?? null, right: second?.matches ?? null },
-    { label: t("an.rating"), left: first?.rating ?? null, right: second?.rating ?? null, digits: 2, comparable: matchingRating },
-    { label: "K/D", left: first?.kd ?? null, right: second?.kd ?? null, digits: 2 },
-    { label: "ADR", left: first?.adr ?? null, right: second?.adr ?? null, digits: 1 },
-    { label: "KAST", left: first?.kast_pct ?? null, right: second?.kast_pct ?? null, digits: 1, percent: true },
-    { label: "HS %", left: first?.hs_pct ?? null, right: second?.hs_pct ?? null, digits: 1, percent: true },
-    { label: t("an.entry"), left: first?.entry_success_pct ?? null, right: second?.entry_success_pct ?? null, digits: 1, percent: true },
-    { label: t("an.util"), left: first?.utility_damage_per_round ?? null, right: second?.utility_damage_per_round ?? null, digits: 1 },
+    { label: t("an.rating"), left: first?.rating ?? null, right: second?.rating ?? null, digits: 2, comparable: matchingRating, direction: "higher" },
+    { label: "K/D", left: first?.kd ?? null, right: second?.kd ?? null, digits: 2, direction: "higher" },
+    { label: "ADR", left: first?.adr ?? null, right: second?.adr ?? null, digits: 1, direction: "higher" },
+    { label: "KAST", left: first?.kast_pct ?? null, right: second?.kast_pct ?? null, digits: 1, percent: true, direction: "higher" },
+    { label: "HS %", left: first?.hs_pct ?? null, right: second?.hs_pct ?? null, digits: 1, percent: true, direction: "higher" },
+    { label: t("an.entry"), left: first?.entry_success_pct ?? null, right: second?.entry_success_pct ?? null, digits: 1, percent: true, direction: "higher" },
+    { label: t("an.util"), left: first?.utility_damage_per_round ?? null, right: second?.utility_damage_per_round ?? null, digits: 1, direction: "higher" },
   ];
   const otherProfile = other && playerProfilePath(other.username);
   return (
@@ -501,6 +544,7 @@ function CareerComparison({ steamTarget, ...scope }: OpponentScope & { steamTarg
       <SelectionHeader
         left={{ name, detail: first ? t("an.lead", { n: number(first.matches) }) : t("common.you") }}
         right={{ name: otherName, detail: second ? t("an.lead", { n: number(second.matches) }) : undefined }} />
+      {first && second && <ComparisonVerdict left={name} right={otherName} metrics={metrics} />}
       <OpponentPicker {...scope} onFriend={choose} onManual={choose} />
       {mine === "loading" && <p role="status" className="text-sm text-muted">{t("mp.loading")}</p>}
       {mine === "error" && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-muted">
@@ -602,19 +646,20 @@ function FaceitComparison({ fallbackName, steamTarget, ...scope }: OpponentScope
   const leftName = left?.name || fallbackName || t("common.you"), rightName = right?.name || t("cmp.rightPlayer");
   const metrics: Metric[] = [
     { label: t("an.matches"), left: left?.matches ?? null, right: right?.matches ?? null },
-    { label: "ELO", left: left?.elo ?? null, right: right?.elo ?? null },
+    { label: "ELO", left: left?.elo ?? null, right: right?.elo ?? null, direction: "higher" },
     { label: copy.level, left: left?.level ?? null, right: right?.level ?? null },
-    { label: copy.kd, left: left?.kd ?? null, right: right?.kd ?? null, digits: 2 },
-    { label: copy.adr, left: left?.adr ?? null, right: right?.adr ?? null, digits: 1 },
-    { label: t("an.winrate"), left: left?.win_rate ?? null, right: right?.win_rate ?? null, digits: 1, percent: true },
-    { label: copy.kills, left: left?.kills ?? null, right: right?.kills ?? null, digits: 1 },
-    { label: copy.deaths, left: left?.deaths ?? null, right: right?.deaths ?? null, digits: 1 },
-    { label: copy.assists, left: left?.assists ?? null, right: right?.assists ?? null, digits: 1 },
+    { label: copy.kd, left: left?.kd ?? null, right: right?.kd ?? null, digits: 2, direction: "higher" },
+    { label: copy.adr, left: left?.adr ?? null, right: right?.adr ?? null, digits: 1, direction: "higher" },
+    { label: t("an.winrate"), left: left?.win_rate ?? null, right: right?.win_rate ?? null, digits: 1, percent: true, direction: "higher" },
+    { label: copy.kills, left: left?.kills ?? null, right: right?.kills ?? null, digits: 1, direction: "higher" },
+    { label: copy.deaths, left: left?.deaths ?? null, right: right?.deaths ?? null, digits: 1, direction: "lower" },
+    { label: copy.assists, left: left?.assists ?? null, right: right?.assists ?? null, digits: 1, direction: "higher" },
   ];
   return (
     <section className="space-y-4" aria-label="FACEIT">
       <SelectionHeader left={{ name: leftName, detail: left ? t("ml.nGames", { n: number(left.matches) }) : t("common.you") }}
         right={{ name: rightName, detail: right ? t("ml.nGames", { n: number(right.matches) }) : undefined }} />
+      {!pending && !error && left && right && <ComparisonVerdict left={leftName} right={rightName} metrics={metrics} />}
       <OpponentPicker {...scope} faceit onFriend={(name) => void load(name, "friend")} onManual={(name) => void load(name)}
         onSteamFaceit={(steamId) => void load(steamId, "steam")} />
       <p className="text-xs text-muted">{copy.sample}</p>

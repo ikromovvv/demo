@@ -34,4 +34,6 @@ Steam jonli sinovi. Saqlangan server kaliti ishladi. Steam do‘stlari API HTTP 
 
 Keyingi jonli tekshiruvda Valve ruxsatni qabul qildi. Holat `configured=true, verified=true`, sinxronlash natijasi `up_to_date` va yangi matchlar soni 0. Desktop profili API ishga tushganda Steam tarixini fon siklida tekshiradi va mavjud qidiruv oralig‘iga amal qiladi. Yangi match topilishi va real demo fayli importi ochiq.
 
-Steam do‘sti orqali FACEIT taqqoslash jonli Chrome’da o‘tdi. Aniq SteamID mosligida tablada 71 va 51 match ko‘rsatildi. Mos CS2 profili topilmaganda ikkinchi o‘yinchi to‘ldirilmadi va sahifa sababni ko‘rsatdi. API yo‘li doimiy va tanlangan SteamID POST tanasida qoladi.
+Steam do‘sti orqali FACEIT taqqoslash jonli Chrome’da o‘tdi. Aniq SteamID mosligida jadvalda 71 va 51 match ko‘rsatildi. Mos CS2 profili topilmaganda ikkinchi o‘yinchi to‘ldirilmadi va sahifa sababni ko‘rsatdi. API yo‘li doimiy va tanlangan SteamID POST tanasida qoladi.
+
+Mahalliy fon sikli 23:01 da Valve tarixini qayta tekshirdi. Yangi matchlar soni 0 va holat `up_to_date`.
