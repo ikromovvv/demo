@@ -1,4 +1,4 @@
-export type Command = "status" | "choose_folder" | "scan" | "pause" | "resume" | "revoke";
+export type Command = "status" | "choose_folder" | "scan" | "retry_failed" | "pause" | "resume" | "revoke";
 
 export interface Snapshot {
   granted: boolean;
@@ -16,8 +16,16 @@ export interface Confirmation {
   current: string | null;
 }
 
+export function scansFolder(command: Command | null): boolean {
+  return command === "scan" || command === "retry_failed";
+}
+
+export function canRetryFailed(snapshot: Snapshot | null): boolean {
+  return !!snapshot?.granted && !!snapshot.grant && !snapshot.paused && snapshot.failed > 0;
+}
+
 function needsGrant(command: Command): boolean {
-  return command === "scan" || command === "pause" || command === "resume" || command === "revoke";
+  return scansFolder(command) || command === "pause" || command === "resume" || command === "revoke";
 }
 
 export function createQueueActions(
@@ -39,12 +47,12 @@ export function createQueueActions(
       },
       confirmation?: Confirmation,
     ) {
-      const mayInterrupt = current === "scan" && (command === "pause" || command === "revoke");
-      if ((current && !mayInterrupt) || (scanRunning && command === "scan")) return;
+      const mayInterrupt = scansFolder(current) && (command === "pause" || command === "revoke");
+      if ((current && !mayInterrupt) || (scanRunning && scansFolder(command))) return;
 
       const request = ++revision;
       current = command;
-      if (command === "scan") scanRunning = true;
+      if (scansFolder(command)) scanRunning = true;
       handlers.start();
       try {
         const grant = confirmation?.presented;
@@ -67,7 +75,7 @@ export function createQueueActions(
           current = null;
           handlers.finish();
         }
-        if (command === "scan") {
+        if (scansFolder(command)) {
           scanRunning = false;
           handlers.endScan();
         }

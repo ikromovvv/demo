@@ -22,7 +22,7 @@ use parser_text::{ParserText, parser_text};
 mod handoff;
 mod parser_text;
 
-const HELP: &str = "demolens-local [--lang en|uz|ru|tr|es|pt|de|fr] <allow FOLDER|scan|status|pause|resume|revoke|parse-one PYTHON|link HTTPS_ORIGIN|whoami|unlink|forget-local|sync-one>";
+const HELP: &str = "demolens-local [--lang en|uz|ru|tr|es|pt|de|fr] <allow FOLDER|scan|retry-failed|status|pause|resume|revoke|parse-one PYTHON|link HTTPS_ORIGIN|whoami|unlink|forget-local|sync-one>";
 
 struct Copy {
     ready: &'static str,
@@ -202,6 +202,7 @@ enum Command {
     Help,
     Allow(PathBuf),
     Scan,
+    RetryFailed,
     Status,
     Pause,
     Resume,
@@ -215,6 +216,7 @@ fn parse(args: &[OsString]) -> Option<Command> {
         [cmd] if cmd == "--help" || cmd == "-h" => Command::Help,
         [cmd, path] if cmd == "allow" => Command::Allow(path.into()),
         [cmd] if cmd == "scan" => Command::Scan,
+        [cmd] if cmd == "retry-failed" => Command::RetryFailed,
         [cmd, python] if cmd == "parse-one" => Command::ParseOne(python.into()),
         [cmd] if cmd == "status" => Command::Status,
         [cmd] if cmd == "pause" => Command::Pause,
@@ -244,6 +246,7 @@ fn execute(command: Command, state: &Path, copy: &Copy) -> Result<String> {
         Command::Help => return Ok(HELP.to_owned()),
         Command::Allow(folder) => Action::Allow(folder),
         Command::Scan => Action::Scan,
+        Command::RetryFailed => Action::RetryFailed,
         Command::Status => Action::Status,
         Command::Pause => Action::Pause,
         Command::Resume => Action::Resume,

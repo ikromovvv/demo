@@ -8,7 +8,7 @@ fn help_does_not_need_a_queue() {
     assert!(result.status.success());
     let text = String::from_utf8(result.stdout).unwrap();
     assert!(text.contains("allow FOLDER"));
-    assert!(text.contains("scan|status|pause|resume|revoke|parse-one PYTHON"));
+    assert!(text.contains("scan|retry-failed|status|pause|resume|revoke|parse-one PYTHON"));
     assert!(result.stderr.is_empty());
 }
 
