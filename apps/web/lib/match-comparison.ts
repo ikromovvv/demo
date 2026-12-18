@@ -14,8 +14,9 @@ export function friendLookup(query: string, friends: { username: string; name: s
   const name = query.trim();
   if (!name) return null;
   const key = name.toLowerCase();
-  const account = friends.find((friend) => friend.username.toLowerCase() === key);
-  if (account) return account.username;
+  if (friends.some((friend) => friend.username === name)) return name;
+  const accounts = friends.filter((friend) => friend.username.toLowerCase() === key);
+  if (accounts.length) return accounts.length === 1 ? accounts[0].username : null;
   const display = friends.filter((friend) => friend.name.toLowerCase() === key);
   return display.length === 1 ? display[0].username : display.length > 1 ? null : name;
 }

@@ -119,7 +119,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {"user": "600/hour", "anon": "60/hour", "upload": "30/day", "device_code": "30/hour", "device_approve": "20/hour", "ai": "30/hour", "apikey": "1000/hour", "account": "10/hour", "promo": "10/hour", "reset": "10/hour", "ticket": "60/hour", "oauth_token": "120/hour"},
 }
 
-# Email notifications (opt-in per user). Dev default prints to the console; set EMAIL_HOST (+ credentials) in the environment to send.
+# Account mail requires a configured transport. The console backend is a disabled sink.
 EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend" if os.environ.get("EMAIL_HOST") else "django.core.mail.backends.console.EmailBackend")
 EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
 EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
@@ -152,12 +152,17 @@ DEMO_RETENTION_DAYS = int(os.environ.get("DEMO_RETENTION_DAYS", "0"))
 PUBLIC_API_URL = os.environ.get("PUBLIC_API_URL", "http://localhost:8000")
 MOBILE_SOCIAL_ENABLED = os.environ.get("MOBILE_SOCIAL_ENABLED", "0") == "1"
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000")
+STEAM_HISTORY_AUTO_DISCOVERY_ENABLED = os.environ.get("STEAM_HISTORY_AUTO_DISCOVERY_ENABLED", "0") == "1"
 STEAM_WEB_API_KEY = os.environ.get("STEAM_WEB_API_KEY", "")  # optional: persona names for new Steam users
 # FACEIT Connect (OAuth app from developers.faceit.com). Redirect URI: {PUBLIC_API_URL}/api/v1/auth/faceit/callback
 FACEIT_CLIENT_ID = os.environ.get("FACEIT_CLIENT_ID", "")
 FACEIT_CLIENT_SECRET = os.environ.get("FACEIT_CLIENT_SECRET", "")
 FACEIT_API_KEY = os.environ.get("FACEIT_API_KEY", "")
 FACEIT_DOWNLOADS_TOKEN = os.environ.get("FACEIT_DOWNLOADS_TOKEN", "").strip()
+FACEIT_BACKGROUND_USER_IDS = tuple(
+    int(value) for value in os.environ.get("FACEIT_BACKGROUND_USER_IDS", "").split(",")[:20]
+    if value.isascii() and value.isdecimal() and len(value) <= 16 and int(value) > 0
+)
 FACEIT_AUTO_IMPORT_ENABLED = os.environ.get("FACEIT_AUTO_IMPORT_ENABLED", "0") == "1"
 FACEIT_LEGACY_DOWNLOADS = os.environ.get("FACEIT_LEGACY_DOWNLOADS", "1") == "1"
 # Must match the client's Redirect URI exactly. FACEIT requires https (local: https://localhost:3000/...).

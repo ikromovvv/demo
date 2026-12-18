@@ -7,15 +7,17 @@ from accounts import telegram
 
 class Command(BaseCommand):
     help = ("Receive bot messages by long polling (for servers without a public HTTPS URL). Run it next to the API; stop with Ctrl+C. "
-            "A webhook and polling cannot be used at once: this command removes any webhook first.")
+            "The command refuses to start while this bot has an active webhook.")
 
     def handle(self, *args, **opts):
         if not telegram.enabled():
             raise CommandError("Set TELEGRAM_BOT_TOKEN and TELEGRAM_BOT_USERNAME first.")
         try:
-            telegram.api("deleteWebhook", {})
+            webhook = telegram.api("getWebhookInfo", {})
         except RuntimeError as e:
             raise CommandError(str(e))
+        if not webhook.get("ok") or (webhook.get("result") or {}).get("url") != "":
+            raise CommandError("Polling needs a bot without a webhook. The bot configuration was left unchanged.")
         self.stdout.write("Polling for Telegram messages… (Ctrl+C to stop)")
         offset = None
         while True:

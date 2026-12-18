@@ -414,66 +414,74 @@ class FaceitImportView(APIView):
 
     def post(self, request, faceit_match_id):
         u = request.user
-        expected_faceit_id = u.faceit_id
-        if not expected_faceit_id or not settings.FACEIT_API_KEY:
-            raise ValidationError({"detail": "Link your FACEIT account first."})
-        if not FACEIT_MATCH_ID.fullmatch(faceit_match_id):
-            raise NotFound()
         automatic = isinstance(request.data, dict) and request.data.get("automatic") is True
-        if automatic and not _auto_import_enabled():
-            return Response({"detail": "Automatic FACEIT import is unavailable.", "code": "auto_import_unavailable"},
-                            status=status.HTTP_403_FORBIDDEN)
-        faceit_match_id = faceit_match_id.lower()
-        key = _state_key(u.id, faceit_match_id)
-        reservation = ("importing", uuid4().hex)
-        with _import_state_lock(u.id):
-            previous = cache.get(key)
-            if _import_status(previous) == "importing":
-                return Response({"state": "importing"}, status=status.HTTP_202_ACCEPTED)
-            cache.set(key, reservation, IMPORT_TTL)
-        launched = False
+        return request_faceit_import(u, faceit_match_id, automatic=automatic)
+
+
+def request_faceit_import(u, faceit_match_id, *, automatic=False, run_inline=False):
+    """Use identical ownership, quota and download checks for the browser and worker."""
+    expected_faceit_id = u.faceit_id
+    if not expected_faceit_id or not settings.FACEIT_API_KEY:
+        raise ValidationError({"detail": "Link your FACEIT account first."})
+    if not FACEIT_MATCH_ID.fullmatch(faceit_match_id):
+        raise NotFound()
+    if automatic and not _auto_import_enabled():
+        return Response({"detail": "Automatic FACEIT import is unavailable.", "code": "auto_import_unavailable"},
+                        status=status.HTTP_403_FORBIDDEN)
+    faceit_match_id = faceit_match_id.lower()
+    key = _state_key(u.id, faceit_match_id)
+    reservation = ("importing", uuid4().hex)
+    with _import_state_lock(u.id):
+        previous = cache.get(key)
+        if _import_status(previous) == "importing":
+            return Response({"state": "importing"}, status=status.HTTP_202_ACCEPTED)
+        cache.set(key, reservation, IMPORT_TTL)
+    launched = False
+    try:
         try:
-            try:
-                rows = history(expected_faceit_id)
-            except Exception:
-                raise ValidationError({"detail": "FACEIT is unavailable right now."}) from None
-            if not any(r["faceit_match_id"] == faceit_match_id for r in rows):
-                raise NotFound()
-            if automatic:
-                latest = newest_played(rows)
-                if not latest or latest["faceit_match_id"] != faceit_match_id:
-                    return Response({"code": "newer_match"}, status=status.HTTP_409_CONFLICT)
-                pair_rows(u, rows)
-                if latest.get("match_id"):
-                    previous = None
-                    return Response({"state": "done"})
-            uploads = DemoUpload.objects.filter(user=u, demo__original_name=f"{faceit_match_id}.dem")
-            if uploads.exists():
+            rows = history(expected_faceit_id)
+        except Exception:
+            raise ValidationError({"detail": "FACEIT is unavailable right now."}) from None
+        if not any(r["faceit_match_id"] == faceit_match_id for r in rows):
+            raise NotFound()
+        if automatic:
+            latest = newest_played(rows)
+            if not latest or latest["faceit_match_id"] != faceit_match_id:
+                return Response({"code": "newer_match"}, status=status.HTTP_409_CONFLICT)
+            pair_rows(u, rows)
+            if latest.get("match_id"):
                 previous = None
                 return Response({"state": "done"})
-            if not _take_import_slot(u.id):
-                return Response({"detail": "Too many imports right now. Try again later.", "code": "import_rate_limit"},
-                                status=status.HTTP_429_TOO_MANY_REQUESTS)
-            try:
-                url = _demo_url(expected_faceit_id, faceit_match_id)
-            except ValidationError:
-                raise
-            except Exception:
-                raise ValidationError({"detail": "FACEIT is unavailable right now."}) from None
-            if not _renew_import(u.id, key, reservation):
-                raise ValidationError({"detail": "Import status expired. Please try again."})
-            try:
-                threading.Thread(target=_import, args=(u.id, expected_faceit_id, faceit_match_id, url, reservation),
-                                 daemon=True).start()
-            except RuntimeError:
-                log.warning("Could not start FACEIT import worker")
-                return Response({"detail": "Could not start the import. Please try again."},
-                                status=status.HTTP_503_SERVICE_UNAVAILABLE)
-            launched = True
-            return Response({"state": "importing"}, status=status.HTTP_202_ACCEPTED)
-        finally:
-            if not launched:
-                _finish_import(u.id, key, reservation, previous)
+        uploads = DemoUpload.objects.filter(user=u, demo__original_name=f"{faceit_match_id}.dem")
+        if uploads.exists():
+            previous = None
+            return Response({"state": "done"})
+        if not _take_import_slot(u.id):
+            return Response({"detail": "Too many imports right now. Try again later.", "code": "import_rate_limit"},
+                            status=status.HTTP_429_TOO_MANY_REQUESTS)
+        try:
+            url = _demo_url(expected_faceit_id, faceit_match_id)
+        except ValidationError:
+            raise
+        except Exception:
+            raise ValidationError({"detail": "FACEIT is unavailable right now."}) from None
+        if not _renew_import(u.id, key, reservation):
+            raise ValidationError({"detail": "Import status expired. Please try again."})
+        try:
+            args = (u.id, expected_faceit_id, faceit_match_id, url, reservation)
+            if run_inline:
+                _import(*args)
+            else:
+                threading.Thread(target=_import, args=args, daemon=True).start()
+        except RuntimeError:
+            log.warning("Could not start FACEIT import worker")
+            return Response({"detail": "Could not start the import. Please try again."},
+                            status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        launched = True
+        return Response({"state": "importing"}, status=status.HTTP_202_ACCEPTED)
+    finally:
+        if not launched:
+            _finish_import(u.id, key, reservation, previous)
 
 
 def pair_rows(u, rows: list[dict]) -> None:
@@ -599,7 +607,7 @@ class FaceitStatusView(APIView):
     def get(self, request):
         fid = request.user.faceit_id
         data = {"linked": bool(fid), "matches": None, "last_sync": None,
-                "automatic": False, "retry_at": None, "level": None, "elo": None}
+                "automatic": False, "background": False, "retry_at": None, "level": None, "elo": None}
         if fid and settings.FACEIT_API_KEY:
             key = _history_key(fid)
             try:
@@ -608,6 +616,8 @@ class FaceitStatusView(APIView):
                 log.info("FACEIT history unavailable for settings")
             data["last_sync"] = cache.get(key + ":synced")
             data["automatic"] = _auto_import_enabled()
+            data["background"] = (data["automatic"] and not settings.CELERY_TASK_ALWAYS_EAGER
+                                  and request.user.pk in settings.FACEIT_BACKGROUND_USER_IDS)
             if settings.FACEIT_DOWNLOADS_TOKEN:
                 pause = cache.get(_auto_import_pause_key(settings.FACEIT_DOWNLOADS_TOKEN))
                 if isinstance(pause, str):

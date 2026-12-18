@@ -1,0 +1,144 @@
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { test } = require("node:test");
+const { compileFunction } = require("node:vm");
+const { Children, isValidElement } = require("react");
+const ts = require("typescript");
+
+const source = readFileSync(require.resolve("../app/(app)/compare/page.tsx"), "utf8");
+const { outputText } = ts.transpileModule(source, {
+  compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS },
+});
+const evaluate = compileFunction(`${outputText}\nObject.assign(exports, { ComparisonTabs, OpponentPicker, FaceitComparison });`, ["require", "exports"]);
+const flush = () => new Promise(setImmediate);
+const friend = (user_id, username, name) => ({ user_id, username, name, since: "" });
+
+function mount(name, api) {
+  const states = [], refs = [], exports = {};
+  let stateIndex, refIndex, effects;
+  evaluate((id) => {
+    if (id === "react") return {
+      useCallback: (callback) => callback,
+      useEffect: (effect) => effects.push(effect),
+      useId: () => "opponent-picker",
+      useRef: (current) => refs[refIndex++] ??= { current },
+      useState: (initial) => {
+        const index = stateIndex++;
+        if (!(index in states)) states[index] = initial;
+        return [states[index], (value) => { states[index] = typeof value === "function" ? value(states[index]) : value; }];
+      },
+    };
+    if (id === "next/link") return { default: "a" };
+    if (id === "lucide-react") return { ArrowUpRight: "i", Search: "i", Users: "i" };
+    if (id === "@/lib/api") return api;
+    if (id === "@/lib/i18n") return { useI18n: () => ({ t: (key) => key, lang: "en" }), useT: () => (key) => key };
+    if (id === "@/lib/RegionalContext") return { useRegionalFormats: () => ({ number: String }) };
+    if (id === "@/components/AppShell" || id === "@/lib/data" || id === "@/lib/regional") return {};
+    if (id === "@/lib/match-comparison") return require("../lib/match-comparison.ts");
+    if (id === "@/lib/player-navigation") return require("../lib/player-navigation.ts");
+    return require(id);
+  }, exports);
+  return {
+    render(props) {
+      stateIndex = refIndex = 0;
+      effects = [];
+      return exports[name](props);
+    },
+    effect(index) { return effects[index](); },
+  };
+}
+
+function nodes(node) {
+  return isValidElement(node) ? [node, ...Children.toArray(node.props.children).flatMap(nodes)] : [];
+}
+
+test("accepted friends load once for both modes and a replaced session cannot publish the list", async () => {
+  let token = "first-account";
+  const pending = [];
+  const component = mount("ComparisonTabs", {
+    getToken: () => token,
+    getFriends: (signal) => new Promise((resolve) => pending.push({ signal, resolve })),
+  });
+  const props = { linked: true, nickname: "Mine", accountReady: true };
+  component.render(props);
+  component.effect(0);
+  component.render(props);
+  const dispose = component.effect(1);
+  const accepted = [friend(1, "friend", "Friend")];
+  pending[0].resolve({ friends: accepted, incoming: [friend(2, "pending", "Pending")] });
+  await flush();
+  let rendered = nodes(component.render(props));
+  assert.equal(rendered.find((entry) => entry.type.name === "FaceitComparison").props.friends, accepted);
+  rendered.filter((entry) => entry.type === "button")[1].props.onClick();
+  rendered = nodes(component.render(props));
+  const career = rendered.find((entry) => entry.type.name === "CareerComparison");
+  assert.equal(career.props.friends, accepted);
+  assert.equal(pending.length, 1);
+  career.props.retryFriends();
+  dispose();
+  component.render(props);
+  const disposeRetry = component.effect(1);
+  token = "new-account";
+  pending[1].resolve({ friends: [friend(3, "stale", "Stale")] });
+  await flush();
+  assert.equal(career.props.isCurrent(), false);
+  assert.equal(nodes(component.render(props)).some((entry) => entry.type.name === "CareerComparison"), false);
+  disposeRetry();
+  assert.equal(pending[1].signal.aborted, true);
+});
+
+test("the inline list shows accepted friends, searches names and ignores an old-session click", () => {
+  const clicked = [];
+  let current = true;
+  const component = mount("OpponentPicker", {});
+  const props = { friends: [friend(1, "one", "Alpha"), friend(2, "two", "Beta")], isCurrent: () => current,
+    onFriend: (username) => clicked.push(username) };
+  let rendered = nodes(component.render(props));
+  assert.equal(rendered.filter((entry) => entry.type === "li").length, 2);
+  assert.ok(!rendered.some((entry) => entry.type === "dialog"));
+  rendered.find((entry) => entry.type === "input").props.onChange({ target: { value: "bet" } });
+  rendered = nodes(component.render(props));
+  const row = rendered.find((entry) => entry.type === "li");
+  assert.equal(rendered.filter((entry) => entry.type === "li").length, 1);
+  row.props.children.props.onClick();
+  current = false;
+  row.props.children.props.onClick();
+  assert.deepEqual(clicked, ["two"]);
+  assert.equal(component.render(props), null);
+  current = true;
+  const empty = nodes(component.render({ ...props, friends: [] }));
+  assert.ok(empty.some((entry) => entry.props.role === "status" && entry.props.children === "fr.none"));
+  assert.ok(empty.some((entry) => entry.props.href === "/friends"));
+});
+
+test("a stale friend lookup cannot replace a later choice or start a provider request", async () => {
+  const profiles = [], comparisons = [];
+  const component = mount("FaceitComparison", {
+    getToken: () => "local-token",
+    getPublicProfile: (username, signal) => new Promise((resolve, reject) => profiles.push({ username, signal, resolve, reject })),
+    call: (path, options) => new Promise((resolve) => comparisons.push({ path, signal: options.signal, resolve })),
+  });
+  const props = { fallbackName: "Mine", isCurrent: () => true };
+  const picker = () => nodes(component.render(props)).find((entry) => entry.type.name === "OpponentPicker");
+  picker();
+  const dispose = component.effect(0);
+  picker().props.onFriend("first");
+  picker().props.onFriend("latest");
+  assert.equal(comparisons[0].signal.aborted, true);
+  assert.equal(profiles[0].signal.aborted, true);
+  profiles[1].resolve({ faceit_nickname: "Latest FACEIT" });
+  profiles[0].resolve({ faceit_nickname: "Stale FACEIT" });
+  await flush();
+  assert.deepEqual(comparisons.map((request) => request.path), ["/faceit/compare?nickname=", "/faceit/compare?nickname=Latest%20FACEIT"]);
+  comparisons[1].resolve({ left: { name: "Mine" }, right: { name: "Latest FACEIT" } });
+  comparisons[0].resolve({ left: { name: "Old result" }, right: null });
+  await flush();
+  const selection = nodes(component.render(props)).find((entry) => entry.type.name === "SelectionHeader");
+  assert.equal(selection.props.right.name, "Latest FACEIT");
+  picker().props.onFriend("private");
+  profiles[2].reject({ status: 404 });
+  await flush();
+  assert.equal(comparisons.length, 2);
+  assert.ok(nodes(component.render(props)).some((entry) => entry.props.role === "alert"));
+  dispose();
+});

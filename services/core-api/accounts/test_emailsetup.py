@@ -45,6 +45,16 @@ class EmailSetupTests(TestCase):
     def code(self):
         return re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
 
+    def test_disabled_delivery_never_creates_or_logs_a_code(self):
+        for backend in ("console", "filebased", "dummy", "smtp"):
+            with self.subTest(backend=backend), override_settings(
+                EMAIL_BACKEND=f"django.core.mail.backends.{backend}.EmailBackend", EMAIL_HOST="",
+            ), patch("accounts.emailsetup.send_mail") as send:
+                response = self.send()
+                self.assertEqual((response.status_code, response.json()["code"]), (503, "email_unavailable"))
+                send.assert_not_called()
+                self.assertFalse(EmailSetupChallenge.objects.exists())
+
     def test_code_attaches_email_then_enables_password_and_rotates_sessions(self):
         other_session = self.session(self.owner)
         self.assertEqual(self.password().json()["code"], "email_setup_required")

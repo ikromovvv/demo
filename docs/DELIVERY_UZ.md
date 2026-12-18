@@ -30,6 +30,10 @@
 - D22 · Main CI 50346770266. 11 ishdan 10 tasi o‘tdi. PostgreSQL oqimli test javobi ikki marta yopilishi va takroriy bo‘sh email fixturelari tuzatildi. Ayni branch CI natijasi alohida tekshiriladi.
 - D21 · Ish yo‘nalishi. Hozirgi uslubdagi interfeyslar APIlarga ulanadi. Yakuniy vizual dizayn front-end hamkorida. Qolgan bandlar foydalanuvchi tanlagan tartibda alohida test qilinadi.
 
+- D23 · U17/U20. Steam o‘yin tarixi cursorini davom ettirish, dublikatni to‘xtatish va limitga amal qilish qo‘shildi. Match topilishi demo fayli yuklandi deb hisoblanmaydi. FACEIT fon importi akaunt bo‘yicha opt-in va Downloads scope bilan mavjud import guardlarini qayta ishlatadi. Mahalliy real sinovda bog‘langan hisobdan 71 ta FACEIT match, eng yangisi Dust2 qaytdi. Steam kaliti va FACEIT Downloads vakolati mavjud bo‘lmagan. Tafsilotlar [integratsiya qabulida](PROVIDER_ACCEPTANCE_UZ.md).
+- D24 · U20. Mahalliy SMTP, Telegram va Steam credentiallari faqat aniq opt-in bo‘lganda API jarayoniga beriladi. OTP va reset kodi console backendda yetkazilgan deb qabul qilinmaydi. Jonli xat va Telegram xabari server sozlamasisiz tasdiqlanmadi.
+- D25 · A08. Taqqoslashning FACEIT va karyera varaqlarida tasdiqlangan do‘stlar ko‘rinadi. Qidirish, bo‘sh holat, maxfiy profil va eskirgan so‘rovlar fixture bilan tekshirildi. Mahalliy hisobda tasdiqlangan do‘stlar soni 0.
+
 ## UI sinovi · 2026-12-18
 
 | ID | Holat | Dalil yoki keyingi ish |
@@ -50,10 +54,10 @@
 | U14 | OPEN | Dust2 3D sahnasi, kuzatuv va brauzer fullscreen’ni rad qilgandagi kengaytirish ishladi. Kamera pitch, ism, 0,25× va fullscreen boshqaruvlari qo‘shildi. Geometriya, audio va FPS qabul o‘lchovi ochiq |
 | U15 | OPEN | Dust2 R8 va R12 da 10 o‘yinchi uchun qurol, magazin, utility soni, pul va zirh yozuvlari olindi. Kalibrlangan radar tasviri va granata uchishi ochiq |
 | U16 | OPEN | Klatch, opening, aniqlik, to‘liq statistik kesimlar |
-| U17 | OPEN | Avtomatik importdan tayyor videoga qadar foydalanuvchi sinovi |
+| U17 | OPEN | FACEIT worker+Beat va Steam tarix cursor sinovlari qo‘shildi. Jonli FACEIT Downloads vakolati, Steam demo resolveri va to‘liq foydalanuvchi sinovi ochiq |
 | U18 | OPEN | 1440p120 vertikal buyurtma, audio va yuklash |
 | U19 | OPEN | Barcha til, mavzu, klaviatura va real telefon |
-| U20 | OPEN | Email, Telegram, Steam bilan to‘liq integratsiya sinovi |
+| U20 | OPEN | Mahalliy email/Telegram/Steam sozlamasi opt-in, yuborish holati va API testlari bor. SMTP, Telegram bot, Steam Web API key va Steam tarixi ruxsati berilgach jonli qabul |
 
 ## Production · §13.2
 

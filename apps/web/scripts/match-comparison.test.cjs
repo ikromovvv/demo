@@ -61,6 +61,9 @@ test("career lookup prioritizes usernames and resolves only unambiguous friend n
   assert.equal(friendLookup("Second", friends), null);
   assert.equal(friendLookup("public-player", friends), "public-player");
   assert.equal(friendLookup("   ", friends), null);
+  const similar = [...friends, { username: "BOB", name: "Another player" }];
+  assert.equal(friendLookup("BOB", similar), "BOB");
+  assert.equal(friendLookup("Bob", similar), null);
 });
 
 test("career metrics require the target's stats permission and preserve known sample sizes", () => {

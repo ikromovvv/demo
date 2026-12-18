@@ -21,6 +21,7 @@ from config.live_events import demo_changed
 from .models import Demo, Highlight, Match, MatchPositions, PlayerMatchStat, Round
 from .positions import with_bounds
 from .replay_quota import settle_pending_replays
+from .steam_access import discover_steam_history  # noqa: F401 -- register the periodic task
 
 log = logging.getLogger(__name__)
 

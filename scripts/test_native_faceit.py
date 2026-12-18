@@ -35,6 +35,22 @@ class LocalProfileTests(unittest.TestCase):
         self.assertEqual(api["DJANGO_LOAD_DOTENV"], "0")
         self.assertEqual(api["REDIS_URL"], "")
 
+    def test_provider_opt_ins_survive_the_isolated_faceit_child(self):
+        from scripts import native
+
+        with patch.dict(os.environ, {
+            "DEMOLENS_NATIVE_EMAIL": "1", "EMAIL_HOST": "smtp.test", "EMAIL_HOST_PASSWORD": "example",
+            "DEMOLENS_NATIVE_TELEGRAM": "1", "TELEGRAM_BOT_TOKEN": "example", "TELEGRAM_BOT_USERNAME": "example_bot",
+            "DEMOLENS_NATIVE_STEAM": "1", "STEAM_WEB_API_KEY": "example", "STEAM_HISTORY_AUTO_DISCOVERY_ENABLED": "1",
+        }, clear=True):
+            child, _ = native.runtime_env(faceit.DATA, "example")
+        with (patch.dict(os.environ, child, clear=True), patch("scripts.native.load_secret", return_value="example"),
+              patch.object(faceit, "decrypt", return_value=json.dumps(dict.fromkeys(faceit.FIELDS, "test")))):
+            api = faceit.isolated_env()
+        for field in ("EMAIL_HOST_PASSWORD", "TELEGRAM_BOT_TOKEN", "STEAM_WEB_API_KEY", "STEAM_HISTORY_AUTO_DISCOVERY_ENABLED"):
+            self.assertEqual(api[field], child[field])
+        self.assertEqual(api["EMAIL_BACKEND"], "django.core.mail.backends.smtp.EmailBackend")
+
     def test_only_permitted_values_and_fixed_local_url(self):
         data = dict.fromkeys(faceit.FIELDS, "dummy")
         with patch.object(faceit, "decrypt", return_value=json.dumps(data)):

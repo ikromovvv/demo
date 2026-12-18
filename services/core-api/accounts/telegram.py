@@ -12,6 +12,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core.cache import cache
+from django.db import transaction
 from django.utils import timezone
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -134,16 +135,22 @@ def handle_update(update: dict) -> None:
     cmd, _, arg = text.partition(" ")
     cmd = cmd.split("@")[0].lower()
     if cmd == "/start" and arg.strip():
-        found = TelegramLinkCode.objects.filter(code=arg.strip(), created_at__gte=timezone.now() - CODE_TTL).select_related("user").first()
+        with transaction.atomic():
+            found = TelegramLinkCode.objects.select_for_update().filter(
+                code=arg.strip(), created_at__gte=timezone.now() - CODE_TTL, user__is_active=True,
+            ).select_related("user").first()
+            if found:
+                user = found.user
+                User.objects.filter(telegram_chat_id=chat_id).exclude(pk=user.pk).update(telegram_chat_id=None)
+                User.objects.filter(pk=user.pk).update(telegram_chat_id=chat_id)
+                user.telegram_codes.all().delete()
         if not found:
             return _say(chat_id, replies["bad_code"])
-        user = found.user
-        User.objects.filter(telegram_chat_id=chat_id).exclude(pk=user.pk).update(telegram_chat_id=None)  # a chat belongs to one account
-        User.objects.filter(pk=user.pk).update(telegram_chat_id=chat_id)
-        user.telegram_codes.all().delete()
-        _say(chat_id, REPLY[notification_language(user.language)]["linked"])
+        _say(chat_id, REPLY[notification_language(found.user.language)]["linked"])
     elif cmd == "/stop":
-        User.objects.filter(telegram_chat_id=chat_id).update(telegram_chat_id=None)
+        with transaction.atomic():
+            TelegramLinkCode.objects.filter(user__telegram_chat_id=chat_id).delete()
+            User.objects.filter(telegram_chat_id=chat_id).update(telegram_chat_id=None)
         _say(chat_id, replies["stopped"])
     elif cmd == "/start":
         _say(chat_id, replies["hello"])
@@ -168,7 +175,9 @@ class TelegramLinkView(APIView):
 
 
 class TelegramUnlinkView(APIView):
+    @transaction.atomic
     def post(self, request):
+        request.user.telegram_codes.all().delete()
         User.objects.filter(pk=request.user.pk).update(telegram_chat_id=None)
         return Response({"linked": False})
 
@@ -181,7 +190,7 @@ class WebhookView(APIView):
     def post(self, request):
         secret = settings.TELEGRAM_WEBHOOK_SECRET
         got = request.META.get("HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN", "")
-        if not secret or not secrets.compare_digest(got.encode(), secret.encode()):
+        if not enabled() or not secret or not secrets.compare_digest(got.encode(), secret.encode()):
             return Response(status=404)
         if isinstance(request.data, dict):
             try:

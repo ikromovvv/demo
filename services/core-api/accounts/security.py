@@ -28,7 +28,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from . import sessions, totp
-from .emails import notification_language
+from .emails import notification_language, require_delivery
 
 from .models import RecoveryCode, User
 
@@ -86,13 +86,14 @@ def _end_sessions(user) -> None:
 
 
 class ForgotPasswordView(APIView):
-    """POST {email} → always 200. Sends the link only if an active account has that address."""
+    """POST {email} → identical responses for all addresses, even when email is disabled."""
     permission_classes = [permissions.AllowAny]
     authentication_classes: list = []
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "reset"
 
     def post(self, request):
+        require_delivery()
         email = str(request.data.get("email") or "").strip().lower()
         if email and "@" in email:
             key = f"pw-reset:{email}"

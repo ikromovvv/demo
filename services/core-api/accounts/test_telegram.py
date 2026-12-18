@@ -2,6 +2,7 @@ from datetime import timedelta
 from unittest import mock
 
 from django.core.cache import cache
+from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -82,6 +83,24 @@ class TelegramTests(TestCase):
         self.link()
         self.assertFalse(self.c.post("/api/v1/auth/telegram/unlink").json()["linked"])
 
+    def test_revoke_invalidates_pending_links(self):
+        for via_chat in (True, False):
+            self.link()
+            code = self.c.post("/api/v1/auth/telegram/link").json()["url"].split("start=")[1]
+            if via_chat:
+                telegram.handle_update(update("/stop"))
+            else:
+                self.c.post("/api/v1/auth/telegram/unlink")
+            telegram.handle_update(update(f"/start {code}", 999))
+            self.u.refresh_from_db()
+            self.assertIsNone(self.u.telegram_chat_id)
+
+    def test_polling_never_removes_the_bots_webhook(self):
+        self.api.return_value = {"ok": True, "result": {"url": "https://example.test/private"}}
+        with self.assertRaisesMessage(CommandError, "without a webhook"):
+            call_command("telegram_poll")
+        self.api.assert_called_once_with("getWebhookInfo", {})
+
     def test_notification_goes_to_the_chat_with_an_in_app_link_only(self):
         self.link()
         self.api.reset_mock()
@@ -121,6 +140,9 @@ class TelegramTests(TestCase):
         with override_settings(TELEGRAM_BOT_TOKEN=""):
             self.assertFalse(self.c.get("/api/v1/auth/telegram/status").json()["enabled"])
             self.assertEqual(self.c.post("/api/v1/auth/telegram/link").json()["code"], "telegram_off")
+            self.assertEqual(APIClient().post("/api/v1/telegram/webhook", update("/start"), format="json",
+                                             HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="hook-secret").status_code, 404)
+            self.api.assert_not_called()
 
 
 @override_settings(**ON)

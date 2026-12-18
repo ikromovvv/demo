@@ -18,7 +18,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from . import sessions
-from .emails import notification_language
+from .emails import notification_language, require_delivery
 from .emailverify import TEXT as VERIFY_TEXT
 from .models import EmailSetupChallenge, LoginSession, User
 from .security import _check_password
@@ -80,6 +80,7 @@ class AccountSetupView(APIView):
 class EmailSetupRequestView(AccountSetupView):
     def post(self, request):
         email = serializers.EmailField(max_length=254).run_validation(request.data.get("email")).lower()
+        require_delivery()
         with transaction.atomic():
             owner, session_key = _locked_account_and_session(request)
             if (owner.email and owner.email.lower() != email) or _address_taken(owner, email):

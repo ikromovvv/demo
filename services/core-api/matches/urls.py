@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from .coach import CareerCoachView, CoachProgressView, MatchCoachView
 from .analytics import AnalyticsView, HeatmapView, HighlightLibraryView, LeaderboardView, PositionsView, PublicProfileView, UtilityView, WeaponKillsView
-from .steam_access import SteamAccessView
+from .steam_access import SteamAccessView, SteamSyncView
 from .analytics import KillMapView
 from .faceit_compare import FaceitCompareView
 from .reels import LikeView, PublishView, ReelsView, ReelVideoView, WithdrawView
@@ -29,6 +29,7 @@ urlpatterns = [
     path("demos/upload", DemoUploadView.as_view()),
     path("me/stats", MyStatsView.as_view()),
     path("steam/access", SteamAccessView.as_view()),
+    path("steam/access/sync", SteamSyncView.as_view()),
     path("faceit/compare", FaceitCompareView.as_view()),
     path("faceit/status", FaceitStatusView.as_view()),
     path("faceit/matches", FaceitMatchesView.as_view()),

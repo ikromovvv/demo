@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight, ChevronLeft, ChevronRight, GitCompareArrows, Search, Shield, UserRoundPlus, Users, X } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, GitCompareArrows, Search, Shield, Users } from "lucide-react";
 import { useAccount } from "@/components/AppShell";
 import { call, getFriends, getPublicProfile, getToken, type Analytics, type FriendsData, type MatchListDto, type PublicProfile } from "@/lib/api";
 import { mapLabel } from "@/lib/data";
@@ -22,6 +22,8 @@ type Metric = { label: string; left: number | null; right: number | null; digits
 type FaceitRow = { name: string; matches: number; elo: number | null; level: number | null; kd: number | null;
   adr: number | null; win_rate: number | null; kills: number | null; deaths: number | null; assists: number | null };
 type FaceitComparisonResult = { left: FaceitRow; right: FaceitRow | null };
+type FriendList = FriendsData["friends"] | "loading" | "error";
+type OpponentScope = { friends: FriendList; retryFriends: () => void; isCurrent: () => boolean };
 
 const FACEIT_COPY = {
   en: {
@@ -100,10 +102,9 @@ function ComparisonMetrics({ left, right, metrics }: { left: string; right: stri
   );
 }
 
-function SelectionHeader({ left, right, picker }: {
+function SelectionHeader({ left, right }: {
   left: { name: string; detail?: string };
   right: { name: string; detail?: string };
-  picker?: ReactNode;
 }) {
   const t = useT();
   return (
@@ -118,13 +119,12 @@ function SelectionHeader({ left, right, picker }: {
       <div className="min-w-0 border-t-2 border-line bg-bg py-5 pr-3 pl-5 sm:p-7">
         <p className="break-words text-base font-bold text-ink sm:text-2xl">{right.name}</p>
         {right.detail && <p className="mt-1 break-words text-xs text-muted">{right.detail}</p>}
-        {picker && <div className="mt-3">{picker}</div>}
       </div>
     </div>
   );
 }
 
-function OpponentPicker({ faceit = false, onFriend, onManual }: {
+function OpponentPicker({ faceit = false, friends, retryFriends, isCurrent, onFriend, onManual }: OpponentScope & {
   faceit?: boolean;
   onFriend: (username: string) => void;
   onManual: (value: string) => void;
@@ -132,80 +132,50 @@ function OpponentPicker({ faceit = false, onFriend, onManual }: {
   const { lang, t } = useI18n();
   const copy = lang === "uz" || lang === "ru" ? FACEIT_COPY[lang] : FACEIT_COPY.en;
   const titleId = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const searchField = useRef<HTMLInputElement>(null);
-  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [manual, setManual] = useState("");
-  const [friends, setFriends] = useState<FriendsData["friends"] | "loading" | "error">("loading");
-  const [attempt, retry] = useState(0);
-
-  useEffect(() => {
-    if (!open) return;
-    const token = getToken();
-    const controller = new AbortController();
-    const current = () => !controller.signal.aborted && getToken() === token;
-    if (!token) { setFriends("error"); return; }
-    getFriends(controller.signal).then(({ friends: accepted }) => {
-      if (current()) setFriends(Array.isArray(accepted) ? accepted : "error");
-    }).catch(() => { if (current()) setFriends("error"); });
-    return () => controller.abort();
-  }, [open, attempt]);
-
+  if (!isCurrent()) return null;
   const available = Array.isArray(friends) ? friends : [];
   const term = query.trim().toLowerCase();
   const filtered = available.filter((friend) =>
     friend.username.toLowerCase().includes(term) || (friend.name || "").toLowerCase().includes(term));
   const direct = faceit ? manual.trim() : friendLookup(manual, available);
   const canSubmit = Boolean(direct && (faceit || playerProfilePath(direct)));
-  const close = () => dialog.current?.close();
-
-  return <>
-    <button ref={trigger} type="button" aria-haspopup="dialog" onClick={() => {
-      if (dialog.current?.open) return;
-      setFriends("loading");
-      setQuery("");
-      setManual("");
-      setOpen(true);
-      dialog.current?.showModal();
-      searchField.current?.focus();
-    }} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-primary/50 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/18 sm:text-sm">
-      <UserRoundPlus size={16} className="shrink-0" aria-hidden="true" /> {t("cmp.choose")}
-    </button>
-    <dialog ref={dialog} aria-labelledby={titleId} onClose={() => {
-      if (dialog.current?.open) return;
-      setOpen(false);
-      trigger.current?.focus();
-    }}
-      className="fixed inset-0 m-auto max-h-[85dvh] w-[calc(100%_-_1.5rem)] max-w-xl overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-left text-ink shadow-2xl backdrop:bg-black/70">
-      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
+  return (
+    <section aria-labelledby={titleId} className="min-w-0 rounded-2xl border border-line bg-surface/75">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 sm:px-5">
         <h3 id={titleId} className="flex items-center gap-2 text-base font-semibold">
           <Users size={18} className="text-primary" aria-hidden="true" /> {t("fr.list")}
         </h3>
-        <button type="button" onClick={close} aria-label={t("ap.cancel")}
-          className="grid size-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-elevated hover:text-ink"><X size={18} aria-hidden="true" /></button>
+        {available.length > 0 && <Link href="/friends" className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+          {t("nav.friends")} <ArrowUpRight size={14} aria-hidden="true" />
+        </Link>}
       </div>
       <div className="space-y-3 px-4 py-4 sm:px-5">
-        <label className="relative block">
+        {available.length > 0 && <label className="relative block">
           <span className="sr-only">{t("land.search")} · {t("nav.friends")}</span>
           <Search size={17} className="pointer-events-none absolute top-3.5 left-3 text-muted" aria-hidden="true" />
-          <input ref={searchField} type="search" className={`${field} mt-0 pl-10`} value={query}
+          <input type="search" className={`${field} mt-0 pl-10`} value={query}
             onChange={(event) => setQuery(event.target.value)} placeholder={t("land.search")} autoComplete="off" />
-        </label>
-        {friends === "loading" && <p role="status" className="p-2 text-sm text-muted">{t("mp.loading")}</p>}
+        </label>}
+        {friends === "loading" && <p role="status" className="p-2 text-sm text-muted">{t("fr.loading")}</p>}
         {friends === "error" && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
           <p>{t("fr.loadFailed")}</p>
-          <button type="button" className={smallButton} onClick={() => { setFriends("loading"); retry((n) => n + 1); }}>{t("cmp.retry")}</button>
+          <button type="button" className={smallButton} onClick={retryFriends}>{t("cmp.retry")}</button>
         </div>}
-        {Array.isArray(friends) && filtered.length === 0 && <p role="status" className="p-2 text-sm text-muted">
-          {friends.length ? copy.noFriendsFound : t("fr.none")}
-        </p>}
+        {Array.isArray(friends) && filtered.length === 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 p-2 text-sm text-muted">
+            <p role="status">{friends.length ? copy.noFriendsFound : t("fr.none")}</p>
+            {friends.length === 0 && <Link href="/friends" className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+              {t("nav.friends")} <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>}
+          </div>
+        )}
         {filtered.length > 0 && (
-          <ul className="max-h-[min(17rem,33vh)] space-y-1.5 overflow-y-auto p-1">
+          <ul className="grid max-h-56 grid-cols-1 gap-2 overflow-y-auto p-0.5 sm:grid-cols-2">
             {filtered.map((friend) => (
               <li key={friend.user_id}>
-                <button type="button" onClick={() => { close(); onFriend(friend.username); }}
+                <button type="button" onClick={() => { if (isCurrent()) onFriend(friend.username); }}
                   className="flex min-h-12 w-full items-center gap-3 rounded-lg border border-line bg-bg px-3 py-2 text-left hover:border-primary/60 hover:bg-primary/8">
                   <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-elevated text-xs font-bold uppercase text-primary">
                     {Array.from(friend.name || friend.username).slice(0, 2).join("")}
@@ -223,7 +193,7 @@ function OpponentPicker({ faceit = false, onFriend, onManual }: {
       </div>
       <form className="flex flex-wrap items-end gap-2.5 border-t border-line bg-bg/50 px-4 py-4 sm:px-5" onSubmit={(event) => {
         event.preventDefault();
-        if (canSubmit && direct) { close(); onManual(direct); }
+        if (isCurrent() && canSubmit && direct) onManual(direct);
       }}>
         <label className="min-w-0 grow basis-40 text-xs font-medium text-muted">
           {faceit ? copy.nickname : t("fr.username")}
@@ -234,8 +204,8 @@ function OpponentPicker({ faceit = false, onFriend, onManual }: {
           <Search size={16} aria-hidden="true" /> {t("land.search")}
         </button>
       </form>
-    </dialog>
-  </>;
+    </section>
+  );
 }
 
 function MatchComparison({ match }: { match: ComparisonMatch }) {
@@ -451,7 +421,7 @@ function CompareWorkspace() {
   );
 }
 
-function CareerComparison() {
+function CareerComparison(scope: OpponentScope) {
   const t = useT();
   const { profile: viewer } = useAccount();
   const { number } = useRegionalFormats();
@@ -459,30 +429,27 @@ function CareerComparison() {
   const [peer, setPeer] = useState<PublicProfile | "loading" | "missing" | "error" | null>(null);
   const [attempt, setAttempt] = useState(0);
   const lookup = useRef<AbortController | null>(null);
-  const session = useRef<string | null>(null);
+  const { isCurrent } = scope;
 
   useEffect(() => {
-    const token = getToken();
-    session.current = token;
-    if (!token) { setMine("signin"); return; }
+    if (!isCurrent()) { setMine("signin"); return; }
     const controller = new AbortController();
-    const current = () => !controller.signal.aborted && getToken() === token;
+    const current = () => !controller.signal.aborted && isCurrent();
     call<Analytics>("/analytics", { signal: controller.signal, cache: "no-store" }).then((result) => {
       if (current()) setMine(result);
     }).catch((error: { status?: number }) => {
       if (current()) setMine(error?.status === 401 ? "signin" : "error");
     });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, isCurrent]);
   useEffect(() => () => lookup.current?.abort(), []);
 
   function choose(username: string) {
-    const token = getToken();
-    if (!token || token !== session.current || !username || !playerProfilePath(username)) return;
+    if (!isCurrent() || !username || !playerProfilePath(username)) return;
     lookup.current?.abort();
     const controller = new AbortController();
     lookup.current = controller;
-    const current = () => !controller.signal.aborted && getToken() === token;
+    const current = () => !controller.signal.aborted && isCurrent();
     setPeer("loading");
     getPublicProfile(username, controller.signal).then((profile) => {
       if (current()) setPeer(profile?.sections ? profile : "error");
@@ -490,7 +457,6 @@ function CareerComparison() {
       if (current()) setPeer(error?.status === 404 ? "missing" : "error");
     });
   }
-  if (session.current && getToken() !== session.current) return <p role="status" className="card p-5 text-sm text-muted">{t("cmp.loading")}</p>;
   if (mine === "signin") return <div className="card space-y-3 p-5">
     <p className="text-sm text-muted">{t("an.signin")}</p>
     <Link href="/login?next=/compare" className="text-sm font-semibold text-primary underline">{t("dash.signIn")}</Link>
@@ -517,8 +483,8 @@ function CareerComparison() {
     <section aria-label={t("cmp.players")} className="space-y-4">
       <SelectionHeader
         left={{ name, detail: first ? t("an.lead", { n: number(first.matches) }) : t("common.you") }}
-        right={{ name: otherName, detail: second ? t("an.lead", { n: number(second.matches) }) : undefined }}
-        picker={<OpponentPicker onFriend={choose} onManual={choose} />} />
+        right={{ name: otherName, detail: second ? t("an.lead", { n: number(second.matches) }) : undefined }} />
+      <OpponentPicker {...scope} onFriend={choose} onManual={choose} />
       {mine === "loading" && <p role="status" className="text-sm text-muted">{t("mp.loading")}</p>}
       {mine === "error" && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-muted">
         <p>{t("cmp.failed")}</p>
@@ -552,7 +518,7 @@ function MatchMode() {
   );
 }
 
-function FaceitComparison({ fallbackName }: { fallbackName: string }) {
+function FaceitComparison({ fallbackName, ...scope }: OpponentScope & { fallbackName: string }) {
   const { lang, t } = useI18n();
   const copy = lang === "uz" || lang === "ru" ? FACEIT_COPY[lang] : FACEIT_COPY.en;
   const { number } = useRegionalFormats();
@@ -560,14 +526,14 @@ function FaceitComparison({ fallbackName }: { fallbackName: string }) {
   const [pending, setPending] = useState(true);
   const [error, setError] = useState<"invalid" | "missing" | "limited" | "unavailable" | "friend" | null>(null);
   const request = useRef<AbortController | null>(null);
-  const session = useRef<string | null>(null);
+  const { isCurrent } = scope;
   const load = useCallback(async (value: string, fromFriend = false) => {
     const token = getToken();
-    if (!token || token !== session.current) return;
+    if (!token || !isCurrent()) return;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    const current = () => !controller.signal.aborted && getToken() === token;
+    const current = () => !controller.signal.aborted && isCurrent();
     setPending(true);
     setError(null);
     setResult((previous) => previous ? { ...previous, right: null } : null);
@@ -594,13 +560,11 @@ function FaceitComparison({ fallbackName }: { fallbackName: string }) {
     } finally {
       if (current()) setPending(false);
     }
-  }, []);
+  }, [isCurrent]);
   useEffect(() => {
-    session.current = getToken();
     void load("");
     return () => request.current?.abort();
   }, [load]);
-  if (session.current && getToken() !== session.current) return <p role="status" className="card p-5 text-sm text-muted">{t("cmp.loading")}</p>;
   const left = result?.left, right = result?.right;
   const leftName = left?.name || fallbackName || t("common.you"), rightName = right?.name || t("cmp.rightPlayer");
   const metrics: Metric[] = [
@@ -617,8 +581,8 @@ function FaceitComparison({ fallbackName }: { fallbackName: string }) {
   return (
     <section className="space-y-4" aria-label="FACEIT">
       <SelectionHeader left={{ name: leftName, detail: left ? t("ml.nGames", { n: number(left.matches) }) : t("common.you") }}
-        right={{ name: rightName, detail: right ? t("ml.nGames", { n: number(right.matches) }) : undefined }}
-        picker={<OpponentPicker faceit onFriend={(name) => void load(name, true)} onManual={(name) => void load(name)} />} />
+        right={{ name: rightName, detail: right ? t("ml.nGames", { n: number(right.matches) }) : undefined }} />
+      <OpponentPicker {...scope} faceit onFriend={(name) => void load(name, true)} onManual={(name) => void load(name)} />
       <p className="text-xs text-muted">{copy.sample}</p>
       {pending && <p role="status" className="text-sm text-muted">{t("cmp.loading")}</p>}
       {error && <p role="alert" className="text-sm text-error">{copy[error]}</p>}
@@ -632,9 +596,27 @@ function ComparisonTabs({ linked, nickname, accountReady }: { linked: boolean; n
   const t = useT();
   const [mode, setMode] = useState<"faceit" | "career" | null>(null);
   const [visited, setVisited] = useState({ faceit: false, career: false });
-  const [signedIn, setSignedIn] = useState<boolean | null>(null);
-  useEffect(() => { setSignedIn(Boolean(getToken())); }, []);
-  const awaitingAccount = mode === null && !accountReady && signedIn !== false;
+  const [sessionToken, setSessionToken] = useState<string | null>();
+  const [friends, setFriends] = useState<FriendList>("loading");
+  const [friendsAttempt, reloadFriends] = useState(0);
+  const isCurrent = useCallback(() => Boolean(sessionToken) && getToken() === sessionToken, [sessionToken]);
+  useEffect(() => { setSessionToken(getToken()); }, []);
+  useEffect(() => {
+    if (!isCurrent()) return;
+    const controller = new AbortController();
+    const current = () => !controller.signal.aborted && isCurrent();
+    getFriends(controller.signal).then((result) => {
+      if (current()) setFriends(Array.isArray(result?.friends) ? result.friends : "error");
+    }).catch(() => { if (current()) setFriends("error"); });
+    return () => controller.abort();
+  }, [friendsAttempt, isCurrent]);
+  const scope = { friends, isCurrent, retryFriends: () => {
+    if (!isCurrent()) return;
+    setFriends("loading");
+    reloadFriends((n) => n + 1);
+  } };
+  const awaitingAccount = sessionToken === undefined || Boolean(sessionToken && !isCurrent())
+    || mode === null && !accountReady && sessionToken !== null;
   const active = linked && (mode ?? "faceit") === "faceit" ? "faceit" : "career";
   function select(next: "faceit" | "career") {
     if (!awaitingAccount) setVisited((pages) => ({ ...pages, [active]: true }));
@@ -653,11 +635,11 @@ function ComparisonTabs({ linked, nickname, accountReady }: { linked: boolean; n
     </div>
     {awaitingAccount && <p role="status" className="card p-5 text-sm text-muted">{t("cmp.loading")}</p>}
     {!awaitingAccount && linked && (active === "faceit" || visited.faceit) && (
-      <div hidden={active !== "faceit"}><FaceitComparison fallbackName={nickname} /></div>
+      <div hidden={active !== "faceit"}><FaceitComparison {...scope} fallbackName={nickname} /></div>
     )}
     {!awaitingAccount && (active === "career" || visited.career) && (
       <div hidden={active !== "career"} className={active === "career" ? "space-y-5" : undefined}>
-        <CareerComparison /><MatchMode />
+        <CareerComparison {...scope} /><MatchMode />
       </div>
     )}
   </>;
