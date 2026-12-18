@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail, ensure};
 use serde::Serialize;
 
-use crate::discovery::{ScanEvent, approved_folder, scan_granted_cancellable};
+use crate::discovery::{ScanEvent, approved_folder, scan_granted_sizes};
 use crate::queue::{Queue, Status};
 use crate::scratch;
 
@@ -105,6 +105,8 @@ pub enum Action {
     Allow(PathBuf),
     Scan,
     ScanIf(String),
+    RetryFailed,
+    RetryFailedIf(String),
     Pause,
     PauseIf(String),
     Resume,
@@ -164,9 +166,10 @@ pub fn run_in(action: Action, state: &Path) -> Result<Snapshot> {
         Action::ResumeIf(generation) => queue.resume_if(&generation)?,
         Action::Revoke => queue.revoke()?,
         Action::RevokeIf(generation) => queue.revoke_if(&generation)?,
-        Action::Scan | Action::ScanIf(_) => {
+        Action::Scan | Action::ScanIf(_) | Action::RetryFailed | Action::RetryFailedIf(_) => {
+            let retry_failed = matches!(action, Action::RetryFailed | Action::RetryFailedIf(_));
             let permission = match action {
-                Action::ScanIf(generation) => {
+                Action::ScanIf(generation) | Action::RetryFailedIf(generation) => {
                     let permission = queue.permission_if(&generation)?;
                     scratch::recover_idle(state)?;
                     permission
@@ -178,16 +181,31 @@ pub fn run_in(action: Action, state: &Path) -> Result<Snapshot> {
                 }
             };
             let mut count = 0;
-            scan_granted_cancellable(&permission, |event| {
-                match event {
-                    ScanEvent::CheckPermission => ensure!(
-                        queue.permission_current(&permission)?,
-                        "scan permission changed"
-                    ),
-                    ScanEvent::Demo(demo) => count += u64::from(queue.enqueue(&permission, &demo)?),
-                }
-                Ok(())
-            })?;
+            let failed_sizes = retry_failed.then(|| queue.failed_sizes()).transpose()?;
+            if failed_sizes.as_ref().is_none_or(|sizes| !sizes.is_empty()) {
+                let accepts_size = |size| {
+                    failed_sizes
+                        .as_ref()
+                        .is_none_or(|sizes| sizes.contains(&size))
+                };
+                scan_granted_sizes(&permission, accepts_size, |event| {
+                    match event {
+                        ScanEvent::CheckPermission => ensure!(
+                            queue.permission_current(&permission)?,
+                            "scan permission changed"
+                        ),
+                        ScanEvent::Demo(demo) => {
+                            let accepted = if retry_failed {
+                                queue.retry_failed(&permission, &demo)?
+                            } else {
+                                queue.enqueue(&permission, &demo)?
+                            };
+                            count += u64::from(accepted);
+                        }
+                    }
+                    Ok(())
+                })?;
+            }
             added = Some(count);
             scan_permission = Some(permission);
         }

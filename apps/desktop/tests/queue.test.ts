@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createQueueActions, type Command, type Snapshot } from "../src/queue.ts";
+import { canRetryFailed, createQueueActions, type Command, type Snapshot } from "../src/queue.ts";
 
 function state(changes: Partial<Snapshot> = {}): Snapshot {
   return { granted: true, grant: "first", paused: false, pending: 1, failed: 0, latest: null, added: null, cancelled: false, ...changes };
@@ -15,8 +15,10 @@ function deferred<T>() {
 
 const displayedGrant = { presented: "first", current: "first" };
 
-for (const control of ["pause", "revoke"] as const) {
-  test(`${control} ignores a stale scan result and prevents a second scan while the first runs`, async () => {
+for (const [operation, control] of [
+  ["scan", "pause"], ["scan", "revoke"], ["retry_failed", "pause"], ["retry_failed", "revoke"],
+] as const) {
+  test(`${control} ignores a stale ${operation} result and blocks other scans until it finishes`, async () => {
     const scanning = deferred<Snapshot>();
     const result = state(control === "pause" ? { paused: true } : { granted: false, pending: 0 });
     const calls: Command[] = [];
@@ -24,7 +26,7 @@ for (const control of ["pause", "revoke"] as const) {
     let scansFinished = 0;
     const app = createQueueActions(async (command) => {
       calls.push(command);
-      return command === "scan" ? scanning.promise : result;
+      return command === operation ? scanning.promise : result;
     });
     const handlers = {
       start() {},
@@ -34,14 +36,15 @@ for (const control of ["pause", "revoke"] as const) {
       endScan() { scansFinished += 1; },
     };
 
-    const first = app.run("scan", handlers, displayedGrant);
+    const first = app.run(operation, handlers, displayedGrant);
     await app.run("status", handlers);
     await app.run(control, handlers, displayedGrant);
     await app.run("scan", handlers, displayedGrant);
+    await app.run("retry_failed", handlers, displayedGrant);
     scanning.resolve(state({ pending: 2, added: 1 }));
     await first;
 
-    assert.deepEqual(calls, ["scan", control]);
+    assert.deepEqual(calls, [operation, control]);
     assert.deepEqual(rendered, [result]);
     assert.equal(scansFinished, 1);
   });
@@ -68,7 +71,7 @@ test("a failed scan releases the running state and can be retried", async () => 
   assert.equal(success, 1);
 });
 
-for (const command of ["scan", "pause", "resume", "revoke"] as const) {
+for (const command of ["scan", "retry_failed", "pause", "resume", "revoke"] as const) {
   test(`${command} with an absent or replaced grant only refreshes the visible state`, async () => {
     const calls: Command[] = [];
     const current = state({ grant: "replacement" });
@@ -111,3 +114,37 @@ for (const command of ["scan", "pause", "resume", "revoke"] as const) {
     assert.deepEqual(refreshed, replacement);
   });
 }
+
+test("retry requires failed jobs and a current unpaused grant", () => {
+  for (const snapshot of [
+    null,
+    state(),
+    state({ failed: 2, grant: null }),
+    state({ failed: 2, granted: false }),
+    state({ failed: 2, paused: true }),
+  ]) {
+    assert.equal(canRetryFailed(snapshot), false);
+  }
+  assert.equal(canRetryFailed(state({ failed: 2 })), true);
+});
+
+test("retry reports the returned count including zero and leaves future retries available", async () => {
+  const counts = [0, 2];
+  const outcomes: Snapshot[] = [];
+  const app = createQueueActions(async (command, args) => {
+    assert.equal(command, "retry_failed");
+    assert.deepEqual(args, { grant: "first" });
+    const added = counts[outcomes.length];
+    return state({ failed: 3 - added, pending: 1 + added, added });
+  });
+  const handlers = {
+    start() {},
+    success(snapshot: Snapshot) { outcomes.push(snapshot); },
+    error() { assert.fail("unexpected error"); },
+    finish() {},
+    endScan() {},
+  };
+  await app.run("retry_failed", handlers, displayedGrant);
+  await app.run("retry_failed", handlers, displayedGrant);
+  assert.deepEqual(outcomes.map(({ added, failed, pending }) => [added, failed, pending]), [[0, 3, 1], [2, 1, 3]]);
+});

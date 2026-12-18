@@ -19,6 +19,7 @@ The same commands work on macOS and Linux with the executable at `agent/rust-cor
 
 - `allow FOLDER` grants access to one directory. The queue checks the directory identity to detect a replacement at the same path.
 - `scan` checks direct children once. It considers regular .dem files up to 600 MiB that have been unchanged for at least three seconds. It checks the CS2 header and hashes the file in 64 KiB blocks. Header detection alone cannot prove a recording is complete. Run the scan again after an in-progress copy finishes.
+- `retry-failed` searches the active, unpaused folder for failed tasks. Files with unrelated sizes skip hashing. Only an exact SHA-256 match returns to the queue, even after a rename. Ordinary scans leave failed tasks alone. Use `parse-one` separately when ready.
 - `status` shows permission state, pending work (including active leases and delayed retries) and failed work. Duplicate hashes share one task. After parsing, this command also shows the latest round and highlight totals.
 - `pause` blocks new work, invalidates leases and preserves tasks. `resume` enables manual scans again. An existing scan may finish reading its current file, but stale grants cannot enqueue it.
 - `revoke` clears the grant and all task records. It leaves original files untouched. Run this explicitly before choosing a different folder.

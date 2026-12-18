@@ -1,6 +1,8 @@
 # DemoLens mobile (Expo / React Native)
 
-Looks like the website (same colours, Inter, logo, icons) with the same five tabs: home (with the radar chart and takeaways), matches (with .dem upload), highlights (with video), analytics, ranking. A match has scoreboard, 2D replay, coach, economy, utility and video tabs. Behind the avatar: AI coach, friends, teams, tournaments, settings, support tickets and the Pro plan. Uzbek and English.
+Looks like the website (same colours, Inter, logo, icons) with the same five tabs: home (with the radar chart and takeaways), matches (with .dem upload), highlights (with video), analytics, ranking. A match has scoreboard, 2D replay, coach, economy, utility and video tabs. Behind the avatar: AI coach, friends, teams, tournaments, settings, support tickets and the Pro plan.
+
+In settings, open the devices panel and enter the code shown on your own computer. Review it before confirming. The computer appears after it exchanges the approval for a session. If you stop waiting or the request times out, check the computer and refresh the list before retrying. Stopping the request cannot undo an approval already received by the server.
 
 ```powershell
 npm install

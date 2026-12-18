@@ -16,6 +16,7 @@ const keys = [
   "grantHelp", "choose", "scan", "scanning", "pause", "resume", "revoke", "queue", "pending",
   "failed", "latest", "rounds", "highlights", "empty", "checking", "offlineError", "operationError",
   "revokeTitle", "revokeHelp", "cancel", "added", "revoked", "granted", "applying",
+  "retryFailed", "retrying", "requeued", "noneRetried",
 ] as const;
 
 type Copy = Record<(typeof keys)[number], string>;
@@ -33,6 +34,7 @@ const messages = {
     "Couldn’t complete the action. Refresh the queue and try again.", "Remove folder access?",
     "This clears the queue and local summaries. The original demos and any results already uploaded are kept.",
     "Cancel", "Added to the queue", "Folder access removed.", "Folder access granted.", "Updating queue…",
+    "Retry failed demos", "Checking for failed demos…", "Returned to the queue", "No failed demos matched files in this folder.",
   ],
   uz: [
     "Til", "Yangilash", "Demolar navbati", "CS2 demolarini topib, lokal navbatga qo‘shish uchun papkani tanlang.",
@@ -43,6 +45,7 @@ const messages = {
     "Amal bajarilmadi. Navbatni yangilab, yana urinib ko‘ring.", "Papka ruxsatini bekor qilasizmi?",
     "Navbat va lokal xulosalar tozalanadi. Asl demolar va avval yuborilgan natijalar saqlanadi.",
     "Bekor qilish", "Navbatga qo‘shildi", "Papka ruxsati bekor qilindi.", "Papka ruxsati berildi.", "Navbat yangilanmoqda…",
+    "Xato bergan demolarni qayta navbatga qo‘yish", "Xato bergan demolar qidirilmoqda…", "Navbatga qaytarildi", "Bu papkada xato bergan demolarga mos fayl topilmadi.",
   ],
   ru: [
     "Язык", "Обновить", "Очередь демо", "Выберите папку, чтобы найти демо CS2 и добавить их в локальную очередь.",
@@ -53,6 +56,7 @@ const messages = {
     "Не удалось выполнить действие. Обновите очередь и попробуйте снова.", "Отозвать доступ к папке?",
     "Очередь и локальные сводки будут удалены. Исходные демо и ранее отправленные результаты сохранятся.",
     "Отмена", "Добавлено в очередь", "Доступ к папке отозван.", "Доступ к папке предоставлен.", "Обновление очереди…",
+    "Повторить обработку демо с ошибками", "Поиск демо с ошибками…", "Возвращено в очередь", "В этой папке нет файлов, соответствующих демо с ошибками.",
   ],
   tr: [
     "Dil", "Yenile", "Demo kuyruğu", "CS2 demolarını bulup yerel kuyruğa eklemek için bir klasör seçin.",
@@ -63,6 +67,7 @@ const messages = {
     "İşlem tamamlanamadı. Kuyruğu yenileyip tekrar deneyin.", "Klasör erişimi kaldırılsın mı?",
     "Kuyruk ve yerel özetler silinir. Orijinal demolar ve daha önce yüklenen sonuçlar saklanır.",
     "İptal", "Kuyruğa eklendi", "Klasör erişimi kaldırıldı.", "Klasör erişimi verildi.", "Kuyruk güncelleniyor…",
+    "Başarısız demoları yeniden dene", "Başarısız demolar aranıyor…", "Kuyruğa geri alındı", "Bu klasörde başarısız demolarla eşleşen dosya yok.",
   ],
   es: [
     "Idioma", "Actualizar", "Cola de demos", "Elige una carpeta para localizar tus demos de CS2 y añadirlas a la cola local.",
@@ -73,6 +78,7 @@ const messages = {
     "No se pudo completar la acción. Actualiza la cola y vuelve a intentarlo.", "¿Retirar el acceso a la carpeta?",
     "Se borrarán la cola y los resúmenes locales. Se conservarán las demos originales y los resultados ya enviados.",
     "Cancelar", "Añadidas a la cola", "Acceso a la carpeta retirado.", "Acceso a la carpeta concedido.", "Actualizando la cola…",
+    "Reintentar demos con errores", "Buscando demos con errores…", "Devueltas a la cola", "No se encontraron archivos que coincidan con las demos con errores en esta carpeta.",
   ],
   pt: [
     "Idioma", "Atualizar", "Fila de demos", "Escolha uma pasta para localizar suas demos de CS2 e adicioná-las à fila local.",
@@ -83,6 +89,7 @@ const messages = {
     "Não foi possível concluir a ação. Atualize a fila e tente novamente.", "Remover o acesso à pasta?",
     "A fila e os resumos locais serão apagados. As demos originais e os resultados já enviados serão mantidos.",
     "Cancelar", "Adicionadas à fila", "Acesso à pasta removido.", "Acesso à pasta concedido.", "Atualizando a fila…",
+    "Tentar novamente as demos com falha", "Procurando demos com falha…", "Recolocadas na fila", "Nenhum arquivo desta pasta corresponde às demos com falha.",
   ],
   de: [
     "Sprache", "Aktualisieren", "Demo-Warteschlange", "Wählen Sie einen Ordner, um Ihre CS2-Demos zur lokalen Warteschlange hinzuzufügen.",
@@ -93,6 +100,7 @@ const messages = {
     "Die Aktion ist fehlgeschlagen. Aktualisieren Sie die Warteschlange und versuchen Sie es erneut.", "Ordnerzugriff entziehen?",
     "Die Warteschlange und lokale Zusammenfassungen werden gelöscht. Original-Demos und bereits gesendete Ergebnisse bleiben erhalten.",
     "Abbrechen", "Zur Warteschlange hinzugefügt", "Ordnerzugriff entzogen.", "Ordnerzugriff erteilt.", "Warteschlange wird aktualisiert…",
+    "Fehlgeschlagene Demos erneut versuchen", "Fehlgeschlagene Demos werden gesucht…", "Wieder in die Warteschlange aufgenommen", "In diesem Ordner wurden keine passenden Dateien für fehlgeschlagene Demos gefunden.",
   ],
   fr: [
     "Langue", "Actualiser", "File des démos", "Choisissez un dossier pour rechercher vos démos CS2 et les ajouter à la file locale.",
@@ -103,6 +111,7 @@ const messages = {
     "Impossible de terminer l’action. Actualisez la file et réessayez.", "Retirer l’accès au dossier ?",
     "La file et les résumés locaux seront effacés. Les démos originales et les résultats déjà envoyés seront conservés.",
     "Annuler", "Ajoutées à la file", "Accès au dossier retiré.", "Accès au dossier accordé.", "Mise à jour de la file…",
+    "Relancer les démos en échec", "Recherche des démos en échec…", "Remises dans la file", "Aucun fichier de ce dossier ne correspond aux démos en échec.",
   ],
 } satisfies Messages;
 

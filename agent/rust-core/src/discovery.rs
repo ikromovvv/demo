@@ -54,7 +54,7 @@ fn absolute_folder_path(path: &Path) -> Result<PathBuf> {
 }
 
 pub fn scan(folder: &Path, visit: impl FnMut(Demo) -> Result<()>) -> Result<()> {
-    scan_internal(folder, None, visit_only(visit))
+    scan_internal(folder, None, |_| true, visit_only(visit))
 }
 
 /// Scan only the specific directory identified when a user granted access.
@@ -63,7 +63,7 @@ pub fn scan_granted(
     expected: &[u8],
     visit: impl FnMut(Demo) -> Result<()>,
 ) -> Result<()> {
-    scan_internal(folder, Some(expected), visit_only(visit))
+    scan_internal(folder, Some(expected), |_| true, visit_only(visit))
 }
 
 pub enum ScanEvent {
@@ -76,7 +76,20 @@ pub fn scan_granted_cancellable(
     permission: &Permission,
     event: impl FnMut(ScanEvent) -> Result<()>,
 ) -> Result<()> {
-    scan_internal(&permission.folder, Some(&permission.folder_id), event)
+    scan_granted_sizes(permission, |_| true, event)
+}
+
+pub(crate) fn scan_granted_sizes(
+    permission: &Permission,
+    accepts_size: impl Fn(u64) -> bool,
+    event: impl FnMut(ScanEvent) -> Result<()>,
+) -> Result<()> {
+    scan_internal(
+        &permission.folder,
+        Some(&permission.folder_id),
+        accepts_size,
+        event,
+    )
 }
 
 fn visit_only(mut visit: impl FnMut(Demo) -> Result<()>) -> impl FnMut(ScanEvent) -> Result<()> {
@@ -98,6 +111,7 @@ impl std::fmt::Display for ScanInterrupted {
 fn scan_internal(
     folder: &Path,
     expected: Option<&[u8]>,
+    accepts_size: impl Fn(u64) -> bool,
     mut event: impl FnMut(ScanEvent) -> Result<()>,
 ) -> Result<()> {
     event(ScanEvent::CheckPermission)?;
@@ -118,7 +132,7 @@ fn scan_internal(
         event(ScanEvent::CheckPermission)?;
         let mut bytes_since_check = 0;
         let mut last_check = std::time::Instant::now();
-        let result = read_demo(&folder, name, now, &mut buffer, None, |block| {
+        let result = read_demo(&folder, name, now, &mut buffer, &accepts_size, |block| {
             bytes_since_check += block.len();
             if bytes_since_check >= 1024 * 1024 || last_check.elapsed() >= Duration::from_millis(50)
             {
@@ -180,7 +194,7 @@ pub fn copy_verified(
         name,
         SystemTime::now(),
         &mut buffer,
-        Some(lease.size),
+        |size| size == lease.size,
         |block| {
             check_cancel()?;
             writer.write_all(block)?;
@@ -197,7 +211,7 @@ fn read_demo(
     name: &OsStr,
     now: SystemTime,
     buffer: &mut [u8],
-    expected_size: Option<u64>,
+    accepts_size: impl Fn(u64) -> bool,
     mut consume: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<Option<(u64, String)>> {
     let mut file = folder.open_file(name)?;
@@ -205,7 +219,7 @@ fn read_demo(
     let size = before.len();
     if !before.is_file()
         || !(MAGIC.len() as u64 + 1..=MAX_DEMO_BYTES).contains(&size)
-        || expected_size.is_some_and(|expected| expected != size)
+        || !accepts_size(size)
         || now.duration_since(before.modified()?).unwrap_or_default() < MIN_DEMO_AGE
     {
         return Ok(None);
@@ -245,6 +259,62 @@ fn same_snapshot(before: &Metadata, after: &Metadata) -> io::Result<bool> {
         && before.len() == after.len()
         && before.modified()? == after.modified()?
         && platform::same_change_record(before, after))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::queue::Queue;
+
+    #[test]
+    fn scan_checks_size_before_hashing_and_keeps_cancellation_checks() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let state = root.path().canonicalize()?.join("demos");
+        std::fs::create_dir(&state)?;
+        let folder = approved_folder(&state)?;
+        let mut file = File::create(folder.join("match.dem"))?;
+        file.write_all(MAGIC)?;
+        let size = 3 * 1024 * 1024;
+        file.set_len(size)?;
+        file.set_modified(SystemTime::now() - Duration::from_secs(10))?;
+        drop(file);
+
+        let mut queue = Queue::open(&root.path().join("queue.sqlite3"))?;
+        queue.allow(&folder)?;
+        let permission = queue.permission()?;
+        let mut checks = 0;
+        scan_granted_sizes(
+            &permission,
+            |candidate| candidate == size - 1,
+            |event| {
+                match event {
+                    ScanEvent::CheckPermission => checks += 1,
+                    ScanEvent::Demo(_) => anyhow::bail!("unexpected demo with a different size"),
+                }
+                Ok(())
+            },
+        )?;
+        assert_eq!(checks, 2, "check the grant before inspecting the file");
+
+        let mut checks = 0;
+        let result = scan_granted_sizes(
+            &permission,
+            |candidate| candidate == size,
+            |event| {
+                match event {
+                    ScanEvent::CheckPermission => {
+                        checks += 1;
+                        ensure!(checks < 3, "grant changed during hashing");
+                    }
+                    ScanEvent::Demo(_) => panic!("cancelled candidate reached discovery"),
+                }
+                Ok(())
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(checks, 3);
+        Ok(())
+    }
 }
 
 #[cfg(unix)]

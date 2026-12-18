@@ -2,6 +2,8 @@
 
 This development build shares the local SQLite queue with [demolens-local](../../agent/rust-core/README.md). It does not start a background watcher. Stop the previous Downloads importer before trying it. The window can grant access to one folder, scan, pause, resume, refresh and revoke. Use the CLI for local parsing and any separately approved account operations.
 
+When tasks have exhausted their retries, fix the underlying problem and choose **Retry failed demos** with the folder active. This only queues matching files again. Missing or changed files remain failed. Pause or revoke to interrupt the search.
+
 ## Run locally
 
 Use Node 24, stable Rust and your platform's Tauri 2 build prerequisites. On Windows use the MSVC Rust toolchain, Visual Studio C++ build tools and WebView2. On macOS install Xcode build tools. Linux requires WebKitGTK 4.1 and GTK development packages.

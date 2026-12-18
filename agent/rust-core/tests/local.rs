@@ -1,4 +1,5 @@
 use std::fs::{self, File};
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
@@ -216,11 +217,120 @@ fn pause_and_resume_invalidate_a_delayed_scan_for_the_same_folder() -> Result<()
     let mut other_process = Queue::open(&state.join("queue.sqlite3"))?;
     other_process.pause()?;
     assert!(run_in(Action::ScanIf(original.clone()), &state).is_err());
+    assert!(run_in(Action::RetryFailedIf(original.clone()), &state).is_err());
+    assert!(run_in(Action::RetryFailed, &state).is_err());
     other_process.resume()?;
 
+    assert!(run_in(Action::RetryFailedIf(original.clone()), &state).is_err());
     assert!(run_in(Action::ScanIf(original), &state).is_err());
     assert!(run_in(Action::ScanIf("00".into()), &state).is_err());
     let current = run_in(Action::Status, &state)?.grant.unwrap();
     assert_eq!(run_in(Action::ScanIf(current), &state)?.added, Some(0));
+    Ok(())
+}
+
+fn write_demo(path: &Path, label: &[u8]) -> Result<()> {
+    use std::io::Write;
+
+    let mut file = File::create(path)?;
+    file.write_all(b"PBDEMS2\0")?;
+    file.write_all(label)?;
+    file.set_modified(SystemTime::now() - Duration::from_secs(10))?;
+    Ok(())
+}
+
+#[test]
+fn manual_retry_recovers_only_rediscovered_failed_demos() -> Result<()> {
+    use demolens_core::discovery::Demo;
+    use sha2::{Digest, Sha256};
+
+    let root = tempfile::tempdir()?;
+    let root = root.path().canonicalize()?;
+    let state = root.join("state");
+    private_subdirectory(&state)?;
+    let folder = root.join("demos");
+    fs::create_dir(&folder)?;
+    let grant = run_in(Action::Allow(folder.clone()), &state)?
+        .grant
+        .unwrap();
+    let database = state.join("queue.sqlite3");
+    let mut queue = Queue::open(&database)?;
+    let permission = queue.permission()?;
+    let enqueue = |queue: &mut Queue, name: &str, label: &[u8]| -> Result<()> {
+        let path = folder.join(name);
+        write_demo(&path, label)?;
+        let bytes = fs::read(&path)?;
+        assert!(queue.enqueue(
+            &permission,
+            &Demo {
+                path,
+                size: bytes.len() as u64,
+                sha256: hex::encode(Sha256::digest(&bytes)),
+            },
+        )?);
+        Ok(())
+    };
+
+    enqueue(&mut queue, "done.dem", b"done")?;
+    let lease = queue.claim(1)?.unwrap();
+    let summary = Summary {
+        schema_version: "1".into(),
+        sha256: lease.sha256.clone(),
+        file_size: lease.size,
+        parser_version: "0.1.0".into(),
+        rounds: 24,
+        highlights: 4,
+    };
+    assert!(queue.complete_with_summary(&lease, 1, &summary)?);
+
+    for (name, label) in [
+        ("failed.dem", b"original".as_slice()),
+        ("changed.dem", b"changed!"),
+        ("missing.dem", b"missing!"),
+    ] {
+        enqueue(&mut queue, name, label)?;
+        for now in [10, 25, 55, 115] {
+            let lease = queue.claim(now)?.unwrap();
+            assert_eq!(lease.path, folder.join(name));
+            assert!(queue.retry(&lease, now)?);
+        }
+    }
+    let renamed = folder.join("renamed.dem");
+    fs::rename(folder.join("failed.dem"), &renamed)?;
+    write_demo(&folder.join("duplicate.dem"), b"original")?;
+    write_demo(&folder.join("changed.dem"), b"new-data")?;
+    fs::remove_file(folder.join("missing.dem"))?;
+    write_demo(&folder.join("unrelated.dem"), b"other")?;
+
+    enqueue(&mut queue, "pending.dem", b"pending")?;
+    let pending = queue.claim(120)?.unwrap();
+    assert!(queue.retry(&pending, 120)?);
+    enqueue(&mut queue, "leased.dem", b"leased")?;
+    let leased = queue.claim(120)?.unwrap();
+
+    let snapshot = run_in(Action::RetryFailedIf(grant.clone()), &state)?;
+    assert_eq!(
+        (snapshot.pending, snapshot.failed, snapshot.added),
+        (3, 2, Some(1))
+    );
+    assert_eq!(snapshot.latest.unwrap().rounds, 24);
+    assert_eq!(run_in(Action::RetryFailed, &state)?.added, Some(0));
+    drop(queue);
+
+    let mut reopened = Queue::open(&database)?;
+    assert_eq!(reopened.latest_summary()?, Some(summary));
+    assert!(reopened.is_current(&permission, &leased, 121)?);
+    let recovered = reopened.claim(121)?.unwrap();
+    assert_eq!(recovered.attempt, 1);
+    assert!(recovered.path == renamed || recovered.path == folder.join("duplicate.dem"));
+    assert!(reopened.claim(134)?.is_none());
+    let backed_off = reopened.claim(135)?.unwrap();
+    assert_eq!(backed_off.attempt, 2);
+    assert_eq!(backed_off.path, pending.path);
+
+    run_in(Action::Revoke, &state)?;
+    run_in(Action::Allow(folder), &state)?;
+    assert!(run_in(Action::RetryFailedIf(grant), &state).is_err());
+    assert_eq!(run_in(Action::RetryFailed, &state)?.added, Some(0));
     Ok(())
 }

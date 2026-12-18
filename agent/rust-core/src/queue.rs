@@ -1,5 +1,6 @@
 //! Local demo discovery consent and a durable SQLite task queue.
 
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -303,14 +304,7 @@ impl Queue {
     }
 
     pub fn enqueue(&mut self, permission: &Permission, demo: &Demo) -> Result<bool> {
-        ensure!(
-            demo.path.parent() == Some(permission.folder.as_path()),
-            "demo is outside the approved folder"
-        );
-        ensure!(
-            demo.sha256.len() == 64 && demo.sha256.as_bytes().iter().all(u8::is_ascii_hexdigit),
-            "invalid demo digest"
-        );
+        validate_discovery(permission, demo)?;
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -336,6 +330,38 @@ impl Queue {
         }
         transaction.commit()?;
         Ok(inserted != 0)
+    }
+
+    pub(crate) fn failed_sizes(&self) -> Result<HashSet<u64>> {
+        let mut query = self
+            .connection
+            .prepare("SELECT size FROM tasks WHERE state = 'failed'")?;
+        Ok(query
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub(crate) fn retry_failed(&mut self, permission: &Permission, demo: &Demo) -> Result<bool> {
+        validate_discovery(permission, demo)?;
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        ensure!(
+            permission_current(&transaction, permission)?,
+            "demo discovery permission changed"
+        );
+        let updated = transaction.execute(
+            "UPDATE tasks SET path = ?1, size = ?2, state = 'pending', attempt = 0, ready_at = 0,
+                 lease_until = NULL, lease_token = NULL
+             WHERE sha256 = ?3 AND state = 'failed'",
+            params![
+                encode_path(&demo.path),
+                i64::try_from(demo.size)?,
+                demo.sha256.to_ascii_lowercase(),
+            ],
+        )?;
+        transaction.commit()?;
+        Ok(updated != 0)
     }
 
     /// Claim one task. Times supplied to the queue are Unix seconds.
@@ -539,6 +565,18 @@ impl Queue {
             params![MAX_ATTEMPTS, now, RETRY_SECONDS, lease.id, lease.token],
         )? == 1)
     }
+}
+
+fn validate_discovery(permission: &Permission, demo: &Demo) -> Result<()> {
+    ensure!(
+        demo.path.parent() == Some(permission.folder.as_path()),
+        "demo is outside the approved folder"
+    );
+    ensure!(
+        demo.sha256.len() == 64 && demo.sha256.as_bytes().iter().all(u8::is_ascii_hexdigit),
+        "invalid demo digest"
+    );
+    Ok(())
 }
 
 fn decode_generation(generation: &str) -> Result<[u8; 16]> {

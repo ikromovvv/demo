@@ -4,6 +4,7 @@ fn main() {
             "status",
             "choose_folder",
             "scan",
+            "retry_failed",
             "pause",
             "resume",
             "revoke",

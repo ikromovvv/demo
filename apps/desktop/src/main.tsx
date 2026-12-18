@@ -2,7 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { dictionary, languages, selectLocale, type Locale } from "./locale";
-import { createQueueActions, type Command, type Confirmation, type Snapshot } from "./queue";
+import { canRetryFailed, createQueueActions, scansFolder, type Command, type Confirmation, type Snapshot } from "./queue";
 import "../../../packages/design-system/tokens.css";
 import "./styles.css";
 
@@ -36,13 +36,13 @@ function App() {
 
   function run(command: Command, confirmation?: Confirmation) {
     const displayedGrant = snapshot?.grant ?? null;
-    if (!native) return;
+    if (!native || (command === "retry_failed" && !canRetryFailed(snapshot))) return;
     void actions.run(command, {
       start: () => {
         setBusy(command);
         setFailure(false);
         setFeedback(null);
-        if (command === "scan") setScanning(true);
+        if (scansFolder(command)) setScanning(true);
       },
       success: (result) => {
         setSnapshot(result);
@@ -73,14 +73,17 @@ function App() {
   const folderStatus = snapshot?.granted
     ? snapshot.paused ? copy.paused : copy.ready
     : copy.ungranted;
-  const interruptible = busy === null || busy === "scan";
+  const interruptible = busy === null || scansFolder(busy);
   const message = !native ? copy.offlineError
     : failure ? copy.operationError
     : busy === "scan" ? copy.scanning
+    : busy === "retry_failed" ? copy.retrying
     : busy === "status" && !snapshot ? copy.checking
     : busy ? copy.applying
     : feedback?.command === "scan" && feedback.added !== null
       ? `${copy.added} · ${format.format(feedback.added)}`
+      : feedback?.command === "retry_failed" && feedback.added !== null
+        ? feedback.added === 0 ? copy.noneRetried : `${copy.requeued} · ${format.format(feedback.added)}`
       : feedback?.command === "choose_folder" ? copy.granted
       : feedback?.command === "revoke" ? copy.revoked
       : "";
@@ -122,7 +125,8 @@ function App() {
           <div className="actions">
             {snapshot?.granted ? (
               <>
-                <button className="primary" type="button" disabled={busy !== null || scanning || snapshot.paused} onClick={() => run("scan")}>{scanning ? copy.scanning : copy.scan}</button>
+                <button className="primary" type="button" disabled={busy !== null || scanning || snapshot.paused} onClick={() => run("scan")}>{busy === "scan" ? copy.scanning : copy.scan}</button>
+                {snapshot.failed > 0 && <button className="secondary" type="button" disabled={busy !== null || scanning || !canRetryFailed(snapshot)} onClick={() => run("retry_failed")}>{copy.retryFailed}</button>}
                 <button className="secondary" type="button" disabled={!interruptible} onClick={() => run(snapshot.paused ? "resume" : "pause")}>{snapshot.paused ? copy.resume : copy.pause}</button>
                 <button ref={revokeButton} className="danger" type="button" disabled={!interruptible || !snapshot.grant} onClick={() => {
                   const modal = declaration.current;

@@ -14,9 +14,15 @@ export interface DeviceSnapshot {
   pending: number | null;
   loadFailed: boolean;
   revokeFailed: boolean;
+  approval: "idle" | "pending" | "approved" | "rejected" | "limited" | "unknown";
 }
 
 const ONLINE_WINDOW = 90_000;
+
+export function normalizeDeviceCode(value: string): string | null {
+  const match = /^([BCDFGHJKLMNPQRSTVWXZ23456789]{4})\s*-?\s*([BCDFGHJKLMNPQRSTVWXZ23456789]{4})$/i.exec(value.trim());
+  return match ? `${match[1]}-${match[2]}`.toUpperCase() : null;
+}
 
 export function deviceOnline(device: LinkedDevice, now: number) {
   return device.last_seen !== null && Date.parse(device.last_seen) + ONLINE_WINDOW > now;
@@ -41,7 +47,8 @@ export function createDevicePanel(
   let closed = false;
   let revision = 0;
   let cancelRevoke: (() => void) | undefined;
-  let snapshot: DeviceSnapshot = { devices: null, pending: null, loadFailed: false, revokeFailed: false };
+  let cancelApprove: (() => void) | undefined;
+  let snapshot: DeviceSnapshot = { devices: null, pending: null, loadFailed: false, revokeFailed: false, approval: "idle" };
   const current = () => !closed && api.isCurrentToken(token);
   const update = (patch: Partial<DeviceSnapshot>) => {
     snapshot = { ...snapshot, ...patch };
@@ -64,8 +71,45 @@ export function createDevicePanel(
     refresh() {
       if (current()) reads.refresh(true);
     },
+    async approve(value: string) {
+      const code = normalizeDeviceCode(value);
+      if (!code || !current() || snapshot.approval === "pending" || snapshot.pending !== null) return;
+      update({ approval: "pending" });
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<never>((_, reject) => {
+        cancelApprove = () => {
+          reject(new Error("Device approval interrupted"));
+          controller.abort();
+        };
+        timer = setTimeout(cancelApprove, timeoutMs);
+      });
+      try {
+        const result = await Promise.race([
+          api.call<{ name: string; os: string }>("/auth/device/approve", { code }, "POST", controller.signal),
+          deadline,
+        ]);
+        if (!current()) return;
+        if (controller.signal.aborted) throw new Error("Device approval interrupted");
+        revision++;
+        update({ approval: result && typeof result.name === "string" && typeof result.os === "string" ? "approved" : "unknown" });
+        reads.refresh(true);
+      } catch (error) {
+        if (!current()) return;
+        const approval = error instanceof ApiError && error.status === 400 ? "rejected"
+          : error instanceof ApiError && error.status === 429 ? "limited" : "unknown";
+        update({ approval });
+        if (approval === "unknown") reads.refresh(true);
+      } finally {
+        clearTimeout(timer);
+        cancelApprove = undefined;
+      }
+    },
+    cancelApproval() {
+      cancelApprove?.();
+    },
     async revoke(id: number) {
-      if (!current() || snapshot.pending !== null || !snapshot.devices?.some((device) => device.id === id)) return;
+      if (!current() || snapshot.approval === "pending" || snapshot.pending !== null || !snapshot.devices?.some((device) => device.id === id)) return;
       update({ pending: id, revokeFailed: false });
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -96,6 +140,7 @@ export function createDevicePanel(
       closed = true;
       reads.close();
       cancelRevoke?.();
+      cancelApprove?.();
     },
   };
 }

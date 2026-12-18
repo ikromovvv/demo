@@ -128,3 +128,7 @@ Windows render agenti o‘yin jarayonlarini nomi bo‘yicha yopmaydi. Bir nechta
 ## 2026-12-18 · 4, 5, 15 va 32-bandlar
 
 Render agenti parallel so‘rovlar uchun qurilma tokenini bir marta yangilaydi. Qayta ulash ko‘rsatmasi sakkiz tilda chiqadi. FACEIT uchun bitta akkaunt va bitta matchga bir vaqtda kelgan ikki so‘rov lokal sinovda bitta limit ulushi va bitta ishchi ishlatdi. Provayder sinov javoblari bilan almashtirildi. Jonli ruxsat va Windows PC sinovi ochiq.
+
+## 2026-12-18 · 4, 14, 15, 31 va 32-bandlar
+
+Telefonda foydalanuvchi faqat o‘z kompyuteridagi kodni kiritib, alohida tasdiqlaydi. Kod saqlanmaydi. Kutish to‘xtasa serverdagi natija noma’lum bo‘lishi mumkin. Qurilmalar ro‘yxati yangilanadi. Sakkiz til, akkauntni almashtirish va kechikkan javoblar lokal sinaldi. Desktopda xato bilan tugagan demolarni qayta navbatga olish qo‘shildi. Haqiqiy telefon va Windows sinovi ochiq.

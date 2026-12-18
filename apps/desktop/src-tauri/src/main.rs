@@ -74,7 +74,7 @@ async fn queue_action(window: WebviewWindow, action: Action) -> Response {
         let operations = window.state::<Operations>();
         match action {
             Action::Status => run(action),
-            Action::ScanIf(_) => {
+            Action::ScanIf(_) | Action::RetryFailedIf(_) => {
                 let _guard = BusyGuard::acquire(&operations.scan_open)?;
                 let before = operations.generation()?;
                 let snapshot = run(action)?;
@@ -95,6 +95,11 @@ async fn status(window: WebviewWindow) -> Response {
 #[tauri::command]
 async fn scan(window: WebviewWindow, grant: String) -> Response {
     queue_action(window, Action::ScanIf(grant)).await
+}
+
+#[tauri::command]
+async fn retry_failed(window: WebviewWindow, grant: String) -> Response {
+    queue_action(window, Action::RetryFailedIf(grant)).await
 }
 
 #[tauri::command]
@@ -170,6 +175,7 @@ fn main() {
             status,
             choose_folder,
             scan,
+            retry_failed,
             pause,
             resume,
             revoke

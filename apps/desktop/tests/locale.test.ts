@@ -17,6 +17,10 @@ test("every supported locale has distinct copy covering the same labels", () => 
     const copy = dictionary(locale);
     assert.deepEqual(Object.keys(copy), Object.keys(english));
     assert.ok(Object.values(copy).every((label) => label.trim()));
-    if (locale !== "en") assert.notEqual(copy.revokeHelp, english.revokeHelp);
+    if (locale !== "en") {
+      for (const key of ["revokeHelp", "retryFailed", "retrying", "requeued", "noneRetried"] as const) {
+        assert.notEqual(copy[key], english[key]);
+      }
+    }
   }
 });
