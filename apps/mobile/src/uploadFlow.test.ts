@@ -105,6 +105,7 @@ test("unmount cancels an active poll and prevents a late 401 from expiring crede
   const api = new Api(base, "token");
   const controller = new AbortController();
   let expires = 0;
+  let accepted = 0;
   api.onExpired = () => { expires++; };
   const states: UploadStatus[] = [];
   let reply!: (response: Response) => void;
@@ -116,9 +117,10 @@ test("unmount cancels an active poll and prevents a late 401 from expiring crede
   });
   const upload = uploadDemoForSession(api, "token", controller.signal, async () => ({
     status: 200, body: JSON.stringify({ id: 7, status: "parsing" }),
-  }), (state) => states.push(state));
+  }), (state) => states.push(state), () => { accepted++; });
 
   const options = await request;
+  assert.equal(accepted, 1);
   controller.abort();
   assert.equal(options?.signal?.aborted, true);
   reply(new Response(null, { status: 401 }));

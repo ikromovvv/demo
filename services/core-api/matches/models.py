@@ -47,6 +47,11 @@ class Demo(models.Model):
     raw_retention_until = models.DateTimeField(null=True, blank=True)  # when the raw file may be removed (matches/retention.py)
     retention_warned_at = models.DateTimeField(null=True, blank=True)  # uploaders were told; removal waits WARN_DAYS after this
 
+    @property
+    def public_name(self):
+        # The stored name belongs to the first importer of this deduplicated file.
+        return f"demo-{self.pk}.dem"
+
     def __str__(self):
         return f"{self.original_name} ({self.sha256[:10]})"
 

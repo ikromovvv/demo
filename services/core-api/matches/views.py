@@ -68,10 +68,10 @@ class DemoViewSet(viewsets.ReadOnlyModelViewSet):
             Demo.objects.filter(uploads__user=self.request.user)
             .select_related("match")
             .only(
-                "id", "original_name", "size_bytes", "sha256", "source", "status", "parser_version",
+                "id", "size_bytes", "sha256", "source", "status", "parser_version",
                 "created_at", "processed_at", "match__id",
             )
-            .order_by("-created_at")
+            .order_by("-uploads__created_at", "-pk")
         )
 
     @action(detail=False, methods=["get"])
@@ -113,7 +113,7 @@ class MatchViewSet(viewsets.ReadOnlyModelViewSet):
         )
         return qs.only(
             "id", "map_name", "rounds_played", "side_round_wins", "teams", "duration_seconds",
-            "verification", "played_at", "created_at", "demo_id", "demo__original_name",
+            "verification", "played_at", "created_at", "demo_id",
             "demo__size_bytes", "demo__sha256", "demo__source", "demo__status",
             "demo__parser_version", "demo__created_at", "demo__processed_at",
         ).prefetch_related(

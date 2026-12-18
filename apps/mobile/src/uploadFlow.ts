@@ -26,6 +26,7 @@ export async function uploadDemoForSession(
   upload: (authorization: string, signal: AbortSignal, onProgress: (progress: TransferProgress) => void) =>
     Promise<{ status: number; body: string }>,
   show: (status: UploadStatus) => void,
+  accepted?: () => void,
 ): Promise<boolean> {
   const isCurrent = () => api.isCurrentToken(token, signal);
   if (!isCurrent()) return false;
@@ -51,8 +52,11 @@ export async function uploadDemoForSession(
       show({ key: "upError", detail: errorDetail(response.body) });
       return false;
     }
+    const initial = JSON.parse(response.body) as Demo;
+    demoState(initial);
+    accepted?.();
     const demo = await waitForDemo(
-      JSON.parse(response.body) as Demo,
+      initial,
       (id, pollSignal) => {
         if (!isCurrent()) throw new Error("The upload session ended.");
         return api.call<Demo>(`/demos/${id}`, undefined, undefined, pollSignal);

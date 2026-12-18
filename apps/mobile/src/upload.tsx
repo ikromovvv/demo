@@ -7,7 +7,7 @@ import { Platform, Text, View } from "react-native";
 import { hasDemoHeader, uploadDemoForSession, type UploadStatus } from "./uploadFlow";
 import { Button, s, useApp } from "./ui";
 
-export function UploadDemo({ done }: { done: () => void }) {
+export function UploadDemo({ done, accepted }: { done: () => void; accepted?: () => void }) {
   const { api, t, regional } = useApp();
   const token = api.token;
   const [status, setStatus] = useState<UploadStatus | null>(null);
@@ -52,6 +52,7 @@ export function UploadDemo({ done }: { done: () => void }) {
           onProgress,
         }),
         setStatus,
+        accepted,
       );
       if (complete && api.isCurrentToken(token, signal)) done();
     } catch {

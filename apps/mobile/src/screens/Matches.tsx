@@ -1,3 +1,4 @@
+import { DemoImportsPanel } from "../DemoImportsPanel";
 import { FaceitImports } from "../IntegrationsPanel";
 import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { ActivityIndicator, SectionList, Text, View } from "react-native";
@@ -15,6 +16,7 @@ export function Matches() {
   const { api, t, openMatch, regional } = useApp();
   const token = api.token;
   const scope = useMemo(() => ({ api, token }), [api, token]);
+  const [importsRevision, setImportsRevision] = useState(0);
   const [source, setSource] = useState<MatchSource>("all");
   const [data, setData] = useState<{
     scope: typeof scope;
@@ -33,6 +35,8 @@ export function Matches() {
   }, [scope, api, token]);
 
   const reload = useCallback(() => controller?.refresh(true), [controller]);
+  const refreshImports = useCallback(() => setImportsRevision((revision) => revision + 1), []);
+  const refreshAll = useCallback(() => { reload(); refreshImports(); }, [reload, refreshImports]);
   const quiet = useCallback(() => controller?.refresh(), [controller]);
   useScreenRefresh(api, LIVE, quiet, history?.rows ? 60_000 : 0);
 
@@ -54,13 +58,14 @@ export function Matches() {
   return (
     <SectionList sections={sections} keyExtractor={(match) => String(match.id)}
       keyboardShouldPersistTaps="handled" contentContainerStyle={listPadding}
-      refreshing={history.refreshing} onRefresh={reload} stickySectionHeadersEnabled={false}
+      refreshing={history.refreshing} onRefresh={refreshAll} stickySectionHeadersEnabled={false}
       ListHeaderComponent={<View style={{ gap: 12, marginBottom: 12 }}>
         <Text style={s.h1}>{t("matches")}</Text>
-        <UploadDemo done={reload} />
+        <UploadDemo done={refreshAll} accepted={refreshImports} />
+        <DemoImportsPanel revision={importsRevision} onMatchAvailable={reload} />
         <Pills value={source} onChange={setSource} items={[{ id: "all", label: t("all") }, { id: "faceit", label: "FACEIT" }, { id: "other", label: t("other") }]} />
         <Text style={s.muted}>{t("matches.loaded", { n: regional.number(shown.length) })}</Text>
-        {source === "faceit" && <FaceitImports onRefresh={reload} />}
+        {source === "faceit" && <FaceitImports onRefresh={refreshAll} />}
         {history.loadFailed && <Text accessibilityRole="alert" style={s.error}>{t("offline")}</Text>}
       </View>}
       ListEmptyComponent={<Text style={s.muted}>{t(history.hasMore ? "matches.emptyLoaded" : rows.length ? "noneHere" : "noMatches")}</Text>}

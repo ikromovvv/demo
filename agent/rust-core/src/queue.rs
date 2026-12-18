@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::discovery::{Demo, folder_id};
 
+const SCHEMA_VERSION: i32 = 1;
 const MAX_ATTEMPTS: u32 = 4;
 const LEASE_SECONDS: i64 = 120;
 const RETRY_SECONDS: i64 = 15;
@@ -91,29 +92,25 @@ impl Summary {
     }
 }
 
-impl Queue {
-    pub fn open(path: &Path) -> Result<Self> {
-        #[cfg(unix)]
-        {
-            use std::fs::OpenOptions;
-            use std::os::unix::fs::OpenOptionsExt;
+fn schema_version(connection: &Connection) -> Result<i32> {
+    let version = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    ensure!(
+        (0..=SCHEMA_VERSION).contains(&version),
+        "unsupported queue schema version {version}"
+    );
+    Ok(version)
+}
 
-            match OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(path)
-            {
-                Ok(_) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
+fn initialize_schema(connection: &mut Connection) -> Result<()> {
+    if schema_version(connection)? == SCHEMA_VERSION {
+        return Ok(());
+    }
 
-        let connection = Connection::open(path)?;
-        connection.busy_timeout(Duration::from_secs(5))?;
-        connection.pragma_update(None, "secure_delete", "ON")?;
-        connection.execute_batch(
+    // Another process can upgrade between the read and acquiring the write lock.
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if schema_version(&transaction)? == 0 {
+        // Both historical layouts were unversioned. Add missing objects in place.
+        transaction.execute_batch(
             "CREATE TABLE IF NOT EXISTS consent (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 folder BLOB NOT NULL,
@@ -148,6 +145,35 @@ impl Queue {
                 DELETE FROM summaries WHERE task_id = OLD.id;
             END;",
         )?;
+        transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    }
+    transaction.commit()?;
+    Ok(())
+}
+
+impl Queue {
+    pub fn open(path: &Path) -> Result<Self> {
+        #[cfg(unix)]
+        {
+            use std::fs::OpenOptions;
+            use std::os::unix::fs::OpenOptionsExt;
+
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(path)
+            {
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+
+        let mut connection = Connection::open(path)?;
+        connection.busy_timeout(Duration::from_secs(5))?;
+        connection.pragma_update(None, "secure_delete", "ON")?;
+        initialize_schema(&mut connection)?;
         Ok(Self { connection })
     }
 

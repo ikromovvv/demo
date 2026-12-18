@@ -14,7 +14,7 @@ import logging
 
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, F, Q
 from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -59,15 +59,20 @@ def build_export(user) -> dict:
     from .serializers import MeSerializer
 
     stats = list(_mine(user))
-    demos = Demo.objects.filter(uploads__user=user).select_related("match")
+    demos = (
+        Demo.objects.filter(uploads__user=user).select_related("match")
+        .only("id", "size_bytes", "source", "status", "match__id")
+        .annotate(uploaded_at=F("uploads__created_at"))
+        .order_by("-uploaded_at", "-pk")
+    )
     return {
         "exported_at": timezone.now().isoformat(),
         "format": "demolens-export-1",
         "profile": MeSerializer(user).data,
         "billing": _export_billing(user),
         "unverified_local_summaries": export_local_summaries(user),
-        "demos": [{"name": d.original_name, "size_bytes": d.size_bytes, "source": d.source, "status": d.status,
-                   "uploaded_at": d.created_at.isoformat(), "match_id": getattr(getattr(d, "match", None), "id", None)} for d in demos],
+        "demos": [{"name": d.public_name, "size_bytes": d.size_bytes, "source": d.source, "status": d.status,
+                   "uploaded_at": d.uploaded_at.isoformat(), "match_id": getattr(getattr(d, "match", None), "id", None)} for d in demos],
         "match_stats": [{"match_id": r.match_id, "map": r.match.map_name, "kills": r.kills, "deaths": r.deaths, "assists": r.assists,
                          "damage": r.damage, "rounds": r.rounds, "rating": r.rating, "kast_pct": r.kast_pct} for r in stats],
         "highlights": [{"match_id": h.match_id, "type": h.type, "round": h.round_number, "label": h.label, "feedback": h.feedback}
