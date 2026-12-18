@@ -201,7 +201,9 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
           </button>
         </header>
 
-        <fieldset disabled={busy} className="min-h-0 min-w-0 flex-1 space-y-6 overflow-y-auto px-4 py-4 sm:px-5 sm:py-5">
+        {/* The box that scrolls is a div: a fieldset does not reliably scroll as a flex item, its content painted over the footer. */}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+        <fieldset disabled={busy} className="min-w-0 space-y-6 px-4 py-4 sm:px-5 sm:py-5">
           {target.crossMatch && <MontagePicker steamid={target.steamid} sources={sources} onChange={(next) => {
             setSources(next);
             setErr(null);
@@ -409,6 +411,7 @@ function ClipStudio({ target, credits, onSubmit, onClose, preview = false, stora
             </Section>
           </details>
         </fieldset>
+        </div>
 
         {preview ? (
           <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4">
