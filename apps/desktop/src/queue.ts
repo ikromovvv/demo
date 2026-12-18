@@ -16,6 +16,10 @@ export interface Confirmation {
   current: string | null;
 }
 
+function needsGrant(command: Command): boolean {
+  return command === "scan" || command === "pause" || command === "resume" || command === "revoke";
+}
+
 export function createQueueActions(
   invoke: (command: Command, args?: { grant: string }) => Promise<Snapshot>,
 ) {
@@ -44,13 +48,13 @@ export function createQueueActions(
       handlers.start();
       try {
         const grant = confirmation?.presented;
-        if (command === "revoke" && (!grant || grant !== confirmation?.current)) {
-          throw new Error("The confirmed grant is no longer displayed");
+        if (needsGrant(command) && (!grant || grant !== confirmation?.current)) {
+          throw new Error("The requested grant is no longer displayed");
         }
-        const result = await invoke(command, command === "revoke" && grant ? { grant } : undefined);
+        const result = await invoke(command, needsGrant(command) && grant ? { grant } : undefined);
         if (request === revision) handlers.success(result);
       } catch {
-        if (command === "revoke") {
+        if (needsGrant(command)) {
           // A different process may have replaced the grant or already removed it.
           // Keep mutation controls disabled until the current state is known.
           const refreshed = await invoke("status").catch(() => null);

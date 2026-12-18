@@ -2,23 +2,49 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { load, save } from "./store";
 
-let seen: ReadonlySet<number> = new Set();
-let loaded = false;
+const HISTORY_LIMIT = 200;
+let status: { clips: ReadonlySet<number>; hydrated: boolean } = { clips: new Set(), hydrated: false };
+let loading = false;
+let canPersist = false;
+let write = Promise.resolve();
 const listeners = new Set<() => void>();
-const set = (next: ReadonlySet<number>) => { seen = next; listeners.forEach((f) => f()); };
+const set = (next: typeof status) => { status = next; listeners.forEach((f) => f()); };
 const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
+const snapshot = () => status;
+
+function persistSeen() {
+  if (!canPersist) return;
+  const value = [...status.clips].slice(-HISTORY_LIMIT).join(",");
+  write = write.then(() => save("seenClips", value)).catch(() => {});
+}
+
+function hydrateSeen() {
+  if (loading) return;
+  loading = true;
+  void load("seenClips").then((value) => {
+    canPersist = true;
+    const recent = status.clips;
+    const saved = value ? value.split(",").map(Number).filter((id) => !recent.has(id)) : [];
+    set({ clips: new Set([...saved, ...recent]), hydrated: true });
+    if (recent.size) persistSeen();
+  }, () => {
+    // Keep the in-memory watch history without replacing data that storage could not read.
+    set({ ...status, hydrated: true });
+  });
+}
 
 export function markSeen(id: number) {
-  if (seen.has(id)) return;
-  set(new Set([...seen, id]));
-  void save("seenClips", [...seen].slice(-200).join(",")); // the keychain holds small values only
+  if (status.clips.has(id)) return;
+  set({ ...status, clips: new Set([...status.clips, id]) });
+  if (status.hydrated) persistSeen();
+  else hydrateSeen();
+}
+
+export function useSeenStatus() {
+  useEffect(hydrateSeen, []);
+  return useSyncExternalStore(subscribe, snapshot);
 }
 
 export function useSeen(): ReadonlySet<number> {
-  useEffect(() => {
-    if (loaded) return;
-    loaded = true;
-    void load("seenClips").then((v) => { if (v) set(new Set([...seen, ...v.split(",").map(Number)])); });
-  }, []);
-  return useSyncExternalStore(subscribe, () => seen);
+  return useSeenStatus().clips;
 }

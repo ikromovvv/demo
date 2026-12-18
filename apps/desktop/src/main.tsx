@@ -35,6 +35,7 @@ function App() {
   const format = new Intl.NumberFormat(locale);
 
   function run(command: Command, confirmation?: Confirmation) {
+    const displayedGrant = snapshot?.grant ?? null;
     if (!native) return;
     void actions.run(command, {
       start: () => {
@@ -53,7 +54,7 @@ function App() {
       },
       finish: () => setBusy(null),
       endScan: () => setScanning(false),
-    }, confirmation);
+    }, confirmation ?? { presented: displayedGrant, current: displayedGrant });
   }
 
   useEffect(() => {

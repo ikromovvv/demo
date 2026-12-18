@@ -13,6 +13,8 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+const displayedGrant = { presented: "first", current: "first" };
+
 for (const control of ["pause", "revoke"] as const) {
   test(`${control} ignores a stale scan result and prevents a second scan while the first runs`, async () => {
     const scanning = deferred<Snapshot>();
@@ -32,10 +34,10 @@ for (const control of ["pause", "revoke"] as const) {
       endScan() { scansFinished += 1; },
     };
 
-    const first = app.run("scan", handlers);
+    const first = app.run("scan", handlers, displayedGrant);
     await app.run("status", handlers);
-    await app.run(control, handlers, { presented: "first", current: "first" });
-    await app.run("scan", handlers);
+    await app.run(control, handlers, displayedGrant);
+    await app.run("scan", handlers, displayedGrant);
     scanning.resolve(state({ pending: 2, added: 1 }));
     await first;
 
@@ -60,50 +62,52 @@ test("a failed scan releases the running state and can be retried", async () => 
     finish() {},
     endScan() {},
   };
-  await app.run("scan", handlers);
-  await app.run("scan", handlers);
+  await app.run("scan", handlers, displayedGrant);
+  await app.run("scan", handlers, displayedGrant);
   assert.equal(errors, 1);
   assert.equal(success, 1);
 });
 
-test("an absent or replaced grant only refreshes the visible state", async () => {
-  const calls: Command[] = [];
-  const current = state({ grant: "replacement" });
-  const app = createQueueActions(async (command) => {
-    calls.push(command);
-    return current;
-  });
-  const errors: (Snapshot | null | undefined)[] = [];
-  const handlers = {
-    start() {},
-    success() { assert.fail("stale confirmation reported success"); },
-    error(refreshed?: Snapshot | null) { errors.push(refreshed); },
-    finish() {},
-    endScan() {},
-  };
+for (const command of ["scan", "pause", "resume", "revoke"] as const) {
+  test(`${command} with an absent or replaced grant only refreshes the visible state`, async () => {
+    const calls: Command[] = [];
+    const current = state({ grant: "replacement" });
+    const app = createQueueActions(async (command) => {
+      calls.push(command);
+      return current;
+    });
+    const errors: (Snapshot | null | undefined)[] = [];
+    const handlers = {
+      start() {},
+      success() { assert.fail("stale confirmation reported success"); },
+      error(refreshed?: Snapshot | null) { errors.push(refreshed); },
+      finish() {},
+      endScan() {},
+    };
 
-  await app.run("revoke", handlers, { presented: "first", current: "replacement" });
-  await app.run("revoke", handlers, { presented: null, current: "replacement" });
-  assert.deepEqual(calls, ["status", "status"]);
-  assert.deepEqual(errors, [current, current]);
-});
-
-test("revocation binds the confirmed grant and refreshes after native rejection", async () => {
-  const replacement = state({ grant: "replacement" });
-  const calls: unknown[] = [];
-  const app = createQueueActions(async (command, args) => {
-    calls.push([command, args]);
-    if (command === "revoke") throw new Error("stale grant");
-    return replacement;
+    await app.run(command, handlers, { presented: "first", current: "replacement" });
+    await app.run(command, handlers, { presented: null, current: "replacement" });
+    assert.deepEqual(calls, ["status", "status"]);
+    assert.deepEqual(errors, [current, current]);
   });
-  let refreshed: Snapshot | null | undefined;
-  await app.run("revoke", {
-    start() {},
-    success() { assert.fail("native rejection reported success"); },
-    error(next) { refreshed = next; },
-    finish() {},
-    endScan() {},
-  }, { presented: "first", current: "first" });
-  assert.deepEqual(calls, [["revoke", { grant: "first" }], ["status", undefined]]);
-  assert.deepEqual(refreshed, replacement);
-});
+
+  test(`${command} binds the displayed grant and refreshes after native rejection`, async () => {
+    const replacement = state({ grant: "replacement" });
+    const calls: unknown[] = [];
+    const app = createQueueActions(async (requested, args) => {
+      calls.push([requested, args]);
+      if (requested === command) throw new Error("stale grant");
+      return replacement;
+    });
+    let refreshed: Snapshot | null | undefined;
+    await app.run(command, {
+      start() {},
+      success() { assert.fail("native rejection reported success"); },
+      error(next) { refreshed = next; },
+      finish() {},
+      endScan() {},
+    }, { presented: "first", current: "first" });
+    assert.deepEqual(calls, [[command, { grant: "first" }], ["status", undefined]]);
+    assert.deepEqual(refreshed, replacement);
+  });
+}
