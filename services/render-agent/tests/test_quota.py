@@ -55,17 +55,19 @@ class TerminalQuotaTests(TestCase):
                       mock.patch.object(agent.worker, "record") as record,
                       mock.patch.object(agent, "keep_alive", return_value=stopped),
                       mock.patch.object(agent, "render_clip", return_value=1)):
-                    work.return_value.__enter__.return_value = folder
-                    def locked(*_args):
+                    work.return_value.name = folder
+
+                    def locked():
                         self.assertTrue(stopped.is_set())
                         raise cleanup
 
-                    work.return_value.__exit__.side_effect = locked
+                    work.return_value.cleanup.side_effect = locked
                     if isinstance(cleanup, KeyboardInterrupt):
                         with self.assertRaises(KeyboardInterrupt):
                             agent.run_job(api, job)
                     else:
                         agent.run_job(api, job)
+                    work.return_value.cleanup.assert_called_once()
                 self.assertTrue(stopped.is_set())
                 api.complete.assert_called_once()
                 api.fail.assert_not_called()

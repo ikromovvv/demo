@@ -30,6 +30,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from collections.abc import Iterable
+from contextlib import contextmanager
 from functools import cache
 from importlib.util import find_spec
 from pathlib import Path
@@ -182,7 +183,7 @@ def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-VERSION = "0.8.3"
+VERSION = "0.8.4"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
 
 
@@ -325,9 +326,11 @@ class Api:
         return self.uhd_v1 and worker.uhd_disk_available(WORK_ROOT)
 
     def download_demo(self, job: dict, *, source_index: int | None = None) -> Path:
-        sha, size = job["demo_sha256"], job["demo_size"]
-        if not re.fullmatch(r"[a-f0-9]{64}", sha):
+        sha, size = job.get("demo_sha256"), job.get("demo_size")
+        if not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{64}", sha):
             raise RenderError("invalid demo SHA-256")
+        if type(size) is not int or size <= 0:
+            raise RenderError("invalid demo size")
         DEMO_CACHE.mkdir(parents=True, exist_ok=True)
         dest = DEMO_CACHE / f"{sha}.dem"
         if dest.is_file() and dest.stat().st_size == size:
@@ -341,18 +344,32 @@ class Api:
         digest = hashlib.sha256()
         tmp = None
         try:
-            with self._open(path, timeout=600) as response, NamedTemporaryFile(dir=DEMO_CACHE, suffix=".part", delete=False) as f:
-                tmp = Path(f.name)
-                while chunk := response.read(1 << 20):
-                    digest.update(chunk)
-                    f.write(chunk)
-                if f.tell() != size or digest.hexdigest() != sha:
-                    raise RenderError(f"demo {sha[:10]} did not match the expected size and SHA-256")
+            with self._open(path, timeout=600) as response:
+                headers = getattr(response, "headers", None)
+                lengths = headers.get_all("Content-Length") if headers is not None else None
+                if lengths and (len(lengths) != 1 or not re.fullmatch(r"[0-9]+", lengths[0].strip())
+                                or lengths[0].strip().lstrip("0") != str(size)):
+                    raise RenderError(f"demo {sha[:10]} Content-Length did not match the expected size")
+                with NamedTemporaryFile(dir=DEMO_CACHE, suffix=".part", delete=False) as f:
+                    tmp = Path(f.name)
+                    remaining = size
+                    while chunk := response.read(min(1 << 20, remaining + 1)):
+                        if len(chunk) > remaining:
+                            raise RenderError(f"demo {sha[:10]} exceeded the expected size")
+                        remaining -= len(chunk)
+                        digest.update(chunk)
+                        f.write(chunk)
+                    if remaining or digest.hexdigest() != sha:
+                        raise RenderError(f"demo {sha[:10]} did not match the expected size and SHA-256")
             tmp.replace(dest)
+            tmp = None
             return dest
         finally:
             if tmp is not None:
-                tmp.unlink(missing_ok=True)
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    log(f"could not remove {tmp}. Close any programs using it, then remove it manually.")
 
     def complete(self, job_id: int, mp4: Path, duration: float) -> None:
         boundary = uuid.uuid4().hex
@@ -824,6 +841,18 @@ def source_segments(source: dict) -> list[list[int]]:
     return source.get("segments") or [[source["start_tick"], source["end_tick"]]]
 
 
+@contextmanager
+def render_work_directory(job_id: int):
+    folder = TemporaryDirectory(prefix=f"clip-{job_id}-", dir=OUT_DIR)
+    try:
+        yield Path(folder.name)
+    finally:
+        try:
+            folder.cleanup()
+        except OSError:
+            log(f"job {job_id}: could not remove {folder.name}. Close any programs using it, then remove it manually.")
+
+
 def run_job(api: Api, job: dict) -> None:
     t0 = time.time()
     pinging = keep_alive(api, job["id"])
@@ -849,8 +878,7 @@ def run_job(api: Api, job: dict) -> None:
             if type(max_bytes) is not int or max_bytes <= 0:
                 raise RenderError("The UHD job has an invalid upload limit")
         OUT_DIR.mkdir(parents=True, exist_ok=True)
-        with TemporaryDirectory(prefix=f"clip-{job['id']}-", dir=OUT_DIR) as folder:
-            work = Path(folder)
+        with render_work_directory(job["id"]) as work:
             clips = []
             for index, source in enumerate(sources):
                 segments = source_segments(source)

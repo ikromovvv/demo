@@ -186,6 +186,12 @@ jobs:
           python-version: "3.12"
       - name: Test import history and account changes on Windows
         run: python -m unittest discover -s tests -p 'test_import_*.py'
+      - name: Check process detection on the Windows runner without launching a game
+        run: python -c "from record_clip import cs2_running; cs2_running()"
+      - name: Test interrupted capture and process checks
+        run: python -m unittest discover -s tests -p 'test_capture_lifecycle.py'
+      - name: Test bounded downloads and multi-match cleanup
+        run: python -m unittest discover -s tests -p 'test_multi_match.py'
       - name: Check installer with Windows PowerShell
         shell: powershell
         run: ./packaging/tests/packaging.test.ps1

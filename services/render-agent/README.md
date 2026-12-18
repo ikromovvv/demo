@@ -19,8 +19,7 @@ agent       -> POST /api/v1/render/claim         (status: rendering)
 - ffmpeg (`winget install Gyan.FFmpeg`). An NVIDIA GPU (NVENC) is used for encoding.
 - `RENDER_WORK_DIR` (default `C:\Users\<you>\demolens-tools\work`) must not contain spaces.
 
-CS2 runs with `-insecure` (VAC off) for the few minutes of a render and quits itself afterwards;
-nothing in the game folder is modified. Use a machine (or account) you are not playing on at the time.
+Use a dedicated PC for offline demo playback. The agent launches CS2 with `-insecure` and asks it to quit at the end of the recording. Close your game before starting a render.
 
 ## Config: `services/render-agent/.env` (git-ignored)
 ```
@@ -104,7 +103,15 @@ The package is **not code-signed**: Windows SmartScreen will warn. Publish the `
 
 ## Stopping in the middle of a job
 
-Ctrl+C (outside `--worker` mode) closes the game this agent started and returns the job to the queue; the try is not counted. While a job runs the agent pings the server every minute. If it is killed without a chance to say anything (window closed, power cut), the server takes the job back when the same agent asks for work again and the job has been silent for 3 minutes, or after 15 silent minutes for any agent.
+From 0.8.4 the agent checks the Windows process list before starting HLAE. It refuses to launch if CS2 is running or if the check fails. HLAE launches the game separately, so the agent cannot safely identify a game process by its name alone. It never force-closes CS2.
+
+Outside `--worker` mode, Ctrl+C asks the server to return unfinished work to the queue without charging an attempt. In worker mode it requests a stop after the current job. After an interruption or timeout, inspect the Windows desktop and Task Manager. Close only the recording session you recognize, wait for it to exit and check for locked capture files before retrying. Never end every process named cs2.exe.
+
+While a job runs the agent pings the server every minute. If it is killed without a chance to say anything (window closed, power cut), the server takes the job back when the same agent asks for work again and the job has been silent for 3 minutes, or after 15 silent minutes for any agent.
+
+## Demo cache checks in 0.8.4
+
+The agent requires a positive integer byte count on each source. A supplied Content-Length must agree. The agent reads up to 1 MiB per block and checks for an extra byte at the end. It only replaces the cached file after the size and SHA-256 match. An incomplete or oversized response leaves the previous file in place. These checks bound the bytes written per download to the declared size. Keep enough free space for capture, audio and export as well.
 
 ## Multi-match exports
 

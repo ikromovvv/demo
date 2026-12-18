@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from email.message import Message
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
@@ -17,6 +18,72 @@ from record_clip import RenderError, join_clips
 
 
 class MultiMatchTests(unittest.TestCase):
+    def test_invalid_demo_size_is_rejected_before_cache_or_network_io(self):
+        api = Mock()
+        with tempfile.TemporaryDirectory() as folder, patch.object(agent, "DEMO_CACHE", Path(folder) / "cache"):
+            for size in (0, -1, True, "4", 4.0, None):
+                with self.subTest(size=size), self.assertRaisesRegex(RenderError, "invalid demo size"):
+                    agent.Api.download_demo(api, {"id": 14, "demo_sha256": "a" * 64, "demo_size": size})
+            with self.assertRaisesRegex(RenderError, "invalid demo size"):
+                agent.Api.download_demo(api, {"id": 14, "demo_sha256": "a" * 64})
+            self.assertFalse(agent.DEMO_CACHE.exists())
+            api._open.assert_not_called()
+
+    def test_demo_content_length_is_checked_before_body_read(self):
+        data = b"demo"
+        job = {"id": 14, "demo_sha256": hashlib.sha256(data).hexdigest(), "demo_size": len(data)}
+        with tempfile.TemporaryDirectory() as folder, patch.object(agent, "DEMO_CACHE", Path(folder)):
+            for values in (("5",), ("+4",), ("4, 4",), ("4", "4")):
+                with self.subTest(values=values):
+                    with patch.object(agent, "NamedTemporaryFile") as staging:
+                        response = io.BytesIO(data)
+                        response.read = Mock(side_effect=AssertionError("unexpected read"))
+                        response.headers = Message()
+                        for value in values:
+                            response.headers["Content-Length"] = value
+                        api = Mock()
+                        api._open.return_value = response
+                        with self.assertRaisesRegex(RenderError, "Content-Length"):
+                            agent.Api.download_demo(api, job)
+                        staging.assert_not_called()
+                        response.read.assert_not_called()
+                        self.assertTrue(response.closed)
+
+            response = io.BytesIO(data)
+            response.headers = Message()
+            response.headers["Content-Length"] = "004"
+            api._open.return_value = response
+            self.assertEqual(agent.Api.download_demo(api, job).read_bytes(), data)
+
+    def test_demo_overrun_and_truncation_leave_existing_cache_untouched(self):
+        block = 1 << 20
+        data = b"a" * (block + 3)
+        sha = hashlib.sha256(data).hexdigest()
+        job = {"id": 14, "demo_sha256": sha, "demo_size": len(data)}
+        api = Mock()
+
+        class EndlessResponse(io.BytesIO):
+            def read(self, size):
+                return b"a" * size
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(agent, "DEMO_CACHE", Path(folder)):
+            dest = Path(folder) / f"{sha}.dem"
+            dest.write_bytes(b"previous")
+            for response, error, reads in (
+                (EndlessResponse(), "exceeded the expected size", [call(block), call(4)]),
+                (io.BytesIO(data + b"x"), "exceeded the expected size", [call(block), call(4)]),
+                (io.BytesIO(data[:-1]), "expected size and SHA-256", [call(block), call(4), call(2)]),
+            ):
+                with self.subTest(response=response):
+                    response.read = Mock(side_effect=response.read)
+                    api._open.return_value = response
+                    with self.assertRaisesRegex(RenderError, error):
+                        agent.Api.download_demo(api, job)
+                    self.assertEqual(response.read.call_args_list, reads)
+                    self.assertTrue(response.closed)
+                    self.assertEqual(dest.read_bytes(), b"previous")
+                    self.assertEqual(list(Path(folder).iterdir()), [dest])
+
     def test_indexed_download_replaces_corrupt_cache_and_rejects_mismatched_response(self):
         data = b"demo"
         sha = hashlib.sha256(data).hexdigest()
@@ -33,6 +100,62 @@ class MultiMatchTests(unittest.TestCase):
             self.assertEqual(dest.read_bytes(), data)
             self.assertEqual(agent.Api.download_demo(api, job, source_index=1), dest)
             self.assertEqual(api._open.call_args_list, [call("/render/jobs/14/demo?source=1", timeout=600)] * 2)
+
+    def test_locked_capture_directory_preserves_interruption_and_original_failure(self):
+        job = {"id": 14, "player_name": "player", "segments": [[0, 64]]}
+        with tempfile.TemporaryDirectory() as folder, patch.object(agent, "OUT_DIR", Path(folder)):
+            for error in (KeyboardInterrupt(), RenderError("capture failed")):
+                api = Mock()
+                stopped = threading.Event()
+                with (self.subTest(error=error),
+                      patch.object(agent, "TemporaryDirectory") as work,
+                      patch.object(agent, "keep_alive", return_value=stopped),
+                      patch.object(agent, "render_clip", side_effect=error),
+                      patch.object(agent.worker, "record"),
+                      patch.object(agent, "log") as log):
+                    work.return_value.name = folder
+                    work.return_value.cleanup.side_effect = PermissionError("file locked")
+                    if isinstance(error, KeyboardInterrupt):
+                        with self.assertRaises(KeyboardInterrupt):
+                            agent.run_job(api, job)
+                        api.release.assert_called_once_with(14)
+                        api.fail.assert_not_called()
+                    else:
+                        agent.run_job(api, job)
+                        api.fail.assert_called_once_with(14, "capture failed")
+                        api.release.assert_not_called()
+                    self.assertTrue(stopped.is_set())
+                    self.assertTrue(any("remove it manually" in item.args[0] for item in log.call_args_list))
+
+    def test_locked_partial_demo_does_not_mask_interrupt_and_job_release(self):
+        job = {"id": 14, "player_name": "player", "segments": [[0, 64]],
+               "demo_sha256": "a" * 64, "demo_size": 4}
+        api = Mock()
+        api.download_demo.side_effect = lambda item: agent.Api.download_demo(api, item)
+        response = io.BytesIO(b"")
+        response.read = Mock(side_effect=[b"d", KeyboardInterrupt()])
+        api._open.return_value = response
+        stopped = threading.Event()
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with (patch.object(agent, "DEMO_CACHE", root / "cache"),
+                  patch.object(agent, "OUT_DIR", root / "out"),
+                  patch.object(agent, "keep_alive", return_value=stopped),
+                  patch.object(agent, "log") as log,
+                  patch.object(Path, "unlink", side_effect=PermissionError("file locked")) as unlink):
+                with self.assertRaises(KeyboardInterrupt):
+                    agent.run_job(api, job)
+                unlink.assert_called_once_with(missing_ok=True)
+                parts = list((root / "cache").glob("*.part"))
+                self.assertEqual(len(parts), 1)
+                self.assertEqual(parts[0].read_bytes(), b"d")
+                self.assertFalse((root / "cache" / f"{'a' * 64}.dem").exists())
+                self.assertTrue(any(str(parts[0]) in item.args[0] and "remove it manually" in item.args[0]
+                                    for item in log.call_args_list))
+            api.release.assert_called_once_with(14)
+            api.fail.assert_not_called()
+            self.assertTrue(stopped.is_set())
 
     def test_renders_sources_in_claim_order_uploads_once_and_cleans_up_after_failure(self):
         victim_views = [{"player": "victim", "tick": 210, "start": 80, "end": 240}]
