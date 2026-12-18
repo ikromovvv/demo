@@ -5,7 +5,9 @@
 //! trusted key and installed version independently of the candidate package.
 
 use std::cmp::Ordering;
-use std::io::{self, Read};
+use std::fs;
+use std::io::{self, Read, Write};
+use std::path::{Component, Path};
 
 use anyhow::{Context, Result, ensure};
 use ring::signature::{ED25519, UnparsedPublicKey};
@@ -160,7 +162,56 @@ impl VerifiedRelease {
 
     /// Verify a package stream with bounded memory. Use the same verified bytes
     /// for subsequent processing to avoid replacing the package after this check.
-    pub fn verify_artifact(&self, mut artifact: impl Read) -> Result<()> {
+    pub fn verify_artifact(&self, artifact: impl Read) -> Result<()> {
+        self.verify_and_copy(artifact, io::sink())
+    }
+
+    /// Copy into a temporary file in a trusted, private directory and publish
+    /// only after matching the signed length and digest. Never replace a file.
+    pub fn stage_artifact(&self, artifact: impl Read, destination: &Path) -> Result<()> {
+        // Validate before Windows path normalization can hide parent components.
+        ensure!(destination.file_name().is_some(), "Missing file name");
+        for part in destination.components() {
+            ensure!(
+                part != Component::ParentDir,
+                "Staging path contains a parent component"
+            );
+            if let Component::Normal(name) = part {
+                ensure!(
+                    !name.as_encoded_bytes().contains(&b':'),
+                    "Unexpected stream name"
+                );
+            }
+        }
+        let destination = std::path::absolute(destination)?;
+        let directory = destination.parent().context("Missing staging directory")?;
+        for ancestor in directory.ancestors() {
+            let metadata = fs::symlink_metadata(ancestor)?;
+            ensure!(
+                metadata.is_dir() && !is_link_or_reparse(&metadata),
+                "Expected a staging directory without links"
+            );
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let info = fs::symlink_metadata(directory)?;
+            ensure!(
+                info.mode() & 0o077 == 0 && info.uid() == unsafe { libc::geteuid() },
+                "Expected an owner-only staging directory"
+            );
+        }
+        let mut staged = tempfile::Builder::new()
+            .prefix(".demolens-stage-")
+            .tempfile_in(directory)?;
+        self.verify_and_copy(artifact, &mut staged)?;
+        staged.flush()?;
+        staged.as_file().sync_all()?;
+        staged.persist_noclobber(destination)?;
+        Ok(())
+    }
+
+    fn verify_and_copy(&self, mut artifact: impl Read, mut output: impl Write) -> Result<()> {
         let mut remaining = self.size_bytes;
         let mut hash = Sha256::new();
         let mut buffer = [0; 32 * 1024];
@@ -170,6 +221,7 @@ impl VerifiedRelease {
                 .read_exact(&mut buffer[..chunk_len])
                 .context("Could not read the declared update artifact size")?;
             hash.update(&buffer[..chunk_len]);
+            output.write_all(&buffer[..chunk_len])?;
             remaining -= chunk_len as u64;
         }
         loop {
@@ -187,6 +239,19 @@ impl VerifiedRelease {
         );
         Ok(())
     }
+}
+
+/// Reject Unix symlinks and Windows filesystem reparse points such as junctions.
+pub fn is_link_or_reparse(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    metadata.file_type().is_symlink()
 }
 
 #[cfg(test)]
@@ -227,6 +292,34 @@ mod tests {
     ) -> Result<VerifiedRelease> {
         let bytes = serde_json::to_vec(metadata).unwrap();
         verify_manifest(policy, bytes.as_slice(), key.sign(&bytes).as_ref())
+    }
+
+    #[test]
+    fn staging_discards_partial_bytes_on_read_failure() {
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::other("source disconnected"))
+            }
+        }
+
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().canonicalize().unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let key = keypair();
+        let installed = Version::new(1, 0, 0);
+        let bytes = vec![42; 100_001];
+        let release = signed(&key, &policy(&key, &installed), &manifest(&bytes)).unwrap();
+        let source = bytes[..65536].chain(Broken);
+        let error = release
+            .stage_artifact(source, &dir.join("package.zip"))
+            .unwrap_err();
+        assert_eq!(error.root_cause().to_string(), "source disconnected");
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
     }
 
     #[test]
