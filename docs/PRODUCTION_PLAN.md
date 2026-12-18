@@ -4,6 +4,14 @@
 
 **Qaror — ishlab chiqishni davom ettirish, ommaviy relizni kutish.** Upload → parser → statistika → replay zanjiri bor. [ROADMAP](ROADMAP.md) tarixiy qaydlarida ayrim tayyor funksiyalar ham navbatda turibdi. Foizlar reliz mezoni sifatida ishlatilmaydi. Quyidagi jadval ustuvor ishlarni ko‘rsatadi. Har bir relizda TZ va funksiyalar ro‘yxati bo‘yicha qamrovni qayta tekshiramiz.
 
+## 2026-12-18 · §5.2 · FACEIT import tarixi
+
+- [Render agenti 0.8.3](../services/render-agent/README.md) brauzerdan olingan faylni UUID va SHA-256 bilan ajratadi. API manzili va akkauntga bog‘langan yozuv birinchi yuborishdan oldin saqlanadi. Operator rejimi alohida. Fayl o‘zgarishi har bir bo‘lak yuborilishidan oldin tekshiriladi. Tarixda token va ism saqlanmaydi.
+- Birinchi marta ko‘rilgan faylning egasi noma’lum. Har akkaunt uchun alohida yopiq papka ishlating. O‘tishdan oldin eski agentni to‘xtating va tarix hamda qayta urinish faylini zaxiralang. Eski egasiz yozuvlar bo‘yicha matchlar avtomatik yuborilmaydi. Ortga qaytishda skanerni to‘xtating, yangi tarixni asrang va eski versiyaga bo‘sh papka bering.
+- macOS’da 200 MiB sintetik fayl va tarmoq o‘rniga lokal qabul qiluvchi bilan birinchi skan 402 ms, CPU 397 ms bo‘ldi. O‘zgarmagan fayl bilan 100 takroriy skanda p95 0,37 ms, jami CPU 24,9 ms, 4 015 skan/s va jarayonning eng yuqori RSS qiymati 35,4 MiB bo‘ldi. Jami bitta yuborish qayd etildi. Bu o‘lchov kichik server yoki haqiqiy tarmoq tezligini ko‘rsatmaydi.
+- 8–9-bandlar qisman. Mos matchni ruxsatli manbada aniqlash, avtomatik olish, jonli FACEIT, staging va Windows CS2/GPU ochiq. §14 hisobi 38/56.
+- Mustaqil qayta ko‘rikdan o‘tdi. Lokal 116 testdan 115 tasi o‘tdi. Windows uchun ChangeTime sinovi lokal o‘tkazib yuborildi. Windows CI paket yig‘ishdan oldin import testlarini ham bajaradi.
+
 ## 2026-12-16 · main bilan integratsiya
 
 - 1dde592 gacha bo‘lgan mobil pleyer, galereya, highlight filtri va raqib rakursi Studio, HUD va ko‘p matchli montaj bilan birlashtirildi. Asl 4:3 va 16:9 gacha cho‘zilgan 4:3 alohida. Hype 9:16 qoladi.

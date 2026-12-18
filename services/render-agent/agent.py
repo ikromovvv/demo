@@ -26,9 +26,11 @@ import threading
 import time
 import traceback
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from collections.abc import Iterable
+from functools import cache
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
@@ -81,16 +83,106 @@ def _demo_file_signature(info: os.stat_result) -> tuple[int, int, int, int, int]
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
+@cache
+def _windows_demo_api():
+    import ctypes
+    from ctypes import wintypes
+
+    class BasicInfo(ctypes.Structure):
+        _fields_ = [
+            ("created", ctypes.c_int64), ("accessed", ctypes.c_int64),
+            ("written", ctypes.c_int64), ("changed", ctypes.c_int64),
+            ("attributes", wintypes.DWORD),
+        ]
+
+    class FileInfo(ctypes.Structure):
+        _fields_ = [
+            ("attributes", wintypes.DWORD), ("created", wintypes.FILETIME),
+            ("accessed", wintypes.FILETIME), ("written", wintypes.FILETIME),
+            ("volume", wintypes.DWORD), ("size_high", wintypes.DWORD),
+            ("size_low", wintypes.DWORD), ("links", wintypes.DWORD),
+            ("index_high", wintypes.DWORD), ("index_low", wintypes.DWORD),
+        ]
+
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = api.CreateFileW
+    create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    create.restype = wintypes.HANDLE
+    close = api.CloseHandle
+    close.argtypes = (wintypes.HANDLE,)
+    get_basic = api.GetFileInformationByHandleEx
+    get_basic.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD)
+    get_file = api.GetFileInformationByHandle
+    get_file.argtypes = (wintypes.HANDLE, ctypes.POINTER(FileInfo))
+    return create, close, get_basic, get_file, BasicInfo, FileInfo
+
+
+def _open_windows_demo(path: str, flags: int) -> int:
+    import ctypes
+    import msvcrt
+
+    create, close, *_ = _windows_demo_api()
+    # GENERIC_READ, share read/write/delete, OPEN_EXISTING, open the reparse point itself.
+    handle = create(path, 0x80000000, 7, None, 3, 0x00200000, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return msvcrt.open_osfhandle(handle, flags | os.O_BINARY)
+    except OSError:
+        close(handle)
+        raise
+
+
 def _open_demo_file(path: str, flags: int) -> int:
+    if os.name == "nt":
+        return _open_windows_demo(path, flags)
     # A swap to a FIFO between lstat and open must not block the scanner.
     return os.open(path, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+
+
+def _demo_handle_signature(fd: int) -> tuple[int, int, int, int, int]:
+    info = os.fstat(fd)
+    if os.name != "nt":
+        return _demo_file_signature(info)
+    _demo_file_signature(info)  # Reject nonregular files before requesting Win32 file metadata.
+    import ctypes
+    import msvcrt
+
+    _, _, get_basic, get_file, BasicInfo, FileInfo = _windows_demo_api()
+    handle = msvcrt.get_osfhandle(fd)
+    basic = BasicInfo()
+    file = FileInfo()
+    if not get_basic(handle, 0, ctypes.byref(basic), ctypes.sizeof(basic)) or not get_file(handle, ctypes.byref(file)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    if basic.attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise OSError("Expected a regular demo file")
+    if basic.changed <= 0:
+        raise OSError("Demo filesystem cannot report the file change time")
+    # Win32 times are 100-ns intervals since 1601. ChangeTime is distinct from creation time.
+    mtime_ns = (basic.written - 116444736000000000) * 100
+    file_index = (file.index_high << 32) | file.index_low
+    size = (file.size_high << 32) | file.size_low
+    return file.volume, file_index, size, mtime_ns, basic.changed
+
+
+def _demo_path_signature(path: Path) -> tuple[int, int, int, int, int]:
+    info = path.lstat()
+    signature = _demo_file_signature(info)
+    if os.name != "nt":
+        return signature
+    fd = _open_windows_demo(os.fspath(path), os.O_RDONLY)
+    try:
+        return _demo_handle_signature(fd)
+    finally:
+        os.close(fd)
 
 
 def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-VERSION = "0.8.2"
+VERSION = "0.8.3"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
 
 
@@ -121,6 +213,7 @@ class Api:
         self.uhd_v1 = uhd_v1
         self.lang = lang
         self.device: dict = {}
+        self._import_identity: tuple[str, str, str] | None = None
         if not token:
             self.device = self._load_device() or self._link_device()
 
@@ -300,7 +393,72 @@ class Api:
                 self._refresh()
                 send()
 
-    def send_demo(self, path: Path, faceit_match_id: str) -> dict:
+    @staticmethod
+    def _open_import(url: str, headers: dict, *, data: Iterable[bytes] | None = None, timeout: int = 60):
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+
+        request = urllib.request.Request(url, headers=headers, data=data,
+                                         method="POST" if data is not None else "GET")
+        return urllib.request.build_opener(NoRedirect()).open(request, timeout=timeout)
+
+    @staticmethod
+    def _normalized_import_base(base: str) -> str:
+        try:
+            parts = urllib.parse.urlsplit(base)
+            port = parts.port
+            host = parts.hostname
+            if (parts.scheme not in ("http", "https") or not host or parts.username is not None
+                    or parts.query or parts.fragment):
+                raise ValueError
+        except ValueError:
+            raise OSError("Invalid demo import server") from None
+        if ":" in host:
+            host = f"[{host}]"
+        default_port = 443 if parts.scheme == "https" else 80
+        if port is not None and port != default_port:
+            host += f":{port}"
+        return urllib.parse.urlunsplit((parts.scheme, host, parts.path.rstrip("/"), "", ""))
+
+    def _import_credentials(self) -> tuple[str, str, str]:
+        """Resolve scope for the exact server and authorization used by the upload."""
+        base = self.base
+        normalized = self._normalized_import_base(base)
+        authorization = self.headers["Authorization"]
+        if authorization.startswith("Agent "):
+            principal = "operator"
+        elif authorization.startswith("Device "):
+            cached = self._import_identity
+            if cached is not None and cached[:2] == (base, authorization):
+                return base, authorization, cached[2]
+            with self._open_import(base + "/auth/device/self", {"Authorization": authorization}) as response:
+                payload = response.read(MAX_DEMO_RESPONSE_BYTES + 1)
+            if len(payload) > MAX_DEMO_RESPONSE_BYTES:
+                raise OSError("Invalid demo import device identity")
+            try:
+                identity = json.loads(payload)
+            except (ValueError, RecursionError):
+                raise OSError("Invalid demo import device identity") from None
+            if not isinstance(identity, dict) or not all(
+                type(identity.get(field)) is int and identity[field] > 0
+                for field in ("account_id", "device_id")
+            ):
+                raise OSError("Invalid demo import device identity")
+            principal = "account:" + str(identity["account_id"])
+        else:
+            raise OSError("Invalid demo import authorization")
+        scope = hashlib.sha256(f"{normalized}\0{principal}".encode()).hexdigest()
+        if principal != "operator":
+            self._import_identity = (base, authorization, scope)
+        return base, authorization, scope
+
+    def import_scope(self) -> str:
+        return self._import_credentials()[2]
+
+    def send_demo(self, path: Path, faceit_match_id: str, *, expected_scope: str | None = None,
+                  expected_sha256: str | None = None,
+                  expected_signature: tuple[int, int, int, int, int] | None = None) -> dict:
         """Stream multipart from an open demo without writing a second copy."""
         if not FACEIT_MATCH_ID.fullmatch(faceit_match_id):
             raise ValueError("Invalid FACEIT match ID")
@@ -316,33 +474,52 @@ class Api:
                 f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
                 f"Content-Type: application/octet-stream\r\n\r\n").encode()
         tail = f"\r\n--{boundary}--\r\n".encode()
-        expected = _demo_file_signature(path.lstat())
+        expected = _demo_path_signature(path)
+        if expected_signature is not None and expected != expected_signature:
+            raise OSError("Demo file no longer matches the import reservation")
         with open(path, "rb", opener=_open_demo_file) as source:
             size = expected[2]
             headers = {"Content-Type": f"multipart/form-data; boundary={boundary}",
                        "Content-Length": str(len(head) + size + len(tail))}
 
             def check_source() -> None:
-                if (_demo_file_signature(os.fstat(source.fileno())) != expected
-                        or _demo_file_signature(path.lstat()) != expected):
+                if (_demo_handle_signature(source.fileno()) != expected
+                        or _demo_path_signature(path) != expected):
                     raise OSError("Demo changed during upload")
 
             def body() -> Iterable[bytes]:
+                digest = hashlib.sha256() if expected_sha256 is not None else None
                 yield head
                 remaining = size
                 while remaining:
                     chunk = source.read(min(remaining, 256 * 1024))
+                    if _demo_handle_signature(source.fileno()) != expected:
+                        raise OSError("Demo changed during upload")
                     if not chunk:
                         raise OSError("Demo was truncated during upload")
                     remaining -= len(chunk)
+                    if digest is not None:
+                        digest.update(chunk)
                     yield chunk
                 check_source()
+                if digest is not None and digest.hexdigest() != expected_sha256:
+                    raise OSError("Demo content no longer matches the import reservation")
                 yield tail
 
             def send() -> dict:
                 check_source()
                 source.seek(0)
-                with self._open("/render/demos", body(), headers, timeout=900) as response:
+                if expected_scope is None:
+                    response_context = self._open("/render/demos", body(), headers, timeout=900)
+                else:
+                    base, authorization, scope = self._import_credentials()
+                    if scope != expected_scope:
+                        raise OSError("Demo import account changed")
+                    check_source()
+                    response_context = self._open_import(base + "/render/demos",
+                                                         {**headers, "Authorization": authorization},
+                                                         data=body(), timeout=900)
+                with response_context as response:
                     payload = response.read(MAX_DEMO_RESPONSE_BYTES + 1)
                 if len(payload) > MAX_DEMO_RESPONSE_BYTES:
                     raise OSError("Demo upload acknowledgement was too large")
@@ -400,6 +577,8 @@ def _save_import_state(path: Path, state) -> None:
         with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False) as out:
             tmp = Path(out.name)
             json.dump(state, out)
+            out.flush()
+            os.fsync(out.fileno())
         tmp.replace(path)
     finally:
         if tmp is not None:
@@ -408,7 +587,7 @@ def _save_import_state(path: Path, state) -> None:
 
 def _watch_signature(path: Path) -> list[int] | None:
     try:
-        return list(_demo_file_signature(path.lstat()))
+        return list(_demo_path_signature(path))
     except OSError:
         return None
 
@@ -452,58 +631,158 @@ def _import_error(error: urllib.error.HTTPError) -> tuple[bool, bool]:
     return error.code in (401, 408, 425, 429) or error.code >= 500, False
 
 
+_IMPORT_DIGEST_CACHE: dict[Path, tuple[tuple[int, ...], str]] = {}
+_IMPORT_CANDIDATE = re.compile(rf"{FACEIT_MATCH_ID.pattern}:[0-9a-f]{{64}}", re.ASCII)
+_IMPORT_SCOPE = re.compile(r"[0-9a-f]{64}", re.ASCII)
+
+
+def _import_fingerprint(path: Path, signature: list[int]) -> str:
+    fingerprint = tuple(signature)
+    cached = _IMPORT_DIGEST_CACHE.get(path)
+    if cached is not None and cached[0] == fingerprint:
+        return cached[1]
+    with open(path, "rb", opener=_open_demo_file) as source:
+        if list(_demo_handle_signature(source.fileno())) != signature:
+            raise OSError("Demo changed before hashing")
+        hasher = hashlib.sha256()
+        remaining = signature[2]
+        while remaining:
+            block = source.read(min(remaining, 256 * 1024))
+            if not block:
+                raise OSError("Demo truncated during hashing")
+            hasher.update(block)
+            remaining -= len(block)
+        if source.read(1):
+            raise OSError("Demo grew during hashing")
+        digest = hasher.hexdigest()
+        if (list(_demo_handle_signature(source.fileno())) != signature
+                or _watch_signature(path) != signature):
+            raise OSError("Demo changed during hashing")
+    _IMPORT_DIGEST_CACHE[path] = (fingerprint, digest)
+    return digest
+
+
+def _legacy_match_ids(names) -> set[str]:
+    return {
+        match.group(1).lower()
+        for name in names
+        if isinstance(name, str) and (match := FACEIT_FILE.fullmatch(name))
+    }
+
+
+def _read_import_json(path: Path, absent):
+    def unique_keys(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Duplicate import history key")
+        return result
+
+    try:
+        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
+    except FileNotFoundError:
+        return absent
+
+
+def _load_import_history() -> dict:
+    state = _read_import_json(SEEN, [])
+    if isinstance(state, list) and all(isinstance(name, str) for name in state):
+        # Legacy state identifies no owner and may refer to a browser alias.
+        retries = _read_import_json(SEEN.with_suffix(".quota-retry.json"), {})
+        if not isinstance(retries, dict):
+            raise ValueError("Invalid legacy import retries")
+        return {"version": 2, "legacy": sorted(_legacy_match_ids(state) | _legacy_match_ids(retries)),
+                "entries": {}}
+
+    if (not isinstance(state, dict) or state.get("version") != 2
+            or not isinstance(state.get("entries"), dict) or not isinstance(state.get("legacy"), list)
+            or not all(isinstance(mid, str) and FACEIT_MATCH_ID.fullmatch(mid) and mid == mid.lower()
+                       for mid in state["legacy"])):
+        raise ValueError("Invalid import history")
+    for key, entry in state["entries"].items():
+        if (not _IMPORT_CANDIDATE.fullmatch(key) or not isinstance(entry, dict)
+                or not isinstance(entry.get("scope"), str) or not _IMPORT_SCOPE.fullmatch(entry["scope"])
+                or type(entry.get("done")) is not bool or type(entry.get("delay")) is not int
+                or not 0 <= entry["delay"] <= MAX_QUOTA_RETRY_SECONDS
+                or type(entry.get("blocked_at")) not in (int, float)
+                or not 0 <= entry["blocked_at"] <= 253402300799):
+            raise ValueError("Invalid import entry")
+    return state
+
+
+def _lock_import_scan(lock) -> None:
+    # A held file handle releases the OS lock even if the process exits unexpectedly.
+    if os.name == "nt":
+        import msvcrt
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 def import_downloads(api: Api) -> None:
     try:
-        saved_done = json.loads(SEEN.read_text(encoding="utf-8"))
-        if not isinstance(saved_done, list) or not all(isinstance(name, str) for name in saved_done):
-            raise ValueError("Invalid import history")
-    except FileNotFoundError:
-        saved_done = []
+        SEEN.parent.mkdir(parents=True, exist_ok=True)
+        with SEEN.with_suffix(".lock").open("a+b") as lock:
+            _lock_import_scan(lock)
+            _scan_downloads(api)
+    except OSError:
+        log("FACEIT demo scan paused because the import history is unavailable")
+
+
+def _scan_downloads(api: Api) -> None:
+    try:
+        state = _load_import_history()
     except (OSError, ValueError, RecursionError):
         log("FACEIT demo scan paused because the import history could not be read")
         return
-    done = set(saved_done)
-    retry_path = SEEN.with_suffix(".quota-retry.json")
+    legacy, entries = set(state["legacy"]), state["entries"]
     try:
-        saved_retries = json.loads(retry_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError):
-        saved_retries = {}
-    try:
-        files = sorted(WATCH_DIR.iterdir())
+        paths = sorted(WATCH_DIR.iterdir())
     except OSError:
         return
-    names = {p.name for p in files}
-    retries = {
-        name: entry for name, entry in saved_retries.items()
-        if name in names and name not in done and isinstance(entry, dict)
-    } if isinstance(saved_retries, dict) else {}
-    if retries != saved_retries:
-        _save_import_state(retry_path, retries)
+    current_paths = set(paths)
+    for path in _IMPORT_DIGEST_CACHE.keys() - current_paths:
+        del _IMPORT_DIGEST_CACHE[path]
 
-    for path in files:
+    scope = None
+    for path in paths:
         match = FACEIT_FILE.fullmatch(path.name)
-        if not match or path.name in done:
+        if not match:
+            continue
+        match_id = match.group(1).lower()
+        if match_id in legacy:
             continue
         signature = _watch_signature(path)
         now = time.time()
-        if signature is None:
+        if signature is None or now - signature[3] / 1_000_000_000 < 5:
             continue
-        _, _, size, mtime_ns, _ = signature
-        if now - mtime_ns / 1_000_000_000 < 5:
+        try:
+            digest = _import_fingerprint(path, signature)
+        except OSError:
             continue
-        retry = retries.get(path.name, {})
-        delay = retry.get("delay")
-        blocked_at = retry.get("blocked_at")
-        if (retry.get("file") not in (signature, [mtime_ns, size]) or type(delay) is not int
-                or not QUOTA_RETRY_SECONDS <= delay <= MAX_QUOTA_RETRY_SECONDS
-                or type(blocked_at) not in (int, float) or not 0 <= blocked_at <= now):
-            delay = None
-        if delay is not None and now - blocked_at < delay:
+        key = f"{match_id}:{digest}"
+        entry = entries.get(key)
+        if entry and (entry["done"] or max(0, now - entry["blocked_at"]) < entry["delay"]):
             continue
+
+        if scope is None:
+            try:
+                scope = api.import_scope()
+                if not isinstance(scope, str) or not _IMPORT_SCOPE.fullmatch(scope):
+                    raise ValueError("Missing import scope")
+            except (OSError, http.client.HTTPException, ValueError, RecursionError):
+                log("FACEIT demo scan paused because the import account could not be verified")
+                return
+        if entry and entry["scope"] != scope:
+            continue
+        if entry is None:
+            entry = entries[key] = {"scope": scope, "done": False, "delay": 0, "blocked_at": 0}
+            _save_import_state(SEEN, state)
 
         retryable, quota, retry_after = False, False, 0
         try:
-            api.send_demo(path, match.group(1).lower())
+            api.send_demo(path, match_id, expected_scope=scope, expected_sha256=digest,
+                          expected_signature=tuple(signature))
         except urllib.error.HTTPError as error:
             retry_after = _import_retry_after(error.headers, time.time())
             retryable, quota = _import_error(error)
@@ -513,22 +792,17 @@ def import_downloads(api: Api) -> None:
             log("FACEIT demo upload failed")
         else:
             log("FACEIT demo upload accepted")
-
         if _watch_signature(path) != signature:
             continue
         if retryable:
-            next_delay = QUOTA_RETRY_SECONDS if delay is None else min(delay * 2, MAX_QUOTA_RETRY_SECONDS)
+            next_delay = min(max(QUOTA_RETRY_SECONDS, entry["delay"] * 2), MAX_QUOTA_RETRY_SECONDS)
             next_delay = max(next_delay, retry_after)
-            retries[path.name] = {"file": signature, "delay": next_delay, "blocked_at": time.time()}
-            _save_import_state(retry_path, retries)
+            entry.update(delay=next_delay, blocked_at=time.time())
             reason = "storage quota" if quota else "temporary upload failure"
             log(f"FACEIT demo retry after {next_delay} seconds ({reason})")
-            continue
-        done.add(path.name)
-        _save_import_state(SEEN, sorted(done))
-        if path.name in retries:
-            del retries[path.name]
-            _save_import_state(retry_path, retries)
+        else:
+            entry.update(done=True, delay=0, blocked_at=0)
+        _save_import_state(SEEN, state)
 
 
 def keep_alive(api: Api, job_id: int) -> threading.Event:

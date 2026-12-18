@@ -122,7 +122,7 @@ Agent v0.8.0 advertises `logo_mark_v1` with Pillow. A logo mark is a single colo
 
 Drain old render agents and upgrade to v0.8.1 or newer before enabling API enforcement. The server may refuse a completed upload with HTTP 409 and code `mp4_storage_full` or `mp4_storage_unknown`. The job is already final and any charge has been refunded. The agent stops heartbeats and records the result before cleaning up its temporary files. It must never call fail or release again for that refusal. If temporary files are locked, check local cleanup logs. Disable enforcement before rolling back to older agents.
 
-## FACEIT browser imports from 0.8.2
+## FACEIT browser imports from 0.8.3
 
 The non-worker scanner watches DEMO_WATCH_DIR (Downloads by default) for
 FACEIT match files saved by the user. It streams .dem and .dem.zst data from
@@ -132,13 +132,28 @@ files. The server must still check match participation, quota and content.
 
 Quota failures, rate limits, temporary provider errors and missing upload
 acknowledgements are retried after 5 minutes with exponential backoff. A
-longer Retry-After can extend the delay up to 24 hours. Keep the local
-imported-demos.json history and its separate .quota-retry.json state private.
-Successful and terminal records still use filenames. Replacing a previously
-completed file under the same name does not automatically import it again.
+longer Retry-After can extend the delay up to 24 hours.
+
+Before uploading, the scanner records the normalized match ID and SHA-256
+of the downloaded file in imported-demos.json. Each reservation belongs to
+one API server and account. Operator mode has a separate scope per server.
+Renaming identical bytes under the same match ID preserves the reservation,
+including after an interruption or account change. Different bytes under the
+same name can start a new import. Use a separate private DEMO_WATCH_DIR per
+account. Files never previously scanned have no recorded owner. Only one
+scanner should use a given work directory.
+
+Stop older agents before upgrading and back up imported-demos.json and its
+.quota-retry.json sidecar privately. Legacy completed and pending matches
+have no verifiable owner, so all aliases for those IDs are skipped. Review
+them manually under the original account. The first new reservation saves
+version 2 history and leaves the legacy sidecar untouched. On Windows the
+scanner needs filesystem support for file change timestamps.
 
 If history cannot be read, stop the agent and recover a valid copy before
 resuming. Clearing history can cause old downloads to be submitted again.
-When rolling back, stop folder scanning or point DEMO_WATCH_DIR to a dedicated
-empty directory before starting older builds. Older versions may overwrite
-.upload siblings. Do not remove user files to make room for the old behavior.
+For rollback, stop the scanner, preserve both histories and point
+DEMO_WATCH_DIR to a dedicated empty directory before starting an older
+build. Version 0.8.2 pauses on version 2 history. Earlier versions may
+overwrite .upload siblings. Keep the original files and reconcile any newer
+reservations before resuming with older history.
