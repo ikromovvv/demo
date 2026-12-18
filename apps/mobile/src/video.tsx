@@ -156,18 +156,23 @@ export function Watch(props: Playback) {
 }
 
 /** A video card with its poster, playback and match information. */
-export function ClipCard({ id, url, poster, seconds, readyAt, title, tag, score, map, date, matchId, format, children }: {
+export function ClipCard({ id, url, poster, seconds, readyAt, title, tag, score, map, date, matchId, format, children, onPlaybackChange }: {
   id: number; url: string; poster: string | null; seconds: number | null; readyAt: string | null; title: string; tag: string;
-  score?: [number, number] | null; map?: string; date?: string; matchId?: number; format?: unknown; children?: ReactNode;
+  score?: [number, number] | null; map?: string; date?: string; matchId?: number; format?: unknown; children?: ReactNode; onPlaybackChange?: (open: boolean) => void;
 }) {
   const { api, t } = useApp();
   const seen = useSeen();
   const [open, setOpen] = useState(false);
+  function changePlayback(value: boolean) {
+    onPlaybackChange?.(value);
+    setOpen(value);
+  }
+
   const fresh = isNewClip(id, readyAt, seen, Date.now());
   const full = (path: string) => new URL(path, api.base).toString();
   return (
     <View style={[s.card, { padding: 0, overflow: "hidden", gap: 0 }, fresh && { borderColor: c.primary }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${t("watch")}: ${title}`} onPress={() => { markSeen(id); setOpen(true); }}
+      <Pressable accessibilityRole="button" accessibilityLabel={`${t("watch")}: ${title}`} onPress={() => { changePlayback(true); markSeen(id); }}
         style={{ aspectRatio: format === "1:1" ? 1 : 16 / 9, backgroundColor: c.elevated, alignItems: "center", justifyContent: "center" }}>
         {poster && <Image source={{ uri: full(poster) }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
         <View style={v.play}><Play size={24} color="#fff" fill="#fff" /></View>
@@ -188,7 +193,7 @@ export function ClipCard({ id, url, poster, seconds, readyAt, title, tag, score,
         )}
         {!!children && <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 12, borderTopWidth: 1, borderColor: c.line, paddingTop: 10 }}>{children}</View>}
       </View>
-      {open && <PlaybackModal url={url} matchId={matchId} clipId={id} format={format} close={() => setOpen(false)} />}
+      {open && <PlaybackModal url={url} matchId={matchId} clipId={id} format={format} close={() => changePlayback(false)} />}
     </View>
   );
 }

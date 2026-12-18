@@ -710,3 +710,12 @@ Bu katta bazada yozuvlarni qulflaydi va WAL yukini oshiradi. Texnik xizmat vaqti
 - Mustaqil ko‘rik, lokal Rust format, Clippy, 79 Rust testi, 188 mobil test, til kataloglari va TypeScript tekshiruvi o‘tdi. Ortga qaytishda --stage parametrini va mobil reliz rejimini o‘chiring. Faqat o‘zingiz yaratgan paket nusxasini olib tashlang.
 - Avtomatik o‘rnatish o‘chiq. Haqiqiy kalit, uzilgan o‘rnatishni tiklash, Windows va GPU, telefon, do‘kon imzosi, bildirishnomalar va staging ochiq. §14 hisobi 38/56.
 - Android va iOS Expo eksportlari standart rejimda lokal yig‘ildi.
+
+## 2026-12-18 · Desktop ruxsati va mobil highlight ro‘yxati
+
+- [#55](https://github.com/ikromovvv/demo/pull/55) va [#56](https://github.com/ikromovvv/demo/pull/56) har biri 10 ta PR tekshiruvidan o‘tdi. #56 Windows runnerida import tarixi, akkaunt almashishi, ChangeTime va agent paketi tekshirildi. [#55 main CI](https://github.com/ikromovvv/demo/actions/runs/50239311762) d2cf360 uchun o‘tdi.
+- 6-band uchun Tauri oynasi skanerlash, to‘xtatish va davom ettirishda ko‘rinib turgan papka ruxsatini Rust navbatiga beradi. Boshqa jarayon ruxsatni almashtirsa, yangi papka skanerlanmaydi va faol vazifa saqlanadi. Pauzadan oldingi so‘rov davom ettirilgandan so‘ng ham rad etiladi. Yangi fon kuzatuvi yoqilmadi.
+- 13-band uchun mobil videolar va filtrlangan highlightlar 12 tadan ko‘rsatiladi. Avvalgi 60 ta natija chegarasi olib tashlandi. 300 ta alohida video 25 sahifaga sig‘adi. API javobi chegarasi o‘zgarmadi.
+- Ortga qaytishda Tauri oynasi va Rust modulini birga almashtiring, mahalliy SQLite navbatini saqlang. Mobil ilovani alohida qaytarish mumkin. Migratsiya yo‘q. Windows va telefon interfeysi, CS2/GPU, staging va jonli provayderlar ochiq. §14 bo‘yicha 38/56 bandda asosiy yechim bor.
+- Jonli ro‘yxat yangilanganda ochiq video ruxsatli natijada mavjud ekan, o‘sha sahifada qoladi. Video o‘chsa yoki almashsa pleyer yopiladi. Ko‘rilgan videolarning oxirgi 200 ta raqami qurilma xotirasiga ketma-ket yoziladi. Oldingi tarix o‘qilmasa sessiya davomida faqat tezkor xotira ishlatiladi.
+- Mustaqil qayta ko‘rikdan o‘tdi. Lokal macOS’da Rust 81, Tauri 4, desktop interfeysi 13 va mobil 198 test o‘tdi. Rust format va Clippy, Tauri custom-protocol build, desktop build, mobil TypeScript va til kataloglari, Android va iOS Expo eksportlari o‘tdi.

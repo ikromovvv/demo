@@ -19,6 +19,6 @@ Launch `src-tauri/target/release/demolens-desktop.exe` on Windows or `src-tauri/
 
 ## Privacy and recovery
 
-The native folder picker grants local access. The webview receives counts and a random grant identifier used to reject stale confirmations. It receives no paths, file digests, tokens or command strings. A scan rechecks the grant before opening a demo and after 1 MiB or 50 ms of read progress. An OS read already in progress can finish first. Pausing keeps the queue. Revoking removes the queue and local summaries. Original demos and previously sent summaries stay where they are.
+The native folder picker grants local access. The webview receives counts and a random grant identifier. Scan, pause, resume and revoke each require the identifier displayed when the action was requested. If another window or the CLI replaces or pauses the grant, stale commands fail and the window requests fresh status. Check the updated state before retrying. It receives no paths, file digests, tokens or command strings. A scan rechecks the grant before opening a demo and after 1 MiB or 50 ms of read progress. An OS read already in progress can finish first. Pausing keeps the queue. Revoking removes the queue and local summaries. Original demos and previously sent summaries stay where they are.
 
 To roll back, close the window and use the CLI. Keep the existing private application data directory. This release does not install a startup task, updater or system service.

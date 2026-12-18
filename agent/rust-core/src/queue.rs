@@ -172,23 +172,34 @@ impl Queue {
     }
 
     pub fn pause(&mut self) -> Result<()> {
-        let transaction = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        transaction.execute(
-            "UPDATE consent SET paused = 1, generation = randomblob(16) WHERE paused = 0",
-            [],
-        )?;
-        transaction.execute(RESET_LEASES, [])?;
-        transaction.commit()?;
-        Ok(())
+        self.set_paused(true, None)
+    }
+
+    pub(crate) fn pause_if(&mut self, generation: &str) -> Result<()> {
+        self.set_paused(true, Some(decode_generation(generation)?))
     }
 
     pub fn resume(&mut self) -> Result<()> {
-        self.connection.execute(
-            "UPDATE consent SET paused = 0, generation = randomblob(16) WHERE paused = 1",
-            [],
+        self.set_paused(false, None)
+    }
+
+    pub(crate) fn resume_if(&mut self, generation: &str) -> Result<()> {
+        self.set_paused(false, Some(decode_generation(generation)?))
+    }
+
+    fn set_paused(&mut self, paused: bool, expected: Option<[u8; 16]>) -> Result<()> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_generation(&transaction, expected)?;
+        transaction.execute(
+            "UPDATE consent SET paused = ?1, generation = randomblob(16) WHERE paused != ?1",
+            [paused],
         )?;
+        if paused {
+            transaction.execute(RESET_LEASES, [])?;
+        }
+        transaction.commit()?;
         Ok(())
     }
 
@@ -197,23 +208,14 @@ impl Queue {
     }
 
     pub(crate) fn revoke_if(&mut self, generation: &str) -> Result<()> {
-        let mut expected = [0; 16];
-        hex::decode_to_slice(generation, &mut expected)?;
-        self.revoke_at(Some(expected))
+        self.revoke_at(Some(decode_generation(generation)?))
     }
 
-    fn revoke_at(&mut self, generation: Option<[u8; 16]>) -> Result<()> {
+    fn revoke_at(&mut self, expected: Option<[u8; 16]>) -> Result<()> {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some(expected) = generation {
-            let current: bool = transaction.query_row(
-                "SELECT EXISTS (SELECT 1 FROM consent WHERE id = 1 AND generation = ?1)",
-                [expected.as_slice()],
-                |row| row.get(0),
-            )?;
-            ensure!(current, "folder grant changed");
-        }
+        require_generation(&transaction, expected)?;
         transaction.execute("DELETE FROM tasks", [])?;
         transaction.execute("DELETE FROM consent", [])?;
         transaction.commit()?;
@@ -286,6 +288,14 @@ impl Queue {
             folder_id,
             generation,
         })
+    }
+
+    pub(crate) fn permission_if(&self, expected: &str) -> Result<Permission> {
+        let expected = decode_generation(expected)?;
+        let permission = self.permission()?;
+        // Compare the generation from the same row read as the folder and its identity.
+        ensure!(permission.generation == expected, "folder grant changed");
+        Ok(permission)
     }
 
     pub fn permission_current(&self, permission: &Permission) -> Result<bool> {
@@ -529,6 +539,24 @@ impl Queue {
             params![MAX_ATTEMPTS, now, RETRY_SECONDS, lease.id, lease.token],
         )? == 1)
     }
+}
+
+fn decode_generation(generation: &str) -> Result<[u8; 16]> {
+    let mut decoded = [0; 16];
+    hex::decode_to_slice(generation, &mut decoded)?;
+    Ok(decoded)
+}
+
+fn require_generation(connection: &Connection, expected: Option<[u8; 16]>) -> Result<()> {
+    if let Some(expected) = expected {
+        let current: bool = connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM consent WHERE id = 1 AND generation = ?1)",
+            [expected.as_slice()],
+            |row| row.get(0),
+        )?;
+        ensure!(current, "folder grant changed");
+    }
+    Ok(())
 }
 
 fn permission_current(connection: &Connection, permission: &Permission) -> Result<bool> {

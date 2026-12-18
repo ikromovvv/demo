@@ -74,7 +74,7 @@ async fn queue_action(window: WebviewWindow, action: Action) -> Response {
         let operations = window.state::<Operations>();
         match action {
             Action::Status => run(action),
-            Action::Scan => {
+            Action::ScanIf(_) => {
                 let _guard = BusyGuard::acquire(&operations.scan_open)?;
                 let before = operations.generation()?;
                 let snapshot = run(action)?;
@@ -93,18 +93,18 @@ async fn status(window: WebviewWindow) -> Response {
 }
 
 #[tauri::command]
-async fn scan(window: WebviewWindow) -> Response {
-    queue_action(window, Action::Scan).await
+async fn scan(window: WebviewWindow, grant: String) -> Response {
+    queue_action(window, Action::ScanIf(grant)).await
 }
 
 #[tauri::command]
-async fn pause(window: WebviewWindow) -> Response {
-    queue_action(window, Action::Pause).await
+async fn pause(window: WebviewWindow, grant: String) -> Response {
+    queue_action(window, Action::PauseIf(grant)).await
 }
 
 #[tauri::command]
-async fn resume(window: WebviewWindow) -> Response {
-    queue_action(window, Action::Resume).await
+async fn resume(window: WebviewWindow, grant: String) -> Response {
+    queue_action(window, Action::ResumeIf(grant)).await
 }
 
 #[tauri::command]

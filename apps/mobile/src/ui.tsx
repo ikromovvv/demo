@@ -1,5 +1,5 @@
 import { LinearGradient } from "expo-linear-gradient";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import { AppState, ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import Svg, { Defs, G, LinearGradient as SvgGradient, Path, Rect, Stop } from "react-native-svg";
 import type { Api, Me } from "./api";
@@ -37,9 +37,9 @@ export function useScreenRefresh(api: Api, kinds: readonly LiveTopic[], refresh:
 const NO_LIVE: readonly LiveTopic[] = [];
 
 /** Load once and refresh on demand, on live hints or at the optional polling interval. */
-export function Page<T>({ get, deps, children, inline, every, live = NO_LIVE }: {
+export function Page<T>({ get, deps, children, inline, every, live = NO_LIVE, scrollRef }: {
   get: (signal: AbortSignal) => Promise<T>; deps: unknown[]; children: (data: T, reload: () => void) => ReactNode; inline?: boolean;
-  every?: (data: T) => number; live?: readonly LiveTopic[];
+  every?: (data: T) => number; live?: readonly LiveTopic[]; scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
 }) {
   const { api, t } = useApp();
   const token = api.token;
@@ -83,7 +83,7 @@ export function Page<T>({ get, deps, children, inline, every, live = NO_LIVE }: 
   if (err) return <View style={s.center}><Text style={s.error}>{err}</Text><Button title={t("retry")} onPress={run} quiet /></View>;
   if (data === null) return <View style={s.center}><ActivityIndicator color={c.primary} /></View>;
   if (inline) return <>{children(data, run)}</>;
-  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.pad} refreshControl={<RefreshControl refreshing={false} onRefresh={run} tintColor={c.primary} />}>{children(data, run)}</ScrollView>;
+  return <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={s.pad} refreshControl={<RefreshControl refreshing={false} onRefresh={run} tintColor={c.primary} />}>{children(data, run)}</ScrollView>;
 }
 
 export function Button({ title, onPress, quiet, disabled, icon, compact }: { title: string; onPress: () => void; quiet?: boolean; disabled?: boolean; icon?: ReactNode; compact?: boolean }) {

@@ -96,3 +96,7 @@ Render agenti 0.8.2 brauzer orqali olingan FACEIT demolarini yonidagi fayllarga 
 ## 2026-12-18 · 31 va 32-bandlar
 
 Mobil reliz identifikatorlari hamda Rust yordamida imzolangan paketni alohida saqlash sinovdan o‘tdi. Windows huquqlari, yangilanishni o‘rnatish va haqiqiy qurilmalar tekshiruvi ochiq.
+
+## 2026-12-18 · 31 va 32-bandlar
+
+Mobilda highlight ro‘yxati har sahifada 12 ta karta ko‘rsatadi. API qaytargan 300 tagacha natija orasida sahifani almashtirish yangi so‘rov yubormaydi. Desktop oynasida eski papka ruxsati bilan skanerlash, to‘xtatish va davom ettirish rad etiladi. Telefon va Windows’da interfeysni sinash ochiq.

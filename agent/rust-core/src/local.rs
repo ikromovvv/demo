@@ -104,8 +104,11 @@ pub enum Action {
     Status,
     Allow(PathBuf),
     Scan,
+    ScanIf(String),
     Pause,
+    PauseIf(String),
     Resume,
+    ResumeIf(String),
     Revoke,
     RevokeIf(String),
 }
@@ -156,13 +159,24 @@ pub fn run_in(action: Action, state: &Path) -> Result<Snapshot> {
             queue.allow(&folder)?;
         }
         Action::Pause => queue.pause()?,
+        Action::PauseIf(generation) => queue.pause_if(&generation)?,
         Action::Resume => queue.resume()?,
+        Action::ResumeIf(generation) => queue.resume_if(&generation)?,
         Action::Revoke => queue.revoke()?,
         Action::RevokeIf(generation) => queue.revoke_if(&generation)?,
-        Action::Scan => {
-            scratch::recover_idle(state)?;
-            require_grant(&queue.status()?)?;
-            let permission = queue.permission()?;
+        Action::Scan | Action::ScanIf(_) => {
+            let permission = match action {
+                Action::ScanIf(generation) => {
+                    let permission = queue.permission_if(&generation)?;
+                    scratch::recover_idle(state)?;
+                    permission
+                }
+                _ => {
+                    scratch::recover_idle(state)?;
+                    require_grant(&queue.status()?)?;
+                    queue.permission()?
+                }
+            };
             let mut count = 0;
             scan_granted_cancellable(&permission, |event| {
                 match event {
