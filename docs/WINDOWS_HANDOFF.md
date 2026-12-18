@@ -1,6 +1,17 @@
 # DemoLens · Windows agenti uchun ish jurnali
 
-Bu sahifadan boshlang. Oxirgi sinovning commitini quyidagi jadvaldan oling. Joriy HEAD va CI holatini GitHub bilan solishtiring. Har PRda ushbu jurnalni, [sinov dalillarini](PRODUCTION_PLAN.md) va [tanlangan 25 bandni](SELECTED_WORK.md) yangilang.
+## Windows agentiga topshirish · 2026-12-18
+
+Mac’dagi avtomatik ishlar foydalanuvchi so‘rovi bilan to‘xtatildi. Keyingi ishlarni Windows agenti olib boradi. [Oxirgi o‘zgarishlar](https://github.com/ikromovvv/demo/pull/77) uchun GitHub’da merge va CI holatini tekshiring. Sinovdagi aniq commitni `git rev-parse HEAD` bilan yozing. [#76](https://github.com/ikromovvv/demo/pull/76) 73061d5 uchun [PR](https://github.com/ikromovvv/demo/actions/runs/50294873380) va [main](https://github.com/ikromovvv/demo/actions/runs/50295908325) tekshiruvlari 11/11 o‘tdi.
+
+1. [Git va zaxira nusxasi](#ishni-xavfsiz-davom-ettirish) bilan boshlang. So‘ng [Dockersiz Windows sinovi](#dockersiz-windows-sinovi) bo‘yicha setup, smoke, up va check bajaring. Eski lokal profil va foydalanuvchi fayllarini saqlang.
+2. [Render agenti](../services/render-agent/README.md) versiyasi 0.8.11 bo‘lsin. Oldingi jarayonni yoping. Avval `--status` va `--preflight`. [Video sinovi](HOME_PC.md#video-yaratish) uchun `--worker` ishlating. Ushbu rejimda papkadan avtomatik import bajarilmaydi. CS2, HLAE, FFmpeg/FFprobe, NVENC, drayver va yozish diskini tekshiring.
+3. Bitta qisqa ruxsatli demo bilan render, HUD, hisob, vaqt, ovoz va tasvir mosligini tekshiring. Keyin ikki matchli montaj, 4:3 asl va cho‘zilgan, 9:16, 1:1 hamda 3D kamera sinovlariga o‘ting. Haqiqiy natija bo‘lmasa ochiq deb belgilang.
+4. [Rust CLI](../agent/rust-core/README.md) uchun alohida sinov profilida uchta demo tayyorlang. `parse-ready PYTHON 2` dan so‘ng ikki xulosa yozilsin, uchinchisi navbatda qolsin. Pauza, papka almashtirish va uzilishda avvalgi natijalar saqlansin. Buyruq 1–32 ta tayyor vazifani ketma-ket bajaradi. Bu lokal tahlil serverga fayl yubormaydi.
+5. FACEIT papka importi oddiy rejimda ham avval o‘chiq. Ruxsatli sinovda `DEMO_IMPORT_ENABLED=1` va `DEMO_WATCH_DIR` uchun alohida mahalliy papkaning mutlaq yo‘li kerak. Agentni qayta oching. Havola va junction qabul qilinmasin. O‘chirish uchun flagni olib tashlab qayta oching. 0.8.10 ga qaytilsa bu flag ishlamaydi, `--worker` yoki bo‘sh maxsus papka kerak.
+6. FACEIT tarixida noma’lum hisob va K/D/A qiymatlari nol sifatida ko‘rinmasin. Bir necha mos nomzod bo‘lsa avtomatik tasdiqlanmasin. Yangi webni API’dan avval yangilang. Eski brauzer sahifalarini yangilang. Eski va yangi API jarayonlarini aralashtirmang. Ortga qaytishda yangi API’ni to‘xtatib, FACEIT tarix keshining 300 soniyalik muddati tugagach eski API, so‘ng eski webni ishga tushiring.
+
+[Ochiq 18 band](OPEN_REQUIREMENTS.md) bo‘yicha kod va dalillarni ajrating. Har bir natijani shu jurnal, [sinov dalillari](PRODUCTION_PLAN.md) va [tanlangan 25 band](SELECTED_WORK.md) da saqlang. Telefon, jonli provayderlar, staging, xavfsizlik auditi, avariya tiklanishi va production deploy alohida qabul talab qiladi.
 
 ## 2026-12-18 · Qabul qilish chegarasi
 

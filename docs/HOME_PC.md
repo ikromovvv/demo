@@ -43,6 +43,8 @@ Avval klonlangan bo‘lsa, o‘zgarishlarni saqlab, `git fetch origin`, `git swi
 
 ## Video yaratish
 
+0.8.11 versiyasida Downloads avtomatik kuzatilmaydi. Oddiy sinovda demoni saytga qo‘lda yuklang. Arxivni avval oching. FACEIT uchun [ixtiyoriy papka importi](../services/render-agent/README.md) alohida sozlanadi. Eski agentni bir vaqtda ishga tushirmang.
+
 Qo‘shimcha ravishda Windows, Steam, CS2, HLAE, FFmpeg/FFprobe va NVENC bilan ishlaydigan NVIDIA GPU kerak. [Render agent qo‘llanmasi](../services/render-agent/README.md) bo‘yicha HLAE va yozish papkasini sozlang. CS2’ni oldindan yoping.
 
 Dockersiz profil uchun agentni boshqa PowerShell oynasida ishga tushiring. `RENDER_WORK_DIR` uchun yozish huquqingiz bor, nomida bo‘sh joy bo‘lmagan alohida yo‘lni tanlang. Akkaunt orqali ulanish uchun muhit va agentning `.env` faylida `RENDER_AGENT_TOKEN` bo‘sh bo‘lsin.

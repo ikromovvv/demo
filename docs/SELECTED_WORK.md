@@ -178,3 +178,7 @@ Mobil ilovada sakkiz tilda so‘nggi importlar, faol demolar holati va qayta tah
 ## 2026-12-18 · 4, 15, 32, 33 va 34-bandlar
 
 Tarifdagi oxirgi bo‘sh joy uchun parallel API kaliti va webhook yaratish, 3D takror kamerasi va sakkiz tilda ekranga sig‘dirish tugmasi tekshirildi. Linux uchun oddiy va cheklangan HTTP yuklama sinovi tayyorlandi. [O‘lchov va cheklovlar](PRODUCTION_PLAN.md) hamda [Windows tekshiruvlari](WINDOWS_HANDOFF.md) alohida qayd etiladi.
+
+## 2026-12-18 · Windows agentiga topshirish · 5, 15, 23, 32, 33 va 34-bandlar
+
+0.8.11 da papka importi faqat ruxsat bilan ishlaydi. FACEIT tarixida moslik noaniq bo‘lsa avtomatik tasdiq berilmaydi. Sakkiz tildagi ko‘rsatmalar yangilandi. Rust CLI tayyor demolarni ketma-ket tahlil qiladi. [Sinov natijalari](PRODUCTION_PLAN.md) va [Windows’dagi davom ettirish tartibi](WINDOWS_HANDOFF.md) yozildi. Jonli manba va haqiqiy demo sinovlari ochiq.

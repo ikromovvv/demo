@@ -10,13 +10,13 @@ import agent
 
 class ImportHistoryTests(TestCase):
     def setUp(self):
-        folder = Path(self.enterContext(TemporaryDirectory()))
+        folder = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.seen = folder / "state" / "imported-demos.json"
         self.watch = folder / "downloads"
         self.watch.mkdir()
         self.mid = "1-0c204c29-ad13-43ae-bb5f-4e8fe81b96cb"
         self.demo = self.make_demo(f"{self.mid}.dem", b"original")
-        self.enterContext(mock.patch.multiple(agent, SEEN=self.seen, WATCH_DIR=self.watch,
+        self.enterContext(mock.patch.multiple(agent, SEEN=self.seen,
                                               _IMPORT_DIGEST_CACHE={}))
         self.clock = self.enterContext(mock.patch.object(agent.time, "time", return_value=1010))
         self.log = self.enterContext(mock.patch.object(agent, "log"))
@@ -48,24 +48,24 @@ class ImportHistoryTests(TestCase):
 
         original.send_demo.side_effect = interrupted
         with self.assertRaises(KeyboardInterrupt):
-            agent.import_downloads(original)
+            agent.import_downloads(original, self.watch)
         self.demo.rename(self.watch / f"{self.mid.upper()} renamed.dem")
         other = self.new_api("b" * 64)
         before = self.seen.read_bytes()
-        agent.import_downloads(other)
+        agent.import_downloads(other, self.watch)
         other.send_demo.assert_not_called()
         self.assertEqual(self.seen.read_bytes(), before)
         restarted = self.new_api()
-        agent.import_downloads(restarted)
+        agent.import_downloads(restarted, self.watch)
         restarted.send_demo.assert_called_once()
 
     def test_duplicate_alias_and_hot_scan_do_not_hash_or_contact_api_again(self):
         api = self.new_api()
         self.make_demo(f"{self.mid.upper()} (1).DEM", b"original")
-        agent.import_downloads(api)
+        agent.import_downloads(api, self.watch)
         api.send_demo.assert_called_once()
         with mock.patch.object(agent, "open", side_effect=AssertionError("rehash"), create=True):
-            agent.import_downloads(api)
+            agent.import_downloads(api, self.watch)
         api.import_scope.assert_called_once()
         api.send_demo.assert_called_once()
 
@@ -73,12 +73,12 @@ class ImportHistoryTests(TestCase):
         api = self.new_api()
         for index in range(257):
             self.make_demo(f"{self.mid} ({index}).dem", b"original")
-        agent.import_downloads(api)
+        agent.import_downloads(api, self.watch)
         api.send_demo.assert_called_once()
         self.assertEqual(len(agent._IMPORT_DIGEST_CACHE), 258)
         self.demo.unlink()
         with mock.patch.object(agent, "open", side_effect=AssertionError("rehash"), create=True):
-            agent.import_downloads(api)
+            agent.import_downloads(api, self.watch)
         self.assertNotIn(self.demo, agent._IMPORT_DIGEST_CACHE)
         api.import_scope.assert_called_once()
 
@@ -95,15 +95,15 @@ class ImportHistoryTests(TestCase):
             }}
             self.seen.write_text(json.dumps(previous))
             api = self.new_api()
-            agent.import_downloads(api)
+            agent.import_downloads(api, self.watch)
             api.import_scope.assert_not_called()
             self.assertEqual(json.loads(self.seen.read_text()), previous)
 
     def test_same_name_and_mtime_replacement_is_imported_as_new_content(self):
         api = self.new_api()
-        agent.import_downloads(api)
+        agent.import_downloads(api, self.watch)
         self.make_demo(self.demo.name, b"replaced")
-        agent.import_downloads(api)
+        agent.import_downloads(api, self.watch)
         self.assertEqual(api.send_demo.call_count, 2)
         entries = json.loads(self.seen.read_text())["entries"]
         self.assertEqual(len(entries), 2)
@@ -131,7 +131,7 @@ class ImportHistoryTests(TestCase):
         sidecar = self.seen.with_suffix(".quota-retry.json")
         sidecar.write_text(json.dumps({f"{pending_id}.dem": {"delay": 300}}))
         api = self.new_api()
-        agent.import_downloads(api)
+        agent.import_downloads(api, self.watch)
         api.import_scope.assert_not_called()
         api.send_demo.assert_not_called()
         self.assertEqual(json.loads(self.seen.read_text()), old_done)
@@ -141,7 +141,7 @@ class ImportHistoryTests(TestCase):
         previous = b'{"version":2,"legacy":[],"entries":{},"entries":{"foreign":{}}}'
         self.seen.write_bytes(previous)
         api = self.new_api()
-        agent.import_downloads(api)
+        agent.import_downloads(api, self.watch)
         api.send_demo.assert_not_called()
         self.assertEqual(self.seen.read_bytes(), previous)
 
@@ -150,13 +150,13 @@ class ImportHistoryTests(TestCase):
         api = self.new_api()
         with self.seen.with_suffix(".lock").open("a+b") as lock:
             agent._lock_import_scan(lock)
-            agent.import_downloads(api)
+            agent.import_downloads(api, self.watch)
         api.import_scope.assert_not_called()
         self.assertFalse(self.seen.exists())
 
     def test_failed_history_commit_prevents_upload(self):
         api = self.new_api()
         with mock.patch.object(agent, "_save_import_state", side_effect=OSError("disk full")):
-            agent.import_downloads(api)
+            agent.import_downloads(api, self.watch)
         api.send_demo.assert_not_called()
         self.assertFalse(self.seen.exists())

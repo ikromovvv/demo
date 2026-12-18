@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { mergeDemos, mergeHistory, refreshOnFocus } = require("../lib/progress.ts");
+const { faceitCardStats, mergeDemos, mergeHistory, refreshOnFocus } = require("../lib/progress.ts");
 const { demoProgress } = require("../lib/api.ts");
 
 test("fallback imports refresh on return and remove the handler on unmount", () => {
@@ -35,6 +35,18 @@ test("one cancellable request polls a batch", async t => {
   });
   await demoProgress([4,5,6], signal);
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("FACEIT cards preserve observed zeros and leave unknown or invalid values blank", () => {
+  assert.deepEqual(faceitCardStats({ finished_at: 1700000000, kills: 0, deaths: 8, assists: 2 }), {
+    date: "2023-11-14T22:13:20.000Z", mine: { kills: 0, deaths: 8, assists: 2, rating: null },
+  });
+  assert.deepEqual(faceitCardStats({ finished_at: null, kills: null, deaths: 0, assists: null }), {
+    date: null, mine: { kills: null, deaths: 0, assists: null, rating: null },
+  });
+  for (const finished_at of [null, 0, -1, "1700000000", Infinity, NaN, Number.MAX_SAFE_INTEGER]) {
+    assert.deepEqual(faceitCardStats({ finished_at, kills: null, deaths: null, assists: null }), { date: null, mine: null });
+  }
 });
 
 test("slow or throttled queues back off and a state change resets the delay", async t => {

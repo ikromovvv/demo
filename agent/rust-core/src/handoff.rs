@@ -1,4 +1,4 @@
-//! One explicit, offline transfer to an operator-selected Python environment.
+//! Explicit offline transfers to an operator-selected Python environment.
 #[cfg(windows)]
 use command_group::{CommandGroup, GroupChild as Child};
 use demolens_core::scratch;
@@ -14,12 +14,13 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, ensure};
-use demolens_core::discovery::copy_verified;
+use demolens_core::discovery::{copy_verified, folder_id};
 use demolens_core::queue::{Lease, Permission, Queue, Summary};
 
 const POLL: Duration = Duration::from_millis(200);
 const RENEW: Duration = Duration::from_secs(25);
 const MAX_OUTPUT: u64 = 4096;
+pub const MAX_BATCH: usize = 32;
 
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
@@ -107,6 +108,14 @@ fn read_summary(path: &Path) -> Result<Summary> {
     Ok(serde_json::from_slice(&bytes)?)
 }
 
+fn check_folder(permission: &Permission) -> Result<()> {
+    ensure!(
+        folder_id(&permission.folder)? == permission.folder_id,
+        "approved folder changed"
+    );
+    Ok(())
+}
+
 fn process(
     queue: &mut Queue,
     permission: &Permission,
@@ -120,6 +129,7 @@ fn process(
         ensure!(!INTERRUPTED.load(Ordering::Relaxed), "interrupted");
         let stamp = now()?;
         ensure!(queue.is_current(permission, lease, stamp)?, "cancelled");
+        check_folder(permission)?;
         if renewed.elapsed() >= RENEW {
             ensure!(queue.renew(lease, stamp)?, "expired");
             renewed = Instant::now();
@@ -143,9 +153,10 @@ fn process(
         work,
         &["parse-local", "input.dem", "--out", "summary.json"],
         limit,
-        check,
+        &mut check,
     )?;
     let summary = read_summary(&work.join("summary.json"))?;
+    check()?;
     ensure!(
         queue.complete_with_summary(lease, now()?, &summary)?,
         "discarded result"
@@ -159,6 +170,19 @@ pub fn parse_one(
     python: &Path,
     limit: Duration,
 ) -> Result<Option<Summary>, Failure> {
+    parse_ready(queue, state, python, limit, 1).map(|mut results| results.pop())
+}
+
+pub fn parse_ready(
+    queue: &mut Queue,
+    state: &Path,
+    python: &Path,
+    limit: Duration,
+    count: usize,
+) -> Result<Vec<Summary>, Failure> {
+    if !(1..=MAX_BATCH).contains(&count) {
+        return Err(Failure::Processing);
+    }
     if !python.is_absolute() || !python.is_file() {
         return Err(Failure::Runtime);
     }
@@ -179,8 +203,14 @@ pub fn parse_one(
         .has_ready_task(&permission, stamp)
         .map_err(|_| Failure::Processing)?
     {
-        return Ok(None);
+        return Ok(Vec::new());
     }
+    let check_batch = |queue: &Queue| -> Result<()> {
+        ensure!(!INTERRUPTED.load(Ordering::Relaxed), "interrupted");
+        ensure!(queue.permission_current(&permission)?, "cancelled");
+        check_folder(&permission)
+    };
+    check_batch(queue).map_err(|_| Failure::Processing)?;
     let scratch = scratch::create(state).map_err(|_| Failure::Processing)?;
     // Keep the interpreter path intact for virtual environments. The probe runs before claim.
     invoke(
@@ -188,13 +218,10 @@ pub fn parse_one(
         scratch.path(),
         &["parse-local-check", "--out", "ready.txt"],
         Duration::from_secs(30),
-        || {
-            ensure!(queue.permission_current(&permission)?, "cancelled");
-            Ok(())
-        },
+        || check_batch(queue),
     )
     .map_err(|_| {
-        if queue.permission_current(&permission).unwrap_or(false) {
+        if check_batch(queue).is_ok() {
             Failure::Runtime
         } else {
             Failure::Processing
@@ -208,22 +235,39 @@ pub fn parse_one(
     {
         return Err(Failure::Runtime);
     }
-    let stamp = now().map_err(|_| Failure::Processing)?;
-    let Some(lease) = queue
-        .claim_for(&permission, stamp)
-        .map_err(|_| Failure::Processing)?
-    else {
-        return Ok(None);
-    };
-    match process(queue, &permission, &lease, python, scratch.path(), limit) {
-        Ok(summary) => Ok(Some(summary)),
-        Err(_) => {
-            if let Ok(stamp) = now() {
-                let _ = queue.retry(&lease, stamp);
+    drop(scratch);
+
+    let mut results = Vec::with_capacity(count);
+    for _ in 0..count {
+        check_batch(queue).map_err(|_| Failure::Processing)?;
+        let stamp = now().map_err(|_| Failure::Processing)?;
+        if !queue
+            .has_ready_task(&permission, stamp)
+            .map_err(|_| Failure::Processing)?
+        {
+            break;
+        }
+        let scratch = scratch::create(state).map_err(|_| Failure::Processing)?;
+        check_batch(queue).map_err(|_| Failure::Processing)?;
+        let Some(lease) = queue
+            .claim_for(&permission, now().map_err(|_| Failure::Processing)?)
+            .map_err(|_| Failure::Processing)?
+        else {
+            // The grant might have changed while waiting on the database.
+            check_batch(queue).map_err(|_| Failure::Processing)?;
+            break;
+        };
+        match process(queue, &permission, &lease, python, scratch.path(), limit) {
+            Ok(summary) => results.push(summary),
+            Err(_) => {
+                if let Ok(stamp) = now() {
+                    let _ = queue.retry(&lease, stamp);
+                }
+                return Err(Failure::Processing);
             }
-            Err(Failure::Processing)
         }
     }
+    Ok(results)
 }
 
 #[cfg(test)]
