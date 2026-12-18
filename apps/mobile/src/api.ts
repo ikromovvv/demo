@@ -95,7 +95,8 @@ export class Api {
   leaderboard = async (offset: number, signal?: AbortSignal): Promise<Leaderboard> =>
     paginatedLeaderboard(await this.call<LeaderboardPayload>(leaderboardPath(offset), undefined, "GET", signal), offset);
   notifications = (signal?: AbortSignal) => this.call<{ results: Notif[]; unread: number }>("/auth/notifications", undefined, "GET", signal);
-  readAll = () => this.call<{ unread: number }>("/auth/notifications", { all: true });
+  readNotifications = (selection: import("./alertActions").AlertRead, signal?: AbortSignal) =>
+    this.call<{ unread: number }>("/auth/notifications", selection, "POST", signal);
 }
 
 export type MontageTemplate = ClipTemplate;

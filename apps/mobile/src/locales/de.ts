@@ -425,6 +425,7 @@ export const de = {
   "noData": "Du hast noch keine analysierten Matches.",
   "noAlerts": "Keine Benachrichtigungen.",
   "readAll": "Alle als gelesen markieren",
+  "alerts.unread": "Ungelesen", "alerts.markRead": "Als gelesen markieren", "alerts.readFailed": "Benachrichtigungen konnten nicht als gelesen markiert werden.",
   "all": "Alle",
   "other": "Sonstiges",
   "noneHere": "Hier sind keine Matches vorhanden.",

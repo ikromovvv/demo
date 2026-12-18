@@ -104,3 +104,7 @@ Mobilda highlight ro‘yxati har sahifada 12 ta karta ko‘rsatadi. API qaytarga
 ## 2026-12-18 · 10, 32 va 33-bandlar
 
 Jamoa taklifini qabul qilishda taklif yuborgan odamning amaldagi vakolati qayta tekshiriladi. PostgreSQL’da ikkita parallel so‘rov oxirgi a’zolik o‘rnini bir vaqtda egallay olmadi. Besh jamoa ro‘yxati uchun SQL so‘rovlari 6 tadan 1 taga tushdi. 1 280 ta lokal HTTP so‘rovida javob xeshlari saqlandi. Sessiyadan chiqqanda eski token rad etildi. Kichik serverdagi yuklama va staging sinovi ochiq.
+
+## 2026-12-18 · 2, 14, 31 va 32-bandlar
+
+Mobil ilovada har bir bildirishnomani alohida o‘qilgan deb belgilash, hisoblagichni yangilash va xatodan so‘ng qayta urinish qo‘shildi. Oflayn paket tayyorlash uzilib qolsa, keyingi ishga tushirishda faqat egasi aniqlangan, faol bo‘lmagan vaqtinchalik nusxa tozalanadi. Push yetkazilishi, real telefon va Windows o‘rnatish sinovi ochiq.

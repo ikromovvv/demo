@@ -425,6 +425,7 @@ export const pt = {
   "noData": "Você ainda não tem partidas analisadas.",
   "noAlerts": "Nenhuma notificação.",
   "readAll": "Marcar tudo como lido",
+  "alerts.unread": "Não lida", "alerts.markRead": "Marcar como lida", "alerts.readFailed": "Não foi possível marcar as notificações como lidas.",
   "all": "Todos",
   "other": "Outro",
   "noneHere": "Nenhuma partida aqui.",

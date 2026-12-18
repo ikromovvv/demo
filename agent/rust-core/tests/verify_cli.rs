@@ -57,6 +57,23 @@ impl Fixture {
     }
 
     fn run(&self, trusted: bool, version: &str, destination: Option<&Path>, expected: bool) {
+        self.run_with_artifact(
+            trusted,
+            version,
+            Path::new("package.zip"),
+            destination,
+            expected,
+        );
+    }
+
+    fn run_with_artifact(
+        &self,
+        trusted: bool,
+        version: &str,
+        artifact: &Path,
+        destination: Option<&Path>,
+        expected: bool,
+    ) {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_demolens-verify"));
         cmd.current_dir(&self.root)
             .env_remove("DEMOLENS_UPDATE_PUBLIC_KEY_HEX");
@@ -70,8 +87,8 @@ impl Fixture {
             version,
             "release.json",
             "release.sig",
-            "package.zip",
-        ]);
+        ])
+        .arg(artifact);
         if let Some(destination) = destination {
             cmd.arg("--stage").arg(destination);
         }
@@ -203,4 +220,189 @@ fn stage_rejects_a_directory_accessible_to_other_users() {
     fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
     fixture.run(true, "0.8.1", Some(&directory.join("verified.zip")), false);
     assert_eq!(fs::read_dir(&directory).unwrap().count(), 0);
+}
+
+fn stage_workspace(parent: &Path, suffix: &str) -> PathBuf {
+    let name = format!(".demolens-stage-{suffix}");
+    let path = parent.join(&name);
+    fs::create_dir(&path).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    fs::write(
+        path.join(".demolens-owner"),
+        format!("DemoLens update workspace v1 {name}\n"),
+    )
+    .unwrap();
+    path
+}
+
+#[test]
+fn stage_recovers_only_authenticated_inactive_workspaces_and_can_repeat() {
+    let fixture = Fixture::new();
+    let directory = fixture.staging_directory();
+    let abandoned = stage_workspace(&directory, "0000000000000001");
+    fs::write(abandoned.join("partial"), b"abandoned bytes").unwrap();
+    let published = directory.join("published.zip");
+    fs::write(&published, ARTIFACT).unwrap();
+    let after_publication = stage_workspace(&directory, "0000000000000002");
+    #[cfg(unix)]
+    fs::hard_link(&published, after_publication.join("partial")).unwrap();
+
+    let active = stage_workspace(&directory, "0000000000000003");
+    let lock = fs::File::options()
+        .read(true)
+        .write(true)
+        .open(active.join(".demolens-owner"))
+        .unwrap();
+    lock.try_lock().unwrap();
+    fs::write(active.join("partial"), b"active bytes").unwrap();
+    let malformed = stage_workspace(&directory, "0000000000000004");
+    fs::write(
+        malformed.join(".demolens-owner"),
+        "DemoLens update workspace v1 .demolens-stage-0000000000000003\n",
+    )
+    .unwrap();
+    fs::write(malformed.join("partial"), b"keep malformed").unwrap();
+    let unknown = stage_workspace(&directory, "0000000000000005");
+    fs::write(unknown.join("file.txt"), b"keep unknown").unwrap();
+    fs::write(unknown.join("partial"), b"keep partial too").unwrap();
+    let legacy = directory.join(".demolens-stage-ABCDEFGHIJKLMNOP");
+    fs::write(&legacy, b"keep legacy").unwrap();
+
+    let destination = directory.join("verified.zip");
+    fixture.run(false, "0.8.1", Some(&destination), false);
+    fixture.run(true, "0.8.2", Some(&destination), false);
+    fixture.run(true, "0.8.1", None, true);
+    fixture.run(true, "0.8.1", Some(&abandoned), false);
+    fixture.run(true, "0.8.1", Some(&abandoned.join("new.zip")), false);
+    assert!(abandoned.exists());
+    assert!(after_publication.exists());
+
+    fixture.run(true, "0.8.1", Some(&destination), true);
+    assert!(!abandoned.exists());
+    assert!(!after_publication.exists());
+    assert_eq!(fs::read(&published).unwrap(), ARTIFACT);
+    assert_eq!(fs::read(active.join("partial")).unwrap(), b"active bytes");
+
+    drop(lock);
+    fixture.run(true, "0.8.1", Some(&destination), false);
+    fixture.run(true, "0.8.1", Some(&destination), false);
+    assert!(!active.exists());
+    assert_eq!(fs::read(&destination).unwrap(), ARTIFACT);
+    assert_eq!(fs::read(&published).unwrap(), ARTIFACT);
+    assert_eq!(
+        fs::read(malformed.join("partial")).unwrap(),
+        b"keep malformed"
+    );
+    assert_eq!(fs::read(unknown.join("file.txt")).unwrap(), b"keep unknown");
+    assert_eq!(
+        fs::read(unknown.join("partial")).unwrap(),
+        b"keep partial too"
+    );
+    assert_eq!(fs::read(legacy).unwrap(), b"keep legacy");
+}
+
+#[cfg(unix)]
+#[test]
+fn stage_recovery_leaves_linked_workspaces_markers_and_payloads_untouched() {
+    use std::os::unix::fs::symlink;
+
+    let fixture = Fixture::new();
+    let directory = fixture.staging_directory();
+    let outside = stage_workspace(&fixture.root, "0000000000000001");
+    fs::write(outside.join("partial"), b"outside bytes").unwrap();
+    let workspace_link = directory.join(outside.file_name().unwrap());
+    symlink(&outside, &workspace_link).unwrap();
+
+    let marker_link = stage_workspace(&directory, "0000000000000002");
+    let marker = marker_link.join(".demolens-owner");
+    let outside_marker = fixture.root.join("marker");
+    fs::rename(&marker, &outside_marker).unwrap();
+    symlink(&outside_marker, &marker).unwrap();
+    fs::write(marker_link.join("partial"), b"other bytes").unwrap();
+
+    let payload_link = stage_workspace(&directory, "0000000000000003");
+    symlink(outside.join("partial"), payload_link.join("partial")).unwrap();
+
+    fixture.run(true, "0.8.1", Some(&directory.join("verified.zip")), true);
+    assert!(workspace_link.is_symlink());
+    assert!(marker.is_symlink());
+    assert!(payload_link.join("partial").is_symlink());
+    assert_eq!(
+        fs::read(marker_link.join("partial")).unwrap(),
+        b"other bytes"
+    );
+    assert_eq!(fs::read(outside.join("partial")).unwrap(), b"outside bytes");
+}
+
+#[test]
+fn stage_refuses_reserved_inputs_and_leaves_standalone_verification_available() {
+    let fixture = Fixture::new();
+    let directory = fixture.staging_directory();
+    let workspace = stage_workspace(&directory, "0000000000000001");
+    let partial = workspace.join("partial");
+    fs::write(&partial, ARTIFACT).unwrap();
+    let destination = directory.join("verified.zip");
+    fixture.run_with_artifact(true, "0.8.1", &partial, None, true);
+    fixture.run_with_artifact(true, "0.8.1", &partial, Some(&destination), false);
+    assert_eq!(fs::read(&partial).unwrap(), ARTIFACT);
+    assert!(!destination.exists());
+
+    #[cfg(unix)]
+    {
+        let alias = fixture.root.join("workspace-alias");
+        std::os::unix::fs::symlink(&workspace, &alias).unwrap();
+        fixture.run_with_artifact(
+            true,
+            "0.8.1",
+            &alias.join("partial"),
+            Some(&destination),
+            false,
+        );
+        assert_eq!(fs::read(&partial).unwrap(), ARTIFACT);
+        assert!(!destination.exists());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn stage_recovery_skips_workspace_junctions_and_rejects_linked_input_ancestors() {
+    use std::os::windows::process::CommandExt;
+
+    let fixture = Fixture::new();
+    let directory = fixture.staging_directory();
+    let outside = stage_workspace(&fixture.root, "0000000000000001");
+    let partial = outside.join("partial");
+    fs::write(&partial, ARTIFACT).unwrap();
+    let link = directory.join(outside.file_name().unwrap());
+    let alias = fixture.root.join("workspace-alias");
+    for junction in [&link, &alias] {
+        let command = format!(
+            r#"mklink /J "{}" "{}""#,
+            junction.display(),
+            outside.display()
+        );
+        let output = Command::new("cmd")
+            .raw_arg("/D /S /C")
+            .raw_arg(command)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+    let destination = directory.join("verified.zip");
+    fixture.run_with_artifact(
+        true,
+        "0.8.1",
+        &alias.join("partial"),
+        Some(&destination),
+        false,
+    );
+    fixture.run(true, "0.8.1", Some(&destination), true);
+    assert_eq!(fs::read(link.join("partial")).unwrap(), ARTIFACT);
+    assert_eq!(fs::read(&partial).unwrap(), ARTIFACT);
+    fs::remove_dir(link).unwrap();
+    fs::remove_dir(alias).unwrap();
 }

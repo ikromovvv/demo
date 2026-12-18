@@ -425,6 +425,7 @@ export const tr = {
   "noData": "Henüz analiz edilmiş maçınız yok.",
   "noAlerts": "Bildirim yok.",
   "readAll": "Tümünü okundu işaretle",
+  "alerts.unread": "Okunmadı", "alerts.markRead": "Okundu olarak işaretle", "alerts.readFailed": "Bildirimler okundu olarak işaretlenemedi.",
   "all": "Tümü",
   "other": "Diğer",
   "noneHere": "Burada maç yok.",
