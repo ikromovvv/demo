@@ -106,7 +106,7 @@ SCRIPT = r"""
       i += 1;
       if (i < CFG.segments.length) seek(); else { phase = 'done'; doneAt = t; }
     }
-    else if (phase === 'done' && t >= doneAt + CFG.rate) { phase = 'quit'; log('quit'); mirv.exec('quit'); }
+    else if (phase === 'done' && t >= doneAt + CFG.rate) { phase = 'quit'; log('quit'); mirv.exec('cl_demo_predict 1'); mirv.exec('quit'); }
   });
   log('script loaded');
 }
@@ -602,6 +602,9 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
             "cl_hud_telemetry_frametime_show 0",
             "cl_hud_telemetry_ping_show 0",
             "cl_hud_telemetry_net_misdelivery_show 0",
+            # TrueView shows the demo as the player saw it, so a shot no longer lands before the enemy peeks.
+            # 2 forces it for demos recorded by an older game build, where CS2 would leave it off.
+            "cl_demo_predict 2",
             "cl_trueview_show_status 0",
             "spec_mode 1",
             f"spec_show_xray {1 if o['xray'] else 0}",
