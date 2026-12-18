@@ -167,6 +167,7 @@ export interface ConnectedApp {
 export interface Ticket { id: number; subject: string; status: "open" | "answered" | "closed"; updated_at: string }
 export interface TicketDetail extends Ticket { messages: { id: number; from_staff: boolean; body: string; at: string }[] }
 export interface Billing {
+  operator_queue_tier?: "free" | "pro" | "team" | null;
   plan: "free" | "pro";
   subscription?: { active: boolean; period_end: string; cancel_at_period_end: boolean } | null;
   history?: unknown;

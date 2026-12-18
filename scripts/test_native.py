@@ -1,10 +1,12 @@
 import os
 from pathlib import Path, PureWindowsPath
+import socket
 import stat
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import MagicMock, Mock, call, patch
+from urllib.error import URLError
 
 from scripts import native
 
@@ -99,6 +101,86 @@ class NativeTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "web startup error"):
                 native.up()
         stop.assert_called_once_with(api)
+
+
+class NativeSmokeTests(unittest.TestCase):
+    def setUp(self):
+        data = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(native, "DATA", data))
+        self.enterContext(patch.object(native, "PYTHON", Mock(is_file=Mock(return_value=True))))
+        self.enterContext(patch.object(native, "NEXT", Mock(is_file=Mock(return_value=True))))
+        self.enterContext(patch.object(native, "API_PORT", 0))
+        self.enterContext(patch.object(native, "WEB_PORT", 0))
+        self.enterContext(patch.object(native, "runtime_env", return_value=({}, {})))
+        self.enterContext(patch.object(native.shutil, "which", return_value="node"))
+        self.run_command = self.enterContext(patch.object(subprocess, "run"))
+        self.api = Mock(poll=Mock(return_value=None))
+        self.web = Mock(poll=Mock(return_value=None))
+        self.spawn = self.enterContext(patch.object(native, "spawn", side_effect=[self.api, self.web]))
+        self.stop = self.enterContext(patch.object(native, "stop"))
+
+    def test_smoke_dispatch_probes_parser_migrates_and_checks_http(self):
+        response = MagicMock(status=200)
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"status": "ok", "database_vendor": "sqlite"}'
+        response.geturl.return_value = native.WEB_URL + "/matches/sample"
+        with (
+            patch.object(native.sys, "argv", ["native.py", "smoke"]),
+            patch.object(native.HTTP, "open", return_value=response) as open_http,
+            patch("builtins.print"),
+        ):
+            self.assertEqual(native.main(), 0)
+        self.assertEqual(self.run_command.call_args_list, [
+            call([str(native.PYTHON), "-I", "-B", "-m", "demolens_parser", "parse-local-check"],
+                 cwd=native.API, env={}, check=True, timeout=30),
+            call([str(native.PYTHON), "manage.py", "migrate", "--noinput"],
+                 cwd=native.API, env={}, check=True),
+        ])
+        self.assertEqual(open_http.call_args_list, [
+            call(native.API_URL + native.READY_PATH, timeout=5),
+            call(native.WEB_URL + native.READY_PATH, timeout=5),
+            call(native.WEB_URL + "/", timeout=10),
+            call(native.WEB_URL + "/matches/sample", timeout=30),
+        ])
+        self.assertEqual(self.stop.call_args_list, [call(self.web), call(self.api)])
+
+    def test_busy_port_does_not_spawn_or_stop_any_process(self):
+        with socket.socket() as listener:
+            listener.bind((native.HOST, 0))
+            listener.listen()
+            busy_port = listener.getsockname()[1]
+            with patch.object(native, "WEB_PORT", busy_port):
+                with self.assertRaisesRegex(RuntimeError, "unavailable"):
+                    native.up(smoke=True)
+        self.run_command.assert_not_called()
+        self.spawn.assert_not_called()
+        self.stop.assert_not_called()
+
+    def test_failed_parser_probe_does_not_start_services(self):
+        self.run_command.side_effect = subprocess.CalledProcessError(1, ["parse-local-check"])
+        with self.assertRaises(subprocess.CalledProcessError):
+            native.up(smoke=True)
+        self.run_command.assert_called_once()
+        self.spawn.assert_not_called()
+        self.stop.assert_not_called()
+
+    def test_cleans_both_services_on_readiness_timeout(self):
+        with (
+            patch.object(native, "check", side_effect=URLError("offline")),
+            patch.object(native.time, "monotonic", side_effect=[0, 120]),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Startup timed out"):
+                native.up(smoke=True)
+        self.assertEqual(self.stop.call_args_list, [call(self.web), call(self.api)])
+
+    def test_cleans_both_services_if_sample_redirects_to_login(self):
+        response = MagicMock(status=200)
+        response.__enter__.return_value = response
+        response.geturl.return_value = native.WEB_URL + "/login"
+        with patch.object(native, "check"), patch.object(native.HTTP, "open", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "sample match"):
+                native.up(smoke=True)
+        self.assertEqual(self.stop.call_args_list, [call(self.web), call(self.api)])
 
 
 if __name__ == "__main__":

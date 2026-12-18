@@ -466,6 +466,8 @@ export const tr = {
   "billing.days": "Gün · {n}",
   "billing.page": "Sayfa {current} / {total}",
   "billing.compare": "Plan sınırlarını karşılaştır",
+  "billing.operatorQueueTier": "Operatör render kuyruğu önceliği: {tier}",
+  "billing.queueTeam": "Takım",
   "billing.free": "Ücretsiz",
   "billing.storage_bytes": "Demo depolama alanı",
   "billing.api_keys": "API anahtarları",

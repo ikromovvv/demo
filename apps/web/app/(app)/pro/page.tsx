@@ -89,6 +89,9 @@ function ProContent() {
     [t("pro.ai"), (l) => `×${format.number(l.ai_budget_x)}`],
   ];
   const sub = b.subscription;
+  const tier = b.operator_queue_tier;
+  const queueTier = tier === "free" ? t("pro.free")
+    : tier === "pro" ? "Pro" : tier === "team" ? t("pro.queueTeam") : null;
   const sponsor = billingSponsor(b, lang);
   const date = (s: string) => format.date(s, { dateStyle: "medium" });
   return (
@@ -100,6 +103,7 @@ function ProContent() {
 
       <section aria-labelledby="cur" className="card p-5">
         <h2 id="cur" className="font-semibold">{t("pro.current")}: {b.plan === "pro" ? "Pro" : t("pro.free")}</h2>
+        {queueTier && <p className="mt-2 text-sm text-muted">{t("pro.operatorQueueTier", { tier: queueTier })}</p>}
         {sub?.active ? (
           <div className="mt-2 text-sm">
             <p>{t(sub.cancel_at_period_end ? "pro.endsOn" : "pro.activeTo", { date: date(sub.period_end) })}</p>

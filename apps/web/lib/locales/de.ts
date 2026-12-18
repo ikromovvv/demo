@@ -124,6 +124,8 @@ export const de = {
   "pro.title": "DemoLens Pro",
   "pro.lead": "Mehr Platz für Demos und Integrationen. Deine Daten bleiben nach Ablauf erhalten. Limits betreffen nur neue Uploads.",
   "pro.current": "Dein Tarif",
+  "pro.operatorQueueTier": "Priorität in der Renderwarteschlange des Betreibers: {tier}",
+  "pro.queueTeam": "Team",
   "pro.free": "Kostenlos",
   "pro.activeTo": "Pro ist bis zum {date} aktiv.",
   "pro.endsOn": "Pro endet am {date} und verlängert sich nicht.",

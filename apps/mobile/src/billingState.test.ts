@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Api } from "./api.ts";
-import { billingHistory, billingHistoryPage, billingQuotas, createBillingAction, validBilling, billingDate, createBillingSnapshots, newestBilling } from "./account/billingState.ts";
+import { billingHistory, billingHistoryPage, billingQuotas, createBillingAction, validBilling, billingDate, createBillingSnapshots, newestBilling, operatorQueueTier } from "./account/billingState.ts";
 
 test("older or incomplete billing payloads leave missing limits and history unavailable", () => {
   assert.ok(validBilling({ plan: "free", subscription: null }));
@@ -82,7 +82,7 @@ test("a stale or unmounted account ignores pending reads and rejects new writes"
       action.cancel();
       assert.ok(signal?.aborted);
     }
-    result.resolve(Response.json({ plan: "pro" }));
+    result.resolve(Response.json({ plan: "pro", operator_queue_tier: "team" }));
     await outstanding;
     assert.equal(request.mock.callCount(), 1);
     request.mock.restore();
@@ -127,4 +127,38 @@ test("refresh errors after a mutation preserve the saved snapshot and invalid da
   assert.equal(billingDate(null), null);
   assert.equal(billingDate("not-a-date"), null);
   assert.equal(billingDate("2026-12-18T08:00:00Z"), "2026-12-18T08:00:00Z");
+});
+
+test("operator queue tier accepts only the three server values", () => {
+  for (const tier of ["free", "pro", "team"]) assert.equal(operatorQueueTier(tier), tier);
+  for (const value of [undefined, null, "", "future", "TEAM", {}, 1]) assert.equal(operatorQueueTier(value), null);
+});
+
+test("operator queue tier follows promo and grant revocation independently of the personal plan", async (t) => {
+  const snapshots = createBillingSnapshots();
+  const initial = await snapshots.read(async () => ({ plan: "free", operator_queue_tier: "team" }));
+  assert.equal(initial.billing.plan, "free");
+  assert.equal(operatorQueueTier(initial.billing.operator_queue_tier), "team");
+
+  const pending = Promise.withResolvers<unknown>();
+  const stale = snapshots.read(() => pending.promise);
+  const api = new Api("https://example.test/api/v1", "first");
+  t.mock.method(globalThis, "fetch", async () => Response.json({ plan: "pro", operator_queue_tier: "team" }));
+  const action = createBillingAction(api, "first");
+  await action.run({ kind: "promo", code: "FIXTURE" }, {
+    start() {},
+    success: (billing) => snapshots.recordMutation(billing),
+    fail: assert.fail,
+  });
+  pending.resolve({ plan: "free", operator_queue_tier: "free" });
+  const promo = await stale;
+  assert.equal(promo.billing.plan, "pro");
+  assert.equal(operatorQueueTier(promo.billing.operator_queue_tier), "team");
+
+  const revoked = await snapshots.read(async () => ({ plan: "pro", operator_queue_tier: "pro" }));
+  assert.equal(newestBilling(revoked, promo).operator_queue_tier, "pro");
+  const disabled = await snapshots.read(async () => ({ plan: "pro", operator_queue_tier: null }));
+  assert.equal(operatorQueueTier(newestBilling(disabled, promo).operator_queue_tier), null);
+  const olderApi = await snapshots.read(async () => ({ plan: "pro" }));
+  assert.equal(operatorQueueTier(newestBilling(olderApi, promo).operator_queue_tier), null);
 });

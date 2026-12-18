@@ -124,6 +124,8 @@ export const ru = {
   "pro.title": "DemoLens Pro",
   "pro.lead": "Больше места для демо и больше возможностей для интеграций. По окончании периода данные сохраняются. Лимиты распространяются только на новые загрузки.",
   "pro.current": "Ваш тариф",
+  "pro.operatorQueueTier": "Приоритет в очереди рендера на сервере: {tier}",
+  "pro.queueTeam": "Команда",
   "pro.free": "Free",
   "pro.activeTo": "Pro действует до {date}.",
   "pro.endsOn": "Pro закончится {date} без продления.",

@@ -16,6 +16,14 @@ py -3.12 scripts/native.py up
 - Veb sahifa va API faqat shu PC’da ochiladi. Mahalliy sinov akkauntini email va parol bilan oching. Sinov email xabarlari konsolga chiqadi. Steam/FACEIT orqali kirish yoki import, pullik AI va tashqi bildirishnomalarni bu profilda sinamang.
 - Tahlil yuklash so‘rovi ichida bajariladi, shu sababli katta demo uzoq javob berishi mumkin. Navbatni qayta tiklash va kreditni muddat tugaganda avtomatik qaytarish uchun worker va Beat ishlaydigan profil kerak.
 
+Ikkala lokal servisni to‘xtatgach, qisqa tekshiruvni bajaring.
+
+```powershell
+py -3.12 scripts/native.py smoke
+```
+
+Buyruq SQLite migratsiyalarini bajaradi, lokal parserni tekshiradi va web bilan API’ni qisqa vaqtga ishga tushiradi. Bosh sahifa, montaj namunasi hamda API’ning bevosita va web orqali javobi tekshiriladi. Tekshiruv tugaganda buyruq o‘zi ochgan servislarni yopadi. Windows CI bu buyruqni ikki marta ishga tushirib, portlar bo‘shashi, SQLite ma’lumoti va Django kaliti saqlanishini ham tekshiradi. Haqiqiy render uchun quyidagi video sinovidan foydalaning.
+
 ## Docker Desktop orqali to‘liq lokal profil
 
 Windows uchun Docker Desktop (Linux containers), Git va Python 3.12 kerak. Buyruqlar PowerShell uchun. Birinchi build internet talab qiladi. Repo boshqa papkada bo‘lsa o‘sha papkadan boshlang.
