@@ -52,11 +52,11 @@ class ComparisonTests(TestCase):
         cls.outsider = player("outsider", 5)
         cls.first = Team.objects.create(name="First Team", created_by=cls.owner)
         cls.second = Team.objects.create(name="Second Team", created_by=cls.outsider)
-        roster(cls.first, cls.owner, R.OWNER)
-        roster(cls.first, cls.coach, R.COACH)
-        roster(cls.first, cls.left)
-        roster(cls.first, cls.right)
-        roster(cls.second, cls.outsider, R.OWNER)
+        roster(cls.first, cls.owner, R.OWNER, share_stats=True)
+        roster(cls.first, cls.coach, R.COACH, share_stats=True)
+        roster(cls.first, cls.left, share_stats=True)
+        roster(cls.first, cls.right, share_stats=True)
+        roster(cls.second, cls.outsider, R.OWNER, share_stats=True)
 
     def compare(self, viewer, kind="players", **params):
         api = APIClient()
@@ -73,9 +73,9 @@ class ComparisonTests(TestCase):
         self.assertEqual(self.compare(self.coach).status_code, 200)
         self.assertEqual(self.compare(self.owner).status_code, 200)
         self.assertEqual(self.compare(self.owner, kind="teams").status_code, 404)
-        roster(self.second, self.owner)
+        roster(self.second, self.owner, share_stats=True)
         self.assertEqual(self.compare(self.owner, kind="teams").status_code, 403)
-        roster(self.second, self.coach, R.COACH)
+        roster(self.second, self.coach, R.COACH, share_stats=True)
         self.assertEqual(self.compare(self.coach, kind="teams").status_code, 200)
 
     def test_validates_bounded_intervals_and_distinct_sides(self):
@@ -109,6 +109,22 @@ class ComparisonTests(TestCase):
             block = UserBlock.objects.create(blocker=blocker, blocked=blocked)
             self.assertEqual(self.compare(self.owner).status_code, 404)
             block.delete()
+
+    def test_comparison_requires_consent_independent_of_public_profile(self):
+        newcomer = player("newcomer", 8, profile_visibility=User.Visibility.PUBLIC)
+        roster(self.first, newcomer)
+        stat(recorded_match("newcomer"), newcomer)
+        self.assertEqual(self.compare(self.owner, right=newcomer.pk).status_code, 404)
+
+        newcomer.profile_visibility = User.Visibility.PRIVATE
+        newcomer.save(update_fields=["profile_visibility"])
+        api = APIClient()
+        api.force_authenticate(newcomer)
+        path = f"/api/v1/auth/teams/{self.first.pk}/members/{newcomer.pk}"
+        self.assertEqual(api.patch(path, {"share_stats": True}, format="json").status_code, 200)
+        self.assertEqual(self.compare(self.owner, right=newcomer.pk).json()["right"]["matches"], 1)
+        self.assertEqual(api.patch(path, {"share_stats": False}, format="json").status_code, 200)
+        self.assertEqual(self.compare(self.owner, right=newcomer.pk).status_code, 404)
 
     def test_player_metrics_only_use_owned_steam_rows_in_known_comparable_windows(self):
         beginning = NOW - timedelta(days=7)
@@ -144,7 +160,7 @@ class ComparisonTests(TestCase):
         self.assertEqual(self.compare(self.owner, days=30).json()["left"]["matches"], 3)
 
     def test_team_comparison_deduplicates_matches_and_counts_only_contributors(self):
-        roster(self.second, self.coach, R.COACH)
+        roster(self.second, self.coach, R.COACH, share_stats=True)
         shared = recorded_match("shared")
         stat(shared, self.left)
         stat(shared, self.right)
@@ -152,14 +168,14 @@ class ComparisonTests(TestCase):
         stat(recorded_match("no-consent"), self.owner)
         TeamMembership.objects.filter(team=self.first, user=self.owner).update(share_stats=False)
         blocked = player("blocked", 6)
-        roster(self.first, blocked)
+        roster(self.first, blocked, share_stats=True)
         stat(recorded_match("blocked-match"), blocked)
         UserBlock.objects.create(blocker=blocked, blocked=self.coach)
         inactive = player("inactive", 7, is_active=False)
-        roster(self.first, inactive)
+        roster(self.first, inactive, share_stats=True)
         stat(recorded_match("inactive-match"), inactive)
         no_data = User.objects.create_user("nodata", email="nodata@example.test")
-        roster(self.second, no_data)
+        roster(self.second, no_data, share_stats=True)
 
         with CaptureQueriesContext(connection) as queries:
             response = self.compare(self.coach, kind="teams")

@@ -116,3 +116,7 @@ Web va mobil obuna tarixida hodisa turi sakkiz tilda ko‘rsatiladi. Mobil ilova
 ## 2026-12-18 · 5, 14, 22, 23 va 31-bandlar
 
 Mobil ilova FACEIT importi davomida holatni har 10 soniyada tekshiradi. Faqat foydalanuvchi importni boshlaydi. Yuklash tugashi tahlil natijasi tayyorligini bildirmaydi. [Parser sinovi](../services/parser-worker/BENCHMARK.md) endi bir raunddagi bir o‘yinchining bir nechta wallbang yoki no-scope hodisasini aniq tick bo‘yicha alohida hisoblaydi. Haqiqiy demolar uchun mustaqil yorliqlar, jonli FACEIT va qurilma sinovi ochiq.
+
+## 2026-12-18 · 10, 15, 31–34-bandlar
+
+Jamoaga yangi qo‘shilganda statistikani ulash o‘chiq. Web va mobil ilova sakkiz tilda taklifni qabul qilishdan oldin bu tanlovni tushuntiradi. Eski a’zolarning qiymatlari saqlanadi. Lokal HTTP sinovida alohida Redis jarayonini uzib, bo‘sh kesh bilan tikladik. Eski token rad etildi, boshqa akkaunt ma’lumoti yopiq qoldi. Cheklangan server, haqiqiy telefon va staging tekshiruvlari ochiq.

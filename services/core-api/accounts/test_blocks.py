@@ -166,6 +166,9 @@ class BlocksTests(TestCase):
         team = self.a.post(TEAMS, {"name": "Shared Team"}, format="json").json()["id"]
         invite = self.a.post(f"{TEAMS}/{team}/invite", {"username": "bo", "role": "coach"}, format="json").json()["id"]
         self.assertEqual(self.b.post(f"{TEAMS}/invites", {"id": invite, "accept": True}, format="json").status_code, 200)
+        for request, user in ((self.a, self.ana), (self.b, self.bo)):
+            response = request.patch(f"{TEAMS}/{team}/members/{user.pk}", {"share_stats": True}, format="json")
+            self.assertEqual(response.json(), {"share_stats": True})
         make_match(self.ana, "1-ana-shared.dem", (13, 7, 2))
         make_match(self.bo, "1-bo-shared.dem", (8, 7, 2))
         path = f"{TEAMS}/{team}/analytics"

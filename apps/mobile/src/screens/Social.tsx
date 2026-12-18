@@ -33,7 +33,10 @@ export function Teams() {
       {({ teams, invites }, reload) => (
         <>
           <Head title={t("teams")} />
-          {invites.length > 0 && <Text style={s.h2}>{t("invites")}</Text>}
+          {invites.length > 0 && <>
+            <Text style={s.h2}>{t("invites")}</Text>
+            <Text style={s.muted}>{t("team.shareNote")}</Text>
+          </>}
           {invites.map((i) => (
             <Item key={i.id} title={i.team} sub={`${i.from} · ${t(`role.${i.role}`)}`} right={
               <View style={{ flexDirection: "row", gap: 8 }}>
@@ -110,7 +113,7 @@ function TeamScreen({ id }: { id: number }) {
         return (
           <>
             <Head title={`[${team.tag}] ${team.name}`} />
-            <View style={s.card}><Toggle label={t("share")} value={team.my_share_stats} onChange={(v) => act.run(() => api.call(member(team.my_user_id), { share_stats: v }, "PATCH"), reload)} /></View>
+            <View style={s.card}><Toggle label={t("share")} value={team.my_share_stats} disabled={act.busy} onChange={(v) => act.run(() => api.call(member(team.my_user_id), { share_stats: v }, "PATCH"), reload)} /></View>
             {stats?.team && <View style={s.card}><Text style={s.bold}>{t("teamAvg")}</Text><Text style={s.mono}>{t("rating")} {show(stats.team.rating, 2)} · K/D {show(stats.team.kd, 2)} · ADR {show(stats.team.adr, 1)}</Text></View>}
             {canCompareTeams(team.my_role) && <TeamComparison key={revision} team={team} stats={stats} refreshTeam={reload} />}
             {team.roster.map((r) => {
@@ -121,7 +124,9 @@ function TeamScreen({ id }: { id: number }) {
                     <Text style={s.bold}>{r.name}</Text>
                     <View style={{ flexDirection: "row", gap: 6 }}>{own?.attention && <Tag label={t("attention")} color={c.warning} />}<Tag label={t(`role.${r.role}`)} color={c.primary} /></View>
                   </View>
-                  {own && <Text style={[s.mono, { color: c.muted }]}>{own.career ? `${t("rating")} ${show(own.career.rating, 2)} · K/D ${show(own.career.kd, 2)} · ADR ${show(own.career.adr, 1)}` : t("notShared")}</Text>}
+                  {own && <Text style={[s.mono, { color: c.muted }]}>{own.shared
+                    ? `${t("rating")} ${show(own.career?.rating, 2)} · K/D ${show(own.career?.kd, 2)} · ADR ${show(own.career?.adr, 1)}`
+                    : t("notShared")}</Text>}
                   {owner && r.user_id !== team.my_user_id && <Link danger title={t("remove")} onPress={() => confirm(t("sure"), t("remove"), t("cancel"), () => act.run(() => api.call(member(r.user_id), undefined, "DELETE"), reload))} />}
                 </View>
               );

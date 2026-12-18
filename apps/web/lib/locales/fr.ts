@@ -709,7 +709,7 @@ export const fr = {
   "tm.inviteText": "{from} vous invite à rejoindre {team} comme {role}.",
   "tm.accept": "Accepter",
   "tm.decline": "Décliner",
-  "tm.shareNote": "En rejoignant l’équipe, vous autorisez son propriétaire et ses coachs à consulter vos stats. Vous pouvez désactiver le partage sur la page de l’équipe.",
+  "tm.shareNote": "Lorsque vous rejoignez l’équipe, le partage de vos statistiques avec l’équipe est désactivé. Sur la page de l’équipe, vous pouvez activer ou désactiver le partage avec le propriétaire et les coachs.",
   "tm.role.owner": "Propriétaire",
   "tm.role.member": "Membre",
   "tm.role.coach": "Coach",

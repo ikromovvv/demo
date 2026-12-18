@@ -80,8 +80,8 @@ class TeamMembership(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="team_memberships")
     role = models.CharField(max_length=10, choices=Role.choices, default=Role.MEMBER)
     joined_at = models.DateTimeField(auto_now_add=True)
-    # Joining a team shares your stats with its owner and coaches; this lets a member take that back (privacy, §10.2).
-    share_stats = models.BooleanField(default=True)
+    # New members can separately grant and revoke team access to their stats (§10.2).
+    share_stats = models.BooleanField(default=False)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["team", "user"], name="uniq_team_member")]

@@ -709,7 +709,7 @@ export const de = {
   "tm.inviteText": "{from} hat dich zu {team} eingeladen. Rolle: {role}.",
   "tm.accept": "Annehmen",
   "tm.decline": "Ablehnen",
-  "tm.shareNote": "Mit deinem Beitritt können Eigentümer und Coaches deine Statistiken sehen. Auf der Teamseite kannst du das deaktivieren.",
+  "tm.shareNote": "Beim Beitritt ist die Freigabe deiner Statistiken für das Team ausgeschaltet. Auf der Teamseite kannst du die Freigabe für den Eigentümer und die Coaches ein- oder ausschalten.",
   "tm.role.owner": "Eigentümer",
   "tm.role.member": "Mitglied",
   "tm.role.coach": "Coach",

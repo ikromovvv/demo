@@ -709,7 +709,7 @@ export const pt = {
   "tm.inviteText": "{from} convidou você para {team} como {role}.",
   "tm.accept": "Aceitar",
   "tm.decline": "Recusar",
-  "tm.shareNote": "Ao entrar, você permite que o proprietário e os treinadores da equipe vejam suas estatísticas. Altere essa permissão na página da equipe.",
+  "tm.shareNote": "Ao entrar, suas estatísticas ficam ocultas para a equipe. Na página da equipe, você pode ativar ou desativar o compartilhamento com o proprietário e os treinadores.",
   "tm.role.owner": "Proprietário",
   "tm.role.member": "Integrante",
   "tm.role.coach": "Treinador",
