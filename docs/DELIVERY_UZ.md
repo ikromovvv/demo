@@ -39,6 +39,8 @@
 - D28 · A08. Tasdiqlangan DemoLens do‘stlari, Steam va FACEIT provayder ro‘yxatlari alohida. Ochiq API va akkaunt ruxsatlari amal qiladi. Kalitlar mijozga uzatilmaydi. Jonli FACEIT so‘rovida birinchi sahifadan 8 ta do‘st qaytdi. Chrome’da do‘st tanlangach haqiqiy taqqoslash 71 va 99 matchni ko‘rsatdi. Steam kaliti DPAPI orqali saqlandi. Lokal server qayta ishga tushgach Valve 29 ta do‘stni qaytardi va 29 ta karta Chrome’da ko‘rindi. Bu sinovda Steam match tarixi uchun foydalanuvchi ruxsati hali ulanmagan edi.
 - D29 · A08/U17/U20. 2026-12-18. Taqqoslashda Steam do‘sti FACEIT CS2 profiliga aniq SteamID orqali bog‘lanadi. Server a’zolik, bog‘langan hisoblar va bloklangan akkauntlarni tekshiradi. Mahalliy Steam tarixining fon sikli mavjud qidiruvni ishga tushiradi. Jonli Valve so‘rovida foydalanuvchi ruxsati tasdiqlandi va yangi match topilmadi. Chrome’da Steam do‘sti tanlanganda 71 va 51 ta haqiqiy FACEIT matchi taqqoslandi. FACEIT profili topilmaganida tegishli xabar ko‘rindi. So‘rov manziliga SteamID kiritilmaydi. Steam demo resolveri, FACEIT Downloads va SMTP qabuli ochiq.
 - D30 · A08. 2026-12-18. FACEIT va Karyera taqqoslashida ustun o‘yinchi va ustun ko‘rsatkichlar soni chiqadi. Mavjud va bir xil hisoblangan ko‘rsatkichlar teng vaznda. Match soni namuna, FACEIT darajasi ELO bilan bog‘liq. Kamroq o‘lim ustun hisoblanadi. Chrome’da haqiqiy juftlik 71 va 51 match asosida 1/7 va 6/7 natijani ko‘rsatdi. Steam fon tekshiruvi 23:01 da yangi match topmadi. Karyera bo‘yicha jonli juftlik tekshirilmagan.
+- D31 · U17. 2026-12-18. Ruxsatli FACEIT tokeni va rozilik ro‘yxati bilan Windows fon importi brauzersiz ishlaydi. FACEIT gzip/zstd arxivlari hajm, imzo va SHA-256 bo‘yicha tekshiriladi. Rasmiy Mirage demo tahlilida 23 raund va 23/14/2 tasdiqlandi. Ikkinchi import dublikat yaratmadi. Oflayn 1080p60 POV va stereo audio FFmpeg bilan tekshirildi. 61 ta API va 22 ta native test o‘tdi. FACEIT Downloads vakolati va Steam demo resolveri bo‘yicha jonli avtomatik yuklash ochiq. Tafsilotlar [integratsiya qabulida](PROVIDER_ACCEPTANCE_UZ.md).
+- D32 · U18. 2026-12-18. Shu Mirage POV’dan HLAE orqali vertikal 1440×2560, 120 FPS va stereo AAC yozildi. FFprobe 601 kadr va 5,01 soniyani tasdiqladi. To‘liq FFmpeg dekodlash, ovoz darajasi va POV kadri tekshirildi. Web buyurtmasidan worker orqali yopiq yuklab olishgacha jonli qabul ochiq.
 
 ## UI sinovi · 2026-12-18
 
@@ -60,8 +62,8 @@
 | U14 | OPEN | Dust2 3D sahnasi, kuzatuv va brauzer fullscreen’ni rad qilgandagi kengaytirish ishladi. Kamera pitch, ism, 0,25× va fullscreen boshqaruvlari qo‘shildi. Geometriya, audio va FPS qabul o‘lchovi ochiq |
 | U15 | OPEN | Dust2 R8 va R12 da 10 o‘yinchi uchun qurol, magazin, utility soni, pul va zirh yozuvlari olindi. Kalibrlangan radar tasviri va granata uchishi ochiq |
 | U16 | OPEN | Klatch, opening, aniqlik, to‘liq statistik kesimlar |
-| U17 | OPEN | FACEIT worker+Beat va Steam tarix cursor sinovlari qo‘shildi. Jonli FACEIT Downloads vakolati, Steam demo resolveri va to‘liq foydalanuvchi sinovi ochiq |
-| U18 | OPEN | 1440p120 vertikal buyurtma, audio va yuklash |
+| U17 | OPEN | FACEIT worker+Beat, Windows fon sikli, gzip/zstd oqimi va Steam tarix cursor sinovlari bor. Jonli FACEIT Downloads vakolati, Steam demo resolveri va to‘liq foydalanuvchi sinovi ochiq |
+| U18 | OPEN | 1440p120 vertikal POV va audio mahalliy tasdiqlandi. Web buyurtmasi, worker jo‘natishi va yopiq yuklab olish ochiq |
 | U19 | OPEN | Barcha til, mavzu, klaviatura va real telefon |
 | U20 | OPEN | Mahalliy email/Telegram/Steam sozlamasi opt-in, yuborish holati va API testlari bor. Telegram jo‘natilishi va Steam tarixi ruxsati jonli tasdiqlandi. SMTP va yangi Valve matchining topilishi ochiq |
 

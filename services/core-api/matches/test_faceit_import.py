@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from email.message import Message
+import gzip
 import hashlib
 from io import BytesIO
 import json
@@ -111,6 +112,44 @@ class FaceitDownloadTransportTests(SimpleTestCase):
         with use_signing:
             self.assertEqual(faceit_history._signed(RESOURCE_URL), SIGNED_URL)
         self.assertEqual(signing.requests[0].get_header("Authorization"), "Bearer downloads-token")
+
+    def test_documented_resource_host_can_be_signed_but_cannot_serve_downloads(self):
+        resource = "https://demos.faceit.com/csgo/example.dem.gz"
+        payload = json.dumps({"payload": {"download_url": SIGNED_URL}}).encode()
+        signing, use_signing = self.mock_transport(200, payload)
+        with use_signing:
+            self.assertEqual(faceit_history._signed(resource), SIGNED_URL)
+            with self.assertRaises(ValidationError):
+                faceit_history._download(resource)
+        self.assertEqual(json.loads(signing.requests[0].data), {"resource_url": resource})
+        self.assertEqual(len(signing.requests), 1)
+
+    def test_gzip_archive_is_detected_from_bytes(self):
+        demo = faceit_history.CS2_MAGIC + b"fixture"
+        _, use_download = self.mock_transport(200, gzip.compress(demo))
+        with use_download:
+            tmp, digest, size = faceit_history._download(SIGNED_URL)
+        self.addCleanup(Path(tmp.name).unlink)
+        with tmp:
+            self.assertEqual(tmp.read(), demo)
+        self.assertEqual((digest, size), (hashlib.sha256(demo).hexdigest(), len(demo)))
+
+    @override_settings(DEMO_MAX_UPLOAD_BYTES=32)
+    def test_gzip_failures_delete_partial_demo(self):
+        for data, exc in (
+            (gzip.compress(faceit_history.CS2_MAGIC + b"x" * 64), ValueError),
+            (gzip.compress(faceit_history.CS2_MAGIC)[:-2], EOFError),
+            (gzip.compress(b"not a demo"), ValueError),
+            (b"not an archive", ValueError),
+        ):
+            with self.subTest(exc=exc), TemporaryDirectory() as folder:
+                transport, use_download = self.mock_transport(200, data)
+                with use_download, mock.patch.object(faceit_history.tempfile, "NamedTemporaryFile",
+                                                     side_effect=lambda **kw: NamedTemporaryFile(dir=folder, **kw)):
+                    with self.assertRaises(exc):
+                        faceit_history._download(SIGNED_URL)
+                self.assertEqual(list(Path(folder).iterdir()), [])
+                self.assertTrue(transport.response.closed)
 
     def test_membership_finished_status_and_download_scope_are_required(self):
         match = {"status": "ONGOING", "teams": {"team": {"roster": [{"player_id": "player"}]}},

@@ -60,6 +60,19 @@ class ComparisonTests(TestCase):
         self.assertNotIn("email", result)
         self.assertTrue(result["retry_at"])
 
+    @override_settings(CELERY_TASK_ALWAYS_EAGER=True)
+    @patch("matches.faceit_history._stats", return_value=[])
+    @patch("matches.faceit_history._open_faceit")
+    def test_background_status_reports_an_enrolled_native_scheduler(self, provider, stats):
+        provider.return_value = self.player("me", self.user.faceit_id)
+        url = "/api/v1/faceit/status"
+        with self.settings(FACEIT_BACKGROUND_USER_IDS=(self.user.pk,)):
+            self.assertFalse(self.api.get(url).json()["background"])
+            with self.settings(FACEIT_NATIVE_BACKGROUND_SCHEDULER=True):
+                self.assertTrue(self.api.get(url).json()["background"])
+        with self.settings(FACEIT_NATIVE_BACKGROUND_SCHEDULER=True, FACEIT_BACKGROUND_USER_IDS=()):
+            self.assertFalse(self.api.get(url).json()["background"])
+
     @patch("matches.faceit_compare._open_faceit")
     @patch("matches.faceit_compare.history", return_value=[])
     def test_lookup_limit_has_independent_window(self, history, provider):

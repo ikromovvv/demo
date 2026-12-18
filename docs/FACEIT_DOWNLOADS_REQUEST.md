@@ -21,6 +21,7 @@ py -3.12 scripts/native.py up-faceit
 
 ```powershell
 .\scripts\configure-faceit.ps1 -EnableAutomaticDownloads
+$env:FACEIT_BACKGROUND_USER_IDS='<rozilik bergan DemoLens account ID>'
 py -3.12 scripts/native.py up-faceit
 ```
 
@@ -28,7 +29,7 @@ Tokenni faqat himoyalangan oynaga kiriting. Windows DPAPI uni joriy foydalanuvch
 
 ## Tekshirish va o‘chirish
 
-1. Bog‘langan akkauntda **Matchlar** sahifasini oching. [Web ilova](../apps/web/lib/faceit-auto.ts) faol sahifada eng so‘nggi matchni tanlaydi. Yopiq brauzerda tekshiruv davom etmaydi. Eski o‘yinlar ketma-ket yuklanmaydi.
+1. Mahalliy API ishga tushganda va keyin har 5 daqiqada rozilik bergan hisoblarning eng yangi matchi tekshiriladi. Brauzer yopiq bo‘lsa ham navbat ishlaydi. Eski o‘yinlar ketma-ket yuklanmaydi. Sinovdan so‘ng **Matchlar** sahifasida yangi tahlilni oching.
 2. [Server](../services/core-api/matches/faceit_history.py) qayta tekshiradigan shartlar orasida eng so‘nggi match, `FINISHED` holati, tarkibdagi o‘yinchi, ruxsatli demo manzili va avvalgi import bor. Alohida token bilan HTTP 401 yoki 403 qaytsa, avtomatik import keshda bir soatga to‘xtatiladi.
 3. Ruxsat olingach yangi matchning tahlili tayyor bo‘lishini va sahifani qayta ochganda ikkinchi nusxa chiqmasligini tekshiring. [Web testlari](../apps/web/scripts/faceit-auto.test.cjs), [API testlari](../services/core-api/matches/test_faceit_import.py) va [profil testlari](../scripts/test_native_faceit.py) jonli tekshiruvdan alohida yuritiladi.
-4. Faqat avtomatik olishni o‘chirish uchun profilni to‘xtating. `downloads.dpapi` faylini faol papkadan shaxsiy himoyalangan zaxiraga ko‘chiring. `faceit.dpapi` faylini saqlang. `py -3.12 scripts/native.py up-faceit` bilan tarixni qayta yoqing. Barcha tashqi provayderlarni o‘chirib ishga tushirish uchun `py -3.12 scripts/native.py up` dan foydalaning.
+4. Mahalliy fon importini o‘chirish uchun profilni to‘xtating, FACEIT_BACKGROUND_USER_IDS qiymatini olib tashlang va qayta ishga tushiring. Downloads vakolatini ham ajratish uchun profilni to‘xtating. `downloads.dpapi` faylini faol papkadan shaxsiy himoyalangan zaxiraga ko‘chiring. `faceit.dpapi` faylini saqlang. `py -3.12 scripts/native.py up-faceit` bilan tarixni qayta yoqing. Barcha tashqi provayderlarni o‘chirib ishga tushirish uchun `py -3.12 scripts/native.py up` dan foydalaning.

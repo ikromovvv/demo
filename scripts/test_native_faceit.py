@@ -1,9 +1,11 @@
 import json
 import os
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from scripts import native_faceit as faceit
 
@@ -61,14 +63,73 @@ class LocalProfileTests(unittest.TestCase):
             with patch.object(faceit, "decrypt", return_value=json.dumps(invalid)), self.assertRaises(ValueError):
                 faceit.api_config()
 
-    def test_local_steam_loop_checks_the_provider_and_releases_db_connections(self):
+    def test_faceit_enrollment_stays_in_credentialed_native_api(self):
+        from scripts import native
+
+        enrollment = native.FACEIT_ENROLLMENT
+        marker = "FACEIT_NATIVE_BACKGROUND_SCHEDULER"
+        ambient = {enrollment: "17,23", "FACEIT_AUTO_IMPORT_ENABLED": "1", "FACEIT_DOWNLOADS_TOKEN": "discard", marker: "1"}
+        values = json.dumps(dict.fromkeys(faceit.FIELDS, "fixture"))
+        with patch.dict(os.environ, ambient, clear=True):
+            ordinary, web = native.runtime_env(faceit.DATA, "fixture")
+            child, faceit_web = native.runtime_env(faceit.DATA, "fixture", faceit=True)
+        self.assertNotIn(enrollment, ordinary)
+        self.assertNotIn(enrollment, web)
+        self.assertEqual(web, faceit_web)
+        self.assertEqual(child[enrollment], "17,23")
+        self.assertNotIn("FACEIT_DOWNLOADS_TOKEN", child)
+        self.assertNotIn("FACEIT_AUTO_IMPORT_ENABLED", child)
+        self.assertNotIn(marker, child)
+
+        with (patch.dict(os.environ, child, clear=True), patch("scripts.native.load_secret", return_value="fixture"),
+              patch.object(faceit, "decrypt", side_effect=[values, values, b"dedicated"])):
+            disabled = faceit.isolated_env()
+            self.assertNotIn(enrollment, disabled)
+            self.assertNotIn(marker, disabled)
+            (faceit.DATA / "downloads.dpapi").touch()
+            api = faceit.isolated_env()
+        self.assertEqual(api[enrollment], "17,23")
+        self.assertEqual(api["FACEIT_AUTO_IMPORT_ENABLED"], "1")
+        self.assertEqual(api["CELERY_TASK_ALWAYS_EAGER"], "1")
+        self.assertEqual(api[marker], "1")
+
+        with (patch.dict(os.environ, {**child, enrollment: "0,invalid"}, clear=True),
+              patch("scripts.native.load_secret", return_value="fixture"),
+              patch.object(faceit, "decrypt", side_effect=[values, b"dedicated"])):
+            self.assertNotIn(marker, faceit.isolated_env())
+
+    def test_provider_loop_checks_and_releases_db_connections_after_failure(self):
         stop, discover, close_connections = Mock(), Mock(), Mock()
         stop.is_set.return_value = False
+        stop.wait.side_effect = [False, True]
+        discover.side_effect = [RuntimeError("provider transport data"), None]
+        with self.assertLogs(faceit.__name__, level="WARNING") as logs:
+            faceit.provider_loop(stop, discover, close_connections, 120, "Steam")
+        self.assertEqual(logs.output, [f"WARNING:{faceit.__name__}:Local Steam sync could not complete"])
+        self.assertEqual(discover.call_args_list, [call(), call()])
+        self.assertEqual(stop.wait.call_args_list, [call(120), call(120)])
+        self.assertEqual(close_connections.call_count, 4)
+
+    def test_faceit_polls_shared_scheduler_only_with_credential_and_enrollment(self):
+        stop, schedule, close_connections = Mock(), Mock(), Mock()
+        stop.is_set.return_value = False
         stop.wait.return_value = True
-        faceit.steam_history_loop(stop, discover, close_connections, interval=120)
-        discover.assert_called_once_with()
-        stop.wait.assert_called_once_with(120)
-        self.assertEqual(close_connections.call_count, 2)
+        active = dict(STEAM_HISTORY_AUTO_DISCOVERY_ENABLED=False, FACEIT_AUTO_IMPORT_ENABLED=True, FACEIT_API_KEY="fixture",
+                      FACEIT_DOWNLOADS_TOKEN="fixture-downloads", FACEIT_BACKGROUND_USER_IDS=(17,))
+        with (patch.dict(sys.modules, {"matches.provider_sync": SimpleNamespace(schedule_faceit=schedule)}),
+              patch.object(faceit, "Thread") as thread):
+            for missing, value in (("FACEIT_API_KEY", ""), ("FACEIT_DOWNLOADS_TOKEN", ""),
+                                   ("FACEIT_AUTO_IMPORT_ENABLED", False), ("FACEIT_BACKGROUND_USER_IDS", ())):
+                faceit.start_provider_workers(stop, SimpleNamespace(**{**active, missing: value}), close_connections)
+            thread.assert_not_called()
+            faceit.start_provider_workers(stop, SimpleNamespace(**active), close_connections)
+            thread.return_value.start.assert_called_once_with()
+            self.assertEqual(thread.call_args.kwargs["name"], "faceit-background")
+            self.assertTrue(thread.call_args.kwargs["daemon"])
+            schedule.assert_not_called()
+            thread.call_args.kwargs["target"](*thread.call_args.kwargs["args"])
+        schedule.assert_called_once_with()
+        stop.wait.assert_called_once_with(300)
 
     def test_https_only_exposes_callback(self):
         app, response = Mock(), Mock()
