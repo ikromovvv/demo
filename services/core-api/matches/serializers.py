@@ -3,6 +3,9 @@ from rest_framework import serializers
 from .models import Demo, Highlight, Match, PlayerMatchStat, Round
 
 
+HEADLINE_HIGHLIGHT_TYPES = ("ace", "4k", "3k", "clutch")
+
+
 def public_demo_error(status):
     return "Demo analysis failed. Please retry or contact support." if status == Demo.Status.FAILED else ""
 
@@ -66,7 +69,10 @@ class MatchListSerializer(serializers.ModelSerializer):
         req = self.context.get("request")
         if not req or not req.user.is_authenticated:
             return None
-        for p in obj.players.all():
+        players = getattr(obj, "list_players", None)
+        if players is None:
+            players = obj.players.all()
+        for p in players:
             if p.user_id == req.user.id or (req.user.steam_id and p.steamid == req.user.steam_id):
                 return {"steamid": p.steamid, "kills": p.kills, "deaths": p.deaths, "assists": p.assists, "rating": p.rating}
         return None
@@ -75,13 +81,17 @@ class MatchListSerializer(serializers.ModelSerializer):
         req = self.context.get("request")
         if not req or not req.user.is_authenticated:
             return 0
+        if hasattr(obj, "list_clip_count"):
+            return obj.list_clip_count
         return sum(1 for c in obj.clips.all() if c.status == "ready" and c.requested_by_id == req.user.pk)
 
     def get_top_highlights(self, obj):
         """Counts of the headline moment types, for list cards."""
+        if hasattr(obj, "list_highlight_counts"):
+            return obj.list_highlight_counts
         counts = {}
         for h in obj.highlights.all():
-            if h.type in ("ace", "4k", "3k", "clutch"):
+            if h.type in HEADLINE_HIGHLIGHT_TYPES:
                 counts[h.type] = counts.get(h.type, 0) + 1
         return counts
 

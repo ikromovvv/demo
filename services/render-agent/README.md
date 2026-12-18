@@ -108,6 +108,8 @@ separate, fully extracted package. It checks the local ownership manifest and st
 For legacy installs without a manifest, use a fresh directory and keep the original folder intact. Avoid older uninstall scripts
 that remove entire directories.
 
+Starting with 0.8.7, an interrupted file replacement can leave `.demolens-install-recovery` in the installation folder. Stop the agent and rerun the same installer from a trusted, separately extracted archive. It checks the journal and hashes under the install lock before restoring the previous files and retrying. Preserve the folder and backups if validation fails. Finish recovery before using any older installer. The journal covers package files and the ownership manifest. Check settings, startup and shortcuts separately after an interruption. Package hashes alone do not authenticate the publisher.
+
 To uninstall, run the new `uninstall.ps1` with `-InstallDir` pointing to the installed folder. It checks the manifest, removes
 unchanged package files and clears only matching startup and shortcut entries. Modified files, settings, linked-device data,
 clips and unrelated files stay on disk. Revoke the device under Settings → Desktop agents to disconnect it.

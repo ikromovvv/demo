@@ -5,11 +5,12 @@ $ErrorActionPreference = 'Stop'
 
 $root = Get-PackageRoot $InstallDir
 Use-PackageLock $root {
+    Assert-AgentStopped $root
+    Repair-PackageInstallation $root
     $owned = Get-OwnedPackageFiles $root
     if (!$owned.Count) {
         throw 'No package manifest found. Automatic removal is unavailable for this folder.'
     }
-    Assert-AgentStopped $root
     if ([Environment]::OSVersion.Platform -eq 'Win32NT') {
         $menu = Get-AgentShortcut $root
         Remove-AgentStartup $root

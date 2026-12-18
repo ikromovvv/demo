@@ -146,3 +146,7 @@ Windows uchun Dockersiz smoke rejimi parserni, SQLite API’ni, web proksini va 
 ## 2026-12-18 · 33 va 34-bandlar
 
 Parserning tiklanishga tayyor vazifalari, muddati tugagan bandliklari va qayta urinish vaqti kelgan ishlari himoyalangan metrikalarda ko‘rinadi. Go opscheck uchun parser chegarasi ixtiyoriy. Bir martalik navbat ko‘payishi tasdiqlangan kechikish sifatida yuborilmaydi. Tashqi xabar jo‘natish va cheklangan serverda haqiqiy yuklama sinovi ochiq.
+
+## 2026-12-18 · 15, 21, 31, 32 va 33-bandlar
+
+Mobil pleyer tayyor MP4’ni galereyaga saqlash yoki tizim orqali ulashish imkonini beradi. Yuklash jarayoni ko‘rinadi. Fayl tizimga topshirilguncha bekor qilish mumkin. Akkaunt almashganda kechikkan javoblar ishlatilmaydi. Matchlar tarixida katta JSON maydonlari yuklanmaydi. Agent o‘rnatilishi uzilganda zaxira va jurnal tekshiriladi. Haqiqiy telefon hamda Windows kompyuterida qabul sinovi ochiq.

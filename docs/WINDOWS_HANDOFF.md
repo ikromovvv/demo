@@ -16,13 +16,19 @@ Bu sahifadan boshlang. Oxirgi sinovning commitini quyidagi jadvaldan oling. Jori
 
 ### 2026-12-18 · Dockersiz ishga tushirish
 
-[#66 PR tekshiruvlari](https://github.com/ikromovvv/demo/actions/runs/50272695588) 10/10 o‘tdi. [#66 main CI](https://github.com/ikromovvv/demo/actions/runs/50274361109) keyingi merge paytida bekor qilindi. [#67](https://github.com/ikromovvv/demo/pull/67) main’ga 6c26f3b bilan qo‘shildi. [PR tekshiruvlari](https://github.com/ikromovvv/demo/actions/runs/50274885641) 11/11 o‘tdi. [Windows 3.12 x64 va Node 22](https://github.com/ikromovvv/demo/actions/runs/50274885641/job/155066182874) muhitida ikki marta ishga tushirish, portlarni bo‘shatish, SQLite yozuvi va kalitni saqlash sinaldi. [#67 main CI](https://github.com/ikromovvv/demo/actions/runs/50276058366) natijasini alohida tekshiring. Xatoda o‘rnatish, parser, migratsiya, API, web va ikkinchi ishga tushirishdan qaysi biri to‘xtaganini yozing. Web ishlashi uchun `packages/design-system` ham kerak.
+[#66 PR tekshiruvlari](https://github.com/ikromovvv/demo/actions/runs/50272695588) 10/10 o‘tdi. [#66 main CI](https://github.com/ikromovvv/demo/actions/runs/50274361109) keyingi merge paytida bekor qilindi. [#67](https://github.com/ikromovvv/demo/pull/67) main’ga 6c26f3b bilan qo‘shildi. [PR tekshiruvlari](https://github.com/ikromovvv/demo/actions/runs/50274885641) 11/11 o‘tdi. [Windows 3.12 x64 va Node 22](https://github.com/ikromovvv/demo/actions/runs/50274885641/job/155066182874) muhitida ikki marta ishga tushirish, portlarni bo‘shatish, SQLite yozuvi va kalitni saqlash sinaldi. [#67 main CI](https://github.com/ikromovvv/demo/actions/runs/50276058366)da 10 ish o‘tdi, macOS navbatda qolib keyingi merge paytida bekor qilindi. Xatoda o‘rnatish, parser, migratsiya, API, web va ikkinchi ishga tushirishdan qaysi biri to‘xtaganini yozing. Web ishlashi uchun `packages/design-system` ham kerak.
 
 Web va mobil tarif sahifasida shaxsiy tarif va operator render navbati alohida. API `operator_queue_tier` bermasa navbat darajasi yashiriladi. Standart lokal sozlamada bu kutiladi. Jamoaga a’zolikdan ruxsatni taxmin qilmang.
 
 ### Parser navbati · server uchun
 
-`codex/parse-recovery-metrics` tarmog‘ida [Go opscheck](../tools/opscheck/README.md) va himoyalangan API ko‘rsatkichlari birga tekshiriladi. Eski API bilan yangi parser parametrini yoqmang. Mahalliy Windows profilida `METRICS_TOKEN` o‘chiq va tahlil so‘rov ichida bajariladi. Shu sababli bu profilga monitoring kaliti qo‘shmang. Kichik serverda haqiqiy ishchi jarayonlar va tiklanish vaqtini alohida tekshirish kerak.
+[#68](https://github.com/ikromovvv/demo/pull/68) main 8eedc93 ga qo‘shildi. [PR CI](https://github.com/ikromovvv/demo/actions/runs/50276831557) 11/11 o‘tdi. [Main CI](https://github.com/ikromovvv/demo/actions/runs/50277810292) natijasini alohida tekshiring. [Go opscheck](../tools/opscheck/README.md) va himoyalangan API ko‘rsatkichlari birga tekshiriladi. Eski API bilan yangi parser parametrini yoqmang. Mahalliy Windows profilida `METRICS_TOKEN` o‘chiq va tahlil so‘rov ichida bajariladi. Shu sababli bu profilga monitoring kaliti qo‘shmang. Kichik serverda haqiqiy ishchi jarayonlar va tiklanish vaqtini alohida tekshirish kerak.
+
+### Windows agenti 0.8.7 va MP4 ulashish
+
+- `codex/recover-install-share-export` uchun o‘rnatish sinovlarini alohida vaqtinchalik papkada bajaring. Avval agentni yoping. [Windows paket qo‘llanmasi](../services/render-agent/README.md) bo‘yicha arxivni boshqa papkaga oching. O‘rnatish uzilsa `.demolens-install-recovery`ni saqlang va ishonchli arxivdagi ayni o‘rnatuvchini qayta ishlating. Tiklash rad etilsa zaxiralarni o‘chirmang. Avvalgi versiyaga faqat tiklash tugagach qayting.
+- Mobil ilovani yangi native modul bilan qayta yig‘ing. O‘z klipingizda yuklashni bekor qilish, oynani yopish va tizim orqali MP4 ulashishni sinang. Ulashishda galereya ruxsati so‘ralmasin. Yuboriladigan obyekt mahalliy fayl bo‘lsin. Haqiqiy qurilma sinovi ochiq.
+- Matchlar ro‘yxatida o‘z statistikangizni, tayyor videolar sonini va lavha turlarini tekshiring. Batafsil sahifada barcha o‘yinchilar va voqealar saqlansin.
 
 ### Alohida hisob · tashqi qabuldan oldingi ishlar
 
