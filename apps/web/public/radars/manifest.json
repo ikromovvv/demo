@@ -1,5 +1,5 @@
 {
-  "_comment": "map name -> { image, pos_x, pos_y, scale }. Taken from the map's overview file: pos_x/pos_y are the world coordinates of the image's top-left corner, scale is world units per image pixel, the image is square. Add the PNG next to this file. Maps missing here use the fitted view.",
+  "_comment": "For an authorized square radar asset add the local image and at least three non-collinear control_points, each { world: [x,y], pixel: [x,y] } measured independently on that image. pos_x/pos_y are its top-left world coordinates, scale is world units per pixel, and size is width and height in pixels. Existing entries need images and measured points before either viewer uses them.",
   "de_mirage": {
     "image": "de_mirage.png",
     "pos_x": -3230.0,

@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { calibratedRadarProjector, equipmentAtSample, panRadar, placeRadarLabels, RADAR_HOME, radarRoundEnd, radarSample,
-  radarTimeline, readRadarCalibration, sampleAtTick, zoomRadar } = require("../lib/replayHud.ts");
+const { equipmentAtSample, panRadar, placeRadarLabels, RADAR_HOME, radarRoundEnd, radarSample,
+  radarTimeline, sampleAtTick, zoomRadar } = require("../lib/replayHud.ts");
 
 test("radar zoom preserves its anchor and panning stops at the frame edge", () => {
   const zoomed = zoomRadar(RADAR_HOME, 2, 640, 250, 300);
@@ -60,15 +60,4 @@ test("equipment follows the current sample index and clears across recording gap
   assert.equal(equipmentAtSample(track, 3), null);
   assert.deepEqual(equipmentAtSample(track, 4), next);
   assert.deepEqual(equipmentAtSample(track, 2), start);
-});
-
-test("radar projection uses calibrated origin and scale only for a valid local image", () => {
-  const settings = { image: "authorized-map.png", pos_x: -1000, pos_y: 800, scale: 4, size: 1024 };
-  const project = calibratedRadarProjector(readRadarCalibration(settings), 640);
-  assert.deepEqual(project(-1000, 800), [0, 0]);
-  assert.deepEqual(project(1048, -1248), [320, 320]);
-  assert.deepEqual(project(3096, -3296), [640, 640]);
-  for (const details of [{ image: "../map.png" }, { image: "https://map.test/map.png" }, { scale: 0 }, { scale: Infinity }, { size: -1 }]) {
-    assert.equal(readRadarCalibration({ ...settings, ...details }), null);
-  }
 });

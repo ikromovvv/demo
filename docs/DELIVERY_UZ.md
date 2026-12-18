@@ -24,6 +24,12 @@
 - D16 · V02–04. Super montaj katalogida format va kredit taxmini, mavjud fraglar va oldingi videoning belgisi ko‘rinadi. Dust2 Hype 9:16 tahrir oynasiga to‘g‘ri parametrda o‘tdi. Render buyurtmasi berilmadi.
 - D17 · Git. Main’ga fast-forward so‘raldi. Pushdan oldin Git origin/main va joriy branch qarindoshligi, test va demo dalillari tekshirildi. Reliz darvozasi shu commit uchun ochiq qoladi.
 
+- D18 · U14–U15. 2D va 3D bitta radar yuklagichidan foydalanadi. Operator ruxsatli kvadrat tasvir va uchta mustaqil world↔pixel nuqta beradi. 1024 px ga nisbatan xato 5 px dan oshsa kuzatilgan sxema ishlaydi. Format apps/web/public/radars/manifest.json va radarCalibration.ts da.
+- D19 · U14. Operator ruxsatli GLB ni apps/web/public/replay-geometry ichiga alohida joylaydi. manifest.json map ID bo‘yicha `file`, `origin: [x, y, z]` va `unitsPerMeter` oladi. O‘qlar X sharq, Y balandlik, −Z shimol. Fayl ≤12 MiB, ichki buferli, tashqi tasvir va dekoderlarsiz. Ruxsat va real xaritaga moslik alohida tekshiriladi. Ombordagi manifest bo‘sh.
+- D20 · U04, R05–06. Chrome’da haqiqiy Dust2 R8 da 2D canvas 1280×1280. Fragdan 3D ga o‘tganda 3893 nisbiy tick saqlandi. Bitta render sikli qo‘llangach 120 kadr namunasida 33 FPS / p95 46,7 ms dan 82 FPS / p95 26,7 ms ga o‘lchandi. 60 soniyali qabul, telefon va ruxsatli xarita kalibrlashi ochiq.
+- D22 · Main CI 50346770266. 11 ishdan 10 tasi o‘tdi. PostgreSQL oqimli test javobi ikki marta yopilishi va takroriy bo‘sh email fixturelari tuzatildi. Ayni branch CI natijasi alohida tekshiriladi.
+- D21 · Ish yo‘nalishi. Hozirgi uslubdagi interfeyslar APIlarga ulanadi. Yakuniy vizual dizayn front-end hamkorida. Qolgan bandlar foydalanuvchi tanlagan tartibda alohida test qilinadi.
+
 ## UI sinovi · 2026-12-18
 
 | ID | Holat | Dalil yoki keyingi ish |

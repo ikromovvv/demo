@@ -1,4 +1,3 @@
-from contextlib import closing
 from datetime import timedelta
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -60,8 +59,8 @@ class ReelAccessTests(TestCase):
         self.assertEqual(self.rows(self.b, "mine"), [])
         preview = f"{self.url}/clips/{self.clip.pk}/video?version={self.version}"
         self.assertEqual(self.b.get(preview).status_code, 404)
-        with closing(self.a.get(preview)) as response:
-            self.assertEqual(b"".join(response.streaming_content), b"fixture only")
+        response = self.a.get(preview)
+        self.assertEqual(b"".join(response.streaming_content), b"fixture only")
         self.assertEqual(self.publish(client=self.b).status_code, 404)
         self.assertEqual(self.publish(consent=False).status_code, 400)
         self.assertEqual(self.publish(version="stale").status_code, 400)
@@ -75,10 +74,10 @@ class ReelAccessTests(TestCase):
         other = self.rows(self.b)[0]
         self.assertEqual(other["id"], post.json()["id"])
         self.assertFalse({"clip", "version", "url", "match_id", "steamid", "file"} & other.keys())
-        with closing(self.b.get(video)) as response:
-            self.assertEqual(response["Cache-Control"], "private, no-store")
-            self.assertNotIn(self.clip.file.name, str(response.headers))
-            self.assertEqual(b"".join(response.streaming_content), b"fixture only")
+        response = self.b.get(video)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertNotIn(self.clip.file.name, str(response.headers))
+        self.assertEqual(b"".join(response.streaming_content), b"fixture only")
         self.assertEqual(self.a.put(base + "/like").status_code, 404)
         for _ in range(2):
             self.assertEqual(self.b.put(base + "/like").status_code, 204)

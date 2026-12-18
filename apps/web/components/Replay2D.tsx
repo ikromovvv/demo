@@ -6,7 +6,8 @@ import { getHeatmap, getPositions, getUtility, type Heatmap, type RoundPositions
 import { useI18n } from "@/lib/i18n";
 import { createPathBackdrop, tacticalFrame } from "@/lib/path-backdrop";
 import { mapLabel } from "@/lib/data";
-import { calibratedRadarProjector, equipmentAtSample, panRadar, placeRadarLabels, RADAR_HOME, RADAR_MAX_ZOOM, radarRoundEnd, radarSample, radarTimeline, readRadarCalibration, sampleAtTick, zoomRadar, type RadarCalibration } from "@/lib/replayHud";
+import { calibratedRadarProjector, loadRadarAsset, type RadarAsset } from "@/lib/radarCalibration";
+import { equipmentAtSample, panRadar, placeRadarLabels, RADAR_HOME, RADAR_MAX_ZOOM, radarRoundEnd, radarSample, radarTimeline, sampleAtTick, zoomRadar } from "@/lib/replayHud";
 import { useRegionalFormats } from "@/lib/RegionalContext";
 import { replayStorageErrorKey, type ReplayStorageErrorKey } from "@/lib/replayStorage";
 
@@ -61,7 +62,7 @@ export function Replay2D({ matchId, rounds, me, previewTick, initialRound, onRou
   const [hudScale, setHudScale] = useState(1);
   const [view, setView] = useState(RADAR_HOME);
   const drag = useRef<{ id: number; x: number; y: number } | null>(null);
-  const [radarAsset, setRadarAsset] = useState<{ match: string; map: string; asset: { cfg: RadarCalibration; img: HTMLImageElement } | null }>();
+  const [radarAsset, setRadarAsset] = useState<{ match: string; map: string; asset: RadarAsset | null }>();
   const [pathHeat, setPathHeat] = useState<{ match: string; heat: Heatmap }>();
   const [heat, setHeat] = useState<Heatmap | null>(null);
   const [util, setUtil] = useState<UtilityData | null>(null);
@@ -134,26 +135,19 @@ export function Replay2D({ matchId, rounds, me, previewTick, initialRound, onRou
   }, [mode, matchId, who, side]);
 
   const mapName = data?.map;
-  const radar = radarAsset?.match === matchId ? radarAsset.asset : null;
-  const missingRadar = radarAsset?.match === matchId && radarAsset.asset === null;
+  const currentRadar = radarAsset?.match === matchId && radarAsset.map === mapName ? radarAsset : undefined;
+  const radar = currentRadar?.asset ?? null;
+  const missingRadar = currentRadar?.asset === null;
   const aggregate = pathHeat?.match === matchId ? pathHeat.heat : null;
   useEffect(() => { setView(RADAR_HOME); drag.current = null; }, [matchId]);
   useEffect(() => {
-    if (!mapName || radarAsset?.match === matchId && radarAsset.map === mapName) return;
+    if (!mapName || currentRadar) return;
     const controller = new AbortController();
-    const settle = (asset: { cfg: RadarCalibration; img: HTMLImageElement } | null) => {
+    void loadRadarAsset(mapName, controller.signal).then((asset) => {
       if (!controller.signal.aborted) setRadarAsset({ match: matchId, map: mapName, asset });
-    };
-    fetch("/radars/manifest.json", { signal: controller.signal }).then((r) => r.json()).then((m: Record<string, unknown> | null) => {
-      const cfg = readRadarCalibration(m?.[mapName]);
-      if (!cfg) { settle(null); return; }
-      const img = new Image();
-      img.onload = () => settle(img.naturalWidth === cfg.size && img.naturalHeight === cfg.size ? { cfg, img } : null);
-      img.onerror = () => settle(null);
-      img.src = `/radars/${cfg.image}`;
-    }).catch(() => settle(null));
+    });
     return () => controller.abort();
-  }, [mapName, matchId, radarAsset]);
+  }, [mapName, matchId, currentRadar]);
   useEffect(() => {
     if (!missingRadar) return;
     const controller = new AbortController();
