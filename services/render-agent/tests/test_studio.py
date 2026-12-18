@@ -151,7 +151,7 @@ class StudioTests(unittest.TestCase):
                 units = len(subprocess.list2cmdline(cmd).encode("utf-16-le")) // 2 + 1
                 self.assertLessEqual(units, WINDOWS_COMMAND_LIMIT)
                 self.assertNotIn("-filter_complex", cmd)
-                script = Path(cmd[cmd.index("-filter_complex_script") + 1])
+                script = Path(cmd[cmd.index("-/filter_complex") + 1])
                 graph = script.read_text(encoding="utf-8")
                 self.assertGreater(len(graph), WINDOWS_COMMAND_LIMIT)
                 self.assertEqual(graph.count("overlay=shortest=1"), 60)
@@ -160,7 +160,8 @@ class StudioTests(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0)
 
             with patch("record_clip.sys.platform", "win32"), patch("record_clip.find_ffmpeg", return_value="ffmpeg.exe"), \
-                 patch("record_clip.ffprobe_duration", return_value=12.0), patch("record_clip.subprocess.run", side_effect=check_command) as run:
+                 patch("record_clip.ffprobe_duration", return_value=12.0), patch("record_clip.filter_script_option", return_value="-/filter_complex"), \
+                 patch("record_clip.subprocess.run", side_effect=check_command) as run:
                 join_takes(takes, root / "long montage.mp4", vertical=True, template="hype", shake=True, freeze=True,
                            overlays=overlays, accents=[[1., 2., 3., 4., 5., 6.]] * len(takes))
             run.assert_called_once()

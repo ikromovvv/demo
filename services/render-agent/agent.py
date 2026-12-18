@@ -918,7 +918,7 @@ def run_job(api: Api, job: dict) -> None:
         worker.record(STATS_FILE, job=job["id"], ok=False, wall_s=round(time.time() - t0, 1), error=detail[:200])
         try:
             log(f"job {job['id']}: now {api.fail(job['id'], detail)}")
-        except urllib.error.URLError as e2:
+        except (OSError, http.client.HTTPException) as e2:
             log(f"could not report the failure: {e2}")
     except BaseException:  # Ctrl+C, or a bug: give the job back instead of leaving it "rendering"
         if finalized:
@@ -1064,12 +1064,12 @@ def main() -> None:
         if time.time() - last_beat > 30:
             try:
                 api.heartbeat("idle")
-            except (urllib.error.URLError, OSError):
+            except (OSError, http.client.HTTPException):
                 pass
             last_beat = time.time()
         try:
             job = api.claim()
-        except urllib.error.URLError as e:
+        except (OSError, http.client.HTTPException) as e:  # URLError, or the server dropping mid-answer
             log(f"API unreachable: {e}")
             job = None
         if not job and not args.worker:
@@ -1077,7 +1077,7 @@ def main() -> None:
         if job:
             try:
                 api.heartbeat("rendering")
-            except (urllib.error.URLError, OSError):
+            except (OSError, http.client.HTTPException):
                 pass
             try:
                 run_job(api, job)

@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import argparse
 from contextlib import ExitStack
+from functools import cache
 from itertools import pairwise
 import json
 from math import ceil
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -296,7 +298,7 @@ def join_takes(takes: list[tuple[Path, Path | None]], out: Path, fade: float = 0
         if branding:
             branding_input = 2 * len(takes) + len(overlays or []) + int(beat)
             append_branding(cmd, filters, work, branding, (out_w, out_h), total, branding_input)
-        run_ffmpeg([*cmd, *filter_script(work, ";\n".join(filters)), *encoding], "clip composition")
+        run_ffmpeg([*cmd, *filter_script(cmd[0], work, ";\n".join(filters)), *encoding], "clip composition")
     return ffprobe_duration(out)
 
 
@@ -385,10 +387,21 @@ def video_encoder(encoder: str, quality: int) -> list[str]:
     return ["-c:v", encoder, "-preset", "veryfast", "-crf", str(quality)]
 
 
-def filter_script(directory: Path, graph: str) -> list[str]:
+@cache
+def filter_script_option(ffmpeg: str) -> str:
+    """FFmpeg 7 reads an option from a file with "-/filter_complex"; FFmpeg 8 dropped the old spelling."""
+    try:
+        first = subprocess.run([ffmpeg, "-version"], capture_output=True, text=True, errors="replace", timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        first = ""
+    version = re.match(r"ffmpeg version n?(\d+)\.", first or "")
+    return "-filter_complex_script" if version and int(version[1]) < 7 else "-/filter_complex"
+
+
+def filter_script(ffmpeg: str, directory: Path, graph: str) -> list[str]:
     path = directory / "filters.txt"
     path.write_text(graph, encoding="utf-8")
-    return ["-filter_complex_script", str(path)]
+    return [filter_script_option(ffmpeg), str(path)]
 
 
 def run_ffmpeg(cmd: list[str], step: str) -> None:
@@ -427,7 +440,7 @@ def join_clips(clips: list[Path], out: Path, *, options: dict | None = None, enc
         labels.append(f"[v{index}][a{index}]")
     filters.append(f"{''.join(labels)}concat=n={len(clips)}:v=1:a=1[v][a]")
     with TemporaryDirectory(prefix="montage-join-", dir=out.parent) as folder:
-        run_ffmpeg([*cmd, *filter_script(Path(folder), ";\n".join(filters)), "-map", "[v]", "-map", "[a]",
+        run_ffmpeg([*cmd, *filter_script(cmd[0], Path(folder), ";\n".join(filters)), "-map", "[v]", "-map", "[a]",
                     *video_encoder(encoder, 22), "-maxrate", f"{int(maxrate)}M", "-bufsize", f"{int(maxrate * 2)}M",
                     "-c:a", "aac", "-b:a", "160k", "-r", str(fps), "-pix_fmt", "yuv420p",
                     "-movflags", "+faststart", str(out)], "montage composition")
@@ -458,7 +471,7 @@ def slow_take(video: Path, wav: Path | None, windows: list[tuple[float, float]],
     if wav:
         encoding += ["-map", "[ao]", str(oa)]
     with TemporaryDirectory(prefix="studio-slow-", dir=out_dir) as folder:
-        run_ffmpeg([*cmd, *filter_script(Path(folder), flt), *encoding], "slow motion")
+        run_ffmpeg([*cmd, *filter_script(cmd[0], Path(folder), flt), *encoding], "slow motion")
     return ov, (oa if wav else None)
 
 
