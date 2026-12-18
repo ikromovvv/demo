@@ -5,7 +5,7 @@ How it works:
   2. Write a small mirv-script (JS) that runs inside the game every frame: when the demo
      is loaded it jumps to the clip, locks the camera to the player's eyes, starts HLAE's
      recording at the start tick, stops it at the end tick and quits the game.
-  3. Launch CS2 through HLAE with -insecure (VAC off, so no ban risk; offline only).
+  3. Launch CS2 through HLAE with -insecure for offline capture only.
      HLAE renders frames from the game itself at a fixed fps: no screen capture, no focus
      needed, and game audio is written to a WAV.
   4. Mux the video with the audio into one MP4 with ffmpeg.
@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import argparse
 from contextlib import ExitStack
+import csv
+import ctypes
 from functools import cache
 from itertools import pairwise
 import json
@@ -136,8 +138,35 @@ def fwd(p: Path) -> str:
 
 
 def cs2_running() -> bool:
-    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq cs2.exe", "/NH"], capture_output=True, text=True).stdout
-    return "cs2.exe" in out
+    # An unfiltered CSV listing avoids tasklist's localized "no matching tasks" message.
+    try:
+        tasklist = "tasklist.exe"
+        if sys.platform == "win32":
+            system_directory = ctypes.create_unicode_buffer(32768)
+            length = ctypes.windll.kernel32.GetSystemDirectoryW(system_directory, len(system_directory))
+            if not 0 < length < len(system_directory):
+                raise OSError("Cannot locate the Windows system directory")
+            tasklist = str(Path(system_directory.value) / tasklist)
+        listing = subprocess.run(
+            [tasklist, "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace",
+            check=True, timeout=5,
+        )
+        rows = list(csv.reader(listing.stdout.splitlines(), strict=True))
+        if not rows or any(
+            len(row) != 5 or not row[0].strip() or not re.fullmatch(r"[0-9]+", row[1]) for row in rows
+        ):
+            raise ValueError("invalid tasklist CSV")
+    except (OSError, subprocess.SubprocessError, csv.Error, ValueError):
+        raise RenderError("Cannot verify whether CS2 is running. Check Task Manager before retrying.") from None
+    return any(row[0].casefold() == "cs2.exe" for row in rows)
+
+
+def wait_for_cs2(running: bool, deadline: float, interval: float, failure: str) -> None:
+    while cs2_running() != running:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RenderError(failure)
+        time.sleep(min(interval, remaining))
 
 
 def ffprobe_duration(path: Path, *, video_only: bool = False) -> float:
@@ -629,25 +658,19 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
         "-cmdLine", cmdline,
     ]
     log(f"job {job.name}: {player}, {len(segs)} segment(s), {seconds:.1f}s")
-    t0 = time.time()
-    subprocess.Popen(hlae)
-
-    # The game quits itself after recording; wait for cs2.exe to appear and then exit.
+    t0 = time.monotonic()
+    cleanup = "If the recording session is still open, close it in CS2 before retrying."
     try:
-        while not cs2_running():
-            if time.time() - t0 > 120:
-                raise RenderError("CS2 did not start")
-            time.sleep(2)
-        while cs2_running():
-            if time.time() - t0 > timeout:
-                subprocess.run(["taskkill", "/IM", "cs2.exe", "/F"], capture_output=True)
-                raise RenderError(f"timed out after {timeout}s (see {job} and game/csgo/console.log)")
-            time.sleep(3)
+        subprocess.Popen(hlae)
+        # HLAE returns a launcher handle. An image-name match cannot establish who launched CS2.
+        wait_for_cs2(True, t0 + min(120, timeout), 2, "CS2 did not start before the render deadline")
+        wait_for_cs2(False, t0 + timeout, 3, f"timed out after {timeout}s (see {job} and game/csgo/console.log)")
+    except RenderError as error:
+        raise RenderError(f"{error} {cleanup}") from error
     except KeyboardInterrupt:
-        # This game was started by us (we refuse to start while CS2 is already open), so close it rather than leave it recording.
-        subprocess.run(["taskkill", "/IM", "cs2.exe", "/F"], capture_output=True)
+        log(f"Recording interrupted. {cleanup}")
         raise
-    log(f"game exited after {time.time() - t0:.0f}s")
+    log(f"game exited after {time.monotonic() - t0:.0f}s")
 
     takes = []
     for take in sorted(p for p in rec_dir.iterdir() if p.is_dir()):
@@ -675,7 +698,7 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
                           hud_lang=o["hud_lang"], hud_palette=o["hud_palette"],
                           **({"branding": branding} if branding else {}))
     shutil.rmtree(job, ignore_errors=True)
-    log(f"done: {out} ({out.stat().st_size / 1e6:.1f} MB, {total:.1f}s) in {time.time() - t0:.0f}s")
+    log(f"done: {out} ({out.stat().st_size / 1e6:.1f} MB, {total:.1f}s) in {time.monotonic() - t0:.0f}s")
     return total
 
 

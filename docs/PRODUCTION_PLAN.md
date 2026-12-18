@@ -794,3 +794,22 @@ DEMOLENS_MIXED_HTTP_REDIS_URL=1 DEMOLENS_MIXED_LOAD_ROUNDS=40 python manage.py t
 | O‘zgarishdan keyin | 4 | 761,53 | 1,523 | 117,56 | 5,433 | 5,983 | 7,277 | 7,613 |
 
 Sinovda kesh konfiguratsiyasi ham o‘zgardi. Natijadan server tezlashdi degan xulosa chiqarilmaydi. Resurslari cheklangan server, haqiqiy tarmoq, telefon, Windows CS2/GPU, staging va §13.2 ochiq. §14 hisobi 38/56. Keyingi ishlar Windows’da CS2 jarayonini asrash, demo hajmini yuklash paytida tekshirish va mobil yuklashni bekor qilish.
+
+## 2026-12-18 · §§4.2, 4.3, 5.7 va 13 · Windows yozuvi va demo yuklash
+
+- [#62 PR](https://github.com/ikromovvv/demo/actions/runs/50261505136) 10/10 tekshiruvdan o‘tdi. Sherikning highlight so‘rovlarini daqiqada bir martaga tushirgan 0ef8e00 o‘zgarishi saqlandi. 9895c32 bilan main’ga kirdi va [main CI](https://github.com/ikromovvv/demo/actions/runs/50262534581) o‘tdi.
+- 7-bandda [render agenti 0.8.4](../services/render-agent/README.md) CS2 ochiq bo‘lsa yoki Windows jarayonlarini aniqlay olmasa yozuvni boshlamaydi. HLAE ishga tushirgan o‘yinni nomiga qarab majburan yopmaydi. Uzilishdan keyin faqat o‘zingiz tanigan yozuvni yoping. Qulflangan vaqtinchalik fayllar sababli Ctrl+C xato sifatida qayd etilmaydi.
+- Har manba uchun hajm musbat butun son bo‘lishi shart. Content-Length bo‘lsa hajmga mosligi tekshiriladi. Agent 1 MiB gacha bo‘laklar bilan o‘qiydi. Hajm yoki SHA-256 mos kelmasa avvalgi kesh saqlanadi. Bu umumiy disk kvotasini kafolatlamaydi.
+- macOS’da 32 MiB sintetik oqimni har rejimda 20 marta sinadik. Har bir natijaning xeshi mos tushdi. Vaqt faqat yuklab olish yoki keshni tekshirish uchun o‘lchandi. Tarmoq qatnashmadi. RSS jarayonning eng yuqori qiymati.
+
+| Agent | Rejim | CPU ms/fayl | RSS MiB | p95 ms | MiB/s |
+|---|---|---:|---:|---:|---:|
+| 0.8.3 | Yangi fayl | 16,84 | 39,39 | 37,24 | 1 140,3 |
+| 0.8.4 | Yangi fayl | 17,22 | 35,53 | 46,27 | 1 235,0 |
+| 0.8.3 | Kesh | 14,21 | 39,58 | 15,31 | 2 222,3 |
+| 0.8.4 | Kesh | 13,73 | 35,81 | 15,29 | 2 281,3 |
+
+- Yangi faylda p95 oshdi. Bitta lokal sinovga ko‘ra sababni aniqlab bo‘lmaydi. Windows PC’da haqiqiy disk va tarmoq bilan takrorlash kerak.
+- 13-bandda mobil ilova .dem faylining dastlabki 8 baytini tekshiradi. Yuborishni bekor qilish va natijani kutishni to‘xtatish alohida. Server allaqachon olgan fayl holatini matchlar bo‘limidan tekshiring. Expo fayl tanlagichi mahalliy keshga nusxa ko‘chiradi. Tanlash uchun yetarli bo‘sh joy kerak.
+- Ortga qaytishda navbatni to‘xtating va keshni saqlang. Avvalgi agentga qaytish kerak bo‘lsa, jarayonni nomi bo‘yicha yopishni olib tashlang va yuklash hajmi nazoratini saqlang. Mobil mijoz mustaqil qaytariladi. Migratsiya yo‘q. Windows CS2/HLAE/GPU, haqiqiy telefon, cheklangan server, staging va §13.2 ochiq. §14 hisobi 38/56.
+- Ko‘rikda .part fayli qulflansa uzilish o‘rniga xato qayd etilishi aniqlandi. Tuzatishdan keyin qayta ko‘rik o‘tdi. Lokal agent sinovlaridan 128 tasi o‘tdi, Windows ChangeTime sinovi o‘tkazib yuborildi. Python va JavaScript SDK uchun 4 tadan test, Go opscheck, 225 mobil test, TypeScript, kataloglar va ikkala Expo eksporti o‘tdi. Windows CI jarayonlar ro‘yxatini CS2’ni ishga tushirmasdan tekshiradi.

@@ -120,3 +120,7 @@ Mobil ilova FACEIT importi davomida holatni har 10 soniyada tekshiradi. Faqat fo
 ## 2026-12-18 · 10, 15, 31–34-bandlar
 
 Jamoaga yangi qo‘shilganda statistikani ulash o‘chiq. Web va mobil ilova sakkiz tilda taklifni qabul qilishdan oldin bu tanlovni tushuntiradi. Eski a’zolarning qiymatlari saqlanadi. Lokal HTTP sinovida alohida Redis jarayonini uzib, bo‘sh kesh bilan tikladik. Eski token rad etildi, boshqa akkaunt ma’lumoti yopiq qoldi. Cheklangan server, haqiqiy telefon va staging tekshiruvlari ochiq.
+
+## 2026-12-18 · 15, 21, 31 va 32-bandlar
+
+Windows render agenti o‘yin jarayonlarini nomi bo‘yicha yopmaydi. Bir nechta matchdan montaj qilishda ham har demo hajmi oldindan tekshiriladi. Mobil ilova demo sarlavhasini tekshiradi, sakkiz tilda yuklash jarayonini ko‘rsatadi va bekor qilishga imkon beradi. Haqiqiy Windows yozuvi va telefon sinovi ochiq.
