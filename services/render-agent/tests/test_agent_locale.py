@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from urllib.error import HTTPError
 from pathlib import Path
 from string import Formatter
 from unittest.mock import Mock, patch
@@ -72,3 +73,29 @@ class AgentLanguageTests(unittest.TestCase):
         for key, value in claim.items():
             if key != "agent":
                 self.assertEqual(heartbeat[key], value)
+
+    def test_focused_worker_claim_uses_only_the_dedicated_route(self):
+        with patch.object(agent.Api, "_load_device", return_value={"refresh": "fixture"}):
+            api = agent.Api("https://example.invalid", "", "local", clip_id=42)
+        api.post_json = Mock(side_effect=HTTPError("https://example.invalid", 404, "Missing", {}, None))
+        api.heartbeat("idle")
+        api.post_json.assert_not_called()
+        with self.assertRaisesRegex(agent.RenderError, "does not support"):
+            api.claim()
+        self.assertEqual(api.post_json.call_count, 1)
+        self.assertEqual(api.post_json.call_args.args[0], "/render/claim/42")
+        api.post_json.side_effect = None
+        for response in ({}, {"job": {"id": 44}}, {"job": {"id": "42"}}):
+            api.post_json.return_value = response
+            with self.assertRaises(agent.RenderError):
+                api.claim()
+        api.post_json.return_value = {"job": {"id": 42}}
+        self.assertEqual(api.claim(), {"id": 42})
+
+    def test_focused_worker_cannot_install_generic_autostart(self):
+        argv = ["agent.py", "--worker", "--clip-id", "42", "--install-autostart"]
+        with patch.object(sys, "argv", argv), patch.object(agent.autostart, "install") as install:
+            with self.assertRaises(SystemExit) as failure:
+                agent.main()
+            self.assertEqual(failure.exception.code, 2)
+            install.assert_not_called()

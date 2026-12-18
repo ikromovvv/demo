@@ -95,6 +95,8 @@ Update the API first. Older APIs and remote storage can still return the full fi
 
 Before claiming a render job, the agent checks the Windows process list. If CS2 is open or the list cannot be verified, the job stays in the queue. The agent continues sending heartbeats and resumes polling automatically. In this situation `--once` exits without claiming a job. The normal Downloads import policy still applies. Run `--preflight` to see the game check. A second check before capture protects an existing game if it starts after the claim. That race can still cost a render attempt.
 
+To process one known clip with a linked personal agent, run `python agent.py --worker --once --clip-id ID`. The API checks ownership, render compatibility and queue state. This command requires an updated API and leaves other jobs in the queue.
+
 ## Device refresh and recovery in 0.8.5
 
 A linked agent shares one token refresh between concurrent heartbeat and transfer requests. Normal uploads do not hold the refresh lock. After an authorization rejection the agent can retry once with the current access token. A FACEIT upload still has to match its original account and server.

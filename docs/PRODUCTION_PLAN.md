@@ -1,5 +1,10 @@
 # DemoLens — prodgacha ish rejasi
 
+
+## 2026-12-18 · U18 web buyurtmasidan POV yuklashgacha
+
+Mahalliy Windows va shaxsiy agent bilan real FACEIT Mirage 17-raund sinovi o‘tdi. Web buyurtma 201, agent yakunlash 200, Chrome MP4 yuklashi va server nusxasi SHA-256 bo‘yicha bir xil. 1440×2560, 120 FPS, stereo AAC. Agent navbatdagi boshqa ishlarni olmasligi uchun bog‘langan qurilmaga klipni ID bo‘yicha tanlash yo‘li qo‘shildi. Windowsda jarayon ro‘yxati [Toolhelp snapshot](https://learn.microsoft.com/en-us/windows/win32/api/tlhelp32/nf-tlhelp32-createtoolhelp32snapshot) bilan tekshiriladi. Ish tugagach sinov qurilmasi uzildi. Ortga qaytishda tanlangan worker’ni to‘xtatib, oldingi agent va API versiyasiga qayting, tayyor video va boshqa buyurtmalarni saqlang. Operator va staging qabuli ochiq. [U18 qabul jurnali](DELIVERY_UZ.md).
+
 ## 2026-12-18 · [TZ 1.1 va 35 ta qabul mezoni](PRODUCT_ACCEPTANCE_UZ.md)
 
 [Tasdiq kutayotgan 9 bosqich](SETTINGS_AUDIT_UZ.md) Settings tekshiruvidan boshlanadi. Birinchi qabul zanjiri A02 → M01 → R01–R05 → V02–V04. FACEIT Downloads vakolati, litsenziyalangan xarita, 2D ravonligi va operator navbatidan tayyor MP4 gacha test ochiq. 12 raund uchun Round va Highlight so‘rovlari 36 dan 2 ga tushdi. Bu butun so‘rov tezligi o‘lchovi emas.

@@ -44,9 +44,10 @@ class OperatorAdmissionTests(TestCase):
             format="json",
         )
 
-    def claim(self, auth=OPERATOR_AUTH, **flags):
+    def claim(self, auth=OPERATOR_AUTH, *, clip_id=None, **flags):
+        path = "/api/v1/render/claim" if clip_id is None else f"/api/v1/render/claim/{clip_id}"
         response = APIClient().post(
-            "/api/v1/render/claim",
+            path,
             {"agent": "admission-agent", **flags},
             format="json",
             HTTP_AUTHORIZATION=auth,
@@ -108,6 +109,32 @@ class OperatorAdmissionTests(TestCase):
             job = self.claim(DEVICE_AUTH, format_4_3=True)
             self.assertEqual(job["id"], response.json()["id"])
             self.assertEqual(User.objects.get(pk=self.owner.pk).credits, self.owner.credits - response.json()["credit_cost"])
+
+    @override_settings(RENDER_OPERATOR_MAX_ACTIVE="0")
+    def test_focused_poll_does_not_provide_general_personal_capacity(self):
+        self.make_device()
+        self.assertIsNone(self.claim(DEVICE_AUTH, clip_id=1, format_4_3=True))
+        self.assert_rejected_without_charge(format="4:3")
+
+        self.assertIsNone(self.claim(DEVICE_AUTH, format_4_3=True))
+        self.assertIsNone(self.claim(DEVICE_AUTH, clip_id=1))
+        response = self.request_clip(format="4:3")
+        self.assertEqual(response.status_code, 201, response.content)
+
+    @override_settings(RENDER_OPERATOR_MAX_ACTIVE_CREDITS="25")
+    def test_focused_poll_does_not_publish_or_clear_uhd_and_hud_profiles(self):
+        self.make_device()
+        flags = {"uhd_v1": True, "studio_v1": True, "hud_i18n_v1": True}
+        self.assertIsNone(self.claim(DEVICE_AUTH, clip_id=1, **flags))
+        unavailable = self.client.get(CAPABILITIES_URL).json()
+        self.assertFalse(unavailable["uhd_available"])
+        self.assertFalse(unavailable["localized_hud_available"])
+
+        self.assertIsNone(self.claim(DEVICE_AUTH, **flags))
+        self.assertIsNone(self.claim(DEVICE_AUTH, clip_id=1))
+        available = self.client.get(CAPABILITIES_URL).json()
+        self.assertTrue(available["uhd_available"])
+        self.assertTrue(available["localized_hud_available"])
 
     @override_settings(RENDER_OPERATOR_MAX_ACTIVE="0")
     def test_revoked_private_device_does_not_allow_admission(self):

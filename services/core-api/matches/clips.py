@@ -22,7 +22,7 @@ from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers, status
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
@@ -696,38 +696,46 @@ class AgentView(APIView):
 
 
 class ClaimView(AgentView):
-    """POST {agent}: hand out the oldest queued clip, or {"job": null}."""
+    """Claim a compatible queued clip. Linked devices may target an owned clip by URL."""
 
-    def post(self, request):
+    def post(self, request, clip_id=None):
+        device = request.device
+        if clip_id is not None:
+            if device is None:
+                raise PermissionDenied("A linked device is required to claim a specific clip.")
+            if type(clip_id) is not int or not 0 < clip_id < 2**63:
+                raise ValidationError({"clip_id": "Expected a positive 64-bit integer."})
         agent = str(request.data.get("agent") or "agent")[:64]
         _record_render_heartbeat("render-agent-last-seen")
-        device = request.device
         if device:
             _touch_device(device, timezone.now())
         flags = _render_flags(request.data)
-        _record_uhd_capability(device, "uhd_v1" in flags, agent=agent)
-        _record_hud_capability(device, flags, agent=agent)
-        job = self.claim_job(request, agent, device)
+        if clip_id is None:
+            _record_uhd_capability(device, "uhd_v1" in flags, agent=agent)
+            _record_hud_capability(device, flags, agent=agent)
+        job = self.claim_job(request, agent, device, clip_id=clip_id)
         if device is None:
             _record_render_heartbeat(RENDER_OPERATOR_LAST_SEEN_KEY)
-        else:
+        elif clip_id is None:
             _record_device_claim_flags(device, flags)
         return Response({"job": job})
 
-    def claim_job(self, request, agent, device):
+    def claim_job(self, request, agent, device, *, clip_id=None):
         from .render_recovery import recover_exhausted, stale_claim
 
         owner_id = device.user_id if device else None
         jobs = Clip.objects.filter(status__in=(Clip.Status.QUEUED, Clip.Status.RENDERING))
         if owner_id is not None:
             jobs = jobs.filter(requested_by_id=owner_id)
+        if clip_id is not None:
+            jobs = jobs.filter(pk=clip_id)
         # An idle poll needs only a read. Pending or rendering work still takes
         # the locking path, including exhausted jobs that need a refund.
         if not jobs.exists():
             return None
         # Recovery locks the owner before the clip to refund credits safely.
         operator = device is None
-        recover_exhausted(agent=agent, owner_id=owner_id)
+        recover_exhausted(agent=agent, owner_id=owner_id, clip_id=clip_id)
         with transaction.atomic():
             available = jobs.filter(attempts__lt=MAX_ATTEMPTS)
             now = timezone.now()

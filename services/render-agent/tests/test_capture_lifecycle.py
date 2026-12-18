@@ -1,3 +1,4 @@
+import ctypes
 import json
 import shutil
 import subprocess
@@ -74,6 +75,7 @@ for (const legacy of [true, false]) for (const mode of ["name", "bot", "human", 
 class CaptureLifecycleTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(record_clip.sys, "platform", "linux"))
         self.run_command = self.enterContext(patch.object(record_clip.subprocess, "run"))
         self.launch = self.enterContext(patch.object(record_clip.subprocess, "Popen"))
         self.log = Mock()
@@ -96,8 +98,6 @@ class CaptureLifecycleTests(unittest.TestCase):
             (command,) = call.args
             self.assertEqual(command[1:], ["/FO", "CSV", "/NH"])
             self.assertEqual(Path(command[0]).name, "tasklist.exe")
-            if sys.platform == "win32":
-                self.assertTrue(Path(command[0]).is_absolute())
             self.assertTrue(call.kwargs["check"])
             self.assertEqual(call.kwargs["timeout"], 5)
             self.assertEqual(call.kwargs["creationflags"], getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -118,7 +118,7 @@ class CaptureLifecycleTests(unittest.TestCase):
         self.launch.assert_not_called()
         self.assert_only_process_checks()
 
-    def test_process_probe_suppresses_windows_console(self):
+    def test_fallback_probe_uses_no_console_flag(self):
         self.run_command.return_value = listing(OTHER)
         with patch.object(record_clip.subprocess, "CREATE_NO_WINDOW", 0x08000000, create=True):
             self.assertFalse(record_clip.cs2_running())
@@ -220,6 +220,72 @@ class CaptureLifecycleTests(unittest.TestCase):
             self.assertNotIn(str(self.root), str(self.log.call_args_list))
             compositor.assert_called_once()
         self.assert_only_process_checks()
+
+
+class WindowsGameProbeTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(record_clip.sys, "platform", "win32"))
+        self.kernel = Mock()
+        self.loader = self.enterContext(patch.object(ctypes, "WinDLL", return_value=self.kernel, create=True))
+        self.last_error = self.enterContext(patch.object(ctypes, "get_last_error", return_value=18, create=True))
+        self.run_command = self.enterContext(patch.object(record_clip.subprocess, "run"))
+        self.handle = 0x100000001 if ctypes.sizeof(ctypes.c_void_p) == 8 else 123
+        self.kernel.CreateToolhelp32Snapshot.return_value = self.handle
+        self.kernel.CloseHandle.return_value = True
+        self.addCleanup(self.run_command.assert_not_called)
+
+    def process_names(self, *names):
+        entries = iter(names)
+
+        def item(handle, pointer):
+            self.assertEqual(handle, self.handle)
+            entry = ctypes.cast(pointer, ctypes.POINTER(record_clip._ProcessEntry)).contents
+            self.assertEqual(entry.dwSize, ctypes.sizeof(entry))
+            name = next(entries, None)
+            if name is None:
+                return False
+            entry.szExeFile = name
+            return True
+
+        self.kernel.Process32FirstW.side_effect = item
+        self.kernel.Process32NextW.side_effect = item
+
+    def test_snapshot_matches_exact_case_insensitive_name_without_a_subprocess(self):
+        self.process_names("System", "my-cs2.exe", "CS2.EXE")
+        self.assertTrue(record_clip.cs2_running())
+        self.loader.assert_called_once_with("kernel32", use_last_error=True)
+        self.kernel.CreateToolhelp32Snapshot.assert_called_once_with(2, 0)
+        self.assertEqual(self.kernel.CreateToolhelp32Snapshot.restype, ctypes.c_void_p)
+        self.kernel.CloseHandle.assert_called_once_with(self.handle)
+
+    def test_complete_snapshot_without_cs2_is_the_only_negative(self):
+        self.process_names("System", "cs2.exe.tmp", "my-cs2.exe")
+        self.assertFalse(record_clip.cs2_running())
+        self.last_error.assert_called_once_with()
+        self.kernel.CloseHandle.assert_called_once_with(self.handle)
+
+    def test_invalid_snapshot_fails_closed_before_reading_or_closing(self):
+        self.kernel.CreateToolhelp32Snapshot.return_value = ctypes.c_void_p(-1).value
+        with self.assertRaisesRegex(record_clip.RenderError, "Cannot verify whether CS2 is running"):
+            record_clip.cs2_running()
+        self.kernel.Process32FirstW.assert_not_called()
+        self.kernel.CloseHandle.assert_not_called()
+
+    def test_initial_or_midwalk_failure_fails_closed_and_closes_the_handle(self):
+        for names in ((), ("System",)):
+            with self.subTest(names=names):
+                self.kernel.CloseHandle.reset_mock()
+                self.process_names(*names)
+                self.last_error.return_value = 5
+                with self.assertRaisesRegex(record_clip.RenderError, "Cannot verify whether CS2 is running"):
+                    record_clip.cs2_running()
+                self.kernel.CloseHandle.assert_called_once_with(self.handle)
+
+    def test_close_failure_does_not_release_capture_gate(self):
+        self.process_names("System")
+        self.kernel.CloseHandle.return_value = False
+        with self.assertRaisesRegex(record_clip.RenderError, "Cannot verify whether CS2 is running"):
+            record_clip.cs2_running()
 
 
 class ClaimCaptureSafetyTests(unittest.TestCase):

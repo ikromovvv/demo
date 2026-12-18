@@ -60,7 +60,7 @@ def _abandoned(now, **restart):
     return Q(status=Clip.Status.QUEUED) | (Q(status=Clip.Status.RENDERING) & stale_claim(now, **restart))
 
 
-def recover_exhausted(*, agent: str, owner_id: int | None) -> int:
+def recover_exhausted(*, agent: str, owner_id: int | None, clip_id: int | None = None) -> int:
     """Recover one exhausted job per claim request in the caller's scope."""
     from .clips import MAX_ATTEMPTS
 
@@ -70,6 +70,8 @@ def recover_exhausted(*, agent: str, owner_id: int | None) -> int:
     )
     if owner_id is not None:
         candidates = candidates.filter(requested_by_id=owner_id)
+    if clip_id is not None:
+        candidates = candidates.filter(pk=clip_id)
     return _recover(candidates, now=now, limit=1, max_attempts=MAX_ATTEMPTS)
 
 

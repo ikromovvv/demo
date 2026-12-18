@@ -57,6 +57,7 @@ urlpatterns = [
     path("render/demos", AgentDemoView.as_view()),
     path("render/heartbeat", AgentHeartbeatView.as_view()),
     path("render/claim", ClaimView.as_view()),
+    path("render/claim/<int:clip_id>", ClaimView.as_view()),
     path("render/jobs/<int:job_id>/demo", JobDemoView.as_view()),
     path("render/jobs/<int:job_id>/complete", JobCompleteView.as_view()),
     path("render/jobs/<int:job_id>/fail", JobFailView.as_view()),

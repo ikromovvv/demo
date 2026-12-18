@@ -5,14 +5,16 @@ from threading import Barrier
 from django.db import connections, transaction
 from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
 from django.utils import timezone
+from rest_framework.test import APIClient
 
 from accounts.devices import digest
 from accounts.models import Device, Team, TeamMembership, User
 from billing.models import TeamRenderGrant
 from config.settings import _render_queue_aging_seconds
 
+from .clips import CLAIM_TIMEOUT, MAX_ATTEMPTS
 from .models import Clip
-from .test_render_recovery import RecoveryFixtures, STEAM
+from .test_render_recovery import AGENT_AUTH, RecoveryFixtures, STEAM
 
 
 class RenderQueueSettingsTests(SimpleTestCase):
@@ -68,6 +70,17 @@ queue_settings = override_settings(
 
 @queue_settings
 class RenderQueueTests(QueueFixtures, TestCase):
+    def linked_auth(self):
+        Device.objects.create(
+            user=self.owner, name="Desktop", access_hash=digest("queue-device"),
+            refresh_hash=digest("queue-refresh"), access_expires=self.now + timedelta(hours=1),
+        )
+        return {"HTTP_AUTHORIZATION": "Device queue-device"}
+
+    def focused_claim(self, clip_id, *, auth, **capabilities):
+        return APIClient().post(f"/api/v1/render/claim/{clip_id}", {"agent": "primary", **capabilities},
+                                format="json", **auth)
+
     def test_aged_jobs_run_in_fifo_before_fresh_jobs_regardless_of_tier(self):
         pro = self.user("pro", User.Role.PRO)
         team = self.user("team")
@@ -119,15 +132,62 @@ class RenderQueueTests(QueueFixtures, TestCase):
         self.assert_claims(paid, free, team_job)
 
     def test_devices_keep_priority_order_for_their_own_jobs(self):
-        Device.objects.create(
-            user=self.owner, name="Desktop", access_hash=digest("queue-device"),
-            refresh_hash=digest("queue-refresh"), access_expires=self.now + timedelta(hours=1),
-        )
+        auth = self.linked_auth()
         other = self.user("other")
         self.clip(owner=other, seconds_old=100, priority=3)
         own_old = self.clip(seconds_old=90)
         own_fast = self.clip(priority=3)
-        self.assert_claims(own_fast, own_old, auth={"HTTP_AUTHORIZATION": "Device queue-device"})
+        self.assert_claims(own_fast, own_old, auth=auth)
+
+    def test_focused_claim_requires_device_and_does_not_fall_back_to_other_jobs(self):
+        auth = self.linked_auth()
+        earlier = self.clip(seconds_old=100, priority=3)
+        selected = self.clip(options={"format": "4:3"})
+        other = self.clip(owner=self.user("other"))
+
+        self.assertEqual(self.focused_claim(selected.pk, auth=AGENT_AUTH).status_code, 403)
+        for invalid in (0, 2**63):
+            self.assertEqual(self.focused_claim(invalid, auth=auth).status_code, 400)
+        for invalid in ("abc", "1.5", "-1"):
+            self.assertEqual(self.focused_claim(invalid, auth=auth).status_code, 404)
+        for unavailable in (selected.pk, other.pk, 2**63 - 1):
+            response = self.focused_claim(unavailable, auth=auth)
+            self.assertEqual(response.status_code, 200)
+            self.assertIsNone(response.json()["job"])
+        response = self.focused_claim(selected.pk, auth=auth, format_4_3=True)
+        self.assertEqual(response.json()["job"]["id"], selected.pk)
+        self.assertIsNone(self.focused_claim(selected.pk, auth=auth, format_4_3=True).json()["job"])
+        self.assert_claims(earlier, auth=auth)
+        other.refresh_from_db()
+        self.assertEqual((other.status, other.attempts), (Clip.Status.QUEUED, 0))
+
+    def test_focused_claim_and_exhausted_recovery_leave_other_stale_jobs_untouched(self):
+        auth = self.linked_auth()
+        initial_credits = self.owner.credits
+        reclaimable = self.clip()
+        exhausted = self.clip(credit_cost=1)
+        earlier = self.clip(seconds_old=200, credit_cost=1)
+        unrelated = self.clip(seconds_old=100)
+        stale = dict(status=Clip.Status.RENDERING, agent="primary", operator_claim=False,
+                     claimed_at=self.now - CLAIM_TIMEOUT - timedelta(seconds=2))
+        Clip.objects.filter(pk__in=[exhausted.pk, earlier.pk]).update(attempts=MAX_ATTEMPTS, **stale)
+        Clip.objects.filter(pk__in=[reclaimable.pk, unrelated.pk]).update(attempts=1, **stale)
+        response = self.focused_claim(reclaimable.pk, auth=auth)
+        self.assertEqual(response.json()["job"]["id"], reclaimable.pk)
+        reclaimable.refresh_from_db()
+        self.assertEqual((reclaimable.status, reclaimable.attempts), (Clip.Status.RENDERING, 2))
+
+        for _ in range(2):
+            response = self.focused_claim(exhausted.pk, auth=auth)
+            self.assertEqual(response.status_code, 200)
+            self.assertIsNone(response.json()["job"])
+        self._assert_failed(exhausted)
+        self.owner.refresh_from_db()
+        self.assertEqual(self.owner.credits, initial_credits + 1)
+        for untouched, attempts in ((earlier, MAX_ATTEMPTS), (unrelated, 1)):
+            untouched.refresh_from_db()
+            self.assertEqual((untouched.status, untouched.attempts), (Clip.Status.RENDERING, attempts))
+            self.assertFalse(untouched.refunded)
 
     def test_idle_checks_queue_without_looking_up_grants(self):
         with self.assertNumQueries(1):
