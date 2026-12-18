@@ -6,6 +6,8 @@
 
 **2026-12-18 · 56 banddan 41 tasida asosiy yechim bor (73,2%).** Qolgan 15 band (26,8%) ichida 12 tasi qisman bajarilgan, 3 tasi ochiq. [§13.2 bo‘yicha ommaviy reliz](PROJECT_REQUIREMENTS.md#132-production-launch-gate) uchun dalillar hali yetarli emas.
 
+U18 bo‘yicha haqiqiy Mirage klipi web buyurtmasidan shaxsiy agent va brauzerdagi MP4 yuklashgacha tasdiqlandi. §14 video bandlarining asosiy funksiyasi oldin hisobga kirgan, shu sababli 41/56 o‘zgarmadi. UI qabuli 12/20 bo‘ldi. [Sinov natijasi](DELIVERY_UZ.md).
+
 FACEIT’da tarix va demo olish huquqlari alohida tekshirildi. Eng so‘nggi matchning mosligi ham tasdiqlandi. Shu sababli 3 va 20-bandlar hisobga qo‘shildi. 21-banddagi avtomatik yuklash uchun alohida ruxsat va jonli sinov kerak.
 
 ZIP dan ajratilgan texnik topshiriq bilan a761b42 dagi 1.0 nusxa satrma-satr bir xil. Hisobga [§14 dagi sakkiz bosqich](PROJECT_REQUIREMENTS.md#14-roadmap) ostida sanalgan 56 ish kirdi. Har bir ish bir xil vaznga ega. Ichki talablar, bosqichdan chiqish shartlari va KPIlar yana bir marta sanalmadi.

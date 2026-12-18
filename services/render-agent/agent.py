@@ -215,11 +215,13 @@ class DeviceRelinkRequired(OSError):
 
 
 class Api:
-    def __init__(self, base: str, token: str, agent: str, *, uhd_v1: bool = False, lang: str = "en"):
+    def __init__(self, base: str, token: str, agent: str, *, uhd_v1: bool = False, lang: str = "en",
+                 clip_id: int | None = None):
         self.base, self.agent = base.rstrip("/"), agent
         self.token = token  # operator shared token; empty = device mode
         self.uhd_v1 = uhd_v1
         self.lang = lang
+        self.clip_id = clip_id
         self.device: dict = {}
         self._refresh_lock = threading.Lock()
         self._relink_required = False
@@ -353,7 +355,7 @@ class Api:
             return urllib.request.urlopen(req, timeout=timeout)
 
     def heartbeat(self, state: str) -> None:
-        if self.token:
+        if self.token or self.clip_id is not None:
             return
         body = {"version": VERSION, "state": state, **self.render_capabilities()}
         try:
@@ -385,7 +387,21 @@ class Api:
         }
 
     def claim(self) -> dict | None:
-        return self.post_json("/render/claim", {"agent": self.agent, **self.render_capabilities()})["job"]
+        body = {"agent": self.agent, **self.render_capabilities()}
+        if self.clip_id is None:
+            return self.post_json("/render/claim", body)["job"]
+        try:
+            payload = self.post_json(f"/render/claim/{self.clip_id}", body)
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+            error.close()
+            raise RenderError("The API does not support focused clip claims. Update the API first.") from None
+        if isinstance(payload, dict) and "job" in payload:
+            job = payload["job"]
+            if job is None or (isinstance(job, dict) and type(job.get("id")) is int and job["id"] == self.clip_id):
+                return job
+        raise RenderError("The API returned an invalid response for the requested clip.")
 
     def can_render_uhd(self) -> bool:
         return self.uhd_v1 and worker.uhd_disk_available(WORK_ROOT)
@@ -1126,6 +1142,7 @@ def console_parser(argv: list[str]) -> tuple[argparse.ArgumentParser, str]:
     flags.add_argument("-h", "--help", action="help", help=translated("help"))
     flags.add_argument("--lang", metavar="LANG", help=f"{translated('lang')} ({', '.join(agent_locale.LANGUAGES)})")
     flags.add_argument("--once", action="store_true", help=translated("once"))
+    flags.add_argument("--clip-id", type=int, metavar="ID", help=translated("clip_id_help"))
     flags.add_argument("--version", action="store_true", help=translated("version_help"))
     flags.add_argument("--install-autostart", action="store_true", help=translated("install_help"))
     flags.add_argument("--uninstall-autostart", action="store_true", help=translated("uninstall_help"))
@@ -1173,6 +1190,12 @@ def main() -> None:
 
     def translated(key: str, **values: str) -> str:
         return agent_locale.message(lang, key, **values)
+
+    if args.clip_id is not None and (
+        not 0 < args.clip_id < 2**63 or not args.worker or args.install_autostart
+        or os.environ.get("RENDER_AGENT_TOKEN")
+    ):
+        ap.error(translated("clip_id_error"))
 
     if args.version:
         print(VERSION)
@@ -1233,7 +1256,8 @@ def main() -> None:
         if not uhd_v1:
             log("UHD disabled for this run: check UHD NVENC support, FFprobe and available disk space")
     api = Api(os.environ.get("API_URL", "http://localhost:8000/api/v1"), os.environ.get("RENDER_AGENT_TOKEN", ""),
-              os.environ.get("AGENT_NAME") or os.environ.get("COMPUTERNAME", "agent"), uhd_v1=uhd_v1, lang=lang)
+              os.environ.get("AGENT_NAME") or os.environ.get("COMPUTERNAME", "agent"), uhd_v1=uhd_v1, lang=lang,
+              clip_id=args.clip_id)
     log(f"render agent '{api.agent}' polling {api.base} ({'operator token' if api.token else 'linked device'})")
     last_beat = 0.0
     last_claim_blocker = None
@@ -1265,8 +1289,13 @@ def main() -> None:
             except DeviceRelinkRequired as e:
                 log(str(e))
                 break
+            except RenderError as e:
+                log(str(e))
+                raise SystemExit(1) from None
             except (OSError, http.client.HTTPException) as e:  # URLError, or the server dropping mid-answer
                 log(f"API unreachable: {e}")
+                if args.clip_id is not None and args.once:
+                    raise SystemExit(1) from None
         if not job and not args.worker:
             import_downloads(api)
         if job:

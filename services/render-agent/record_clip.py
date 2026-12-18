@@ -21,6 +21,7 @@ import argparse
 from contextlib import ExitStack
 import csv
 import ctypes
+from ctypes import wintypes
 from functools import cache
 from itertools import pairwise
 import json
@@ -165,18 +166,58 @@ def fwd(p: Path) -> str:
     return str(p).replace("\\", "/")
 
 
-def cs2_running() -> bool:
-    # An unfiltered CSV listing avoids tasklist's localized "no matching tasks" message.
+class _ProcessEntry(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+        ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
+        ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+        ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", wintypes.LONG),
+        ("dwFlags", wintypes.DWORD), ("szExeFile", wintypes.WCHAR * 260),
+    ]
+
+
+def _windows_cs2_running() -> bool:
+    # The process-only Toolhelp snapshot does not open or alter any game process.
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    snapshot = kernel.CreateToolhelp32Snapshot
+    snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    snapshot.restype = wintypes.HANDLE
+    first = kernel.Process32FirstW
+    next_entry = kernel.Process32NextW
+    first.argtypes = next_entry.argtypes = (wintypes.HANDLE, ctypes.POINTER(_ProcessEntry))
+    first.restype = next_entry.restype = wintypes.BOOL
+    close = kernel.CloseHandle
+    close.argtypes = (wintypes.HANDLE,)
+    close.restype = wintypes.BOOL
+
+    handle = snapshot(0x00000002, 0)  # TH32CS_SNAPPROCESS
+    if not handle or handle == ctypes.c_void_p(-1).value:
+        raise OSError("Cannot create a process snapshot")
     try:
-        tasklist = "tasklist.exe"
+        entry = _ProcessEntry()
+        entry.dwSize = ctypes.sizeof(entry)
+        entry_pointer = ctypes.byref(entry)
+        if not first(handle, entry_pointer):
+            raise OSError("Cannot read the initial process entry")
+        while True:
+            if entry.szExeFile.casefold() == "cs2.exe":
+                return True
+            if not next_entry(handle, entry_pointer):
+                if ctypes.get_last_error() != 18:  # ERROR_NO_MORE_FILES
+                    raise OSError("Cannot finish reading the process snapshot")
+                return False
+    finally:
+        if not close(handle):
+            raise OSError("Cannot close the process snapshot handle")
+
+
+def cs2_running() -> bool:
+    try:
         if sys.platform == "win32":
-            system_directory = ctypes.create_unicode_buffer(32768)
-            length = ctypes.windll.kernel32.GetSystemDirectoryW(system_directory, len(system_directory))
-            if not 0 < length < len(system_directory):
-                raise OSError("Cannot locate the Windows system directory")
-            tasklist = str(Path(system_directory.value) / tasklist)
+            return _windows_cs2_running()
+        # The fallback reads all rows to avoid localized "no matching tasks" messages.
         listing = subprocess.run(
-            [tasklist, "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace",
+            ["tasklist.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace",
             check=True, timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         rows = list(csv.reader(listing.stdout.splitlines(), strict=True))
@@ -184,7 +225,7 @@ def cs2_running() -> bool:
             len(row) != 5 or not row[0].strip() or not re.fullmatch(r"[0-9]+", row[1]) for row in rows
         ):
             raise ValueError("invalid tasklist CSV")
-    except (OSError, subprocess.SubprocessError, csv.Error, ValueError):
+    except (OSError, AttributeError, ctypes.ArgumentError, subprocess.SubprocessError, csv.Error, ValueError):
         raise RenderError("Cannot verify whether CS2 is running. Check Task Manager before retrying.") from None
     return any(row[0].casefold() == "cs2.exe" for row in rows)
 
