@@ -1,8 +1,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const {
-  comparableRatingFormula, compareMatchTeams, defaultMatchPair, faceitCompareError, faceitComparePath,
-  friendLookup, matchPlayers, pairedBarWidths, playerTeam, publicCareer,
+  comparableRatingFormula, compareMatchTeams, comparisonTally, defaultMatchPair, faceitCompareError, faceitComparePath,
+  friendLookup, matchPlayers, metricLeader, pairedBarWidths, playerTeam, publicCareer,
 } = require("../lib/match-comparison.ts");
 
 const player = (steamid, rating, kills = 0, row = {}) => ({
@@ -51,6 +51,23 @@ test("paired bars share one scale and disappear if either metric is unknown", ()
   assert.equal(pairedBarWidths(4, -1), null);
 });
 
+test("leader scores count comparable metrics, respect lower-is-better, and keep displayed ties", () => {
+  const adr = { left: 54.3, right: 84.3, digits: 1, direction: "higher" };
+  const deaths = { left: 16.8, right: 14.2, digits: 1, direction: "lower" };
+  const assists = { left: 4.3, right: 4.1, digits: 1, direction: "higher" };
+  const tie = { left: 1.214, right: 1.211, digits: 2, direction: "higher" };
+  assert.equal(metricLeader(deaths), "right");
+  assert.equal(metricLeader({ ...deaths, left: 0 }), "left");
+  assert.equal(metricLeader(tie), "tie");
+  assert.equal(metricLeader({ ...tie, left: 1.005, right: 1 }), "left");
+  assert.deepEqual(comparisonTally([
+    adr, deaths, assists, tie,
+    { left: 71, right: 51 },
+    { ...adr, comparable: false },
+    { ...adr, right: null },
+  ]), { left: 1, right: 2, tie: 1 });
+});
+
 test("career lookup prioritizes usernames and resolves only unambiguous friend nicknames", () => {
   const friends = [
     { username: "alice", name: "Fast Player" }, { username: "bob", name: "Second" },
@@ -61,6 +78,9 @@ test("career lookup prioritizes usernames and resolves only unambiguous friend n
   assert.equal(friendLookup("Second", friends), null);
   assert.equal(friendLookup("public-player", friends), "public-player");
   assert.equal(friendLookup("   ", friends), null);
+  const similar = [...friends, { username: "BOB", name: "Another player" }];
+  assert.equal(friendLookup("BOB", similar), "BOB");
+  assert.equal(friendLookup("Bob", similar), null);
 });
 
 test("career metrics require the target's stats permission and preserve known sample sizes", () => {

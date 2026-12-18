@@ -1,10 +1,11 @@
 """Windows-only local FACEIT profile. Keep the browser on the existing Steam origin."""
 import json
+import logging
 import os
 from pathlib import Path
 import ssl
 import sys
-from threading import Thread
+from threading import Event, Thread
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "out" / "native"
@@ -38,7 +39,7 @@ def isolated_env():
         from . import native
     else:
         import native
-    api, _ = native.runtime_env(DATA, native.load_secret(DATA))
+    api, _ = native.runtime_env(DATA, native.load_secret(DATA), use_saved=True)
     api.update(api_config())
     return api
 
@@ -55,10 +56,26 @@ def callback_only(app):
     return handle
 
 
+def steam_history_loop(stop, discover, close_connections, interval=120):
+    """Run Valve discovery in the local API process so manual checks share its lock."""
+    while not stop.is_set():
+        try:
+            close_connections()
+            discover()
+        except Exception:
+            logging.getLogger(__name__).warning("Local Steam discovery could not complete")
+        finally:
+            close_connections()
+        if stop.wait(interval):
+            break
+
+
 def serve(api_port=18000, tls_port=3000):
     # Both ports share the same in-memory PKCE cache and one-time login codes.
     sys.path.insert(0, str(ROOT / "services/core-api"))
     from config.wsgi import application
+    from django.conf import settings
+    from django.db import close_old_connections
     from django.core.servers.basehttp import ThreadedWSGIServer, WSGIRequestHandler
 
     class QuietHandler(WSGIRequestHandler):
@@ -81,7 +98,18 @@ def serve(api_port=18000, tls_port=3000):
         tls.set_app(callback_only(application))
         api.set_app(application)
         Thread(target=tls.serve_forever, daemon=True).start()
-        api.serve_forever()
+        stop = Event()
+        if settings.STEAM_HISTORY_AUTO_DISCOVERY_ENABLED and settings.STEAM_WEB_API_KEY:
+            from matches.steam_access import discover_steam_history
+
+            Thread(
+                target=steam_history_loop, args=(stop, discover_steam_history, close_old_connections),
+                daemon=True, name="steam-history",
+            ).start()
+        try:
+            api.serve_forever()
+        finally:
+            stop.set()
 
 
 if __name__ == "__main__":

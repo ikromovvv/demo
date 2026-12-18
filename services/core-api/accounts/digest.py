@@ -11,7 +11,7 @@ from django.core.mail import send_mail
 from django.db.models import Avg, Count, Q, Sum
 from django.utils import timezone
 
-from .emails import notification_language
+from .emails import delivery_available, notification_language
 
 log = logging.getLogger(__name__)
 SEND_WEEKDAY, SEND_FROM_HOUR = 0, 9  # Monday, 09:00 local; a later hour that day still counts if the worker was down
@@ -206,6 +206,8 @@ def send_due(now=None) -> int:
     """Called hourly by Celery beat; returns how many emails went out. One user's failure never stops the others."""
     from .models import User
 
+    if not delivery_available():
+        return 0
     now = now or timezone.now()
     sent = 0
     for u in User.objects.filter(weekly_digest=True, email_verified=True, is_active=True).exclude(email__isnull=True).exclude(email=""):
@@ -213,12 +215,12 @@ def send_due(now=None) -> int:
             if not due(u, now):
                 continue
             s = summary(u, now)
-            User.objects.filter(pk=u.pk).update(last_digest_at=now)  # even when nothing to say: do not recheck every hour
-            if not s:
-                continue
-            subject, body = render(u, s)
-            send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [u.email], fail_silently=False)
-            sent += 1
+            if s:
+                subject, body = render(u, s)
+                if not send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [u.email], fail_silently=False):
+                    continue
+                sent += 1
+            User.objects.filter(pk=u.pk).update(last_digest_at=now)  # skip the next run even when there was nothing to summarize
         except Exception:  # noqa: BLE001
-            log.exception("weekly digest failed for user %s", u.pk)
+            log.warning("weekly digest failed for user %s", u.pk)
     return sent

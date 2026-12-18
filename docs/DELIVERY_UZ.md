@@ -24,6 +24,22 @@
 - D16 · V02–04. Super montaj katalogida format va kredit taxmini, mavjud fraglar va oldingi videoning belgisi ko‘rinadi. Dust2 Hype 9:16 tahrir oynasiga to‘g‘ri parametrda o‘tdi. Render buyurtmasi berilmadi.
 - D17 · Git. Main’ga fast-forward so‘raldi. Pushdan oldin Git origin/main va joriy branch qarindoshligi, test va demo dalillari tekshirildi. Reliz darvozasi shu commit uchun ochiq qoladi.
 
+- D18 · U14–U15. 2D va 3D bitta radar yuklagichidan foydalanadi. Operator ruxsatli kvadrat tasvir va uchta mustaqil world↔pixel nuqta beradi. 1024 px ga nisbatan xato 5 px dan oshsa kuzatilgan sxema ishlaydi. Format apps/web/public/radars/manifest.json va radarCalibration.ts da.
+- D19 · U14. Operator ruxsatli GLB ni apps/web/public/replay-geometry ichiga alohida joylaydi. manifest.json map ID bo‘yicha `file`, `origin: [x, y, z]` va `unitsPerMeter` oladi. O‘qlar X sharq, Y balandlik, −Z shimol. Fayl ≤12 MiB, ichki buferli, tashqi tasvir va dekoderlarsiz. Ruxsat va real xaritaga moslik alohida tekshiriladi. Ombordagi manifest bo‘sh.
+- D20 · U04, R05–06. Chrome’da haqiqiy Dust2 R8 da 2D canvas 1280×1280. Fragdan 3D ga o‘tganda 3893 nisbiy tick saqlandi. Bitta render sikli qo‘llangach 120 kadr namunasida 33 FPS / p95 46,7 ms dan 82 FPS / p95 26,7 ms ga o‘lchandi. 60 soniyali qabul, telefon va ruxsatli xarita kalibrlashi ochiq.
+- D22 · Main CI 50346770266. 11 ishdan 10 tasi o‘tdi. PostgreSQL oqimli test javobi ikki marta yopilishi va takroriy bo‘sh email fixturelari tuzatildi. Ayni branch CI natijasi alohida tekshiriladi.
+- D21 · Ish yo‘nalishi. Hozirgi uslubdagi interfeyslar APIlarga ulanadi. Yakuniy vizual dizayn front-end hamkorida. Qolgan bandlar foydalanuvchi tanlagan tartibda alohida test qilinadi.
+
+- D23 · U17/U20. Steam o‘yin tarixi cursorini davom ettirish, dublikatni to‘xtatish va limitga amal qilish qo‘shildi. Match topilishi demo fayli yuklandi deb hisoblanmaydi. FACEIT fon importi akaunt bo‘yicha opt-in va Downloads scope bilan mavjud import guardlarini qayta ishlatadi. Mahalliy real sinovda bog‘langan hisobdan 71 ta FACEIT match, eng yangisi Dust2 qaytdi. Steam kaliti va FACEIT Downloads vakolati mavjud bo‘lmagan. Tafsilotlar [integratsiya qabulida](PROVIDER_ACCEPTANCE_UZ.md).
+- D24 · U20. Mahalliy SMTP, Telegram va Steam credentiallari faqat aniq opt-in bo‘lganda API jarayoniga beriladi. OTP va reset kodi console backendda yetkazilgan deb qabul qilinmaydi. Jonli xat va Telegram xabari server sozlamasisiz tasdiqlanmadi.
+- D25 · A08. Taqqoslashning FACEIT va karyera varaqlarida tasdiqlangan do‘stlar ko‘rinadi. Qidirish, bo‘sh holat, maxfiy profil va eskirgan so‘rovlar fixture bilan tekshirildi. Mahalliy hisobda tasdiqlangan do‘stlar soni 0.
+
+- D26 · U20. Telegram Bot API getMe orqali bot tasdiqlandi, mahalliy DPAPI credential saqlandi. Webhook mavjud emasligi tekshirildi va polling ishga tushdi. Egasi Start bosdi va bot ulanishni tasdiqladi. Test endpointi faqat tasdiqlangan chatni manzil qiladi. Real Telegram API sinov xabarini qabul qildi va endpoint HTTP 200 qaytardi. Native SMTP va Steam credentiallari ham xavfsiz terminal promptiga ega.
+- D27 · U17. FACEIT worker terminal yoki vaqtinchalik xatoda ayni matchni nazoratli tartibda to‘xtatadi yoki kechiktiradi. Compose backend rollari ixtiyoriy server credentiallarini qabul qiladi. Jonli Downloads tokeni yo‘qligi tasdiqlandi. Steam demo resolveri ochiq.
+- D28 · A08. Tasdiqlangan DemoLens do‘stlari, Steam va FACEIT provayder ro‘yxatlari alohida. Ochiq API va akkaunt ruxsatlari amal qiladi. Kalitlar mijozga uzatilmaydi. Jonli FACEIT so‘rovida birinchi sahifadan 8 ta do‘st qaytdi. Chrome’da do‘st tanlangach haqiqiy taqqoslash 71 va 99 matchni ko‘rsatdi. Steam kaliti DPAPI orqali saqlandi. Lokal server qayta ishga tushgach Valve 29 ta do‘stni qaytardi va 29 ta karta Chrome’da ko‘rindi. Bu sinovda Steam match tarixi uchun foydalanuvchi ruxsati hali ulanmagan edi.
+- D29 · A08/U17/U20. 2026-12-18. Taqqoslashda Steam do‘sti FACEIT CS2 profiliga aniq SteamID orqali bog‘lanadi. Server a’zolik, bog‘langan hisoblar va bloklangan akkauntlarni tekshiradi. Mahalliy Steam tarixining fon sikli mavjud qidiruvni ishga tushiradi. Jonli Valve so‘rovida foydalanuvchi ruxsati tasdiqlandi va yangi match topilmadi. Chrome’da Steam do‘sti tanlanganda 71 va 51 ta haqiqiy FACEIT matchi taqqoslandi. FACEIT profili topilmaganida tegishli xabar ko‘rindi. So‘rov manziliga SteamID kiritilmaydi. Steam demo resolveri, FACEIT Downloads va SMTP qabuli ochiq.
+- D30 · A08. 2026-12-18. FACEIT va Karyera taqqoslashida ustun o‘yinchi va ustun ko‘rsatkichlar soni chiqadi. Mavjud va bir xil hisoblangan ko‘rsatkichlar teng vaznda. Match soni namuna, FACEIT darajasi ELO bilan bog‘liq. Kamroq o‘lim ustun hisoblanadi. Chrome’da haqiqiy juftlik 71 va 51 match asosida 1/7 va 6/7 natijani ko‘rsatdi. Steam fon tekshiruvi 23:01 da yangi match topmadi. Karyera bo‘yicha jonli juftlik tekshirilmagan.
+
 ## UI sinovi · 2026-12-18
 
 | ID | Holat | Dalil yoki keyingi ish |
@@ -44,10 +60,10 @@
 | U14 | OPEN | Dust2 3D sahnasi, kuzatuv va brauzer fullscreen’ni rad qilgandagi kengaytirish ishladi. Kamera pitch, ism, 0,25× va fullscreen boshqaruvlari qo‘shildi. Geometriya, audio va FPS qabul o‘lchovi ochiq |
 | U15 | OPEN | Dust2 R8 va R12 da 10 o‘yinchi uchun qurol, magazin, utility soni, pul va zirh yozuvlari olindi. Kalibrlangan radar tasviri va granata uchishi ochiq |
 | U16 | OPEN | Klatch, opening, aniqlik, to‘liq statistik kesimlar |
-| U17 | OPEN | Avtomatik importdan tayyor videoga qadar foydalanuvchi sinovi |
+| U17 | OPEN | FACEIT worker+Beat va Steam tarix cursor sinovlari qo‘shildi. Jonli FACEIT Downloads vakolati, Steam demo resolveri va to‘liq foydalanuvchi sinovi ochiq |
 | U18 | OPEN | 1440p120 vertikal buyurtma, audio va yuklash |
 | U19 | OPEN | Barcha til, mavzu, klaviatura va real telefon |
-| U20 | OPEN | Email, Telegram, Steam bilan to‘liq integratsiya sinovi |
+| U20 | OPEN | Mahalliy email/Telegram/Steam sozlamasi opt-in, yuborish holati va API testlari bor. Telegram jo‘natilishi va Steam tarixi ruxsati jonli tasdiqlandi. SMTP va yangi Valve matchining topilishi ochiq |
 
 ## Production · §13.2
 

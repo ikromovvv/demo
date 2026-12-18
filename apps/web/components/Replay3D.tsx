@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Maximize, Minimize, Pause, Play } from "lucide-react";
+import { loadReplayGeometry } from "@/lib/replayGeometry";
+import { loadRadarAsset, calibratedRadarPlane } from "@/lib/radarCalibration";
 import { createPathBackdrop, tacticalFrame } from "@/lib/path-backdrop";
 import { getHeatmap, getPositions, type RoundPositions } from "@/lib/api";
 import { REPLAY_FOV, createReplayCameraView, replayCameraDistance, replayExtents, replayPlayerSample } from "@/lib/replayCamera";
@@ -14,7 +16,6 @@ import { replayStorageErrorKey, type ReplayStorageErrorKey } from "@/lib/replayS
    over the calibrated radar picture when the viewer has one locally. It does NOT draw the real map geometry: that needs licensed
    map assets (spec §3: a 3D viewer is not an in-game replay). three.js is imported lazily, only after the user opens this view. */
 
-interface Radar { image: string; pos_x: number; pos_y: number; scale: number; size?: number }
 const SMOKE_R = 144, SMOKE_S = 18;
 const COLOR = { T: 0xf59e0b, CT: 0x22d3ee, dead: 0x6b7280 };
 const EVENT_KEY = {
@@ -36,6 +37,11 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
   const [expanded, setExpanded] = useState(false);
   const [cameraMode, setCameraMode] = useState<"follow" | "eye">("follow");
   const [showLabels, setShowLabels] = useState(true);
+  const [geometryLoaded, setGeometryLoaded] = useState(false);
+  const [showPerformance, setShowPerformance] = useState(false);
+  const [performanceStats, setPerformanceStats] = useState<{fps: number; p95: number; samples: number} | null>(null);
+  const frameTimes = useRef<{last: number; intervals: number[]}>({last: 0, intervals: []});
+
   const host = useRef<HTMLDivElement>(null);
   const [round, setRound] = useState(initialRound ?? rounds[0] ?? 1);
   const [data, setData] = useState<RoundPositions | null>(null);
@@ -43,13 +49,13 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
   const [error, setError] = useState(false);
   const [cur, setCur] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState(2);
+  const [speed, setSpeed] = useState(1);
   const [follow, setFollow] = useState(""); // steamid to follow, "" = free orbit
   const [fitRevision, setFitRevision] = useState(0);
   const [retry, setRetry] = useState(0);
   const [showSurface, setShowSurface] = useState(true);
   const requestFrame = useRef<(() => void) | null>(null);
-  const state = useRef({ cur, follow, showSurface, fitRevision, cameraMode, showLabels });
+  const state = useRef({ cur, follow, showSurface, fitRevision, cameraMode, showLabels, playing, showPerformance, speed });
   const timeline = useMemo(() => data && buildReplayTimeline(data), [data]);
   const order = useMemo(() => (data ? [...data.t_players, ...data.ct_players] : []), [data]);
   const surface = useMemo(() => (data ? buildReplaySurface(data.p) : []), [data]);
@@ -58,6 +64,7 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
 
   useEffect(() => {
     const controller = new AbortController();
+    setGeometryLoaded(false);
     setData(null); setCur(0); setPlaying(false); setError(false); setStorageError(undefined); setFollow("");
     getPositions(matchId, round, controller.signal).then((positions) => {
       if (controller.signal.aborted) return;
@@ -98,6 +105,11 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
     catch { setExpanded(true); }
   }
 
+  useEffect(() => {
+    frameTimes.current = {last: 0, intervals: []};
+    setPerformanceStats(null);
+  }, [round, showPerformance, speed]);
+
   const total = timeline?.duration ?? 0;
   const clock = `${replayClock(cur, data?.tickrate ?? 64)} / ${replayClock(total, data?.tickrate ?? 64)}`;
   const eventTicks = useMemo(() => {
@@ -111,24 +123,9 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
     return [...ticks];
   }, [timeline, total]);
   useEffect(() => {
-    state.current = { cur, follow, showSurface, fitRevision, cameraMode, showLabels };
+    state.current = { cur, follow, showSurface, fitRevision, cameraMode, showLabels, playing, showPerformance, speed };
     requestFrame.current?.();
-  }, [cur, follow, showSurface, fitRevision, cameraMode, showLabels]);
-
-  useEffect(() => {
-    if (!playing || !data || !total || error) return;
-    let raf = 0;
-    const start = performance.now();
-    const from = state.current.cur;
-    const loop = (now: number) => {
-      const next = clampSeek(from + (now - start) * data.tickrate * speed / 1000, total);
-      setCur(next);
-      if (next < total) raf = requestAnimationFrame(loop);
-      else setPlaying(false);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [playing, data, speed, total, error]);
+  }, [cur, follow, showSurface, fitRevision, cameraMode, showLabels, playing, showPerformance, speed]);
 
   useEffect(() => {
     const el = host.current;
@@ -207,19 +204,40 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
 
       void (async () => {
         try {
-          const response = await fetch("/radars/manifest.json", { signal: controller.signal });
-          if (!response.ok) throw new Error();
-          const manifest: Record<string, Radar> = await response.json();
-          const cfg = Object.hasOwn(manifest, data.map) ? manifest[data.map] : undefined;
+          const mesh = await loadReplayGeometry(data.map, controller.signal);
+          if (mesh && !controller.signal.aborted) {
+            const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
+            if (controller.signal.aborted) return;
+            const gltf = await new GLTFLoader().parseAsync(mesh.data, "");
+            if (controller.signal.aborted) {
+              gltf.scene.traverse((object) => {
+                if (!(object instanceof THREE.Mesh)) return;
+                object.geometry.dispose();
+                for (const material of Array.isArray(object.material) ? object.material : [object.material]) material.dispose();
+              });
+              return;
+            }
+            gltf.scene.position.copy(V(...mesh.config.origin));
+            gltf.scene.scale.setScalar(mesh.config.unitsPerMeter);
+            scene.add(gltf.scene);
+            grid.visible = false;
+            setGeometryLoaded(true);
+            requestFrame.current?.();
+            return;
+          }
+        } catch { /* Fall back to the tactical view if an optional mesh fails. */ }
+        if (controller.signal.aborted) return;
+        try {
+          const asset = await loadRadarAsset(data.map, controller.signal);
           if (controller.signal.aborted) return;
-          if (!cfg?.image) throw new Error();
-          const tex = await new THREE.TextureLoader().loadAsync(`/radars/${cfg.image}`);
-          if (controller.signal.aborted) { tex.dispose(); return; }
+          if (!asset) throw new Error("Radar unavailable");
+          const { x, y, side } = calibratedRadarPlane(asset.cfg);
+          const tex = new THREE.Texture(asset.img);
+          tex.needsUpdate = true;
           tex.colorSpace = THREE.SRGBColorSpace;
-          const side = (cfg.size ?? 1024) * cfg.scale;
           const plane = new THREE.Mesh(new THREE.PlaneGeometry(side, side), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.85 }));
           plane.rotation.x = -Math.PI / 2;
-          plane.position.copy(V(cfg.pos_x + side / 2, cfg.pos_y - side / 2, floor - 2));
+          plane.position.copy(V(x, y, floor - 2));
           scene.add(plane);
           grid.visible = false;
           requestFrame.current?.();
@@ -308,18 +326,38 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
       const screen = new THREE.Vector3();
       let viewportWidth = W;
       let fittedRevision = state.current.fitRevision;
+      let lastFrame = 0;
+      let lastClockUpdate = 0;
+      let playbackTick = 0;
 
-      const frame = () => {
+      const frame = (now: number) => {
         raf = 0;
         if (controller.signal.aborted) return;
         try {
-          const { cur, follow, showSurface, fitRevision, cameraMode, showLabels } = state.current;
+          const { cur, follow, showSurface, fitRevision, cameraMode, showLabels, playing, showPerformance, speed } = state.current;
           if (fittedRevision !== fitRevision) {
             fittedRevision = fitRevision;
             cameraView.fit();
           }
           heights.visible = showSurface;
-          const tickNow = timeline.start + cur;
+          if (playing) {
+            if (!lastFrame) {
+              playbackTick = cur;
+              lastClockUpdate = now;
+            } else {
+              playbackTick = clampSeek(playbackTick + (now - lastFrame) * data.tickrate * speed / 1000, timeline.duration);
+            }
+            lastFrame = now;
+            if (now - lastClockUpdate >= 65 || playbackTick === timeline.duration) {
+              lastClockUpdate = now;
+              setCur(playbackTick);
+            }
+            if (playbackTick === timeline.duration) setPlaying(false);
+          } else {
+            lastFrame = 0;
+            playbackTick = cur;
+          }
+          const tickNow = timeline.start + playbackTick;
           const firstSample = data.t[0];
           const lastSample = data.t.at(-1);
           const sampleFrame = firstSample !== undefined && lastSample !== undefined
@@ -391,6 +429,26 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
             if (player.name.visible) occupied.push({ x, y });
           }
           renderer.render(scene, camera);
+          const measurement = frameTimes.current;
+          if (playing && showPerformance && !document.hidden) {
+            const elapsed = now - measurement.last;
+            if (measurement.last && elapsed > 0 && elapsed <= 1000) measurement.intervals.push(elapsed);
+            measurement.last = now;
+            if (measurement.intervals.length >= 120) {
+              const intervals = measurement.intervals.sort((a, b) => a - b);
+              const average = intervals.reduce((sum, value) => sum + value, 0) / intervals.length;
+              setPerformanceStats({
+                fps: Math.round(1000 / average),
+                p95: Math.round(intervals[Math.ceil(intervals.length * .95) - 1] * 10) / 10,
+                samples: intervals.length,
+              });
+              measurement.intervals = [];
+            }
+          } else {
+            measurement.last = 0;
+            measurement.intervals = [];
+          }
+          if (playing && playbackTick < timeline.duration) schedule();
         } catch {
           fail();
         }
@@ -426,7 +484,9 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
       className={`card overflow-auto p-3 sm:p-5 ${expanded ? "fixed inset-0 z-50 rounded-none" : ""}`}>
       <h2 id="r3" className="font-semibold">{t("r3.title")} <span className="ml-1 rounded bg-warning/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-warning">{t("r3.preview")}</span></h2>
       {(surface.length > 0 || flatSamples) && (
-        <p className="mb-3 text-xs text-muted">{t(surface.length ? "r3.info" : "r3.flat")}</p>
+        <p className="mb-3 text-xs text-muted">{geometryLoaded
+          ? words("Kalibrlangan 3D geometriya", "Калиброванная 3D-геометрия", "Calibrated 3D geometry")
+          : t(surface.length ? "r3.info" : "r3.flat")}</p>
       )}
       <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
         <label>{t("rp.round")} <select value={round} onChange={(e) => {setRound(Number(e.target.value)); onRound?.(Number(e.target.value));}} className="rounded-lg border border-line bg-surface px-2 py-1">
@@ -457,6 +517,17 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
           onClick={() => { setFollow(""); setFitRevision((revision) => revision + 1); }}>
           {t("r3.fit")}
         </button>
+      </div>
+      <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={showPerformance}
+            onChange={(event) => setShowPerformance(event.target.checked)} />
+          {words("Kadr tezligi", "Частота кадров", "Frame rate")}
+        </label>
+        {showPerformance && <output className="font-mono text-xs tabular-nums text-muted">
+          {performanceStats ? `${performanceStats.fps} FPS · p95 ${performanceStats.p95} ms · ${performanceStats.samples} ${words("kadr", "кадров", "frames")}`
+            : words("Ijro vaqtida o‘lchanadi", "Измеряется при воспроизведении", "Measured during playback")}
+        </output>}
       </div>
       {surface.length > 0 && <label className="mb-3 flex items-center gap-2 text-sm">
         <input type="checkbox" checked={showSurface} onChange={(e) => setShowSurface(e.target.checked)} />

@@ -12,7 +12,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .emails import notification_language
+from .emails import notification_language, require_delivery
 
 from .models import User
 
@@ -63,6 +63,7 @@ class VerifyRequestView(APIView):
             raise ValidationError({"detail": "This account has no email address.", "code": "no_email"})
         if u.email_verified:
             return Response({"verified": True})
+        require_delivery()
         key = f"email-verify-req:{u.pk}"
         n = cache.get(key, 0)
         if n >= MAX_REQUESTS_PER_HOUR:
@@ -71,10 +72,11 @@ class VerifyRequestView(APIView):
         subject, body = TEXT[notification_language(u.language)]
         link = f"{settings.FRONTEND_URL.rstrip('/')}/verify-email?token={make_token(u)}"
         try:
-            send_mail(subject, body.format(link=link), settings.DEFAULT_FROM_EMAIL, [u.email], fail_silently=False)
+            if send_mail(subject, body.format(link=link), settings.DEFAULT_FROM_EMAIL, [u.email], fail_silently=False):
+                return Response({"verified": False, "sent": True})
         except Exception:  # noqa: BLE001
-            raise ValidationError({"detail": "The email could not be sent right now.", "code": "send_failed"})
-        return Response({"verified": False, "sent": True})
+            pass
+        raise ValidationError({"detail": "The email could not be sent right now.", "code": "send_failed"})
 
 
 class VerifyConfirmView(APIView):

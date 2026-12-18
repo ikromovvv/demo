@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from django.core import mail, signing
 from django.core.cache import cache
 from django.test import TestCase
@@ -26,6 +28,14 @@ class EmailVerification(TestCase):
         self.assertTrue(self.u.email_verified)
         self.assertTrue(self.c.post("/api/v1/auth/email/verify-request").json()["verified"])  # nothing more to send
         self.assertEqual(len(mail.outbox), 1)
+
+    def test_verification_never_claims_delivery_for_console_or_zero_messages(self):
+        with patch("accounts.emailverify.send_mail", return_value=0) as send:
+            with self.settings(EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend"):
+                response = self.c.post("/api/v1/auth/email/verify-request")
+                self.assertEqual((response.status_code, response.json()["code"]), (503, "email_unavailable"))
+                send.assert_not_called()
+            self.assertEqual(self.c.post("/api/v1/auth/email/verify-request").json()["code"], "send_failed")
 
     def test_bad_expired_and_stale_tokens_are_refused(self):
         anon = APIClient()

@@ -12,6 +12,78 @@ from scripts import native
 
 
 class NativeTests(unittest.TestCase):
+    provider_env = {
+        "EMAIL_HOST": "smtp.test", "EMAIL_HOST_USER": "local", "EMAIL_HOST_PASSWORD": "example-only",
+        "EMAIL_PORT": "2525", "DEFAULT_FROM_EMAIL": "test@example.test", "EMAIL_BACKEND": "untrusted.Backend",
+        "TELEGRAM_BOT_TOKEN": "example-token", "TELEGRAM_BOT_USERNAME": "DemoLensTestBot",
+        "TELEGRAM_WEBHOOK_SECRET": "example-webhook", "STEAM_WEB_API_KEY": "example-key",
+        "STEAM_HISTORY_AUTO_DISCOVERY_ENABLED": "1", "STEAM_SESSION_COOKIE": "forbidden",
+    }
+
+    def test_provider_access_is_explicit_api_only_and_not_in_smoke(self):
+        with patch.dict(os.environ, self.provider_env, clear=True):
+            isolated, web = native.runtime_env(native.DATA, "example")
+            self.assertFalse(any(isolated.get(key) for key in self.provider_env if key != "EMAIL_BACKEND"))
+            os.environ["DEMOLENS_NATIVE_TELEGRAM"] = "1"
+            bot, _ = native.runtime_env(native.DATA, "example")
+            self.assertEqual(bot["TELEGRAM_BOT_TOKEN"], "example-token")
+            self.assertFalse(bot["EMAIL_HOST_PASSWORD"] or bot["STEAM_WEB_API_KEY"])
+            os.environ.update(DEMOLENS_NATIVE_EMAIL="1", DEMOLENS_NATIVE_STEAM="1")
+            active, active_web = native.runtime_env(native.DATA, "example")
+            smoke, _ = native.runtime_env(native.DATA, "example", providers=())
+        self.assertEqual(smoke, isolated)
+        self.assertEqual(active_web, web)
+        self.assertFalse(set(web) & self.provider_env.keys())
+        self.assertEqual(active["EMAIL_BACKEND"], "django.core.mail.backends.smtp.EmailBackend")
+        self.assertEqual(active["DJANGO_DEBUG"], "0")
+        self.assertNotIn("STEAM_SESSION_COOKIE", active)
+        for fields in native.PROVIDER_FIELDS.values():
+            for field in fields:
+                self.assertEqual(active.get(field), self.provider_env.get(field))
+
+    def test_saved_telegram_only_reaches_the_opted_in_api(self):
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
+                patch.object(native, "WINDOWS", True), \
+                patch("scripts.native_credentials.load", side_effect=lambda _, provider: {
+                    "TELEGRAM_BOT_TOKEN": "fixture-bot", "TELEGRAM_BOT_USERNAME": "fixturebot",
+                    "UNEXPECTED_SECRET": "forbidden",
+                } if provider == "telegram" else {}):
+            api, web = native.runtime_env(Path(directory), "example", use_saved=True)
+            self.assertEqual(api["TELEGRAM_BOT_TOKEN"], "fixture-bot")
+            self.assertNotIn("UNEXPECTED_SECRET", api)
+            self.assertNotIn("TELEGRAM_BOT_TOKEN", web)
+            os.environ["DEMOLENS_NATIVE_TELEGRAM"] = "0"
+            disabled, _ = native.runtime_env(Path(directory), "example", use_saved=True)
+            self.assertEqual(disabled["TELEGRAM_BOT_TOKEN"], "")
+
+    def test_reject_incomplete_or_unsafe_native_providers(self):
+        with patch.dict(os.environ, {"DEMOLENS_NATIVE_TELEGRAM": "1", "TELEGRAM_BOT_TOKEN": "example"}, clear=True):
+            with self.assertRaisesRegex(ValueError, "TELEGRAM_BOT_USERNAME"):
+                native.runtime_env(native.DATA, "example")
+        with patch.dict(os.environ, {**self.provider_env, "DEMOLENS_NATIVE_EMAIL": "1", "EMAIL_USE_TLS": "0"}, clear=True):
+            with self.assertRaisesRegex(ValueError, "EMAIL_USE_TLS"):
+                native.runtime_env(native.DATA, "example")
+
+    def test_polling_is_separate_and_receives_only_telegram(self):
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(native, "DATA", Path(directory)),
+            patch.object(native, "PYTHON", Mock(is_file=Mock(return_value=True))),
+            patch.dict(os.environ, self.provider_env, clear=True),
+            patch.object(subprocess, "run") as run,
+        ):
+            (native.DATA / "db.sqlite3").touch()
+            with self.assertRaisesRegex(ValueError, "Telegram credential"):
+                native.telegram_poll()
+            run.assert_not_called()
+            os.environ.update(DEMOLENS_NATIVE_TELEGRAM="1", DEMOLENS_NATIVE_EMAIL="1", DEMOLENS_NATIVE_STEAM="1")
+            native.telegram_poll()
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0][-1], "telegram_poll")
+        api = run.call_args.kwargs["env"]
+        self.assertEqual(api["TELEGRAM_BOT_TOKEN"], "example-token")
+        self.assertFalse(api["EMAIL_HOST_PASSWORD"] or api["STEAM_WEB_API_KEY"])
+
     def test_windows_checkout_path_and_provider_isolation(self):
         production = {
             "PATH": "keep",

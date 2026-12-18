@@ -30,6 +30,11 @@ API_URL = f"http://{HOST}:{API_PORT}"
 WEB_URL = f"http://{HOST}:{WEB_PORT}"
 READY_PATH = "/api/v1/ready"
 HTTP = build_opener(ProxyHandler({}))
+PROVIDER_FIELDS = {
+    "EMAIL": ("EMAIL_HOST", "EMAIL_PORT", "EMAIL_HOST_USER", "EMAIL_HOST_PASSWORD", "EMAIL_USE_TLS", "DEFAULT_FROM_EMAIL"),
+    "TELEGRAM": ("TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_USERNAME", "TELEGRAM_WEBHOOK_SECRET"),
+    "STEAM": ("STEAM_WEB_API_KEY", "STEAM_HISTORY_AUTO_DISCOVERY_ENABLED"),
+}
 
 
 def load_secret(data):
@@ -47,7 +52,7 @@ def load_secret(data):
     return secret
 
 
-def runtime_env(data, secret):
+def runtime_env(data, secret, *, providers=PROVIDER_FIELDS, use_saved=False):
     # Keep OS and terminal essentials without inheriting app settings or credentials.
     essentials = {"PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT",
                   "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
@@ -60,13 +65,42 @@ def runtime_env(data, secret):
                CORS_ALLOWED_ORIGINS=WEB_URL, PUBLIC_API_URL=WEB_URL, FRONTEND_URL=WEB_URL,
                AI_ENABLED="0", EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend",
                TRUST_FORWARDED_FOR="0", DEMO_RETENTION_DAYS="0", CITO_PUBLIC_DEMO="1")
-    # Explicitly disable provider integrations in this local profile.
+    # Keep providers off unless explicitly enabled, including on the FACEIT child re-launch.
     keys = ("EMAIL_HOST", "EMAIL_HOST_USER", "EMAIL_HOST_PASSWORD", "S3_BUCKET", "SENTRY_DSN",
             "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "TELEGRAM_BOT_TOKEN", "STEAM_WEB_API_KEY",
             "FACEIT_CLIENT_ID", "FACEIT_CLIENT_SECRET", "FACEIT_API_KEY", "GOOGLE_CLIENT_ID",
             "GOOGLE_CLIENT_SECRET", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET",
             "RENDER_AGENT_TOKEN", "METRICS_TOKEN")
     api.update(dict.fromkeys(keys, ""))
+    for provider in providers:
+        flag = f"DEMOLENS_NATIVE_{provider}"
+        fields = PROVIDER_FIELDS[provider]
+        if os.environ.get(flag) == "1":
+            configured = {key: os.environ[key] for key in fields if key in os.environ}
+        elif use_saved and WINDOWS and os.environ.get(flag) != "0":
+            if __package__:
+                from .native_credentials import load
+            else:
+                from native_credentials import load
+            source = "smtp" if provider == "EMAIL" else provider.lower()
+            configured = {key: value for key, value in load(data, source).items() if key in fields}
+            if not configured:
+                continue
+        else:
+            if os.environ.get(flag) == "0":
+                api[flag] = "0"
+            continue
+        if not configured.get(fields[0], "").strip():
+            raise ValueError(f"Set {fields[0]} before enabling {flag}.")
+        if provider == "EMAIL":
+            if configured.get("EMAIL_HOST_PASSWORD") and configured.get("EMAIL_USE_TLS", "1") != "1":
+                raise ValueError("Native SMTP authentication requires EMAIL_USE_TLS=1.")
+            api["EMAIL_BACKEND"] = "django.core.mail.backends.smtp.EmailBackend"
+        if provider == "TELEGRAM" and not configured.get("TELEGRAM_BOT_USERNAME", "").lstrip("@").strip():
+            raise ValueError("Set TELEGRAM_BOT_USERNAME before enabling Telegram.")
+        api[flag] = "1"
+        api.update(configured)
+        api.update(DJANGO_DEBUG="0", SECURE_SSL_REDIRECT="0", SECURE_HSTS_SECONDS="0")
     # Uploads go directly to Django. Next's rewrites still serve relative media links.
     web = dict(base, NODE_ENV="development", NEXT_TELEMETRY_DISABLED="1",
                NEXT_PUBLIC_API_URL=API_URL + "/api/v1", API_PROXY_TARGET=API_URL)
@@ -79,9 +113,20 @@ def setup():
         raise RuntimeError("Install Node.js 22 LTS with npm and reopen the terminal.")
     if not PYTHON.is_file():
         venv.create(VENV, with_pip=True)
+    excluded = {key for fields in PROVIDER_FIELDS.values() for key in fields}
+    install_env = {key: value for key, value in os.environ.items() if key.upper() not in excluded}
     subprocess.run([str(PYTHON), "-m", "pip", "install", "-r", "requirements.txt"],
-                   cwd=API, check=True)
-    subprocess.run([npm, "ci"], cwd=WEB, check=True)
+                   cwd=API, env=install_env, check=True)
+    subprocess.run([npm, "ci"], cwd=WEB, env=install_env, check=True)
+
+
+def telegram_poll():
+    if not PYTHON.is_file() or not (DATA / "db.sqlite3").is_file():
+        raise RuntimeError("Start the native API before running Telegram polling.")
+    api, _ = runtime_env(DATA, load_secret(DATA), providers=("TELEGRAM",), use_saved=True)
+    if not api.get("TELEGRAM_BOT_TOKEN"):
+        raise ValueError("Configure the native Telegram credential first.")
+    subprocess.run([str(PYTHON), "manage.py", "telegram_poll"], cwd=API, env=api, check=True)
 
 
 def check():
@@ -145,12 +190,14 @@ def up(*, smoke=False, faceit=False):
     if not node:
         raise RuntimeError("Install Node.js 22 LTS and reopen the terminal.")
     (DATA / "media").mkdir(parents=True, exist_ok=True)
-    api_env, web_env = runtime_env(DATA, load_secret(DATA))
+    secret = load_secret(DATA)
+    isolated, web_env = runtime_env(DATA, secret, providers=())
+    api_env = isolated if smoke else runtime_env(DATA, secret, use_saved=True)[0]
     manage = [str(PYTHON), "manage.py"]
     if smoke:
         subprocess.run([str(PYTHON), "-I", "-B", "-m", "demolens_parser", "parse-local-check"],
                        cwd=API, env=api_env, check=True, timeout=30)
-    subprocess.run([*manage, "migrate", "--noinput"], cwd=API, env=api_env, check=True)
+    subprocess.run([*manage, "migrate", "--noinput"], cwd=API, env=isolated, check=True)
     processes = {}
     try:
         command = [*manage, "runserver", f"{HOST}:{API_PORT}", "--noreload"]
@@ -187,7 +234,7 @@ def up(*, smoke=False, faceit=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("up", "up-faceit", "setup", "check", "smoke"), nargs="?", default="up")
+    parser.add_argument("action", choices=("up", "up-faceit", "setup", "check", "smoke", "telegram-poll"), nargs="?", default="up")
     action = parser.parse_args().action
     try:
         if action == "up-faceit":
@@ -195,7 +242,7 @@ def main():
         elif action == "smoke":
             up(smoke=True)
         else:
-            {"up": up, "setup": setup, "check": check}[action]()
+            {"up": up, "setup": setup, "check": check, "telegram-poll": telegram_poll}[action]()
     except KeyboardInterrupt:
         return 130
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:

@@ -9,9 +9,31 @@ import re
 from django.conf import settings
 from django.core.cache import cache
 from django.core.mail import send_mail
+from rest_framework.exceptions import APIException
 
 log = logging.getLogger(__name__)
 MAX_PER_HOUR = 10
+
+
+def delivery_available() -> bool:
+    """A development sink must not receive account secrets or count as a delivery."""
+    if settings.EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend":
+        return bool(settings.EMAIL_HOST.strip())
+    return settings.EMAIL_BACKEND not in {
+        "django.core.mail.backends.console.EmailBackend",
+        "django.core.mail.backends.dummy.EmailBackend",
+        "django.core.mail.backends.filebased.EmailBackend",
+    }
+
+
+class EmailUnavailable(APIException):
+    status_code = 503
+    default_detail = {"code": "email_unavailable", "detail": "Email delivery is not configured on this server."}
+
+
+def require_delivery():
+    if not delivery_available():
+        raise EmailUnavailable()
 
 TEXT = {
     "en": {
@@ -205,7 +227,7 @@ def render(user, kind: str, data: dict, url: str) -> tuple[str, str] | None:
 
 def send_for(user, n) -> bool:
     """Email this notification if the user opted in and has an address. Returns whether a message was sent."""
-    if not user.email_notifications or not user.email or not user.email_verified or not user.is_active:
+    if not user.email_notifications or not user.email or not user.email_verified or not user.is_active or not delivery_available():
         return False
     key = f"email-rate:{user.pk}"
     sent = cache.get(key, 0)
@@ -215,9 +237,10 @@ def send_for(user, n) -> bool:
     if not rendered:
         return False
     try:
-        send_mail(rendered[0], rendered[1], settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)
+        if not send_mail(rendered[0], rendered[1], settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False):
+            return False
     except Exception:  # noqa: BLE001
-        log.exception("email notification failed for user %s", user.pk)
+        log.warning("email notification failed for user %s", user.pk)
         return False
     cache.set(key, sent + 1, 3600)
     return True

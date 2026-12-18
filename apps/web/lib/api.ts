@@ -604,6 +604,7 @@ export const confirmEmail = (token: string) => call<{ verified: boolean }>("/aut
 /* ---------- Telegram ---------- */
 export const telegramStatus = () => call<{ enabled: boolean; bot: string; linked: boolean }>("/auth/telegram/status");
 export const telegramLink = () => call<{ url: string; expires_minutes: number }>("/auth/telegram/link", { method: "POST" });
+export const telegramTest = () => call<{ sent: boolean }>("/auth/telegram/test", { method: "POST" });
 export const telegramUnlink = () => call<{ linked: boolean }>("/auth/telegram/unlink", { method: "POST" });
 
 /* ---------- integrity review and appeals ---------- */

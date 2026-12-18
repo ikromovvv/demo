@@ -28,6 +28,13 @@ class DigestTests(TestCase):
         self.assertIn("/settings#notifications", msg.body)
         self.assertEqual(msg.to, ["dg@example.com"])
 
+    def test_console_does_not_consume_the_weekly_digest(self):
+        with override_settings(EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend"):
+            self.assertEqual(digest.send_due(MON_9), 0)
+        self.u.refresh_from_db()
+        self.assertIsNone(self.u.last_digest_at)
+        self.assertEqual(digest.send_due(MON_9), 1)
+
     def test_only_on_monday_morning_and_only_once_a_week(self):
         self.assertEqual(digest.send_due(MON_9 - timedelta(days=1)), 0)  # Sunday
         self.assertEqual(digest.send_due(MON_9.replace(hour=7)), 0)  # too early

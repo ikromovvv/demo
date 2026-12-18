@@ -10,7 +10,7 @@ from .entitlements import EntitlementsView
 from .local_summaries import DeviceSummaryView
 from .summary_privacy import LocalSummaryDeleteView
 from .privacy import DeleteAccountView, ExportView
-from .telegram import TelegramLinkView, TelegramStatusView, TelegramUnlinkView
+from .telegram import TelegramLinkView, TelegramStatusView, TelegramTestView, TelegramUnlinkView
 from .sessions import RevokeOthersView, SessionDetailView, SessionsView
 from .oauth import CallbackView as OAuthCallbackView, ProvidersView, StartView as OAuthStartView, UnlinkView as OAuthUnlinkView
 from .security import ChangePasswordView, ForgotPasswordView, ResetPasswordView, TwoFactorDisableView, TwoFactorEnableView, TwoFactorSetupView, TwoFactorStatusView
@@ -21,6 +21,7 @@ from .emailverify import VerifyConfirmView, VerifyRequestView
 from .emailsetup import EmailSetupConfirmView, EmailSetupRequestView, PasswordSetupView
 from .friend_feed import FriendFeedView
 from .friends import FriendAnswerView, FriendBlocksView, FriendBlockView, FriendDetailView, FriendRequestView, FriendsView
+from .provider_friends import ProviderFriendsView, SteamFriendFaceitView
 from .devices import (DeviceApproveView, DeviceCodeView, DeviceDetailView, DeviceRefreshView, DeviceSelfView, DevicesView,
                       DeviceTokenView)
 from .faceit import FaceitCallbackView, FaceitStartView, FaceitUnlinkView
@@ -74,6 +75,7 @@ urlpatterns = [
     path("me/export", ExportView.as_view()),
     path("telegram/status", TelegramStatusView.as_view()),
     path("telegram/link", TelegramLinkView.as_view()),
+    path("telegram/test", TelegramTestView.as_view()),
     path("telegram/unlink", TelegramUnlinkView.as_view()),
     path("push/config", PushConfigView.as_view()),
     path("push/subscribe", PushSubscribeView.as_view()),
@@ -95,6 +97,8 @@ urlpatterns = [
     path("api-keys/<int:pk>", ApiKeyDetailView.as_view()),
     path("api-keys/<int:pk>/usage", ApiKeyUsageView.as_view()),
     path("friends", FriendsView.as_view()),
+    path("friends/providers/<str:provider>", ProviderFriendsView.as_view()),
+    path("friends/providers/steam/faceit", SteamFriendFaceitView.as_view()),
     path("friends/feed", FriendFeedView.as_view()),
     path("friends/blocks", FriendBlocksView.as_view()),
     path("friends/blocks/<int:user_id>", FriendBlockView.as_view()),

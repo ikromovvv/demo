@@ -5,23 +5,6 @@ export const RADAR_HOME: RadarView = { zoom: 1, x: 0, y: 0 };
 export const RADAR_MAX_ZOOM = 3;
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
-export type RadarCalibration = { image: string; pos_x: number; pos_y: number; scale: number; size: number };
-
-export function readRadarCalibration(value: unknown): RadarCalibration | null {
-  if (!value || typeof value !== "object") return null;
-  const { image, pos_x, pos_y, scale, size = 1024 } = value as Partial<RadarCalibration>;
-  if (typeof image !== "string" || !/^[a-z0-9_-]+\.(?:png|webp|avif)$/i.test(image)
-    || typeof pos_x !== "number" || !Number.isFinite(pos_x) || typeof pos_y !== "number" || !Number.isFinite(pos_y)
-    || typeof scale !== "number" || !Number.isFinite(scale) || scale <= 0
-    || !Number.isInteger(size) || size <= 0) return null;
-  return { image, pos_x, pos_y, scale, size };
-}
-
-export function calibratedRadarProjector(radar: RadarCalibration, viewport: number) {
-  const factor = viewport / (radar.scale * radar.size);
-  return (x: number, y: number): [number, number] => [(x - radar.pos_x) * factor, (radar.pos_y - y) * factor];
-}
-
 export function panRadar(view: RadarView, x: number, y: number, size: number): RadarView {
   const edge = size * (1 - view.zoom);
   return { zoom: view.zoom, x: clamp(view.x + x, edge, 0), y: clamp(view.y + y, edge, 0) };

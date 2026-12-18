@@ -181,7 +181,7 @@ class ConcurrentUnlinkTests(TransactionTestCase):
             with self.subTest(left=left, right=right):
                 linked = {left, right}
                 user = User.objects.create_user(
-                    f"parallel-{index}", steam_id=f"7656119800000000{index}" if "steam" in linked else None,
+                    f"parallel-{index}", email=f"parallel-{index}@example.test", steam_id=f"7656119800000000{index}" if "steam" in linked else None,
                     faceit_id=f"faceit-{index}" if "faceit" in linked else None,
                 )
                 if "google" in linked:

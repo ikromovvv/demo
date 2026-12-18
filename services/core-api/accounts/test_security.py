@@ -60,6 +60,14 @@ class ResetTests(TestCase):
             self.c.post("/api/v1/auth/password/forgot", {"email": "rita@example.com"}, format="json")
         self.assertEqual(len(mail.outbox), 3)
 
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend")
+    def test_forgot_unavailable_is_uniform_and_never_logs_a_reset_link(self):
+        with mock.patch("accounts.security.send_mail") as send:
+            for email in ("rita@example.com", "nobody@example.com", ""):
+                response = self.c.post("/api/v1/auth/password/forgot", {"email": email}, format="json")
+                self.assertEqual((response.status_code, response.json()["code"]), (503, "email_unavailable"))
+            send.assert_not_called()
+
     def test_reset_sets_password_ends_sessions_and_token_is_single_use(self):
         Token.objects.create(user=self.u)
         tok = make_reset_token(self.u)
