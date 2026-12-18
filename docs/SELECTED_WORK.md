@@ -142,3 +142,7 @@ Windows agenti uchun [sinov tartibi va ish jurnali](WINDOWS_HANDOFF.md) alohida 
 ## 2026-12-18 · 15, 21, 31 va 32-bandlar
 
 Windows uchun Dockersiz smoke rejimi parserni, SQLite API’ni, web proksini va montaj namunasini tekshiradi. Qayta ishga tushish lokal macOS’da sinaldi. Web va mobil ilova sakkiz tilda operator render navbati ustuvorligini server bergan qiymatdan ko‘rsatadi. Shaxsiy tarif va jamoa ruxsati alohida. Akkaunt almashishi va ruxsat bekor qilingach yangilash sinaldi. Windows CI va haqiqiy GPU natijalari alohida olinadi.
+
+## 2026-12-18 · 33 va 34-bandlar
+
+Parserning tiklanishga tayyor vazifalari, muddati tugagan bandliklari va qayta urinish vaqti kelgan ishlari himoyalangan metrikalarda ko‘rinadi. Go opscheck uchun parser chegarasi ixtiyoriy. Bir martalik navbat ko‘payishi tasdiqlangan kechikish sifatida yuborilmaydi. Tashqi xabar jo‘natish va cheklangan serverda haqiqiy yuklama sinovi ochiq.

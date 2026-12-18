@@ -1,11 +1,15 @@
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.core.cache import cache
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
 from accounts.models import User
 from matches.clips import RENDER_OPERATOR_LAST_SEEN_KEY
-from matches.models import Clip
+from matches.models import Clip, Demo
 from matches.test_crosscheck import STEAM, make_match
 
 
@@ -28,9 +32,57 @@ class MetricsTests(TestCase):
         for name in ("demolens_demos{status=\"failed\"}", "demolens_clips{status=\"queued\"}",
                      "demolens_render_queue_oldest_seconds", "demolens_render_stuck_jobs",
                      "demolens_render_agent_last_seen_seconds",
+                     "demolens_parse_recovery_due 0\n",
+                     "demolens_parse_expired_leases 0\n",
+                     "demolens_parse_overdue_retries 0\n",
                      "# TYPE demolens_render_operator_last_seen_seconds gauge",
                      "demolens_render_operator_last_seen_seconds -1\n"):
             self.assertIn(name, body)
+
+    @override_settings(METRICS_TOKEN="m-token")
+    def test_parser_metrics_count_only_recovery_eligible_jobs_without_identifiers(self):
+        now = timezone.now()
+        later = now + timedelta(seconds=1)
+        grace_cutoff = now - timedelta(seconds=60)
+        rows = [
+            (Demo.Status.DOWNLOADED, grace_cutoff, None, None),
+            (Demo.Status.DOWNLOADED, grace_cutoff + timedelta(microseconds=1), None, None),
+            (Demo.Status.PARSING, now, now, None),
+            (Demo.Status.PARSING, now, None, now),
+            (Demo.Status.PARSING, now, None, later),
+            (Demo.Status.PARSING, now, later, None),
+            (Demo.Status.PARSING, now, now, later),
+            (Demo.Status.PARSING, now, later, now),
+            (Demo.Status.PARSING, now, None, None),
+            (Demo.Status.ANALYZED, now, now, now),
+            (Demo.Status.FAILED, now, now, now),
+        ]
+        for i, (status, created, lease, retry) in enumerate(rows):
+            demo = Demo.objects.create(
+                status=status, sha256=f"{i + 16:064x}", size_bytes=12, original_name="private-parse.dem",
+                error="private parser error", parse_lease_until=lease, parse_retry_at=retry,
+                parse_notification_pending=(status == Demo.Status.ANALYZED),
+            )
+            Demo.objects.filter(pk=demo.pk).update(created_at=created)
+
+        with patch("django.utils.timezone.now", return_value=now):
+            with CaptureQueriesContext(connection) as queries:
+                denied = self.client.get("/api/v1/metrics")
+            self.assertEqual(denied.status_code, 403)
+            self.assertFalse(any("parse_lease_until" in q["sql"] for q in queries))
+            with CaptureQueriesContext(connection) as queries:
+                response = self.client.get("/api/v1/metrics", HTTP_AUTHORIZATION="Bearer m-token")
+
+        self.assertEqual(response.status_code, 200)
+        parser_queries = [q["sql"] for q in queries if "parse_lease_until" in q["sql"]]
+        self.assertEqual(len(parser_queries), 1)
+        self.assertIn("COUNT(", parser_queries[0])
+        samples = response.content.decode().splitlines()
+        for name, count in (("recovery_due", 4), ("expired_leases", 1), ("overdue_retries", 1)):
+            self.assertIn(f"# TYPE demolens_parse_{name} gauge", samples)
+            self.assertIn(f"demolens_parse_{name} {count}", samples)
+        for private in ("private-parse.dem", "private parser error", demo.sha256):
+            self.assertNotContains(response, private)
 
     @override_settings(METRICS_TOKEN="m-token")
     def test_operator_age_changes_independently_of_generic_agent_age(self):

@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,9 +19,11 @@ import (
 )
 
 const (
-	operator = "demolens_render_operator_last_seen_seconds"
-	queue    = "demolens_render_queue_oldest_seconds"
-	stuck    = "demolens_render_stuck_jobs"
+	operator            = "demolens_render_operator_last_seen_seconds"
+	queue               = "demolens_render_queue_oldest_seconds"
+	stuck               = "demolens_render_stuck_jobs"
+	parseRecoveryDue    = "demolens_parse_recovery_due"
+	parseSampleInterval = 16 * time.Second
 )
 
 type client struct {
@@ -58,11 +61,11 @@ func (c client) get(ctx context.Context, route, token string) ([]byte, error) {
 	return b, nil
 }
 
-func alerts(b []byte, maxAge, maxQueue float64) ([]string, error) {
+func gauges(b []byte, names ...string) (map[string]float64, error) {
 	values := map[string]float64{}
 	for _, line := range strings.Split(string(b), "\n") {
 		f := strings.Fields(line)
-		if len(f) == 0 || (f[0] != operator && f[0] != queue && f[0] != stuck) {
+		if len(f) == 0 || !slices.Contains(names, f[0]) {
 			continue
 		}
 		if len(f) != 2 {
@@ -74,6 +77,14 @@ func alerts(b []byte, maxAge, maxQueue float64) ([]string, error) {
 			return nil, errors.New("invalid gauge")
 		}
 		values[f[0]] = v
+	}
+	return values, nil
+}
+
+func alerts(b []byte, maxAge, maxQueue float64) ([]string, error) {
+	values, err := gauges(b, operator, queue, stuck)
+	if err != nil {
+		return nil, err
 	}
 	if len(values) != 3 {
 		return nil, errors.New("missing render gauge")
@@ -91,6 +102,83 @@ func alerts(b []byte, maxAge, maxQueue float64) ([]string, error) {
 		out = append(out, "operator_offline")
 	}
 	return out, nil
+}
+
+func checkAlertOptions(token string, maxAge, maxQueue time.Duration, maxDue int) error {
+	if token == "" {
+		return errors.New("set METRICS_TOKEN")
+	}
+	if maxDue >= 0 && maxAge == 0 && maxQueue == 0 {
+		return nil
+	}
+	if maxAge <= 0 || maxQueue <= 0 {
+		return errors.New("set both -max-operator-age and -max-queue-age, or use -max-parse-recovery-due alone")
+	}
+	return nil
+}
+
+func (c client) checkAlertSamples(ctx context.Context, token string, first []byte, maxAge, maxQueue time.Duration, maxDue int, interval time.Duration) error {
+	sample := first
+	var issues []string
+	finish := func(err error) error {
+		if len(issues) == 0 {
+			return err
+		}
+		alert := errors.New(strings.Join(issues, ","))
+		if err == nil {
+			return alert
+		}
+		return errors.Join(alert, err)
+	}
+	// Three consecutive samples span two intervals and outlast a normal 30s recovery tick.
+	for i := 0; ; i++ {
+		if err := ctx.Err(); err != nil {
+			return finish(err)
+		}
+		if maxAge > 0 {
+			renderIssues, err := alerts(sample, maxAge.Seconds(), maxQueue.Seconds())
+			if err != nil {
+				return finish(err)
+			}
+			for _, issue := range renderIssues {
+				if !slices.Contains(issues, issue) {
+					issues = append(issues, issue)
+				}
+			}
+		}
+		if maxDue < 0 {
+			return finish(nil)
+		}
+		values, err := gauges(sample, parseRecoveryDue)
+		if err != nil {
+			return finish(fmt.Errorf("parser recovery: %w", err))
+		}
+		due, found := values[parseRecoveryDue]
+		if !found {
+			return finish(errors.New("missing parser recovery gauge"))
+		}
+		if due != math.Trunc(due) {
+			return finish(errors.New("invalid parser recovery count"))
+		}
+		if due <= float64(maxDue) {
+			return finish(nil)
+		}
+		if i == 2 {
+			issues = append(issues, "parse_recovery_backlog")
+			return finish(nil)
+		}
+		timer := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return finish(ctx.Err())
+		case <-timer.C:
+		}
+		sample, err = c.get(ctx, "metrics", token)
+		if err != nil {
+			return finish(err)
+		}
+	}
 }
 
 type result struct {
@@ -139,9 +227,13 @@ func run() error {
 	w := flag.Int("workers", 2, "concurrent requests (1..8)")
 	age := flag.Duration("max-operator-age", 0, "allowed operator silence, measured in staging")
 	delay := flag.Duration("max-queue-age", 0, "allowed queue age, measured in staging")
+	parseDue := flag.Int("max-parse-recovery-due", -1, "allowed parser jobs due for recovery (-1 disables)")
 	flag.Parse()
 	if *port < 1 || *port > 65535 || *w < 1 || *w > 8 || *n < 0 || *n > 1000 {
 		return errors.New("invalid port or load limits")
+	}
+	if *parseDue < -1 || (*parseDue >= 0 && *n > 0) {
+		return errors.New("invalid -max-parse-recovery-due for this mode")
 	}
 	c := local(*port)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -157,21 +249,24 @@ func run() error {
 		return nil
 	}
 	token := os.Getenv("METRICS_TOKEN")
-	if token == "" || *age <= 0 || *delay <= 0 {
-		return errors.New("set METRICS_TOKEN, -max-operator-age and -max-queue-age")
+	if err := checkAlertOptions(token, *age, *delay, *parseDue); err != nil {
+		return err
 	}
 	b, err := c.get(ctx, "metrics", token)
 	if err != nil {
 		return err
 	}
-	issues, err := alerts(b, age.Seconds(), delay.Seconds())
-	if err != nil {
+	if err := c.checkAlertSamples(ctx, token, b, *age, *delay, *parseDue, parseSampleInterval); err != nil {
 		return err
 	}
-	if len(issues) > 0 {
-		return errors.New(strings.Join(issues, ","))
+	switch {
+	case *parseDue < 0:
+		fmt.Println("render checks passed")
+	case *age == 0:
+		fmt.Println("parser recovery checks passed")
+	default:
+		fmt.Println("render and parser recovery checks passed")
 	}
-	fmt.Println("render checks passed")
 	return nil
 }
 func main() {
