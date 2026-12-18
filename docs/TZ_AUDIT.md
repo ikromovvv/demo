@@ -1,10 +1,14 @@
 # DemoLens · ZIP dagi texnik topshiriq bilan solishtirish
 
+## 2026-12-18 · [TZ 1.1 va 35 ta qabul mezoni](PRODUCT_ACCEPTANCE_UZ.md)
+
+1.0 dagi 41/56 hisob yangi ko‘lam foizini bildirmaydi. Chrome’da 14 yo‘nalish, 26 FAQ javobi, do‘st profillari, Major setkasi va Dust2 R8 tekshirildi. Professional turnir oqimi, ikki profil tarixi va kalibrlangan xarita alohida qabul talab qiladi.
+
 **2026-12-18 · 56 banddan 41 tasida asosiy yechim bor (73,2%).** Qolgan 15 band (26,8%) ichida 12 tasi qisman bajarilgan, 3 tasi ochiq. [§13.2 bo‘yicha ommaviy reliz](PROJECT_REQUIREMENTS.md#132-production-launch-gate) uchun dalillar hali yetarli emas.
 
 FACEIT’da tarix va demo olish huquqlari alohida tekshirildi. Eng so‘nggi matchning mosligi ham tasdiqlandi. Shu sababli 3 va 20-bandlar hisobga qo‘shildi. 21-banddagi avtomatik yuklash uchun alohida ruxsat va jonli sinov kerak.
 
-ZIP dan ajratilgan texnik topshiriq bilan [loyihadagi 1.0 nusxa](PROJECT_REQUIREMENTS.md) satrma-satr bir xil. Hisobga [§14 dagi sakkiz bosqich](PROJECT_REQUIREMENTS.md#14-roadmap) ostida sanalgan 56 ish kirdi. Har bir ish bir xil vaznga ega. Ichki talablar, bosqichdan chiqish shartlari va KPIlar yana bir marta sanalmadi.
+ZIP dan ajratilgan texnik topshiriq bilan a761b42 dagi 1.0 nusxa satrma-satr bir xil. Hisobga [§14 dagi sakkiz bosqich](PROJECT_REQUIREMENTS.md#14-roadmap) ostida sanalgan 56 ish kirdi. Har bir ish bir xil vaznga ega. Ichki talablar, bosqichdan chiqish shartlari va KPIlar yana bir marta sanalmadi.
 
 | Bosqich | Jami | Asos bor | Qisman | Ochiq | Asos bor, % |
 |---|---:|---:|---:|---:|---:|

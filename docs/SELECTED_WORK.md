@@ -1,5 +1,9 @@
 # Tanlangan 25 band
 
+## 2026-12-18 · [TZ 1.1 va 35 ta qabul mezoni](PRODUCT_ACCEPTANCE_UZ.md)
+
+Mahalliy /montage sahifasi 5 uslubni taklif qiladi. Avtomatik tanlov R8 va R12 ni ajratdi. /compare bitta o‘yin ichida ishlaydi. /tournaments mahalliy ro‘yxatni filtrlaydi. Yangi talablar eski 56 ishga qo‘shib sanalmaydi.
+
 ## 2026-12-18 · FACEIT va haqiqiy POV
 
 [Dastlabki 19 ish](OPEN_REQUIREMENTS.md) ichida FACEIT huquqlari (3) va mos matchni aniqlash (8) tasdiqlandi. Data API 71 ta match qaytardi. Tarixdagi eng so‘nggi o‘yin tarkibi, holati, demo havolasi va takroriy import tekshirildi. Imzolash so‘roviga HTTP 403 qaytgani sababli [avtomatik yuklash](FACEIT_DOWNLOADS_REQUEST.md) (9) qisman bajarilgan.

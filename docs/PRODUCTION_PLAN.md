@@ -1,5 +1,9 @@
 # DemoLens — prodgacha ish rejasi
 
+## 2026-12-18 · [TZ 1.1 va 35 ta qabul mezoni](PRODUCT_ACCEPTANCE_UZ.md)
+
+[Tasdiq kutayotgan 9 bosqich](SETTINGS_AUDIT_UZ.md) Settings tekshiruvidan boshlanadi. Birinchi qabul zanjiri A02 → M01 → R01–R05 → V02–V04. FACEIT Downloads vakolati, litsenziyalangan xarita, 2D ravonligi va operator navbatidan tayyor MP4 gacha test ochiq. 12 raund uchun Round va Highlight so‘rovlari 36 dan 2 ga tushdi. Bu butun so‘rov tezligi o‘lchovi emas.
+
 ## 2026-12-18 · FACEIT huquqlari, match va video
 
 [§14 bo‘yicha hisob](TZ_AUDIT.md) 41/56 (73,2%). 12 band qisman, 3 band ochiq. [Dastlabki ro‘yxat](OPEN_REQUIREMENTS.md) bo‘yicha 3 va 8-bandlar tasdiqlandi. 9-band qisman bajarilgan.

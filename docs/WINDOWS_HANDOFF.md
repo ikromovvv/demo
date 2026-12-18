@@ -1,5 +1,9 @@
 # DemoLens · Windows agenti uchun ish jurnali
 
+## 2026-12-18 · [TZ 1.1 va 35 ta qabul mezoni](PRODUCT_ACCEPTANCE_UZ.md)
+
+Dastlabki 25 soniyali yozuvda bitta frag yetishmadi. Ikkinchi HLAE yozuvida 10/10 frag, 1660 kadr, 1080p60 va stereo AAC tasdiqlandi. out/dust/Dust2-10K.mp4 Chrome’da 27,67 soniya va readyState 4 bilan ijro etildi. Alohida render operator navbati sinovini almashtirmaydi.
+
 ## 2026-12-18 · FACEIT tarixidan Dust2 lavhasigacha
 
 [§14 hisobida](TZ_AUDIT.md) 41/56 bandda asosiy yechim bor (73,2%). Quyidagi sinov avvalgi Mirage yozuvidan keyin o‘tkazildi. HLAE mosligini CS2 versiyasi bilan birga tekshiring.

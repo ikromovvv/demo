@@ -4,10 +4,12 @@
 > **Tagline:** Analyze. Relive. Improve.  
 > **Short description:** CS2 demo analysis, automatic highlights, replay and AI-powered coaching platform.  
 > **Document status:** Consolidated requirements baseline  
-> **Version:** 1.0  
+> **Version:** 1.1<br>
 > **Primary launch market:** Uzbekistan  
 > **Product direction:** Full platform vision, delivered through phased development  
-> **Last consolidated:** 10 December 2026
+> **Last consolidated:** 18 December 2026
+>
+> **Release scope** includes [35 product acceptance requirements in Uzbek](PRODUCT_ACCEPTANCE_UZ.md) and [Settings and delivery sequence](SETTINGS_AUDIT_UZ.md) under §20.
 
 ---
 
@@ -1205,3 +1207,9 @@ This is a proposed structure, not a requirement to create every service as a sep
 The product is designed for a full ecosystem across web, desktop and mobile, with community and developer capabilities. It must be built through phased, evidence-driven development. The first technical priority is not the 3D interface or the AI chatbot: it is proving a reliable, permitted demo acquisition and parsing pipeline.
 
 **The first go/no-go milestone is Phase 0: Demo Source + Parser Proof of Concept.**
+
+## 20. Web and replay acceptance requirements
+
+[Product acceptance register](PRODUCT_ACCEPTANCE_UZ.md) is part of this specification. Apply A01–A08 to acquisition and analytics, M01–M03 to match detail, R01–R06 to replay, V01–V08 to rendering and C01–C10 to community and account surfaces. Retain all earlier release gates. Observed external prices and policies are examples only. Track this extension separately from the original 56 roadmap items.
+
+[Settings S01–S10 and the nine-stage delivery sequence](SETTINGS_AUDIT_UZ.md) refine identity, integrations, privacy, appearance, notifications and sessions. These checks are mandatory for the relevant stages.
