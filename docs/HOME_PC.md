@@ -1,5 +1,7 @@
 # DemoLens — uy kompyuterida sinash
 
+[Windows agenti uchun ish jurnali](WINDOWS_HANDOFF.md) · [Ochiq talablar](OPEN_REQUIREMENTS.md)
+
 ## Windows orqali Dockersiz
 
 64-bit Python 3.12 va Node.js 22 (npm bilan) kerak. PowerShell’da loyiha papkasidan ishga tushiring. Birinchi ishga tushirish Python va npm paketlarini yuklaydi. Web shriftlarini yuklash uchun ham internet kerak bo‘lishi mumkin.
@@ -19,12 +21,12 @@ py -3.12 scripts/native.py up
 Windows uchun Docker Desktop (Linux containers), Git va Python 3.12 kerak. Buyruqlar PowerShell uchun. Birinchi build internet talab qiladi. Repo boshqa papkada bo‘lsa o‘sha papkadan boshlang.
 
 ```powershell
-git clone -b chore/production-baseline https://github.com/ikromovvv/demo.git
+git clone -b main https://github.com/ikromovvv/demo.git
 cd demo
 py -3.12 scripts/home.py up
 ```
 
-Avval klonlangan bo‘lsa, o‘zgarishlarni saqlab, `git fetch origin`, `git switch chore/production-baseline`, `git pull --ff-only` va `py -3.12 scripts/home.py up` bajaring.
+Avval klonlangan bo‘lsa, o‘zgarishlarni saqlab, `git fetch origin`, `git switch main`, `git pull --ff-only` va `py -3.12 scripts/home.py up` bajaring.
 
 - [Bosh sahifa](http://127.0.0.1:18080/) va [Super montaj namunasi](http://127.0.0.1:18080/matches/sample#studio). Namunada sozlamalarni bepul sinash mumkin. Undan video buyurtma qilinmaydi.
 - `py -3.12 scripts/home.py check` web, API, baza, Redis va Celery javobini tekshiradi. `logs` oxirgi loglarni chiqaradi. `down` servislarni to‘xtatadi va saqlangan ma’lumotlar qoladi.

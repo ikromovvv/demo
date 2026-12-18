@@ -1,0 +1,63 @@
+# DemoLens · Windows agenti uchun ish jurnali
+
+Bu sahifadan boshlang. Oxirgi sinovning commitini quyidagi jadvaldan oling. Joriy HEAD va CI holatini GitHub bilan solishtiring. Har PRda ushbu jurnalni, [sinov dalillarini](PRODUCTION_PLAN.md) va [tanlangan 25 bandni](SELECTED_WORK.md) yangilang.
+
+## 2026-12-18 · Qabul qilish chegarasi
+
+[TZ §14](PROJECT_REQUIREMENTS.md) bo‘yicha 56 bandning 38 tasida asosiy yechim bor (67,9%). [18 band](OPEN_REQUIREMENTS.md) qisman yoki ochiq. Windows CI haqiqiy CS2 yoki GPU’da video yaratmaydi. Reliz uchun §13.2 dagi yuklama, xavfsizlik, tiklash, staging va boshqa dalillar alohida kerak.
+
+| O‘zgarish | Nima tekshirildi | Windows’da nima qilish kerak |
+|---|---|---|
+| [#62](https://github.com/ikromovvv/demo/pull/62) · 9895c32 | Yangi a’zoda statistika ulash o‘chiq. Redis uzilishi va tiklanishi lokal sinaldi. | Eski tanlov saqlanishini tekshiring. Lokal SQLite profili Redis sinovini qoplamaydi. |
+| [#63](https://github.com/ikromovvv/demo/pull/63) · b07074b | Ochiq o‘yinni asrash, demo hajmi va xeshi. Sherikning TrueView o‘zgarishi 5b638c0 saqlangan. | O‘q uzish va tasvir vaqtini, ovoz va kadrlarni solishtiring. |
+| [#64](https://github.com/ikromovvv/demo/pull/64) · 479b6b9 | Tokenni parallel yangilash, DPAPI, FACEIT importini takrorlamaslik. | Akkauntni uzib qayta ulang. Jonli importni faqat ruxsatli muhitda sinang. |
+| [#65](https://github.com/ikromovvv/demo/pull/65) · 4a2c4a5 | Xato bilan tugagan demo ayni SHA-256 orqali qo‘lda navbatga qaytadi. Mobil kodni ikki bosqichda tasdiqlash qo‘shildi. | Qayta ochish, pauza va papka ruxsatini tekshiring. Telefon uchun alohida ulanish muhiti kerak. |
+| [#66](https://github.com/ikromovvv/demo/pull/66) · PR commit 22d6aac | Agent 0.8.6 ish olishdan oldin CS2 holatini tekshiradi. Bo‘sh Rust navbatida Python ishga tushmaydi. Mobil OAuth ruxsatlari ko‘rinadi. | Ish olishdan avval CS2 ochiq bo‘lsa urinish sarflanmasin va konsol miltillamasin. Ish olingach CS2 ochilsa urinish sarflanishi mumkin. Yopilgach navbat davom etsin. |
+
+### Alohida hisob · tashqi qabuldan oldingi ishlar
+
+Foydalanuvchi so‘ragan alohida hisobda [ochiq bandlar](OPEN_REQUIREMENTS.md) raqamlari ishlatiladi. 3, 4, 5, 6, 7, 14, 16 va 18-bandlar jonli manba, qurilma, mustaqil baho yoki tashqi qarorga bog‘liq bo‘lgani uchun maxrajdan chiqarildi. Ushbu 8 band ochiqligicha qoladi. Qolgan 48 banddan 38 tasida asosiy yechim bor (79,2%). Yana 10 band (20,8%) qisman bajarilgan yoki ochiq. Bu teng vaznli hisob. Ish soatlari ulushi va reliz tayyorligi alohida baholanadi.
+
+- 1, 2, 8, 9, 10 · ruxsatli match tarixi va demo olish, uzilishdan tiklash hamda qo‘shimcha adapterlar. Manba ruxsatisiz avtomatik yuklashni yoqmang.
+- 11, 12, 13 · desktop yangilanishi, 3D xarita va kamera, web va mobil imkoniyatlar farqlari.
+- 17, 19 · tarif va navbat huquqlari, kichik serverda yuklama va xizmatlarning tiklanishi. Operator renderi huquqini parser yoki AI uchun avtomatik ishlatmang.
+
+## Ishni xavfsiz davom ettirish
+
+1. [AGENTS.md](../AGENTS.md), [TZ §§11–14](PROJECT_REQUIREMENTS.md), [rejaning oxirgi yozuvlari](PRODUCTION_PLAN.md) va ochiq PRlarni o‘qing. Bir ishni ikkita agent parallel boshlamasin. Docker ishlatmang. Prodga chiqarmang.
+2. PowerShell’da loyiha ildizidan holatni tekshiring. O‘zgargan fayllar yoki ajralgan tarix bo‘lsa sherik ishini saqlang. Majburiy push, reset va avtomatik tozalash ishlatmang.
+
+```powershell
+git status --short --branch
+git fetch origin
+git log -5 --oneline origin/main
+```
+
+3. Toza ish papkasida `git switch main` va `git merge --ff-only origin/main` bilan yangilang. Sinov uchun `git rev-parse HEAD` ni qayd qiling. Tuzatishlarni alohida qisqa `codex/` tarmog‘ida qiling. Reja, regressiya, mustaqil ko‘rik va yashil PR tekshiruvlaridan keyin main’ga birlashtiring.
+4. Maxfiy kalitlar, qurilma kodi, cookie, token, haqiqiy demolar, ism va fayl yo‘llarini log yoki Gitga qo‘shmang. Steam parolini so‘ramang. `out/native/` ichidagi mavjud bazani, media va kalitni saqlang.
+
+## Dockersiz Windows sinovi
+
+Yangilanishdan so‘ng birinchi ishga tushirishdan oldin xizmatlarni to‘xtatib, mavjud `out/native/` papkasining yopiq zaxira nusxasini saqlang. Ishga tushirish SQLite migratsiyalarini avtomatik bajaradi. Python 3.12 x64, Node.js 22 va npm kerak. Birinchi o‘rnatishda internet ishlashi kerak. Portlar band bo‘lsa begona jarayonni to‘xtatmang.
+
+```powershell
+py -3.12 scripts/native.py setup
+py -3.12 scripts/native.py up
+```
+
+Boshqa PowerShell oynasida `py -3.12 scripts/native.py check` bajaring. [Bosh sahifa](http://127.0.0.1:13000/), [montaj namunasi](http://127.0.0.1:13000/matches/sample#studio) va [API](http://127.0.0.1:18000/api/v1/ready) ochilsin. Ctrl+C bilan to‘xtatib, qayta ishga tushirganda akkaunt va tarix saqlansin. Namunada video buyurtma qilinmaydi.
+
+| Sinov | Kutiladigan natija |
+|---|---|
+| [Shaxsiy render agenti](HOME_PC.md#video-yaratish) | Eski importerni to‘xtating. Yangi bo‘sh `RENDER_WORK_DIR` va bo‘sh operator tokeni bilan `agent.py --worker` ishlating. Shunda Downloads skan qilinmaydi. O‘z akkauntingiz bilan ulang. Avval preflight. FFmpeg, FFprobe, NVENC, HLAE, CS2, disk va API tekshirilsin. |
+| Bitta qisqa demo | O‘yin yopiq paytda boshlang. Agent CS2’ni `-insecure` bilan ochadi. Faqat oflayn demo ijrosini sinang. MP4 ochilsin, tanlangan raund, HUD hisobi, vaqt, o‘yinchi va ovoz mos kelsin. Keyin uzoqroq klipda agent holatini kuzating. |
+| Formatlar | Classic 4:3 asl va cho‘zilgan ko‘rinish, Hype 9:16, Square 1:1. FFprobe bilan o‘lcham, davomiylik, video va audio oqimlarini tekshiring. |
+| Bir nechta match | Faqat bog‘langan Steam ID va shu o‘yinchi qatnashgan o‘z demolarida sinang. Intro birinchi, outro oxirgi, logo har ikkala matchda chiqsin. Oddiy lokal email profilida bog‘lanish bo‘lmasa bu sinovni ochiq qoldiring. |
+| [Rust CLI](../agent/rust-core/README.md) va [Tauri](../apps/desktop/README.md) | Node 24, stable MSVC Rust, VS C++ va WebView2 kerak. Rust va Tauri bir xil `%LOCALAPPDATA%\DemoLens\LocalQueue` bazasidan foydalanadi. Avval `status`ni ko‘ring. Mavjud navbatga tegmang, zarur bo‘lsa alohida Windows foydalanuvchisida sinang. Boshqa demo papkasi bazani ajratmaydi. Rust `link` uchun ishonchli HTTPS kerak. Skan, takroriy fayl, pauza, davom ettirish va qayta ishga tushirishni tekshiring. Ruxsatni bekor qilish lokal navbat va tahlil xulosalarini o‘chiradi. |
+| Telefon | Lokal profil faqat loopback’da. Telefonni shu manzilga yo‘naltirmang. Alohida ruxsatli sinov muhitida qurilma kodi, OAuth huquqlari va uzishni tekshiring. |
+
+Xato bo‘lsa bosqich, kutilgan va amaldagi natija, takrorlash yo‘li, maxfiy ma’lumotsiz xabar va tegishli testni yozing. Tashqi provayderga yoki yangi ruxsatga bog‘liq sinovlarni ochiq belgilang. [Operator GPU rejimi](GPU_WORKER_RUNBOOK.md) shaxsiy PC profilidan alohida.
+
+## Keyingi agent uchun qayd
+
+Har sinovda sana, PR yoki commit, OS, GPU va drayver, bajarilgan buyruqlar, o‘tgan va o‘tkazib yuborilgan testlar, CI havolasi, ochiq muammo va keyingi ishni yozing. Bir xil namunada CPU, maksimal RAM, p95 va tezlikni o‘lchang. O‘lchanmagan qiymatni bo‘sh qoldiring.

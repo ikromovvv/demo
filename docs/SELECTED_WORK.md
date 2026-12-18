@@ -136,3 +136,5 @@ Telefonda foydalanuvchi faqat o‘z kompyuteridagi kodni kiritib, alohida tasdiq
 ## 2026-12-18 · 15, 21, 29, 31 va 32-bandlar
 
 Mobil sozlamalarda OAuth ilovasining ishlab chiquvchisi, ruxsatlari, ulanish va oxirgi foydalanish sanalari ko‘rinadi. Ilovani uzishdan oldin nomi bilan tasdiq so‘raladi. Ro‘yxatni boshqa sozlamalardan alohida yangilash mumkin. Windows agenti CS2 ochiq yoki holati noma’lum bo‘lsa render ishini olmaydi. Ikkala o‘zgarish sakkiz tilda. Haqiqiy telefon, Windows fon rejimi va GPU sinovi ochiq.
+
+Windows agenti uchun [sinov tartibi va ish jurnali](WINDOWS_HANDOFF.md) alohida yuritiladi. Undagi raqamlar to‘liq TZ bo‘yicha ochiq talablar ro‘yxatiga tegishli.
