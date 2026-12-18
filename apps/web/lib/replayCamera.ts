@@ -1,3 +1,5 @@
+import type { Vector3 } from "three";
+
 export const REPLAY_FOV = 55;
 const defaultBounds = [-400, -400, 400, 400] as const;
 type Bounds = readonly [number, number, number, number];
@@ -37,4 +39,50 @@ export function replayCameraDistance(radius: number, aspect: number) {
   const vertical = REPLAY_FOV * Math.PI / 360;
   const horizontal = Math.atan(Math.tan(vertical) * Math.max(.01, aspect));
   return radius / Math.sin(Math.min(vertical, horizontal));
+}
+
+export function replayPlayerSample(sample: number[] | null): sample is number[] {
+  return sample !== null && Number.isFinite(sample[0]) && Number.isFinite(sample[1])
+    && Number.isFinite(sample[2]) && Number.isFinite(sample[3]);
+}
+
+/** Keep the free orbit pose across follow changes, including temporary gaps during seeks. */
+export function createReplayCameraView(
+  position: Vector3, target: Vector3, center: Vector3, home: Vector3, update: () => void,
+) {
+  const freePosition = position.clone();
+  const freeTarget = target.clone();
+  let following = false;
+  const atHome = (eye: Vector3, lookAt: Vector3) =>
+    eye.distanceToSquared(home) < .0001 && lookAt.distanceToSquared(center) < .0001;
+
+  function fit() {
+    following = false;
+    position.copy(home);
+    target.copy(center);
+    update();
+  }
+
+  return {
+    fit,
+    follow(next: boolean) {
+      if (next === following) return;
+      following = next;
+      if (next) {
+        freePosition.copy(position);
+        freeTarget.copy(target);
+      } else {
+        position.copy(freePosition);
+        target.copy(freeTarget);
+        update();
+      }
+    },
+    resize(nextHome: Vector3) {
+      const fitOnResize = following ? atHome(freePosition, freeTarget) : atHome(position, target);
+      home.copy(nextHome);
+      if (!fitOnResize) return;
+      if (following) freePosition.copy(home);
+      else fit();
+    },
+  };
 }

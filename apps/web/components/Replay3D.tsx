@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { getPositions, type RoundPositions } from "@/lib/api";
-import { REPLAY_FOV, replayCameraDistance, replayExtents } from "@/lib/replayCamera";
+import { REPLAY_FOV, createReplayCameraView, replayCameraDistance, replayExtents, replayPlayerSample } from "@/lib/replayCamera";
 import { buildReplaySurface, SURFACE_CELL } from "@/lib/replaySurface";
 import { bombAt, buildReplayTimeline, clampSeek, replayFrame, sampleAt } from "@/lib/replayTimeline";
 import { useT } from "@/lib/i18n";
@@ -37,10 +37,11 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(2);
   const [follow, setFollow] = useState(""); // steamid to follow, "" = free orbit
+  const [fitRevision, setFitRevision] = useState(0);
   const [retry, setRetry] = useState(0);
   const [showSurface, setShowSurface] = useState(true);
   const requestFrame = useRef<(() => void) | null>(null);
-  const state = useRef({ cur, follow, showSurface });
+  const state = useRef({ cur, follow, showSurface, fitRevision });
   const timeline = useMemo(() => data && buildReplayTimeline(data), [data]);
   const order = useMemo(() => (data ? [...data.t_players, ...data.ct_players] : []), [data]);
   const surface = useMemo(() => (data ? buildReplaySurface(data.p) : []), [data]);
@@ -73,9 +74,9 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
     return [...ticks];
   }, [timeline, total]);
   useEffect(() => {
-    state.current = { cur, follow, showSurface };
+    state.current = { cur, follow, showSurface, fitRevision };
     requestFrame.current?.();
-  }, [cur, follow, showSurface]);
+  }, [cur, follow, showSurface, fitRevision]);
 
   useEffect(() => {
     if (!playing || !data || !total || error) return;
@@ -227,27 +228,36 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
       const orbit = new OrbitControls(camera, renderer.domElement);
       controls = orbit;
       orbit.maxPolarAngle = Math.PI / 2 - 0.02;
+      orbit.listenToKeyEvents(el);
       const center = V(cx, cy, cz);
       const home = new THREE.Vector3();
+      const nextHome = new THREE.Vector3();
       const homeDirection = new THREE.Vector3(0, 1, 1).normalize();
-      const fitHome = () => {
+      const calculateHome = () => {
         const distance = replayCameraDistance(radius, camera.aspect);
-        home.copy(center).addScaledVector(homeDirection, distance);
+        nextHome.copy(center).addScaledVector(homeDirection, distance);
         camera.far = Math.max(30000, distance + radius * 3);
+        camera.updateProjectionMatrix();
       };
-      fitHome();
-      camera.position.copy(home); orbit.target.copy(center); orbit.update();
+      calculateHome();
+      home.copy(nextHome);
+      const cameraView = createReplayCameraView(camera.position, orbit.target, center, home, () => orbit.update());
+      cameraView.fit();
       const dir = new THREE.Vector3();
       const eye = new THREE.Vector3();
       const screen = new THREE.Vector3();
       let viewportWidth = W;
-      let tracking = false;
+      let fittedRevision = state.current.fitRevision;
 
       const frame = () => {
         raf = 0;
         if (controller.signal.aborted) return;
         try {
-          const { cur, follow, showSurface } = state.current;
+          const { cur, follow, showSurface, fitRevision } = state.current;
+          if (fittedRevision !== fitRevision) {
+            fittedRevision = fitRevision;
+            cameraView.fit();
+          }
           heights.visible = showSurface;
           const tickNow = timeline.start + cur;
           const firstSample = data.t[0];
@@ -259,10 +269,13 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
           let followed: number[] | null = null;
           for (const [sid, player] of people) {
             const sample = sampleAt(data.p[sid] ?? [], sampleFrame);
-            player.g.visible = !!sample;
-            if (!sample) continue;
+            if (!replayPlayerSample(sample)) {
+              player.g.visible = false;
+              continue;
+            }
+            player.g.visible = true;
             const dead = sample[3] <= 0;
-            player.g.position.set(sample[0], sample[4] ?? floor + 8, -sample[1]);
+            player.g.position.set(sample[0], Number.isFinite(sample[4]) ? sample[4] : floor + 8, -sample[1]);
             player.g.rotation.y = sample[2] * Math.PI / 180;
             player.body.rotation.z = dead ? Math.PI / 2 : 0;
             player.body.position.y = dead ? 12 : 32;
@@ -279,21 +292,17 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
           bomb.visible = !!plant;
           if (plant) bomb.position.set(plant.x, floor + 8, -plant.y);
           orbit.enabled = !followed;
+          cameraView.follow(!!followed);
           if (followed) {
             const yaw = followed[2] * Math.PI / 180;
             dir.set(Math.cos(yaw), 0, -Math.sin(yaw));
-            eye.set(followed[0], followed[4] ?? floor + 8, -followed[1]);
+            eye.set(followed[0], Number.isFinite(followed[4]) ? followed[4] : floor + 8, -followed[1]);
             camera.position.copy(eye).addScaledVector(dir, -230);
             camera.position.y += 150;
             orbit.target.copy(eye).addScaledVector(dir, 220);
             orbit.target.y += 40;
             camera.lookAt(orbit.target);
-          } else if (tracking) {
-            camera.position.copy(home);
-            orbit.target.copy(center);
-            orbit.update();
           }
-          tracking = !!followed;
           // Keep labels readable in CSS pixels and give the current player's label priority.
           // Use the bottom anchor so the label stays above the player model at a distance.
           camera.updateMatrixWorld();
@@ -326,15 +335,9 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
         const width = el.clientWidth || W;
         viewportWidth = width;
         renderer.setSize(width, H);
-        const wasHome = !tracking && camera.position.distanceToSquared(home) < .0001
-          && orbit.target.distanceToSquared(center) < .0001;
         camera.aspect = width / H;
-        fitHome();
-        camera.updateProjectionMatrix();
-        if (wasHome) {
-          camera.position.copy(home);
-          orbit.update();
-        }
+        calculateHome();
+        cameraView.resize(nextHome);
         schedule();
       });
       observer.observe(el);
@@ -357,6 +360,10 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
           {order.map((sid) => <option key={sid} value={sid}>{data?.names[sid] ?? sid}</option>)}</select></label>
         <label>{t("rp.speed")} <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className="rounded-lg border border-line bg-surface px-2 py-1">
           {[0.5, 1, 2, 4].map((s) => <option key={s} value={s}>×{s}</option>)}</select></label>
+        <button type="button" disabled={!data || error} className="rounded-lg border border-line px-2 py-1 disabled:opacity-50"
+          onClick={() => { setFollow(""); setFitRevision((revision) => revision + 1); }}>
+          {t("r3.fit")}
+        </button>
       </div>
       {surface.length > 0 && <label className="mb-3 flex items-center gap-2 text-sm">
         <input type="checkbox" checked={showSurface} onChange={(e) => setShowSurface(e.target.checked)} />
@@ -368,7 +375,9 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
           {t("r3.retry")}
         </button>
       </div>}
-      <div ref={host} hidden={error} className="w-full overflow-hidden rounded-xl border border-line" style={{ minHeight: 420 }} aria-label={t("r3.title")} />
+      <div ref={host} hidden={error} tabIndex={data && !error && !follow ? 0 : undefined} role="group"
+        aria-label={t("r3.title")} aria-describedby="r3-camera-help"
+        className="w-full overflow-hidden rounded-xl border border-line focus-visible:ring-2 focus-visible:ring-primary" style={{ minHeight: 420 }} />
       {!data && !error && <p className="mt-2 text-sm text-muted" aria-live="polite">{t("mp.loading")}</p>}
       <div className="mt-3 flex items-center gap-3">
         <button onClick={() => { if (cur >= total) setCur(0); setPlaying((p) => !p); }} disabled={!total || error} aria-label={t(playing ? "rp.pause" : "rp.play")}
@@ -402,7 +411,7 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
           })}
         </ul>
       </details>}
-      <p className="mt-2 text-xs text-muted">{t("r3.hint")}</p>
+      <p id="r3-camera-help" className="mt-2 text-xs text-muted">{t("r3.hint")}</p>
     </section>
   );
 }

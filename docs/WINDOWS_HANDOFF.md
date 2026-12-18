@@ -75,6 +75,14 @@ Web va mobil tarif sahifasida shaxsiy tarif va operator render navbati alohida. 
 - Telefonda Matchlar → Oxirgi importlar bo‘limini oching. Import vaqtida boshqa sahifaga o‘tib qayting. Tayyor match ochilsin. Xatoli demoni qayta tahlil qilish tugmasini ikki marta tez bosing. Bir so‘rov ketishini, internet uzilganda tugma qayta ishlashini va fon rejimida so‘rov jo‘natilmasligini tekshiring.
 - Bir xil sinov demosini ikki akkauntdan turli nomlar bilan yuboring. Tarix tartibi har akkauntning import vaqtiga mos bo‘lsin. Telefon, web, match va eksportda oldingi akkauntning fayl nomi chiqmasin. Har kim faqat o‘zining tayyor kliplari sonini ko‘rsin. Jurnalga fayl nomlari, tokenlar va mahalliy yo‘llarni yozmang. [O‘lchov va qaytish tartibi](PRODUCTION_PLAN.md).
 
+### 3D kamera va tarif limitlari
+
+- [#75](https://github.com/ikromovvv/demo/pull/75) 9eda1cc · [PR CI](https://github.com/ikromovvv/demo/actions/runs/50292805068) va [main CI](https://github.com/ikromovvv/demo/actions/runs/50293726682) 11/11 o‘tdi.
+- `codex/replay-camera-and-resource-limits` · Windows brauzerida haqiqiy ruxsatli matchda 3D ko‘rinishni oching. Kamerani aylantiring, yaqinlashtiring va yo‘nalish tugmalari bilan siljiting. Ikki o‘yinchini navbat bilan kuzating. Halok bo‘lish, ma’lumoti yo‘q vaqtga o‘tish va erkin rejimga qaytishda oldingi nuqta saqlansin.
+- Oynani toraytirib, «Replayni ekranga sig‘dirish» tugmasini sichqoncha va klaviaturada sinang. Kuzatuv tugasin va ko‘rinish yangi o‘lchamga moslansin. Yangi raund o‘z chegaralariga mos ochilsin. WebGL xatolari, brauzer, GPU va ekran o‘lchamini yozing. Bu ko‘rinishda o‘yinchining aniq vertikal qarash burchagi mavjud emas.
+- Oxirgi bo‘sh joy uchun parallel yaratishni vaqtinchalik PostgreSQL bilan `python manage.py test accounts.test_developer_quota_concurrency` orqali tekshiring. Test tashqi webhook yubormaydi. Haqiqiy token va manzillarni ishlatmang. SQLite ikkita parallel sinovni o‘tkazib yuboradi.
+- CPU va virtual xotira chegaralari [Linux CI](../.github/workflows/ci.yml) da tekshiriladi. Bu tekshiruvni Windows GPU natijasi sifatida yozmang. [Mahalliy dalillar va qaytarish](PRODUCTION_PLAN.md).
+
 ### Alohida hisob · tashqi qabuldan oldingi ishlar
 
 Foydalanuvchi so‘ragan alohida hisobda [ochiq bandlar](OPEN_REQUIREMENTS.md) raqamlari ishlatiladi. 3, 4, 5, 6, 7, 14, 16 va 18-bandlar jonli manba, qurilma, mustaqil baho yoki tashqi qarorga bog‘liq bo‘lgani uchun maxrajdan chiqarildi. Ushbu 8 band ochiqligicha qoladi. Qolgan 48 banddan 38 tasida asosiy yechim bor (79,2%). Yana 10 band (20,8%) qisman bajarilgan yoki ochiq. Bu teng vaznli hisob. Ish soatlari ulushi va reliz tayyorligi alohida baholanadi.

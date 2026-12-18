@@ -9,18 +9,19 @@ import hashlib
 import secrets
 from datetime import timedelta
 
+from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.authentication import BaseAuthentication
-from rest_framework.exceptions import AuthenticationFailed, ValidationError
+from rest_framework.exceptions import AuthenticationFailed, NotAuthenticated, ValidationError
 from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
 from .entitlements import limit
-from .models import API_SCOPES, ApiKey, ApiKeyUsage, OAuthGrant
+from .models import API_SCOPES, ApiKey, ApiKeyUsage, OAuthGrant, User
 
 PREFIX = "dl_"
 
@@ -129,11 +130,18 @@ class ApiKeysView(APIView):
             raise ValidationError({"name": "Give the key a name."})
         if not isinstance(scopes, list) or not scopes or any(s not in API_SCOPES for s in scopes):
             raise ValidationError({"scopes": f"Choose at least one scope from: {', '.join(API_SCOPES)}."})
-        cap = limit(request.user, "api_keys")
-        if request.user.api_keys.filter(revoked_at__isnull=True).count() >= cap:
-            raise ValidationError({"detail": f"Your plan allows {cap} active keys. Revoke one first."})
-        secret = PREFIX + secrets.token_urlsafe(32)
-        key = ApiKey.objects.create(user=request.user, name=name, prefix=secret[:9], key_hash=_hash(secret), scopes=sorted(set(scopes)))
+        with transaction.atomic():
+            # Serialize quota checks with creation and billing role changes.
+            owner = User.objects.select_for_update().filter(pk=request.user.pk, is_active=True).first()
+            if owner is None:
+                raise NotAuthenticated()
+            cap = limit(owner, "api_keys")
+            if owner.api_keys.filter(revoked_at__isnull=True).count() >= cap:
+                raise ValidationError({"detail": f"Your plan allows {cap} active keys. Revoke one first."})
+            secret = PREFIX + secrets.token_urlsafe(32)
+            key = ApiKey.objects.create(
+                user=owner, name=name, prefix=secret[:9], key_hash=_hash(secret), scopes=sorted(set(scopes)),
+            )
         return Response({**_public(key), "secret": secret}, status=status.HTTP_201_CREATED)
 
 

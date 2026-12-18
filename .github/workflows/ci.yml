@@ -65,7 +65,7 @@ jobs:
           timeout 15 bash -c 'until redis-cli -p 56379 ping | grep -q PONG; do sleep 1; done'
       - name: Check local launch and recovery helpers
         working-directory: .
-        run: python -m unittest scripts.test_native scripts.test_restore_drill scripts.test_demo_availability
+        run: python -m unittest scripts.test_native scripts.test_restore_drill scripts.test_demo_availability scripts.test_limited_http
       - name: Restore isolated PostgreSQL and private media from backup
         working-directory: .
         run: python scripts/restore_drill.py --pg-bin /usr/lib/postgresql/16/bin
@@ -85,11 +85,9 @@ jobs:
       - name: Migrations are complete
         run: python manage.py makemigrations --check --dry-run
       - run: python manage.py test
-      - name: Verify HTTP sessions and recovery after an isolated Redis restart
-        env:
-          DEMOLENS_MIXED_HTTP_REDIS_URL: "1"
-          DEMOLENS_MIXED_LOAD_ROUNDS: "2"
-        run: python manage.py test matches.test_mixed_http
+      - name: Compare synthetic HTTP load and Redis recovery with Linux process limits
+        working-directory: .
+        run: python scripts/limited_http.py --rounds 40 --address-space-mib 2048
 
   windows-native:
     name: Windows native web and SQLite smoke
