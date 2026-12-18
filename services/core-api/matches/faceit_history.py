@@ -5,7 +5,9 @@ score and K/D/A, so no per-match requests are needed."""
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+import gzip
 import hashlib
+from io import BufferedReader
 import json
 import logging
 import math
@@ -209,16 +211,17 @@ def _auto_import_enabled() -> bool:
         return False
 
 
-def _require_cdn_url(url: str) -> None:
+def _require_cdn_url(url: str, *, resource=False) -> None:
     if isinstance(url, str) and url.isascii() and not re.search(r"[\x00-\x20\x7f\\]", url):
         try:
             parsed = urllib.parse.urlsplit(url)
         except ValueError:
             pass
         else:
-            if parsed.scheme == "https" and FACEIT_CDN_AUTHORITY.fullmatch(parsed.netloc):
+            allowed = FACEIT_CDN_AUTHORITY.fullmatch(parsed.netloc) or (resource and parsed.netloc == "demos.faceit.com")
+            if parsed.scheme == "https" and allowed:
                 return
-    raise ValidationError({"detail": "Unexpected demo host. Upload the demo file manually."})
+    raise ValidationError({"detail": "FACEIT returned a demo host this server cannot use."})
 
 
 def _eligible_resource(faceit_id: str, faceit_match_id: str) -> str:
@@ -230,7 +233,7 @@ def _eligible_resource(faceit_id: str, faceit_match_id: str) -> str:
     urls = m.get("demo_url") or []
     if m.get("status") != "FINISHED" or not urls:
         raise ValidationError({"detail": "FACEIT has no demo for this match (yet, or it expired)."})
-    _require_cdn_url(urls[0])
+    _require_cdn_url(urls[0], resource=True)
     return urls[0]
 
 
@@ -246,7 +249,7 @@ def newest_played(rows):
 def _signed(resource_url: str) -> str:
     """FACEIT's demo_url is not downloadable as is: the Downloads API swaps it for a short-lived signed
     URL using a credential with the Downloads scope."""
-    _require_cdn_url(resource_url)
+    _require_cdn_url(resource_url, resource=True)
     token = settings.FACEIT_DOWNLOADS_TOKEN or (settings.FACEIT_API_KEY if settings.FACEIT_LEGACY_DOWNLOADS else "")
     if not token:
         raise ValidationError({"detail": "FACEIT downloads unavailable.", "code": "downloads_scope"})
@@ -265,9 +268,9 @@ def _signed(resource_url: str) -> str:
                               AUTO_IMPORT_PAUSE_SECONDS)
                 except Exception:
                     log.warning("Could not record FACEIT automatic import pause")
-            raise ValidationError({"detail": "Automatic download needs FACEIT's Downloads API access for this server's API key. "
-                                             "Upload the demo file manually for now.", "code": "downloads_scope"}) from None
-        raise ValidationError({"detail": f"FACEIT refused the download ({e.code}). Upload the demo file manually."}) from None
+            raise ValidationError({"detail": "FACEIT Downloads authorization is required for automatic import.",
+                                   "code": "downloads_scope"}) from None
+        raise ValidationError({"detail": f"FACEIT did not issue a download link ({e.code})."}) from None
     url = (body.get("payload") or {}).get("download_url") or body.get("download_url")
     if not url:
         raise ValidationError({"detail": "FACEIT returned no download link."})
@@ -276,20 +279,33 @@ def _signed(resource_url: str) -> str:
 
 
 def _download(url: str):
-    """Stream the .dem.zst, decompress on the fly, hash it. Returns (temp file, sha256, size)."""
+    """Download only from the approved CDN, with no redirect."""
     _require_cdn_url(url)
+    with _open_faceit(urllib.request.Request(url), timeout=60) as source:
+        return _unpack_demo(source)
+
+
+def _unpack_demo(source):
+    """Stream an archive to a bounded temp file and return (file, SHA-256, size)."""
     limit = settings.DEMO_MAX_UPLOAD_BYTES
     tmp = tempfile.NamedTemporaryFile(suffix=".dem", delete=False)
     h, size = hashlib.sha256(), 0
     try:
-        with _open_faceit(urllib.request.Request(url), timeout=60) as r, \
-                zstandard.ZstdDecompressor().stream_reader(r) as z:
-            while chunk := z.read(1 << 20):
-                size += len(chunk)
-                if size > limit:
-                    raise ValueError("demo is larger than the upload limit")
-                h.update(chunk)
-                tmp.write(chunk)
+        with BufferedReader(source) as buffered:
+            header = buffered.peek(4)
+            if header.startswith(b"\x1f\x8b"):
+                archive = gzip.GzipFile(fileobj=buffered)
+            elif header.startswith(zstandard.FRAME_HEADER):
+                archive = zstandard.ZstdDecompressor().stream_reader(buffered, closefd=False)
+            else:
+                raise ValueError("unsupported FACEIT demo archive")
+            with archive:
+                while chunk := archive.read(1 << 20):
+                    size += len(chunk)
+                    if size > limit:
+                        raise ValueError("demo is larger than the upload limit")
+                    h.update(chunk)
+                    tmp.write(chunk)
         tmp.flush()
         tmp.seek(0)
         if tmp.read(8) != CS2_MAGIC:
@@ -616,7 +632,8 @@ class FaceitStatusView(APIView):
                 log.info("FACEIT history unavailable for settings")
             data["last_sync"] = cache.get(key + ":synced")
             data["automatic"] = _auto_import_enabled()
-            data["background"] = (data["automatic"] and not settings.CELERY_TASK_ALWAYS_EAGER
+            data["background"] = (data["automatic"]
+                                  and (settings.FACEIT_NATIVE_BACKGROUND_SCHEDULER or not settings.CELERY_TASK_ALWAYS_EAGER)
                                   and request.user.pk in settings.FACEIT_BACKGROUND_USER_IDS)
             if settings.FACEIT_DOWNLOADS_TOKEN:
                 pause = cache.get(_auto_import_pause_key(settings.FACEIT_DOWNLOADS_TOKEN))

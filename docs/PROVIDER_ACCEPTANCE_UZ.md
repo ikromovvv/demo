@@ -37,3 +37,17 @@ Keyingi jonli tekshiruvda Valve ruxsatni qabul qildi. Holat `configured=true, ve
 Steam do‘sti orqali FACEIT taqqoslash jonli Chrome’da o‘tdi. Aniq SteamID mosligida jadvalda 71 va 51 match ko‘rsatildi. Mos CS2 profili topilmaganda ikkinchi o‘yinchi to‘ldirilmadi va sahifa sababni ko‘rsatdi. API yo‘li doimiy va tanlangan SteamID POST tanasida qoladi.
 
 Mahalliy fon sikli 23:01 da Valve tarixini qayta tekshirdi. Yangi matchlar soni 0 va holat `up_to_date`.
+
+### U17 · Mahalliy fon importi va jonli demo
+
+Windows FACEIT profili tasdiqlangan Downloads tokeni va serverda ro‘yxatga kiritilgan hisoblar bilan fon tekshiruvini API jarayonida bajaradi. Demo oqimida gzip va zstd formatlari taniladi. Kengaytirilgan demo hajmi, CS2 imzosi va SHA-256 tekshiriladi. Rasmiy resurs xosti faqat imzolashga uzatiladi, yuklashga FACEIT CDN’ining imzolangan manzili kerak.
+
+Steam akkaunti bilan rasmiy Personal Game Data sahifasida Premier, Competitive va Wingman tekshirildi. Sinovda yuklanadigan replay havolasi ko‘rinmadi. Valve tarix API’si ulashish kodini qaytaradi. Avtomatik Steam fayl olishi uchun ruxsatli resolver hali ochiq. [Valve tarix API’si](https://developer.valvesoftware.com/wiki/Counter-Strike:_Global_Offensive_Access_Match_History) · [FACEIT Downloads](https://docs.faceit.com/getting-started/Guides/download-api/)
+
+Yangi shaxsiy FACEIT Mirage demosini rasmiy match sahifasi berdi. 188 027 912 baytli zstd 267 933 600 baytga ochildi. DemoLens 23 raund va 23/14/2 natijasini tasdiqladi. Takroriy import bitta yozuvni saqladi. Rasmiy Downloads tokenisiz serverdan jonli avtomatik yuklash qabuli ochiq.
+
+Mirage POV HLAE 2.193.2 va CS2 1.42.0.2 bilan oflayn qayta yozildi. 1920×1080, 60 kadr/s, 301 kadr, 5,02 s, stereo AAC. Tasvirdagi HUD o‘yinchini tasdiqladi. FFmpeg dekodlashdan o‘tdi va ovoz darajasi tekshirildi. Eski CS2 1.41.3.5 nusxasida AfxHookSource2 xatosi kuzatildi. Sinov videosi va demo Git ichida saqlanmadi.
+
+Mahalliy kesh qayta ishga tushsa vaqtinchalik urinish jadvallari tiklanmaydi. Import qilingan fayl dublikat himoyasi bazada qoladi. Zstd uchun kesilgan kadrni yakuniy tekshirish keyingi ishda ochiq. 61 ta maqsadli Django va 22 ta native testi o‘tdi.
+
+U18 bo‘yicha shu real o‘yindan vertikal 1440×2560, 120 FPS, 601 kadr va stereo AAC bilan 5,01 soniyali klip yaratildi. O‘qish, ovoz va POV kadri mahalliy tekshirildi. Bu natija web buyurtmasi, agent upload va yopiq yuklab olish qabulini yopmaydi.

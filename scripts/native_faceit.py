@@ -39,8 +39,14 @@ def isolated_env():
         from . import native
     else:
         import native
-    api, _ = native.runtime_env(DATA, native.load_secret(DATA), use_saved=True)
-    api.update(api_config())
+    config = api_config()
+    api, _ = native.runtime_env(DATA, native.load_secret(DATA), use_saved=True,
+                                faceit=bool(config.get("FACEIT_DOWNLOADS_TOKEN")))
+    api.update(config)
+    # Use the same enrollment format as core settings: up to 20 positive account IDs.
+    enrollment = api.get(native.FACEIT_ENROLLMENT, "").split(",")[:20]
+    if any(value.isascii() and value.isdecimal() and len(value) <= 16 and int(value) > 0 for value in enrollment):
+        api["FACEIT_NATIVE_BACKGROUND_SCHEDULER"] = "1"
     return api
 
 
@@ -56,18 +62,32 @@ def callback_only(app):
     return handle
 
 
-def steam_history_loop(stop, discover, close_connections, interval=120):
-    """Run Valve discovery in the local API process so manual checks share its lock."""
+def provider_loop(stop, run, close_connections, interval, name):
+    """Schedule eager tasks in the API process so they share its import guards and cache."""
     while not stop.is_set():
         try:
             close_connections()
-            discover()
+            run()
         except Exception:
-            logging.getLogger(__name__).warning("Local Steam discovery could not complete")
+            logging.getLogger(__name__).warning("Local %s sync could not complete", name)
         finally:
             close_connections()
         if stop.wait(interval):
             break
+
+
+def start_provider_workers(stop, settings, close_connections):
+    if settings.STEAM_HISTORY_AUTO_DISCOVERY_ENABLED and settings.STEAM_WEB_API_KEY:
+        from matches.steam_access import discover_steam_history
+
+        Thread(target=provider_loop, args=(stop, discover_steam_history, close_connections, 120, "Steam"),
+               daemon=True, name="steam-history").start()
+    if (settings.FACEIT_AUTO_IMPORT_ENABLED and settings.FACEIT_API_KEY and settings.FACEIT_DOWNLOADS_TOKEN
+            and settings.FACEIT_BACKGROUND_USER_IDS):
+        from matches.provider_sync import schedule_faceit
+
+        Thread(target=provider_loop, args=(stop, schedule_faceit, close_connections, 300, "FACEIT"),
+               daemon=True, name="faceit-background").start()
 
 
 def serve(api_port=18000, tls_port=3000):
@@ -99,14 +119,8 @@ def serve(api_port=18000, tls_port=3000):
         api.set_app(application)
         Thread(target=tls.serve_forever, daemon=True).start()
         stop = Event()
-        if settings.STEAM_HISTORY_AUTO_DISCOVERY_ENABLED and settings.STEAM_WEB_API_KEY:
-            from matches.steam_access import discover_steam_history
-
-            Thread(
-                target=steam_history_loop, args=(stop, discover_steam_history, close_old_connections),
-                daemon=True, name="steam-history",
-            ).start()
         try:
+            start_provider_workers(stop, settings, close_old_connections)
             api.serve_forever()
         finally:
             stop.set()

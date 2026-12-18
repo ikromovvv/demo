@@ -164,6 +164,7 @@ FACEIT_BACKGROUND_USER_IDS = tuple(
     if value.isascii() and value.isdecimal() and len(value) <= 16 and int(value) > 0
 )
 FACEIT_AUTO_IMPORT_ENABLED = os.environ.get("FACEIT_AUTO_IMPORT_ENABLED", "0") == "1"
+FACEIT_NATIVE_BACKGROUND_SCHEDULER = os.environ.get("FACEIT_NATIVE_BACKGROUND_SCHEDULER", "0") == "1"
 FACEIT_LEGACY_DOWNLOADS = os.environ.get("FACEIT_LEGACY_DOWNLOADS", "1") == "1"
 # Must match the client's Redirect URI exactly. FACEIT requires https (local: https://localhost:3000/...).
 FACEIT_REDIRECT_URI = os.environ.get("FACEIT_REDIRECT_URI", "")

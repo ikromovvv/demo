@@ -35,6 +35,7 @@ PROVIDER_FIELDS = {
     "TELEGRAM": ("TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_USERNAME", "TELEGRAM_WEBHOOK_SECRET"),
     "STEAM": ("STEAM_WEB_API_KEY", "STEAM_HISTORY_AUTO_DISCOVERY_ENABLED"),
 }
+FACEIT_ENROLLMENT = "FACEIT_BACKGROUND_USER_IDS"
 
 
 def load_secret(data):
@@ -52,7 +53,7 @@ def load_secret(data):
     return secret
 
 
-def runtime_env(data, secret, *, providers=PROVIDER_FIELDS, use_saved=False):
+def runtime_env(data, secret, *, providers=PROVIDER_FIELDS, use_saved=False, faceit=False):
     # Keep OS and terminal essentials without inheriting app settings or credentials.
     essentials = {"PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT",
                   "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
@@ -101,6 +102,8 @@ def runtime_env(data, secret, *, providers=PROVIDER_FIELDS, use_saved=False):
         api[flag] = "1"
         api.update(configured)
         api.update(DJANGO_DEBUG="0", SECURE_SSL_REDIRECT="0", SECURE_HSTS_SECONDS="0")
+    if faceit and (enrolled := os.environ.get(FACEIT_ENROLLMENT)):
+        api[FACEIT_ENROLLMENT] = enrolled
     # Uploads go directly to Django. Next's rewrites still serve relative media links.
     web = dict(base, NODE_ENV="development", NEXT_TELEMETRY_DISABLED="1",
                NEXT_PUBLIC_API_URL=API_URL + "/api/v1", API_PROXY_TARGET=API_URL)
@@ -113,7 +116,7 @@ def setup():
         raise RuntimeError("Install Node.js 22 LTS with npm and reopen the terminal.")
     if not PYTHON.is_file():
         venv.create(VENV, with_pip=True)
-    excluded = {key for fields in PROVIDER_FIELDS.values() for key in fields}
+    excluded = {key for fields in PROVIDER_FIELDS.values() for key in fields} | {FACEIT_ENROLLMENT}
     install_env = {key: value for key, value in os.environ.items() if key.upper() not in excluded}
     subprocess.run([str(PYTHON), "-m", "pip", "install", "-r", "requirements.txt"],
                    cwd=API, env=install_env, check=True)
@@ -192,7 +195,7 @@ def up(*, smoke=False, faceit=False):
     (DATA / "media").mkdir(parents=True, exist_ok=True)
     secret = load_secret(DATA)
     isolated, web_env = runtime_env(DATA, secret, providers=())
-    api_env = isolated if smoke else runtime_env(DATA, secret, use_saved=True)[0]
+    api_env = isolated if smoke else runtime_env(DATA, secret, use_saved=True, faceit=faceit)[0]
     manage = [str(PYTHON), "manage.py"]
     if smoke:
         subprocess.run([str(PYTHON), "-I", "-B", "-m", "demolens_parser", "parse-local-check"],
