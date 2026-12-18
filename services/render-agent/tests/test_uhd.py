@@ -68,12 +68,15 @@ class UhdTests(TestCase):
                       mock.patch.object(agent.worker, "record"),
                       mock.patch.object(agent, "keep_alive", return_value=Event()),
                       mock.patch.object(agent, "render_clip", side_effect=write_file),
-                      mock.patch.object(agent, "verify_video_size", side_effect=error) as verify):
+                      mock.patch.object(render, "find_tool", return_value="ffprobe"),
+                      mock.patch.object(render.subprocess, "run", side_effect=error, return_value=SimpleNamespace(
+                          returncode=0, stderr="", stdout='{"streams":[{"codec_type":"video","width":2160,"height":3840},'
+                          '{"codec_type":"audio"}],"format":{"duration":"1.0"}}')) as verify):
                     agent.run_job(api, job)
                 self.assertEqual(api.complete.call_count, int(success))
                 self.assertEqual(api.fail.call_count, int(not success))
                 if ready and cap >= 3:
-                    self.assertEqual(verify.call_args.args[1], (2160, 3840))
+                    verify.assert_called_once()
                 else:
                     verify.assert_not_called()
 

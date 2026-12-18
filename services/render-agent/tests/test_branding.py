@@ -119,6 +119,7 @@ class BrandingTests(unittest.TestCase):
                     patch.object(agent, "keep_alive", return_value=threading.Event()), \
                     patch.object(agent, "render_clip", return_value=1) as capture, \
                     patch.object(agent, "join_clips", return_value=3), \
+                    patch.object(agent, "validate_rendered_video", return_value=3), \
                     patch.object(agent.worker, "record") as stats:
                 agent.run_job(api, job)
         api.complete.assert_called_once()
@@ -141,6 +142,7 @@ class BrandingTests(unittest.TestCase):
                     patch.object(agent, "keep_alive", return_value=threading.Event()), \
                     patch.object(agent, "render_clip", return_value=1) as capture, \
                     patch.object(agent, "join_clips", return_value=3), \
+                    patch.object(agent, "validate_rendered_video", return_value=3), \
                     patch.object(agent.worker, "record") as stats:
                 agent.run_job(api, job)
         api.complete.assert_called_once()

@@ -59,6 +59,12 @@ A linked agent only ever receives the clip jobs *you* requested and can only han
 Remove it in Settings to cut it off; a replayed refresh token revokes the device. `RENDER_AGENT_TOKEN` remains for an operator's
 own render farm.
 
+## Final video checks in 0.8.9
+
+Before upload, the agent checks the final MP4 for the requested dimensions, video and audio streams, a positive duration and the server's byte limit when provided. FFprobe has 20 seconds to inspect the file. A valid silent audio track is accepted. The checks apply to individual clips and the final file for multi-match montages, including 4:3 and stretched 4:3.
+
+Update the API first to send the configured byte limit for every job. Older API versions can still send standard jobs without a limit. If you roll back, stop the agent and restore the previous version. Verify playback and audio sync with an actual CS2 demo separately.
+
 ## Interrupted demo downloads in 0.8.8
 
 During a single render download, the agent retries transport interruptions up to twice after one and two seconds. A matching local filesystem response can resume at the last written byte. The agent verifies the range, strong ETag and length before appending. A full response restarts the download from zero. Only a file of the expected length and SHA-256 replaces the cache entry. A restart of the agent starts a new transfer.

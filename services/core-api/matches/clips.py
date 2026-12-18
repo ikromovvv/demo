@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import logging
+import math
 import re
 import time
 from datetime import timedelta
@@ -749,8 +750,7 @@ class ClaimView(AgentView):
         if missing_source:
             _fail_missing_source_claim(clip)
             return None
-        if clip.options.get("quality") == pricing.UHD:
-            job["max_output_bytes"] = settings.CLIP_MAX_BYTES
+        job["max_output_bytes"] = settings.CLIP_MAX_BYTES
         return {**job, "id": clip.id, "options": {**pricing.DEFAULTS, **clip.options}}
 
 
@@ -852,9 +852,10 @@ class JobCompleteView(AgentView):
         clip.file.save("clip.mp4", f, save=False)
         clip.size_bytes = f.size
         try:
-            clip.duration_s = float(request.data.get("duration_s") or 0) or None
-        except ValueError:
-            clip.duration_s = None
+            duration = float(request.data.get("duration_s") or 0)
+        except (TypeError, ValueError, OverflowError):
+            duration = 0
+        clip.duration_s = duration if math.isfinite(duration) and duration > 0 else None
         clip.status, clip.error, clip.finished_at = Clip.Status.READY, "", timezone.now()
         clip.save()
         transaction.on_commit(lambda: make_poster(clip), robust=True)

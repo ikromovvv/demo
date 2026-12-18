@@ -232,6 +232,24 @@ class PositionsTests(TestCase):
         self.assertEqual(self.c.get(f"/api/v1/matches/{self.m.id}/positions?round=9").status_code, 404)
         self.assertEqual(self.c.get(f"/api/v1/matches/{self.m.id}/positions").status_code, 400)
 
+    def test_round_positions_fetch_only_needed_match_and_player_fields(self):
+        Match.objects.filter(pk=self.m.pk).update(kills=[
+            {"round": 1, "tick": 120, "attacker": STEAM, "victim": "x", "weapon": "awp", "headshot": True},
+            {"round": 2, "tick": 500, "attacker": "x", "victim": STEAM},
+        ])
+        with CaptureQueriesContext(connection) as queries:
+            response = self.c.get(f"/api/v1/matches/{self.m.pk}/positions?round=1")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["names"], {STEAM: "me"})
+        self.assertEqual(data["kills"], [
+            {"tick": 120, "attacker": STEAM, "victim": "x", "weapon": "awp", "headshot": True},
+        ])
+        selects = [q["sql"] for q in queries if q["sql"].lstrip().upper().startswith("SELECT")]
+        self.assertEqual(len(selects), 4)
+        for field in ("teams", "provenance", "risk_flags", "utility_damage", "multi_kills"):
+            self.assertFalse(any(f'"{field}"' in sql for sql in selects))
+
     def add_second_round(self):
         from .models import Round
 
@@ -362,3 +380,48 @@ class PositionsTests(TestCase):
         other = APIClient()
         other.force_authenticate(User.objects.create_user("o3", email="o3@example.com", password="x" * 12))
         self.assertEqual(other.get(f"/api/v1/matches/{self.m.id}/utility").status_code, 404)
+
+    def test_utility_projects_only_utility_and_events_in_one_read(self):
+        pos = self.add_second_round()
+        pos.data["events"]["12"].append({"kind": "he", "x": 1, "y": 2, "tick": 540})
+        pos.save(update_fields=["data"])
+        PlayerMatchStat.objects.filter(match=self.m, steamid=STEAM).update(utility_damage=41)
+        with CaptureQueriesContext(connection) as queries:
+            response = self.c.get(f"/api/v1/matches/{self.m.pk}/utility")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            "map": "de_mirage",
+            "players": [{
+                "steamid": STEAM, "name": "me", "smokes": 1, "flashes": 3, "hes": 0, "fires": 0,
+                "enemies_blinded": 2, "enemy_blind_s": 4.5, "team_blinded": 0, "team_blind_s": 0,
+                "utility_damage": 41, "rounds": 2, "damage_per_round": 20.5,
+            }],
+            "throws": [
+                {"round": 1, "kind": "smoke", "x": 5, "y": 5, "steamid": STEAM, "tick": 120},
+                {"round": 12, "kind": "he", "x": 1, "y": 2, "steamid": None, "tick": 540},
+            ],
+        })
+        selects = [q["sql"] for q in queries if q["sql"].lstrip().upper().startswith("SELECT")]
+        self.assertEqual(len(selects), 4)
+        positions = [sql for sql in selects if "matches_matchpositions" in sql]
+        self.assertEqual(len(positions), 1)
+        for key in ("utility", "events"):
+            self.assertIn(key, positions[0])
+        for field in ("kills", "teams", "risk_flags", "multi_kills", "end_tick"):
+            self.assertFalse(any(f'"{field}"' in sql.split(" FROM ", 1)[0] for sql in selects))
+
+    def test_utility_legacy_payloads_distinguish_missing_and_empty_totals(self):
+        url = f"/api/v1/matches/{self.m.pk}/utility"
+        pos = self.m.positions
+        pos.data.pop("utility")
+        pos.save(update_fields=["data"])
+        self.assertEqual(self.c.get(url).status_code, 404)
+        pos.data = {"utility": {}}
+        pos.save(update_fields=["data"])
+        response = self.c.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["throws"], [])
+        self.assertEqual(response.json()["players"][0]["smokes"], 0)
+        self.assertIsNone(response.json()["players"][0]["team_blind_s"])
+        pos.delete()
+        self.assertEqual(self.c.get(url).status_code, 404)

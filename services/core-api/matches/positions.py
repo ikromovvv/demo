@@ -35,6 +35,46 @@ def with_bounds(data: dict) -> dict:
     return {**data, "bounds": position_bounds(data["rounds"])}
 
 
+def utility_projection(match: Match) -> tuple[dict, dict] | None:
+    """Read utility totals and events from the same version of a replay."""
+    alias = router.db_for_read(MatchPositions, instance=match)
+    db = connections[alias]
+    table = db.ops.quote_name(MatchPositions._meta.db_table)
+    if db.vendor == "postgresql":
+        # Detoast once for both fields without transferring position samples.
+        with db.cursor() as cursor:
+            cursor.execute(
+                f"""
+                SELECT jsonb_build_array(data -> 'utility', data -> 'events')::text
+                FROM (
+                    SELECT data || '{{}}'::jsonb AS data
+                    FROM {table} WHERE match_id = %s
+                    OFFSET 0
+                ) payload
+                """,
+                [match.pk],
+            )
+            row = cursor.fetchone()
+    elif db.vendor == "sqlite":
+        with db.cursor() as cursor:
+            cursor.execute(
+                f"SELECT json_extract(data, '$.utility', '$.events') FROM {table} WHERE match_id = %s",
+                [match.pk],
+            )
+            row = cursor.fetchone()
+    else:
+        data = (MatchPositions.objects.using(alias).filter(match_id=match.pk)
+                .values_list("data", flat=True).first())
+        return (data["utility"], data.get("events") or {}) if data and "utility" in data else None
+
+    if not row:
+        return None
+    utility, events = json.loads(row[0])
+    if utility is None:
+        return None
+    return utility, events or {}
+
+
 def round_projection(match: Match, number: int | None) -> dict | None:
     """Read a round after the caller has verified access to the match."""
     alias = router.db_for_read(MatchPositions, instance=match)

@@ -46,6 +46,14 @@ Web va mobil tarif sahifasida shaxsiy tarif va operator render navbati alohida. 
 
 - Lokal macOS da Rust 89, Tauri 4, desktop 19, mobil 273, PostgreSQL 772 test o‘tdi. PostgreSQL da 2 ta sinov o‘tkazib yuborildi. Uzilgan 201 javobi va parallel qarorda eskirgan ariza tuzatildi. Mustaqil qayta ko‘rik o‘tdi. Windows GPU va telefon sinovlari ochiq.
 
+### Agent 0.8.9 va mobil replay
+
+- [#71](https://github.com/ikromovvv/demo/pull/71) dba2223 bilan main’da. [PR CI](https://github.com/ikromovvv/demo/actions/runs/50283257218) 11/11 o‘tdi. [Main CI](https://github.com/ikromovvv/demo/actions/runs/50284296688) da Windows tekshiruvlari o‘tdi.
+- `codex/replay-and-render-checks` uchun avval API, keyin [agent 0.8.9](../services/render-agent/README.md). FFprobe ishlashini tekshiring. O‘z demongizdan bitta klip va ikki matchdan montaj oling. 720p da 4:3 uchun 960×720, cho‘zilgan 4:3 uchun 1280×720, vertikal uchun 720×1280 kutiladi. HUD joylashuvi, o‘tishlar, oxirgi kadr va o‘q ovozi mosligini ham tekshiring. Ovoz yo‘li mavjudligi ovoz eshitilishini kafolatlamaydi.
+- Alohida sinov API’sida kichik CLIP_MAX_BYTES bilan yangi ish oching. Limitdan katta MP4 yuborilmasin. FFprobe muddati tugasa ham ish muvaffaqiyatli deb belgilanmasin. Xato va tozalash natijasini yozing. Orqaga qaytishda agentni yopib 0.8.8 ni tiklang.
+- Telefonda kill tanlang, vaqt uch soniya oldinga qaytsin va raund boshidan o‘tmasin. Fondan qaytganda ijro to‘xtab tursin. Internet uzilganda qayta urinish, akkaunt almashganda eski javob tashlanishi va ekran o‘quvchi matnlarini tekshiring. Granata statistikasida noma’lum team flash qiymati nolga aylanmasin.
+- Lokal FFmpeg ikki sintetik manbadan besh formatni muvaffaqiyatli yaratdi. [O‘lchovlar](PRODUCTION_PLAN.md) haqiqiy CS2, GPU va telefon sinovlaridan alohida.
+
 ### Alohida hisob · tashqi qabuldan oldingi ishlar
 
 Foydalanuvchi so‘ragan alohida hisobda [ochiq bandlar](OPEN_REQUIREMENTS.md) raqamlari ishlatiladi. 3, 4, 5, 6, 7, 14, 16 va 18-bandlar jonli manba, qurilma, mustaqil baho yoki tashqi qarorga bog‘liq bo‘lgani uchun maxrajdan chiqarildi. Ushbu 8 band ochiqligicha qoladi. Qolgan 48 banddan 38 tasida asosiy yechim bor (79,2%). Yana 10 band (20,8%) qisman bajarilgan yoki ochiq. Bu teng vaznli hisob. Ish soatlari ulushi va reliz tayyorligi alohida baholanadi.

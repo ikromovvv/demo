@@ -66,7 +66,7 @@ if __name__ == "__main__":
 
 from record_clip import (  # noqa: E402
     CS2_EXE, HLAE_DIR, WORK_ROOT, RenderError, cs2_running, find_tool, join_clips, output_size, render_clip,
-    verify_video_size,
+    validate_rendered_video,
 )
 
 DEMO_CACHE = WORK_ROOT / "demos"
@@ -186,7 +186,7 @@ def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-VERSION = "0.8.8"
+VERSION = "0.8.9"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
 
 
@@ -1001,12 +1001,11 @@ def run_job(api: Api, job: dict) -> None:
         except ImportError as error:
             raise RenderError("custom branding requires Pillow") from error
         is_uhd = bool(options and options.get("quality") == "2160p")
-        if is_uhd:
-            if not api.can_render_uhd():
-                raise RenderError("This agent is not ready to render UHD")
-            max_bytes = job.get("max_output_bytes", DEFAULT_CLIP_MAX_BYTES)
-            if type(max_bytes) is not int or max_bytes <= 0:
-                raise RenderError("The UHD job has an invalid upload limit")
+        if is_uhd and not api.can_render_uhd():
+            raise RenderError("This agent is not ready to render UHD")
+        max_bytes = job.get("max_output_bytes", DEFAULT_CLIP_MAX_BYTES if is_uhd else None)
+        if ("max_output_bytes" in job or is_uhd) and (type(max_bytes) is not int or max_bytes <= 0):
+            raise RenderError("The job has an invalid upload limit")
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         with render_work_directory(job["id"]) as work:
             clips = []
@@ -1028,19 +1027,16 @@ def run_job(api: Api, job: dict) -> None:
                         source_options.pop("intro_text", None)
                     if index != len(sources) - 1:
                         source_options.pop("outro_text", None)
-                seconds = render_clip(demo, source["player_name"], segments, out, tickrate=rate, options=source_options,
-                                      kill_ticks=source.get("kill_ticks"), hud_timeline=source.get("hud_timeline"),
-                                      victim_views=source.get("victim_views"), log=log,
-                                      **capture)
+                render_clip(demo, source["player_name"], segments, out, tickrate=rate, options=source_options,
+                            kill_ticks=source.get("kill_ticks"), hud_timeline=source.get("hud_timeline"),
+                            victim_views=source.get("victim_views"), log=log, **capture)
                 clips.append(out)
             if len(clips) > 1:
                 log(f"job {job['id']}: joining {len(clips)} matches")
                 out = work / "montage.mp4"
-                seconds = join_clips(clips, out, options=options)
-            if is_uhd:
-                if out.stat().st_size > max_bytes:
-                    raise RenderError(f"UHD output exceeds the upload limit of {max_bytes} bytes")
-                verify_video_size(out, output_size("2160p", options.get("format", "16:9")))
+                join_clips(clips, out, options=options)
+            dimensions = output_size((options or {}).get("quality", "1080p"), (options or {}).get("format", "16:9"))
+            seconds = validate_rendered_video(out, dimensions, max_bytes)
             try:
                 api.complete(job["id"], out, seconds)
                 finalized = True

@@ -24,7 +24,7 @@ import ctypes
 from functools import cache
 from itertools import pairwise
 import json
-from math import ceil
+from math import ceil, isfinite
 import os
 import re
 import shutil
@@ -172,11 +172,20 @@ def wait_for_cs2(running: bool, deadline: float, interval: float, failure: str) 
 def ffprobe_duration(path: Path, *, video_only: bool = False) -> float:
     cmd = [find_tool("ffprobe"), "-v", "error"]
     cmd += ["-select_streams", "v:0", "-show_entries", "stream=duration"] if video_only else ["-show_entries", "format=duration"]
-    probe = subprocess.run([*cmd, "-of", "csv=p=0", str(path)], capture_output=True, text=True)
     try:
-        return float(probe.stdout.strip())
-    except ValueError as e:
-        raise RenderError(f"could not read the duration of {path.name}: {probe.stderr.strip()[-400:]}") from e
+        probe = subprocess.run([*cmd, "-of", "csv=p=0", str(path)], capture_output=True, text=True,
+                               encoding="utf-8", timeout=20)
+    except subprocess.TimeoutExpired as error:
+        raise RenderError(f"Timed out reading the duration of {path.name}") from error
+    except (OSError, UnicodeError) as error:
+        raise RenderError(f"Could not read the duration of {path.name}") from error
+    try:
+        duration = float(probe.stdout.strip())
+    except ValueError:
+        duration = float("nan")
+    if probe.returncode or not isfinite(duration) or duration <= 0:
+        raise RenderError(f"Could not read a positive duration from {path.name}")
+    return duration
 
 
 # Web delivery bitrate cap by output height (the shorter side of the 16:9 recording)
@@ -389,6 +398,47 @@ def verify_video_size(path: Path, expected: tuple[int, int]) -> None:
     width, height = expected
     if result.returncode or result.stdout.strip() != f"{width}x{height}":
         raise RenderError(f"Rendered video dimensions do not match {width}x{height}")
+
+
+def validate_rendered_video(path: Path, expected: tuple[int, int], max_bytes: int | None) -> float:
+    """Check the final MP4 before upload and return its measured duration."""
+    size = path.stat().st_size
+    if size <= 0:
+        raise RenderError("Rendered video is empty")
+    if max_bytes is not None and size > max_bytes:
+        raise RenderError(f"Rendered video exceeds the upload limit of {max_bytes} bytes")
+
+    command = [find_tool("ffprobe"), "-v", "error", "-show_entries",
+               "stream=codec_type,width,height:format=duration", "-of", "json", str(path)]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", timeout=20)
+    except subprocess.TimeoutExpired as error:
+        raise RenderError("Timed out checking the rendered video") from error
+    except (OSError, UnicodeError) as error:
+        raise RenderError("Could not inspect the rendered video") from error
+    if result.returncode or result.stderr.strip():
+        raise RenderError("Could not inspect the rendered video")
+
+    try:
+        metadata = json.loads(result.stdout)
+        streams = metadata["streams"]
+        if not isinstance(streams, list) or not all(isinstance(stream, dict) for stream in streams):
+            raise ValueError("Invalid stream list")
+        raw_duration = metadata["format"]["duration"]
+        if type(raw_duration) not in (float, int, str):
+            raise ValueError("Invalid duration value")
+        duration = float(raw_duration)
+    except (ValueError, TypeError, KeyError, OverflowError) as error:
+        raise RenderError("Invalid rendered video metadata") from error
+    if not isfinite(duration) or duration <= 0:
+        raise RenderError("Rendered video duration must be finite and positive")
+    video = next((stream for stream in streams if stream.get("codec_type") == "video"), None)
+    if video is None or not any(stream.get("codec_type") == "audio" for stream in streams):
+        raise RenderError("Rendered video must have video and audio streams")
+    width, height = expected
+    if (video.get("width"), video.get("height")) != expected:
+        raise RenderError(f"Rendered video dimensions do not match {width}x{height}")
+    return duration
 
 
 def impact_camera(beats: list[float], fps: int, size: tuple[int, int], *, punch: bool, shake: bool) -> str:

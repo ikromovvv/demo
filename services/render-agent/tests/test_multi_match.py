@@ -17,6 +17,7 @@ from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import agent
+import record_clip
 from record_clip import RenderError, join_clips
 
 
@@ -321,7 +322,8 @@ class MultiMatchTests(unittest.TestCase):
                 with patch.object(agent, "OUT_DIR", Path(folder)), patch.object(agent.worker, "record") as stats, \
                      patch.object(agent, "keep_alive", return_value=done) as keep_alive, \
                      patch.object(agent, "render_clip", side_effect=render) as capture, \
-                     patch.object(agent, "join_clips", side_effect=join) as compose:
+                     patch.object(agent, "join_clips", side_effect=join) as compose, \
+                     patch.object(agent, "validate_rendered_video", return_value=3) as validate:
                     agent.run_job(api, job)
                 keep_alive.assert_called_once_with(api, 14)
                 self.assertTrue(done.is_set())
@@ -339,11 +341,73 @@ class MultiMatchTests(unittest.TestCase):
                 if fail:
                     api.complete.assert_not_called()
                     compose.assert_not_called()
+                    validate.assert_not_called()
                     api.fail.assert_called_once_with(14, "second capture failed")
                 else:
                     self.assertEqual(api.complete.call_count, 1)
+                    validate.assert_called_once_with(api.complete.call_args.args[1], (1440, 1080), None)
                     api.fail.assert_not_called()
                     self.assertEqual(stats.call_args.kwargs["game_s"], 3)
+
+    def test_final_non_uhd_video_must_pass_probe_and_limit_before_upload(self):
+        for failure in (None, "no-audio", "no-video", "dimensions", "duration", "boolean-duration", "malformed", "timeout", "limit"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as folder:
+                out_dir = Path(folder)
+                job = {"id": 14, "player_name": "player", "segments": [[0, 64]],
+                       "options": {"quality": "720p", "format": "4:3-stretched"},
+                       "max_output_bytes": 2 if failure == "limit" else 3}
+                api = Mock()
+
+                def capture(_demo, _player, _segments, out, **_kwargs):
+                    out.write_bytes(b"mp4")
+                    return 2
+
+                def inspect(command, **kwargs):
+                    self.assertEqual(kwargs["timeout"], 20)
+                    self.assertEqual(Path(command[-1]).read_bytes(), b"mp4")
+                    if failure == "timeout":
+                        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+                    streams = []
+                    if failure != "no-audio":
+                        streams.append({"codec_type": "audio"})
+                    if failure != "no-video":
+                        streams.append({"codec_type": "video", "width": 960 if failure == "dimensions" else 1280,
+                                        "height": 720})
+                    durations = {"duration": "NaN", "boolean-duration": True}
+                    metadata = {"streams": streams, "format": {"duration": durations.get(failure, "1.25")}}
+                    return subprocess.CompletedProcess(command, 0, "{broken" if failure == "malformed"
+                                                       else json.dumps(metadata), "")
+
+                with (patch.object(agent, "OUT_DIR", out_dir),
+                      patch.object(agent.worker, "record"),
+                      patch.object(agent, "keep_alive", return_value=threading.Event()),
+                      patch.object(agent, "render_clip", side_effect=capture),
+                      patch.object(record_clip, "find_tool", return_value="ffprobe"),
+                      patch.object(record_clip.subprocess, "run", side_effect=inspect) as probe):
+                    agent.run_job(api, job)
+                self.assertEqual(list(out_dir.iterdir()), [])
+                self.assertEqual(probe.call_count, int(failure != "limit"))
+                if failure:
+                    api.complete.assert_not_called()
+                    api.fail.assert_called_once()
+                else:
+                    api.complete.assert_called_once()
+                    self.assertEqual(api.complete.call_args.args[2], 1.25)
+                    api.fail.assert_not_called()
+
+    def test_intermediate_duration_probe_is_bounded_and_rejects_invalid_duration(self):
+        for returncode, stdout in ((1, "1.5"), (0, "NaN"), (0, "Inf"), (0, "-1"), (0, "0"), (0, "N/A")):
+            with (self.subTest(returncode=returncode, stdout=stdout),
+                  patch.object(record_clip, "find_tool", return_value="ffprobe"),
+                  patch.object(record_clip.subprocess, "run",
+                               return_value=subprocess.CompletedProcess([], returncode, stdout, "")) as probe,
+                  self.assertRaisesRegex(RenderError, "positive duration")):
+                record_clip.ffprobe_duration(Path("capture.mp4"))
+            self.assertEqual(probe.call_args.kwargs["timeout"], 20)
+        with (patch.object(record_clip, "find_tool", return_value="ffprobe"),
+              patch.object(record_clip.subprocess, "run", side_effect=subprocess.TimeoutExpired("ffprobe", 20)),
+              self.assertRaisesRegex(RenderError, "Timed out")):
+            record_clip.ffprobe_duration(Path("capture.mp4"), video_only=True)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg and FFprobe required")
     def test_native_ffmpeg_joins_decodable_4_3_video_and_aligned_audio(self):
@@ -360,6 +424,7 @@ class MultiMatchTests(unittest.TestCase):
                        "-c:v", "libx264", "-c:a", "aac", path)
             out = root / "montage.mp4"
             duration = join_clips(clips, out, options={"quality": "720p", "format": "4:3", "fps": 24}, encoder="libx264")
+            self.assertEqual(record_clip.validate_rendered_video(out, (960, 720), None), duration)
             self.assertAlmostEqual(duration, 1.25, delta=0.05)
             streams = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams", "-of", "json", out]))["streams"]
             video, audio = streams
