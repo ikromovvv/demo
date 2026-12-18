@@ -34,8 +34,8 @@ Yangilanish · 15-band uchun Free tarifidagi homiy xabari amalga oshirildi. Shu 
 | 14 | AI bahosi | [Model nomi yashirilgan baholash](../services/core-api/aigw/README.md), sakkiz tilda mustaqil baholar va kelishmovchilik hisoboti. |
 | 15 | Reklama | Asosiy yechim bor. Free hisob uchun /pro sahifasining oxirida ixtiyoriy matn. Pro uchun yashirin. Standart holatda o‘chiq. Jonli reklama va bozor bo‘yicha tasdiq ochiq. |
 | 16 | Obuna va to‘lov | Takroriy hodisa, muddat uzayishi va bekor qilish sinaldi. Pul qaytarish va akkaunt o‘chirilganda tarixni saqlash ochiq. Jonli to‘lov operatori tasdiqlanmagan. |
-| 17 | Pro va Team huquqlari | Operator navbati huquqi mavjud. Boshqa jamoa funksiyalari, tarif o‘zgarishi va maxfiylikni tekshirish. |
+| 17 | Pro va Team huquqlari | Operator navbati huquqi, taklif beruvchi vakolati va parallel a’zolik chegarasi tekshirildi. Boshqa navbatlar, tarif o‘zgarishi va jamoaviy maxfiylik ochiq. |
 | 18 | Mintaqalar | Til va vaqt mintaqasi bor. Tanlangan bozorlar uchun mavjudlik, kechikish va huquqiy talablar. |
-| 19 | Masshtablash | Lokal aralash yuklama sinaldi. Kichik serverda tarmoq, CPU, RAM, p95, o‘tkazuvchanlik va tiklash sinovlari. |
+| 19 | Masshtablash | Lokal HTTP, PostgreSQL va Redis bilan aralash yuklama hamda sessiyani tiklash sinaldi. Cheklangan serverda haqiqiy tarmoq, CPU, RAM, p95, o‘tkazuvchanlik va xizmat uzilishidan tiklanish ochiq. |
 
 Raqamlar shu ro‘yxatga tegishli. Avvalgi [25 band](SELECTED_WORK.md) o‘z raqamlarini saqlaydi. Yakuniy chiqarish uchun §13.2 dalillari ham talab qilinadi.

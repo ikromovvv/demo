@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from django.db import IntegrityError, transaction
-from django.db.models import F, Q
+from django.db.models import Count, Exists, F, OuterRef, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import status
@@ -23,6 +23,8 @@ from .notifications import notify
 R = TeamMembership.Role
 MAX_TEAMS_PER_USER = 5
 MAX_MEMBERS = 30
+INVITE_ROLES = (R.MEMBER, R.COACH)
+PRIVATE_RESPONSE = {"Cache-Control": "private, no-store"}
 
 
 def _membership(request, team_id) -> TeamMembership:
@@ -36,29 +38,41 @@ def _owner(request, team_id) -> TeamMembership:
     return m
 
 
-def _team_row(m: TeamMembership) -> dict:
+def _team_row(m: TeamMembership, members: int) -> dict:
     return {"id": m.team_id, "name": m.team.name, "tag": m.team.tag, "role": m.role,
-            "members": m.team.memberships.count()}
+            "members": members}
+
+
+def _check_team_limit(user):
+    """Check the limit while holding the user row lock shared by create and accept."""
+    if user.team_memberships.count() >= MAX_TEAMS_PER_USER:
+        raise ValidationError({"detail": f"You can be in at most {MAX_TEAMS_PER_USER} teams."})
+
+
+def _active_owner_membership(team_id, inviter_id):
+    return TeamMembership.objects.filter(
+        team_id=team_id, user_id=inviter_id, role=R.OWNER, user__is_active=True,
+    )
 
 
 class TeamsView(APIView):
     """GET → my teams. POST {name, tag} → create one (the creator becomes its owner)."""
 
     def get(self, request):
-        ms = request.user.team_memberships.select_related("team")
-        return Response({"results": [_team_row(m) for m in ms]})
+        ms = request.user.team_memberships.select_related("team").annotate(member_count=Count("team__memberships"))
+        return Response({"results": [_team_row(m, m.member_count) for m in ms]}, headers=PRIVATE_RESPONSE)
 
     def post(self, request):
         name = str(request.data.get("name") or "").strip()[:64]
         tag = str(request.data.get("tag") or "").strip()[:8]
         if len(name) < 2:
             raise ValidationError({"name": "A team needs a name of at least 2 characters."})
-        if request.user.team_memberships.count() >= MAX_TEAMS_PER_USER:
-            raise ValidationError({"detail": f"You can be in at most {MAX_TEAMS_PER_USER} teams."})
         with transaction.atomic():
+            lock_user_pair(request.user.pk, request.user.pk)
+            _check_team_limit(request.user)
             team = Team.objects.create(name=name, tag=tag, created_by=request.user)
             m = TeamMembership.objects.create(team=team, user=request.user, role=R.OWNER)
-        return Response(_team_row(m), status=status.HTTP_201_CREATED)
+        return Response(_team_row(m, 1), status=status.HTTP_201_CREATED, headers=PRIVATE_RESPONSE)
 
 
 class TeamDetailView(APIView):
@@ -85,15 +99,17 @@ class TeamInviteView(APIView):
     """POST {username, role} (owner) → invite a user as member or coach. They get a notification and decide."""
 
     def post(self, request, team_id):
-        me = _owner(request, team_id)
+        _owner(request, team_id)
         role = request.data.get("role", R.MEMBER)
-        if role not in (R.MEMBER, R.COACH):
+        if role not in INVITE_ROLES:
             raise ValidationError({"role": "Invite as member or coach."})
         target = User.objects.filter(username__iexact=str(request.data.get("username") or "").strip()).first()
         if not target:
             raise ValidationError({"username": "No such user."})
         with transaction.atomic():
             lock_user_pair(request.user.pk, target.pk)
+            owner = _active_owner_membership(team_id, request.user.pk)
+            me = get_object_or_404(owner.select_related("team").select_for_update(of=("self",)))
             if is_blocked(request.user, target):
                 raise ValidationError({"username": "No such user."})
             if me.team.memberships.filter(user=target).exists():
@@ -113,25 +129,34 @@ class MyInvitesView(APIView):
     """GET → invitations waiting for me. POST {id, accept: bool} → answer one."""
 
     def get(self, request):
-        invs = request.user.team_invites.exclude(invited_by_id__in=blocked_ids(request.user)).select_related("team", "invited_by")
+        owner = _active_owner_membership(OuterRef("team_id"), OuterRef("invited_by_id"))
+        invs = (request.user.team_invites.filter(Exists(owner), role__in=INVITE_ROLES)
+                .exclude(invited_by_id__in=blocked_ids(request.user)).select_related("team", "invited_by"))
         return Response({"results": [{"id": i.id, "team": i.team.name, "role": i.role,
-                                      "from": i.invited_by.faceit_nickname or i.invited_by.username} for i in invs]})
+                                      "from": i.invited_by.faceit_nickname or i.invited_by.username} for i in invs]},
+                        headers=PRIVATE_RESPONSE)
 
     @transaction.atomic
     def post(self, request):
         pending = TeamInvite.objects.filter(pk=request.data.get("id"), user=request.user)
-        inv = get_object_or_404(pending.only("invited_by_id"))
+        candidate = get_object_or_404(pending.only("invited_by_id", "team_id"))
         accept = request.data.get("accept") is True
-        lock_user_pair(inv.invited_by_id, request.user.pk)
-        inv = get_object_or_404(pending.select_related("invited_by").select_for_update(of=("self",)))
+        lock_user_pair(candidate.invited_by_id, request.user.pk)
+        inv = get_object_or_404(
+            pending.filter(invited_by_id=candidate.invited_by_id, team_id=candidate.team_id)
+            .select_related("invited_by").select_for_update(of=("self",)),
+        )
         if is_blocked(inv.invited_by, request.user):
             raise Http404
         if accept:
-            if request.user.team_memberships.count() >= MAX_TEAMS_PER_USER:
-                raise ValidationError({"detail": f"You can be in at most {MAX_TEAMS_PER_USER} teams."})
+            if inv.role not in INVITE_ROLES:
+                raise Http404
+            owner = _active_owner_membership(inv.team_id, inv.invited_by_id).only("pk").select_for_update(of=("self",))
+            get_object_or_404(owner)
+            _check_team_limit(request.user)
             TeamMembership.objects.get_or_create(team_id=inv.team_id, user=request.user, defaults={"role": inv.role})
         inv.delete()
-        return Response({"accepted": accept})
+        return Response({"accepted": accept}, headers=PRIVATE_RESPONSE)
 
 
 class TeamMemberView(APIView):

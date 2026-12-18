@@ -719,3 +719,32 @@ Bu katta bazada yozuvlarni qulflaydi va WAL yukini oshiradi. Texnik xizmat vaqti
 - Ortga qaytishda Tauri oynasi va Rust modulini birga almashtiring, mahalliy SQLite navbatini saqlang. Mobil ilovani alohida qaytarish mumkin. Migratsiya yo‘q. Windows va telefon interfeysi, CS2/GPU, staging va jonli provayderlar ochiq. §14 bo‘yicha 38/56 bandda asosiy yechim bor.
 - Jonli ro‘yxat yangilanganda ochiq video ruxsatli natijada mavjud ekan, o‘sha sahifada qoladi. Video o‘chsa yoki almashsa pleyer yopiladi. Ko‘rilgan videolarning oxirgi 200 ta raqami qurilma xotirasiga ketma-ket yoziladi. Oldingi tarix o‘qilmasa sessiya davomida faqat tezkor xotira ishlatiladi.
 - Mustaqil qayta ko‘rikdan o‘tdi. Lokal macOS’da Rust 81, Tauri 4, desktop interfeysi 13 va mobil 198 test o‘tdi. Rust format va Clippy, Tauri custom-protocol build, desktop build, mobil TypeScript va til kataloglari, Android va iOS Expo eksportlari o‘tdi.
+
+## 2026-12-18 · Jamoa takliflari va HTTP yuklama sinovi
+
+- [#56 main CI](https://github.com/ikromovvv/demo/actions/runs/50239895834) fb11726 uchun o‘tdi. [#57](https://github.com/ikromovvv/demo/pull/57) 10 ta PR tekshiruvidan so‘ng 4ab6238 bilan main’ga kirdi.
+- 17-band uchun taklif yuborilganda va qabul qilinganda shu jamoaning faol egasi tekshiriladi. Faqat a’zo yoki murabbiy bo‘lish mumkin. Eskirgan taklif ro‘yxatda ko‘rinmaydi. Taklifni bekor qilish yoki ID orqali rad etish mumkin. Jamoa yaratish va unga kirish bir xil foydalanuvchi qatorini qulflaydi. PostgreSQL’da 31 ta tegishli test o‘tdi. SQLite’da 29 tasi o‘tdi, 2 tasi PostgreSQL talab qiladi.
+- Besh jamoada 30 tadan a’zo bilan GET /api/v1/auth/teams tekshirildi. Har bir variant uchun 20 ta tayyorlov va 300 ta o‘lchov so‘rovi uch martadan bajarildi. Lokal sinovda foydalanuvchi oldindan tasdiqlangan, tezlik cheklovi faqat o‘lchov jarayonida o‘chirilgan. Javob baytlarining SHA-256 qiymati bir xil. Boshqa testlar ham ishlayotgan paytdagi medianalar quyida.
+
+| Ko‘rsatkich | Avval | Hozir |
+|---|---:|---:|
+| SQL so‘rovlari | 6 | 1 |
+| p95, ms | 18,76 | 8,37 |
+| So‘rov/s | 108,93 | 215,69 |
+| Python CPU, ms/so‘rov | 5,89 | 2,74 |
+| Python eng yuqori RSS, MiB | 84,56 | 84,00 |
+
+19-band uchun [HTTP sinovi](../services/core-api/matches/test_mixed_http.py) to‘rtta sun’iy akkaunt bilan har bir rejimda 640 ta GET bajardi. Vaqtinchalik lokal PostgreSQL 18 va alohida Redis 8.4 ishlatildi. Faqat sinov uchun ajratilgan Redis bilan core-api papkasidan ishga tushiring. Portni o‘zingizdagi vaqtinchalik xizmatga moslang.
+
+```sh
+DEMOLENS_MIXED_HTTP_REDIS_URL=redis://127.0.0.1:56358/0 DEMOLENS_MIXED_LOAD_ROUNDS=40 python manage.py test matches.test_mixed_http
+```
+
+| Oqim | So‘rov/s | CPU ms/so‘rov | RSS MiB | Demo p95 ms | Tarif p95 ms | Heatmap p95 ms | Replay p95 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 41,92 | 10,14 | 116,44 | 49,25 | 52,06 | 60,85 | 60,02 |
+| 4 | 66,91 | 10,01 | 117,27 | 82,56 | 106,26 | 140,73 | 129,82 |
+
+- HTTP va transport xatosi, xesh farqi kuzatilmadi. Boshqa akkaunt ma’lumoti yashirildi. Chiqish 204, eski token yangi ulanishda 401, yangi sessiya 200 qaytardi. CPU va eng yuqori RSS bitta Python jarayonidagi Django sinov serveri hamda mijozni qamraydi. PostgreSQL va Redis alohida jarayonlar. macOS, 10 mantiqiy yadro, 16 GiB RAM, resurs kvotasi yo‘q. Tashqi tarmoq, kichik server, xizmat uzilishidan tiklash va staging ochiq.
+- Tarif, narx va sxema o‘zgarmadi. Ortga qaytishda taklif qabul qilishni vaqtincha to‘xtating. Eskirgan takliflarni tekshirib, avvalgi API’ni tiklang. Sinov uchun ajratilgan xizmatlarni to‘xtating. §14 hisobi 38/56, §13.2 ochiq.
+- [#57 main CI](https://github.com/ikromovvv/demo/actions/runs/50241528839) o‘tdi. Joriy bosqichda mustaqil ko‘rik, Go test, vet va build, 20 ta yordamchi test, PostgreSQL va media tiklash, Django check va migratsiya tekshiruvi o‘tdi. 730 ta API testidan 728 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. HTTP sinovi alohida 2 va 40 raundda o‘tdi. CI vaqtinchalik Redis bilan alohida 2 raundni bajaradi.

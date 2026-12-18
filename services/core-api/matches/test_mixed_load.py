@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 from math import ceil
@@ -28,14 +29,8 @@ def peak_rss_mib():
     return round(getrusage(RUSAGE_SELF).ru_maxrss / units_per_mib, 2)
 
 
-class MixedLoadTests(TransactionTestCase):
-    def setUp(self):
-        if connection.vendor != "postgresql":
-            self.skipTest("The concurrent API sample uses committed PostgreSQL fixtures.")
-        self.enterContext(override_settings(CACHES={"default": {
-            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-            "LOCATION": self.id(),
-        }}))
+class MixedWorkload:
+    benchmark_name = "mixed_api_in_process"
 
     def create_account(self, index):
         owner = User.objects.create_user(f"mixed-load-{index}", email=f"mixed-{index}@example.test", credits=index)
@@ -69,11 +64,12 @@ class MixedLoadTests(TransactionTestCase):
             "heatmap": f"/api/v1/matches/{match}/heatmap?side=T",
         }
 
-    @staticmethod
-    def client_for(account):
-        client = APIClient(raise_request_exception=False)
-        client.force_authenticate(User.objects.get(pk=account[0]))
-        return client
+    @contextmanager
+    def workload_client(self, account):
+        yield self.client_for(account)
+
+    def prepare_measurement_thread(self):
+        """Optional setup for each client thread before synchronizing the load."""
 
     @staticmethod
     def probe(client, routes):
@@ -88,12 +84,11 @@ class MixedLoadTests(TransactionTestCase):
 
         def run(account):
             try:
-                with connection.cursor() as cursor:
-                    cursor.execute("SET statement_timeout = '10s'")
-                client = self.client_for(account)
+                self.prepare_measurement_thread()
                 routes = self.routes(account)
-                gate.wait()
-                return [sample for _ in range(rounds) for sample in self.probe(client, routes)]
+                with self.workload_client(account) as client:
+                    gate.wait()
+                    return [sample for _ in range(rounds) for sample in self.probe(client, routes)]
             finally:
                 connections.close_all()
 
@@ -103,11 +98,12 @@ class MixedLoadTests(TransactionTestCase):
         elapsed = perf_counter() - begin
         cpu = process_time() - cpu_begin
         durations = defaultdict(list)
-        http_errors = mismatches = 0
+        http_errors = transport_errors = mismatches = 0
         for account, samples in zip(accounts, groups, strict=True):
             for name, status, digest, duration in samples:
                 durations[name].append(duration)
-                http_errors += status != 200
+                http_errors += status not in (0, 200)
+                transport_errors += status == 0
                 mismatches += digest != baseline[account[0]][name]
         count = sum(map(len, durations.values()))
         p95 = {name: round(sorted(values)[ceil(len(values) * 0.95) - 1], 3)
@@ -117,6 +113,7 @@ class MixedLoadTests(TransactionTestCase):
             "requests": count,
             "samples_per_route": rounds * len(accounts),
             "http_errors": http_errors,
+            "transport_errors": transport_errors,
             "hash_mismatches": mismatches,
             "p95_ms": p95,
             "requests_per_second": round(count / elapsed, 2),
@@ -133,26 +130,53 @@ class MixedLoadTests(TransactionTestCase):
         baseline = {}
         for account in accounts:
             baseline[account[0]] = {}
-            for name, status, digest, _ in self.probe(self.client_for(account), self.routes(account)):
-                self.assertEqual(status, 200, name)
-                baseline[account[0]][name] = digest
+            with self.workload_client(account) as client:
+                for name, status, digest, _ in self.probe(client, self.routes(account)):
+                    self.assertEqual(status, 200, name)
+                    baseline[account[0]][name] = digest
 
         self.assertEqual(len({values["entitlements"] for values in baseline.values()}), len(accounts))
         runs = [self.measure(accounts, baseline, workers, rounds) for workers in (1, 4)]
-        print(json.dumps({"benchmark": "mixed_api_in_process", "runs": runs}, sort_keys=True), flush=True)
+        print(json.dumps({"benchmark": self.benchmark_name, "runs": runs}, sort_keys=True), flush=True)
         for run in runs:
             self.assertEqual(run["http_errors"], 0, run)
+            self.assertEqual(run["transport_errors"], 0, run)
             self.assertEqual(run["hash_mismatches"], 0, run)
 
         # Check permission and the next serial read after concurrent cache use.
         owner, neighbor = accounts[:2]
-        client = self.client_for(owner)
-        foreign = self.routes(neighbor)
-        for name in ("replay", "heatmap"):
-            self.assertEqual(client.get(foreign[name]).status_code, 404, name)
-        foreign_progress = client.get(foreign["demo_progress"])
-        self.assertEqual(foreign_progress.status_code, 200)
-        self.assertEqual(foreign_progress.json()["results"], [])
-        for name, status, digest, _ in self.probe(client, self.routes(owner)):
-            self.assertEqual(status, 200, name)
-            self.assertEqual(digest, baseline[owner[0]][name], name)
+        with self.workload_client(owner) as client:
+            foreign = self.routes(neighbor)
+            for name in ("replay", "heatmap"):
+                self.assertEqual(client.get(foreign[name]).status_code, 404, name)
+            foreign_progress = client.get(foreign["demo_progress"])
+            self.assertEqual(foreign_progress.status_code, 200)
+            self.assertEqual(foreign_progress.json()["results"], [])
+            for name, status, digest, _ in self.probe(client, self.routes(owner)):
+                self.assertEqual(status, 200, name)
+                self.assertEqual(digest, baseline[owner[0]][name], name)
+
+        self.check_recovery(owner, baseline[owner[0]])
+
+    def check_recovery(self, owner, baseline):
+        """Optional transport-specific recovery after the shared workload."""
+
+
+class MixedLoadTests(MixedWorkload, TransactionTestCase):
+    def setUp(self):
+        if connection.vendor != "postgresql":
+            self.skipTest("The concurrent API sample uses committed PostgreSQL fixtures.")
+        self.enterContext(override_settings(CACHES={"default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": self.id(),
+        }}))
+
+    @staticmethod
+    def client_for(account):
+        client = APIClient(raise_request_exception=False)
+        client.force_authenticate(User.objects.get(pk=account[0]))
+        return client
+
+    def prepare_measurement_thread(self):
+        with connection.cursor() as cursor:
+            cursor.execute("SET statement_timeout = '10s'")
