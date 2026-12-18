@@ -59,6 +59,12 @@ A linked agent only ever receives the clip jobs *you* requested and can only han
 Remove it in Settings to cut it off; a replayed refresh token revokes the device. `RENDER_AGENT_TOKEN` remains for an operator's
 own render farm.
 
+## Free disk space before rendering in 0.8.10
+
+On Windows, the agent checks the drive containing its work folder before claiming a render. The render queue pauses when that drive has less than 20 GiB free or when Windows cannot report its free space. The agent keeps sending heartbeats and resumes claiming automatically once its checks pass. Normal mode continues importing from Downloads. An idle `--once` run exits after these checks.
+
+Run `--preflight` to see the work directory and disk checks. A render can still run out of disk space if free space changes after it starts.
+
 ## Final video checks in 0.8.9
 
 Before upload, the agent checks the final MP4 for the requested dimensions, video and audio streams, a positive duration and the server's byte limit when provided. FFprobe has 20 seconds to inspect the file. A valid silent audio track is accepted. The checks apply to individual clips and the final file for multi-match montages, including 4:3 and stretched 4:3.

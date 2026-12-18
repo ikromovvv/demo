@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Callable
 
 MIN_FREE_GB = 20
+MIN_FREE_BYTES = MIN_FREE_GB * 1024 ** 3
 Check = tuple[str, bool, str]  # name, passed, detail
 
 
@@ -49,9 +50,13 @@ def uhd_ready(work_dir: Path, ffmpeg: str | None, ffprobe: str | None, *,
                for width, height in ((3840, 2160), (2160, 3840)))
 
 
+def free_disk_bytes(work_dir: Path) -> int:
+    return shutil.disk_usage(work_dir).free
+
+
 def uhd_disk_available(work_dir: Path) -> bool:
     try:
-        return shutil.disk_usage(work_dir).free >= MIN_FREE_GB * 1024 ** 3
+        return free_disk_bytes(work_dir) >= MIN_FREE_BYTES
     except OSError:
         return False
 
@@ -83,8 +88,8 @@ def preflight(*, cs2_exe: Path, hlae_dir: Path, work_dir: Path, ffmpeg: str | No
                 "Can use a directory at this path" if work_path_ok else "Choose a work directory path that is not a file"))
     try:
         base = work_dir if work_exists and work_path_ok else work_dir.parent
-        free = shutil.disk_usage(base).free / 1024 ** 3
-        out.append((f"Free disk >= {MIN_FREE_GB} GB", free >= MIN_FREE_GB, f"{free:.0f} GB free"))
+        free = free_disk_bytes(base)
+        out.append((f"Free disk >= {MIN_FREE_GB} GB", free >= MIN_FREE_BYTES, f"{free / 1024 ** 3:.0f} GB free"))
     except OSError:
         out.append((f"Free disk >= {MIN_FREE_GB} GB", False, "Could not check free disk space for the work directory"))
     if api_ready_url and http_get:

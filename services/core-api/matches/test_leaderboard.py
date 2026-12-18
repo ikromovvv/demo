@@ -97,28 +97,30 @@ class LeaderboardQueryTests(TestCase):
     def test_visibility_and_paged_ranks_preserve_self_even_when_page_excludes_it(self):
         public = player("public", stats_visibility=V.PUBLIC)
         friend = player("friend", stats_visibility=V.FRIENDS)
+        outgoing_friend = player("outgoing-friend", stats_visibility=V.FRIENDS)
         pending = player("pending", stats_visibility=V.FRIENDS)
         private = player("private")
         blocked = player("blocked", stats_visibility=V.PUBLIC)
         blocker = player("blocker", stats_visibility=V.FRIENDS)
         suspended = player("suspended", stats_visibility=V.PUBLIC, is_active=False)
         Friendship.objects.create(requester=friend, addressee=self.viewer, accepted=True)
+        Friendship.objects.create(requester=self.viewer, addressee=outgoing_friend, accepted=True)
         Friendship.objects.create(requester=self.viewer, addressee=pending)
         Friendship.objects.create(requester=self.viewer, addressee=blocker, accepted=True)
         Friendship.objects.create(requester=self.viewer, addressee=private, accepted=True)
         UserBlock.objects.create(blocker=self.viewer, blocked=blocked)
         UserBlock.objects.create(blocker=blocker, blocked=self.viewer)
-        for user in (self.viewer, public, friend, pending, private, blocked, blocker, suspended):
+        for user in (self.viewer, public, friend, outgoing_friend, pending, private, blocked, blocker, suspended):
             ranked(user)
 
         legacy = self.client.get(URL).json()
         self.assertEqual([(row["user"], row["rank"]) for row in legacy["results"]],
-                         [("viewer", 1), ("public", 2), ("friend", 3)])
+                         [("viewer", 1), ("public", 2), ("friend", 3), ("outgoing-friend", 4)])
         second = self.client.get(URL, {"limit": "1", "offset": "1"}).json()
-        self.assertEqual(second["total"], 3)
+        self.assertEqual(second["total"], 4)
         self.assertEqual(second["results"], legacy["results"][1:2])
         self.assertEqual(second["me"], {**legacy["me"], "rank": 1})
-        self.assertEqual(self.client.get(URL, {"offset": "3"}).json()["results"], [])
+        self.assertEqual(self.client.get(URL, {"offset": "4"}).json()["results"], [])
 
     def test_pagination_validation_and_no_result_for_unranked_self(self):
         for query in ({"limit": 0}, {"limit": 101}, {"limit": True}, {"limit": "-1"}, {"limit": "1.5"},
@@ -134,6 +136,33 @@ class LeaderboardQueryTests(TestCase):
                    "kast_pct": None, "excluded": {"unverified": 0, "risk": 0, "flagged": 0}, "needs": 3,
                    "public": False, "rank": None},
         })
+
+    def test_every_page_agrees_with_full_board_at_rounded_ties_and_offsets(self):
+        for name, rating in (("early-tie", 1.234), ("early-best", 1.80),
+                             ("early-null", None), ("early-low", 0.70)):
+            # Give these accounts smaller PKs than the viewer.
+            user = player(name, stats_visibility=V.PUBLIC)
+            ranked(user, rating=rating)
+        viewer = player("paged-viewer")
+        ranked(viewer, rating=1.231)
+        self.client.force_authenticate(viewer)
+        for name, rating in (("late-best", 1.80), ("late-tie", 1.233), ("late-low", 0.99)):
+            user = player(name, stats_visibility=V.PUBLIC)
+            ranked(user, rating=rating)
+
+        full = self.client.get(URL).json()
+        full_rows = full["results"]
+        self.assertEqual([row["user"] for row in full_rows],
+                         ["early-best", "late-best", "early-tie", "paged-viewer", "late-tie", "late-low", "early-low"])
+        self.assertEqual(full["me"]["rating"], 1.23)
+        for offset in (0, 1, 2, 3, 4, 6, 7, 1_000_000):
+            for limit in (1, 2, 5):
+                with self.subTest(offset=offset, limit=limit), CaptureQueriesContext(connection) as queries:
+                    page = self.client.get(URL, {"limit": limit, "offset": offset}).json()
+                    self.assertEqual(page["results"], full_rows[offset:offset + limit])
+                    self.assertEqual(page["total"], len(full_rows))
+                    self.assertEqual(page["me"], {**full["me"], "rank": 4})
+                    self.assertEqual(len(queries), 1)
 
     def test_visible_uploader_count_does_not_change_query_count_or_project_json(self):
         with CaptureQueriesContext(connection) as initial:

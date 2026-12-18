@@ -186,7 +186,7 @@ def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-VERSION = "0.8.9"
+VERSION = "0.8.10"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
 
 
@@ -1148,6 +1148,19 @@ def capture_blocker() -> str | None:
         return "capture_unknown"
 
 
+def claim_blocker() -> str | None:
+    if sys.platform != "win32":
+        return None
+    if blocker := capture_blocker():
+        return blocker
+    try:
+        if worker.free_disk_bytes(WORK_ROOT) < worker.MIN_FREE_BYTES:
+            return "disk_low"
+    except OSError:
+        return "disk_unknown"
+    return None
+
+
 def main() -> None:
     # Windows consoles may use cp1252 and external tools can emit any character.
     if WINDOWLESS:
@@ -1223,7 +1236,7 @@ def main() -> None:
               os.environ.get("AGENT_NAME") or os.environ.get("COMPUTERNAME", "agent"), uhd_v1=uhd_v1, lang=lang)
     log(f"render agent '{api.agent}' polling {api.base} ({'operator token' if api.token else 'linked device'})")
     last_beat = 0.0
-    last_capture_blocker = None
+    last_claim_blocker = None
     stop = worker.Stop()
     if args.worker:
         stop.install()
@@ -1238,12 +1251,13 @@ def main() -> None:
             except (OSError, http.client.HTTPException):
                 pass
             last_beat = time.time()
-        blocker = capture_blocker()
+        blocker = claim_blocker()
         if stop.flag:
             break
-        if blocker != last_capture_blocker:
-            log(translated(blocker or "capture_ready"))
-            last_capture_blocker = blocker
+        if blocker != last_claim_blocker:
+            recovery = "disk_ready" if last_claim_blocker in ("disk_low", "disk_unknown") else "capture_ready"
+            log(translated(blocker or recovery, minimum=str(worker.MIN_FREE_GB)))
+            last_claim_blocker = blocker
         job = None
         if blocker is None:
             try:

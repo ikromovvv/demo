@@ -901,3 +901,21 @@ Sinovda kesh konfiguratsiyasi ham o‘zgardi. Natijadan server tezlashdi degan x
 - §4.3. Mobil ilovada kill vaqti bo‘yicha o‘tish, fonda ijroni to‘xtatish, uzilishda 15 soniya chegarasi va qayta urinish qo‘shildi. Saqlash ruxsati va ma’lumot yo‘qligi alohida ko‘rsatiladi. Bomba hodisalari har kadrda bir marta tekshiriladi. Mobil versiyani alohida qaytarish mumkin.
 - Ko‘rikda noto‘g‘ri ichki hodisa yozuvi mobil vaqt jadvalini buzishi aniqlandi. Tekshiruv va regressiya qo‘shildi. PostgreSQL testida tanlangan ustunlarni tartiblash maydonlaridan ajratdik. Mustaqil qayta ko‘rik o‘tdi. PostgreSQL 776 test o‘tdi, 2 ta o‘tkazib yuborildi. Tanlangan SQLite 88 o‘tdi, 4 ta o‘tkazib yuborildi. Agent 160 o‘tdi, 2 ta Windows sinovi o‘tkazib yuborildi. Mobil 280 test, TypeScript, katalog, Android va iOS eksportlari, Go, SDK, PowerShell paket hayot sikli, HTTP 2 va 40 raund, Redis uzilishi va zaxiradan tiklash o‘tdi. Vaqtinchalik xizmatlar to‘xtatildi.
 - §14 hisobi 38/56, tashqi qabul bandlarisiz 38/48. §13.2, staging va haqiqiy qurilmalar ochiq. Keyingi ishlar renderdan oldin diskni tekshirish, reyting sahifalari xotirasini kamaytirish va mobil reytingga izohlar.
+
+## 2026-12-18 · Diskdagi bo‘sh joy va reyting sahifalari
+
+- [#71 main CI](https://github.com/ikromovvv/demo/actions/runs/50284296688) da 10 ish o‘tdi, navbatdagi macOS tekshiruvi keyingi merge paytida bekor qilindi. [#72](https://github.com/ikromovvv/demo/pull/72) edbca5d uchun [PR CI](https://github.com/ikromovvv/demo/actions/runs/50285548235) va fc0b76d uchun [main CI](https://github.com/ikromovvv/demo/actions/runs/50286507626) 11/11 o‘tdi.
+- §5.7. Windows agenti 0.8.10 avval CS2 holatini, keyin ish diskidagi bo‘sh joyni tekshiradi. 20 GiB dan kam joy yoki o‘qish xatosida ish navbatda qoladi. Urinish sarflanmaydi. Aloqa va odatiy import saqlanadi. Diskda joy band qilib qo‘yilmaydi. Ish boshlanganidan so‘ng joy tugashi mumkin. Qaytarish uchun agentni yopib 0.8.9 ni tiklang.
+- §4.3 va §8.2. Mobil reytingda faqat foydalanuvchining o‘ziga tegishli sabablar va maxfiylik izohi bor. Eski server qaytarmagan sonlar chiqarilmaydi. 15 soniyadan so‘ng qayta urinish mumkin. Akkaunt yoki sahifa o‘zgargach eski javob ishlatilmaydi. Maxfiylik sozlamasi o‘zgartirilmaydi.
+- §14, ochiq 19-band. Bitta SQL so‘rovida do‘stlik va bloklash ikkala yo‘nalishda ham tekshiriladi. Reyting sahifasi uchun offset + limit tagacha natija saqlanadi. So‘rovchi sahifaga kirmasa ham uning o‘rni hisoblanadi. Teng baholarda ID tartibi saqlandi. Chuqur sahifalar va sahifasiz eski so‘rovlar katta xotira talab qilishi mumkin. API va mobilni alohida qaytarish mumkin, migratsiya yo‘q.
+- PostgreSQL 18 da 10 000 sintetik foydalanuvchi, har birida uchtadan match. Birinchi 25 o‘rin, so‘rovchi sahifadan tashqarida. fc0b76d va yangi kod uchun qizdirishdan keyin uch martadan 20 ta DRF so‘rovi, har safar tartiblangan JSON xeshlari teng. Faqat saralashni almashtirgan dastlabki variantda tezlik 9,08 dan 8,65 so‘rov/s ga tushdi. So‘rov rejasi tekshirilib, har satrda takrorlangan aloqalar tekshiruvi so‘rovchiga tegishli ID to‘plamlari bilan almashtirildi.
+
+| Uch o‘lchov medianasi | Python CPU, ms | Maksimal RSS, MiB | p95, ms | So‘rov/s |
+|---|---:|---:|---:|---:|
+| 10 000 ta ochiq hisob | 39,73 → 37,10 | 89,80 → 84,84 | 112,28 → 109,24 | 9,92 → 10,07 |
+| 7 400 ta ko‘rinadigan hisob | 30,45 → 28,28 | 88,77 → 84,78 | 338,81 → 77,23 | 3,22 → 13,28 |
+
+Ikkinchi sinovda 2 500 ta hisob faqat do‘stlarga ochiq, 500 tasi yopiq, 500 ta do‘stlik tasdiqlangan, 100 ta taklif javobsiz va 100 ta blok bor. Python o‘lchovlariga PostgreSQL jarayoni CPU va xotirasi kirmaydi. Tashqi tarmoq va cheklangan serverdagi yuklama alohida sinaladi.
+
+- Mustaqil ko‘rik o‘tdi. Lokal PostgreSQL 777 test o‘tdi, 2 ta o‘tkazib yuborildi. Tanlangan SQLite 27 o‘tdi, 1 ta o‘tkazib yuborildi. Agent 162 o‘tdi, 2 ta Windows testi o‘tkazib yuborildi. Mobil 284, TypeScript, 8 til, ikkala Expo eksporti, Go, SDK, PowerShell paket sinovi, HTTP 2 va 40 raund, Redis hamda zaxiradan tiklash o‘tdi. Vaqtinchalik xizmatlar to‘xtatildi.
+- Haqiqiy telefon, Windows diski, GPU, staging va §13.2 ochiq. §14 hisobi 38/56, tashqi qabul bandlarisiz 38/48. Keyingi ishlar ruxsatli FACEIT yuklama manzilini tekshirish, desktopda ruxsatli papkani kuzatish va demo tarixidagi ortiqcha ma’lumotlarni kamaytirish.
