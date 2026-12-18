@@ -120,6 +120,7 @@ class RealDemoTests(TestCase):
         self.assertEqual([round_["number"] for round_ in rounds], list(range(1, 10)))
         live_samples = 0
         replay_kills = 0
+        recorded_equipment = 0
         for round_ in rounds:
             number = round_["number"]
             with self.subTest(round=number):
@@ -130,15 +131,23 @@ class RealDemoTests(TestCase):
                 self.assertEqual(positions["map"], "de_mirage")
                 ticks = positions["t"]
                 self.assertGreater(len(ticks), 1)
+                self.assertGreaterEqual(positions["end_tick"], ticks[-1])
                 self.assertTrue(all(a < b for a, b in zip(ticks, ticks[1:])))
                 tracks = positions["p"]
                 self.assertTrue(tracks and tracks.keys() <= player_ids)
                 self.assertTrue(all(len(track) == len(ticks) for track in tracks.values()))
+                equipment = positions.get("equipment", {})
+                self.assertTrue(equipment.keys() <= tracks.keys())
+                for changes in equipment.values():
+                    self.assertTrue(all(0 <= index < len(ticks) for index, _ in changes))
+                    self.assertTrue(all(a[0] < b[0] for a, b in zip(changes, changes[1:])))
+                    recorded_equipment += sum(value is not None and value[2] is not None for _, value in changes)
                 alive = sum(point is not None and point[3] > 0 for track in tracks.values() for point in track)
                 self.assertGreater(alive, 0)
                 live_samples += alive
                 replay_kills += len(positions["kills"])
         self.assertEqual(replay_kills, 64)
+        self.assertGreater(recorded_equipment, 0)
 
         heatmap = first.get(match_url + "/heatmap")
         self.assertEqual(heatmap.status_code, 200)

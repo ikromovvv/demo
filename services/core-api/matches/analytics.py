@@ -327,8 +327,8 @@ class PositionsView(APIView):
         return Response({"step": pos["step"], "tickrate": match.tickrate, "map": match.map_name, "round": n,
                          "winner": r.winner, "bounds": pos["bounds"],
                          "t_players": r.t_players, "ct_players": r.ct_players, "names": names,
-                         "t": rnd["t"], "p": rnd["p"], "kills": kills, "start_tick": r.start_tick,
-                         "events": pos["events"]})
+                         "t": rnd["t"], "p": rnd["p"], "kills": kills, "start_tick": r.start_tick, "end_tick": r.end_tick,
+                         "events": pos["events"], **({"equipment": rnd["equipment"]} if "equipment" in rnd else {})})
 
 
 class KillMapView(APIView):

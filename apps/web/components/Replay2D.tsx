@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Maximize, Minus, Pause, Play, Plus } from "lucide-react";
+import { Bomb, CircleDollarSign, Crosshair, Layers, Maximize, Minus, Pause, Play, Plus, Shield } from "lucide-react";
 import { getHeatmap, getPositions, getUtility, type Heatmap, type RoundPositions, type UtilityData } from "@/lib/api";
-import { useT } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { createPathBackdrop, tacticalFrame } from "@/lib/path-backdrop";
 import { mapLabel } from "@/lib/data";
-import { panRadar, placeRadarLabels, RADAR_HOME, RADAR_MAX_ZOOM, radarSample, radarTimeline, sampleAtTick, zoomRadar } from "@/lib/replayHud";
+import { calibratedRadarProjector, equipmentAtSample, panRadar, placeRadarLabels, RADAR_HOME, RADAR_MAX_ZOOM, radarRoundEnd, radarSample, radarTimeline, readRadarCalibration, sampleAtTick, zoomRadar, type RadarCalibration } from "@/lib/replayHud";
 import { useRegionalFormats } from "@/lib/RegionalContext";
 import { replayStorageErrorKey, type ReplayStorageErrorKey } from "@/lib/replayStorage";
 
@@ -17,13 +17,16 @@ const COLORS = { T: "#f59e0b", CT: "#22d3ee", neutral: "#c4b5fd", dead: "#6b7280
 // World radii and default lifetimes (seconds) used when the demo gives no expiry event.
 const KIND_COLOR = { smoke: "#cbd5e1", flash: "#ffffff", he: "#ef4444", fire: "#fb923c" } as const;
 const SMOKE_R = 144, SMOKE_S = 18, FIRE_R = 110, FIRE_S = 7, FLASH_S = 0.6, HE_S = 0.8, BOOM_S = 1.5;
-
-interface Radar { image: string; pos_x: number; pos_y: number; scale: number; size?: number }
-/** Calibrated radar picture: the image covers world x from pos_x and y down from pos_y, `scale` units per pixel. */
-function radarProjector(r: Radar) {
-  const size = r.size ?? 1024, k = SIZE / size;
-  return (x: number, y: number): [number, number] => [((x - r.pos_x) / r.scale) * k, ((r.pos_y - y) / r.scale) * k];
-}
+const hudText = {
+  en: { money: "In-game money", armor: "Armor", weapon: "Active weapon", utility: "Grenades carried", ammo: "Magazine rounds", schematic: "Observed movement schematic. A calibrated radar image is unavailable." },
+  uz: { money: "O‘yindagi pul", armor: "Zirh", weapon: "Qo‘ldagi qurol", utility: "Olib yurilgan granatalar", ammo: "Magazindagi o‘qlar", schematic: "Qayd etilgan harakat sxemasi. Kalibrlangan radar tasviri mavjud emas." },
+  ru: { money: "Игровые деньги", armor: "Броня", weapon: "Активное оружие", utility: "Гранаты в инвентаре", ammo: "Патроны в магазине", schematic: "Схема наблюдавшихся перемещений. Калиброванное изображение радара недоступно." },
+  tr: { money: "Oyun içi para", armor: "Zırh", weapon: "Aktif silah", utility: "Taşınan bombalar", ammo: "Şarjördeki mermiler", schematic: "Kaydedilen hareket şeması. Kalibre edilmiş radar görseli yok." },
+  es: { money: "Dinero del juego", armor: "Armadura", weapon: "Arma activa", utility: "Granadas en el inventario", ammo: "Balas en el cargador", schematic: "Esquema de movimientos registrados. No hay una imagen de radar calibrada." },
+  pt: { money: "Dinheiro no jogo", armor: "Colete", weapon: "Arma ativa", utility: "Granadas no inventário", ammo: "Balas no carregador", schematic: "Esquema dos movimentos registrados. A imagem calibrada do radar está indisponível." },
+  de: { money: "Spielgeld", armor: "Rüstung", weapon: "Aktive Waffe", utility: "Granaten im Inventar", ammo: "Patronen im Magazin", schematic: "Schematische Darstellung der erfassten Bewegung. Ein kalibriertes Radarbild fehlt." },
+  fr: { money: "Argent en jeu", armor: "Armure", weapon: "Arme active", utility: "Grenades transportées", ammo: "Munitions dans le chargeur", schematic: "Schéma des déplacements observés. Aucune image radar calibrée n’est disponible." },
+};
 
 const secs = (v: number) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, "0")}`;
 
@@ -34,7 +37,8 @@ export function Replay2D({ matchId, rounds, me, previewTick, initialRound, onRou
   matchId: string; rounds: number[]; me: string; previewTick?: number;
 }) {
   const titleId = useId();
-  const t = useT();
+  const { t, lang } = useI18n();
+  const hud = hudText[lang];
   const { number } = useRegionalFormats();
   const [focus,setFocus] = useState("");
   const [mode, setMode] = useState<"replay" | "heat" | "utility">("replay");
@@ -57,7 +61,7 @@ export function Replay2D({ matchId, rounds, me, previewTick, initialRound, onRou
   const [hudScale, setHudScale] = useState(1);
   const [view, setView] = useState(RADAR_HOME);
   const drag = useRef<{ id: number; x: number; y: number } | null>(null);
-  const [radarAsset, setRadarAsset] = useState<{ match: string; map: string; asset: { cfg: Radar; img: HTMLImageElement } | null }>();
+  const [radarAsset, setRadarAsset] = useState<{ match: string; map: string; asset: { cfg: RadarCalibration; img: HTMLImageElement } | null }>();
   const [pathHeat, setPathHeat] = useState<{ match: string; heat: Heatmap }>();
   const [heat, setHeat] = useState<Heatmap | null>(null);
   const [util, setUtil] = useState<UtilityData | null>(null);
@@ -88,11 +92,12 @@ export function Replay2D({ matchId, rounds, me, previewTick, initialRound, onRou
       setData(d);
       setBounds(d.bounds);
       setMissing(false);
+      const duration = radarRoundEnd(d) - d.t[0];
       if (cursor?.current?.round === round) {
-        moveCursor(Math.max(0, Math.min(d.t[d.t.length-1] - d.t[0], cursor.current.tick-d.t[0])));
+        moveCursor(Math.max(0, Math.min(duration, cursor.current.tick-d.t[0])));
       } else if (previewTick !== undefined && round === (initialRound ?? rounds[0])) {
         const first = d.t[0];
-        moveCursor(Math.max(0, Math.min(d.t[d.t.length - 1] - first, previewTick - first - 3 * d.tickrate)));
+        moveCursor(Math.max(0, Math.min(duration, previewTick - first - 3 * d.tickrate)));
       }
     }).catch((error: unknown) => {
       if (controller.signal.aborted) return;
@@ -136,14 +141,14 @@ export function Replay2D({ matchId, rounds, me, previewTick, initialRound, onRou
   useEffect(() => {
     if (!mapName || radarAsset?.match === matchId && radarAsset.map === mapName) return;
     const controller = new AbortController();
-    const settle = (asset: { cfg: Radar; img: HTMLImageElement } | null) => {
+    const settle = (asset: { cfg: RadarCalibration; img: HTMLImageElement } | null) => {
       if (!controller.signal.aborted) setRadarAsset({ match: matchId, map: mapName, asset });
     };
-    fetch("/radars/manifest.json", { signal: controller.signal }).then((r) => r.json()).then((m: Record<string, Radar>) => {
-      const cfg = m[mapName];
-      if (!cfg || typeof cfg !== "object" || !cfg.image) { settle(null); return; }
+    fetch("/radars/manifest.json", { signal: controller.signal }).then((r) => r.json()).then((m: Record<string, unknown> | null) => {
+      const cfg = readRadarCalibration(m?.[mapName]);
+      if (!cfg) { settle(null); return; }
       const img = new Image();
-      img.onload = () => settle({ cfg, img });
+      img.onload = () => settle(img.naturalWidth === cfg.size && img.naturalHeight === cfg.size ? { cfg, img } : null);
       img.onerror = () => settle(null);
       img.src = `/radars/${cfg.image}`;
     }).catch(() => settle(null));
@@ -160,14 +165,14 @@ export function Replay2D({ matchId, rounds, me, previewTick, initialRound, onRou
 
   const extent = aggregate?.bounds ?? bounds;
   const baseProjection = useMemo(() => {
-    if (radar) return radarProjector(radar.cfg);
+    if (radar) return calibratedRadarProjector(radar.cfg, SIZE);
     return extent ? tacticalFrame(extent,SIZE).project : null;
   }, [radar, extent]);
   const backdrop = useMemo(() =>
     !radar && aggregate && baseProjection ? createPathBackdrop(aggregate, tacticalFrame(aggregate.bounds,SIZE*2).project, SIZE*2) : null,
   [radar, aggregate, baseProjection]);
 
-  const total = data ? data.t[data.t.length - 1] - data.t[0] : 0;
+  const total = data ? radarRoundEnd(data) - data.t[0] : 0;
   useEffect(() => {
     if (!playing || !data || data.tickrate <= 0) return;
     let raf = 0, last = performance.now();
@@ -379,17 +384,38 @@ export function Replay2D({ matchId, rounds, me, previewTick, initialRound, onRou
   const frame = data && sampleAtTick(data.t,data.t[0]+cur);
   const teamCard = (team:"T"|"CT",ids:string[]) => {
     if (!data || !frame) return null;
-    const rows=ids.map(id=>({id,hp:radarSample(data.p[id]??[],frame.index,frame.fraction)?.[3]}));
+    const rows = ids.map((id) => ({
+      id,
+      hp: data.p[id]?.[frame.index]?.[3],
+      equipment: equipmentAtSample(data.equipment?.[id], frame.index),
+    }));
     const color=COLORS[team];
     return <div className="min-w-0 rounded-xl border border-line bg-bg/60 p-2">
       <div className="mb-1 flex items-center justify-between px-1 text-xs font-bold" style={{color}}>
         {team}<span>{rows.filter(r=>r.hp!=null && r.hp>0).length} / {rows.length}</span>
       </div>
-      {rows.map(({id,hp})=><button key={id} aria-pressed={focus===id} onClick={()=>setFocus(id===focus?"":id)}
+      {rows.map(({id,hp,equipment})=><button key={id} aria-pressed={focus===id} onClick={()=>setFocus(id===focus?"":id)}
         className={`block w-full rounded-md px-1.5 py-1.5 text-xs hover:bg-white/10 ${id===focus?"bg-white/15":""}`}>
         <span className="flex items-center justify-between gap-1"><span className={`truncate ${id===me?"font-bold text-white":hp?"text-ink":"text-muted"}`}>{data.names[id]||"—"}</span>
         <span className="font-mono" style={{color:hp?color:"#91a0af"}}>{hp ?? "–"}</span></span>
         <span className="mt-1 block h-0.5 rounded bg-white/10"><span className="block h-full rounded" style={{backgroundColor:color,width:Math.max(0,Math.min(hp??0,100))+"%"}}/></span>
+        {equipment && <span className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-left text-[10px] leading-4 text-muted">
+          {equipment[2] && <span title={hud.weapon} className="inline-flex min-w-0 items-center gap-1 text-ink">
+            <Crosshair aria-hidden="true" className="size-3 shrink-0" /><span className="max-w-full truncate">{equipment[2].replace(/^weapon_/, "").replaceAll("_", " ")}</span>
+          </span>}
+          {equipment[0] !== null && <span title={hud.money} aria-label={`${hud.money}: ${number(equipment[0])}`} className="inline-flex items-center gap-0.5 font-mono tabular-nums">
+            <CircleDollarSign aria-hidden="true" className="size-3" />{number(equipment[0])}
+          </span>}
+          {equipment[1] !== null && <span title={hud.armor} aria-label={`${hud.armor}: ${number(equipment[1])}`} className="inline-flex items-center gap-0.5 font-mono tabular-nums">
+            <Shield aria-hidden="true" className="size-3" />{number(equipment[1])}
+          </span>}
+          {equipment[3] !== null && <span title={hud.utility} aria-label={`${hud.utility}: ${number(equipment[3])}`} className="inline-flex items-center gap-0.5 font-mono tabular-nums">
+            <Bomb aria-hidden="true" className="size-3" />{number(equipment[3])}
+          </span>}
+          {equipment[4] !== null && <span title={hud.ammo} aria-label={`${hud.ammo}: ${number(equipment[4])}`} className="inline-flex items-center gap-0.5 font-mono tabular-nums">
+            <Layers aria-hidden="true" className="size-3" />{number(equipment[4])}
+          </span>}
+        </span>}
       </button>)}
     </div>;
   };
@@ -444,6 +470,7 @@ export function Replay2D({ matchId, rounds, me, previewTick, initialRound, onRou
                 setView((previous) => panRadar(previous, x, y, SIZE));
               }
             }} />
+          {mode === "replay" && missingRadar && <p className="mt-2 text-xs leading-relaxed text-muted">{hud.schematic}</p>}
           <div className="mt-2 flex items-center gap-2 text-xs" role="group" aria-label={t("r3.follow")}>
             <button type="button" onClick={() => zoom(-0.25)} disabled={view.zoom <= 1} aria-label={`${t("r3.follow")} −`}
               className="grid size-9 place-items-center rounded-lg border border-line hover:border-cyan disabled:opacity-40"><Minus size={16} aria-hidden="true" /></button>

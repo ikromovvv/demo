@@ -17,6 +17,13 @@
 - D10 · M03. Raunddagi oxirgi tirik o‘yinchini parser bilan bir xil tartibda hisoblash qo‘shildi. Dust2 da 32 klatch, 10 g‘alaba, 22 mag‘lubiyat, 22 ta 1v2+ va 11 ta 1v3+. Birinchi fraglar 8/22 va 14/22. Referensdagi 36% va 64% mos. Aniqlik kartalari ochiq.
 - D11 · C03. API qaytargan sanada vaqt zonasi bo‘lishi shart. Xatoda oldingi javob va yuklangan vaqt, bo‘sh javobda 503. Jamoalar nomi va hisoblar manbadan keladi. Dastlabki symlink ogohlantirishi mustaqil papkada to‘liq bog‘liqliklar bilan qayta yig‘ilganda bartaraf etildi.
 
+- D12 · U14–U15. Pozitsiya yozuviga mavjud koordinatalarni saqlab pitch qo‘shildi. Har pozitsiyada inventarni takrorlamaslik uchun jihoz o‘zgarishlari sample indeksi bilan saqlanadi. Dust2 R8 hajmi 62 079 baytdan 75 954 baytga chiqdi. 3D’da tizim fullscreen rad etilsa sahifa ichida kengaytiriladi.
+- D13 · U12. Reels yangi videoni shaxsiy holda ko‘rsatadi. Nashrda egasi, auditoriya va klip versiyasi tekshiriladi. Har video so‘rovida maxfiylik va blok qoidalari qayta tekshiriladi. Ommaviy nashr uchun izolyatsiyalangan fixture ishlatildi. 80 MiB gacha video va bitta matchdan nashr. Izohlar, ijodkor obunasi, mukofot va moderatsiya navbati ochiq.
+- D14 · U11. [CSGO API](https://github.com/ByMykel/CSGO-API) nom va rarity manbasi. Bir qurolga bitta skin va akkaunt bo‘yicha brauzerda saqlash. O‘yin inventari, skin grafikalari va render o‘zgarishi kiritilmagan.
+- D15 · U13. [Cito API](https://docs.citoapi.com/cs2-api/) jonli va kelgusi match identifikatorlari natijalar bilan birlashtirildi. Manba xato qilsa eski jonli holat yashiriladi. Lokal profil rasmiy public demo kalitidan foydalanadi. Production uchun serverda CITO_API_KEY sozlanadi.
+- D16 · V02–04. Super montaj katalogida format va kredit taxmini, mavjud fraglar va oldingi videoning belgisi ko‘rinadi. Dust2 Hype 9:16 tahrir oynasiga to‘g‘ri parametrda o‘tdi. Render buyurtmasi berilmadi.
+- D17 · Git. Main’ga fast-forward so‘raldi. Pushdan oldin Git origin/main va joriy branch qarindoshligi, test va demo dalillari tekshirildi. Reliz darvozasi shu commit uchun ochiq qoladi.
+
 ## UI sinovi · 2026-12-18
 
 | ID | Holat | Dalil yoki keyingi ish |
@@ -31,11 +38,11 @@
 | U08 | PASS | Tayyor 27,67 s montajni havola yangilangach davom ettirish |
 | U09 | PASS | /settings da foydalanuvchi, provayderlar, seanslar va mobil menyu |
 | U10 | PASS | Mobil /records, /guides, /replays da gorizontal chiqish yo‘q |
-| U11 | OPEN | Qurol katalogi va real render |
-| U12 | OPEN | Reels va shaxsiy klipdan ruxsatli nashr |
-| U13 | OPEN | Pro live, kelgusi o‘yinlar, barcha bosqichlar |
-| U14 | OPEN | 3D geometriya, POV, HUD, FPS o‘lchovi |
-| U15 | OPEN | 2D qurol, utility, pul va kalibrlash |
+| U11 | OPEN | 2246 skin metama’lumoti. AWP Asiimov real katalogdan tanlandi, vaqtinchalik to‘plam saqlandi, yangilashdan keyin ochildi va o‘chirildi. Renderga qo‘llash hamda ruxsatli aktivlar ochiq |
+| U12 | PASS | Shaxsiy Dust2 montaji 27,67 s, 1920 px Chrome’da ochildi. Nashr, ikki hisob ruxsati va eski URL bekor bo‘lishi izolyatsiyalangan testlarda o‘tdi |
+| U13 | OPEN | Jonli va kelgusi ro‘yxatlar real Cito API orqali ochildi. Production kaliti, to‘liq bosqichlar va turnir jadvali qamrovi ochiq |
+| U14 | OPEN | Dust2 3D sahnasi, kuzatuv va brauzer fullscreen’ni rad qilgandagi kengaytirish ishladi. Kamera pitch, ism, 0,25× va fullscreen boshqaruvlari qo‘shildi. Geometriya, audio va FPS qabul o‘lchovi ochiq |
+| U15 | OPEN | Dust2 R8 va R12 da 10 o‘yinchi uchun qurol, magazin, utility soni, pul va zirh yozuvlari olindi. Kalibrlangan radar tasviri va granata uchishi ochiq |
 | U16 | OPEN | Klatch, opening, aniqlik, to‘liq statistik kesimlar |
 | U17 | OPEN | Avtomatik importdan tayyor videoga qadar foydalanuvchi sinovi |
 | U18 | OPEN | 1440p120 vertikal buyurtma, audio va yuklash |
@@ -63,3 +70,6 @@
 ## Sinovlar
 
 2026-12-18. Mahalliy TypeScript, 236 web testi, alohida production build muvaffaqiyatli. 32 turnir va provayder testi o‘tdi. Avvalgi to‘plamlar bilan takrorlangan testlar qo‘shib hisoblanmaydi. [Qo‘shimcha dalillar](UI_AUDIT_UZ.md). Tashqi kalitlar, demo va xususiy media Gitga kiritilmaydi.
+
+
+Ikkinchi UI qabulida TypeScript va 240 web testi, alohida 78 parser testi (2 skip) va 13 API testi o‘tdi. API sinovida real Mirage demosi izolyatsiyalangan bazada yuklandi, parse qilindi va egasiga replay qaytdi. Dust2 jihoz va pitch probe alohida o‘qildi. Hisob 11/20 UI ssenariysi (55%). Production dalili 0/9.

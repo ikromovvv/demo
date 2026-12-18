@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { panRadar, placeRadarLabels, RADAR_HOME, radarSample, radarTimeline, sampleAtTick, zoomRadar } = require("../lib/replayHud.ts");
+const { calibratedRadarProjector, equipmentAtSample, panRadar, placeRadarLabels, RADAR_HOME, radarRoundEnd, radarSample,
+  radarTimeline, readRadarCalibration, sampleAtTick, zoomRadar } = require("../lib/replayHud.ts");
 
 test("radar zoom preserves its anchor and panning stops at the frame edge", () => {
   const zoomed = zoomRadar(RADAR_HOME, 2, 640, 250, 300);
@@ -44,4 +45,30 @@ test("event timeline merges the actual events and only shows ticks inside the av
   assert.deepEqual(radarTimeline(data).map(({ tick, label }) => [tick, label]), [
     [110, "r3.plant"], [150, "r3.kill"], [190, "rp.k.smoke"],
   ]);
+  assert.equal(radarRoundEnd({ ...data, end_tick: 225 }), 225);
+  assert.equal(radarRoundEnd({ ...data, end_tick: 175 }), 200);
+  assert.deepEqual(radarTimeline({ ...data, end_tick: 225 }).map((event) => event.tick), [110, 150, 190, 222]);
+});
+
+test("equipment follows the current sample index and clears across recording gaps", () => {
+  const start = [0, 0, "Glock-18", 2, 0];
+  const next = [1800, 100, "ak47", 0, 26];
+  const track = [[1, start], [3, null], [4, next]];
+  assert.equal(equipmentAtSample(undefined, 2), null);
+  assert.equal(equipmentAtSample(track, 0), null);
+  assert.deepEqual(equipmentAtSample(track, 2), start);
+  assert.equal(equipmentAtSample(track, 3), null);
+  assert.deepEqual(equipmentAtSample(track, 4), next);
+  assert.deepEqual(equipmentAtSample(track, 2), start);
+});
+
+test("radar projection uses calibrated origin and scale only for a valid local image", () => {
+  const settings = { image: "authorized-map.png", pos_x: -1000, pos_y: 800, scale: 4, size: 1024 };
+  const project = calibratedRadarProjector(readRadarCalibration(settings), 640);
+  assert.deepEqual(project(-1000, 800), [0, 0]);
+  assert.deepEqual(project(1048, -1248), [320, 320]);
+  assert.deepEqual(project(3096, -3296), [640, 640]);
+  for (const details of [{ image: "../map.png" }, { image: "https://map.test/map.png" }, { scale: 0 }, { scale: Infinity }, { size: -1 }]) {
+    assert.equal(readRadarCalibration({ ...settings, ...details }), null);
+  }
 });

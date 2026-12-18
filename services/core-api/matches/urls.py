@@ -6,6 +6,7 @@ from .analytics import AnalyticsView, HeatmapView, HighlightLibraryView, Leaderb
 from .steam_access import SteamAccessView
 from .analytics import KillMapView
 from .faceit_compare import FaceitCompareView
+from .reels import LikeView, PublishView, ReelsView, ReelVideoView, WithdrawView
 from .faceit_history import AgentDemoView, FaceitImportView, FaceitMatchesView, FaceitStatusView
 from .clips import (AgentHeartbeatView, ClaimView, JobAliveView, JobCompleteView, JobDemoView, JobFailView,
                     JobReleaseView, MatchClipsView, RenderCapabilitiesView)
@@ -19,6 +20,12 @@ router.register("matches", MatchViewSet, basename="match")
 router.register("highlights", HighlightViewSet, basename="highlight")
 
 urlpatterns = [
+    path("reels", ReelsView.as_view()),
+    path("reels/clips/<int:clip_id>/publish", PublishView.as_view()),
+    path("reels/clips/<int:clip_id>/video", ReelVideoView.as_view()),
+    path("reels/<uuid:post_id>", WithdrawView.as_view()),
+    path("reels/<uuid:post_id>/video", ReelVideoView.as_view()),
+    path("reels/<uuid:post_id>/like", LikeView.as_view()),
     path("demos/upload", DemoUploadView.as_view()),
     path("me/stats", MyStatsView.as_view()),
     path("steam/access", SteamAccessView.as_view()),

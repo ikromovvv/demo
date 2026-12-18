@@ -8,6 +8,7 @@ in MatchData.warnings instead of crashing or guessing.
 from __future__ import annotations
 
 import math
+from itertools import repeat
 from typing import Any, Optional
 
 from .schema import CT, T, Damage, Kill, MatchData, Player, Round
@@ -106,32 +107,102 @@ def _drop_bot_control(kills: list[Kill], damages: list[Damage], warnings: list[s
 
 
 POSITION_STEP = 32  # ticks between samples: 0.5 s at 64 tick, enough for a smooth 2D replay once interpolated
+POSITION_FIELDS = ["X", "Y", "Z", "yaw", "health"]
+EQUIPMENT_FIELDS = ["balance", "armor_value", "active_weapon_name", "inventory", "active_weapon_ammo"]
+GRENADE_NAMES = {"smokegrenade", "flashbang", "hegrenade", "highexplosivegrenade", "molotov",
+                 "incgrenade", "incendiarygrenade", "decoy", "decoygrenade", "tagrenade"}
+
+
+def _sample_count(value) -> int | None:
+    try:
+        number = int(value)
+        return number if number >= 0 and number == value else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _sample_pitch(value) -> int | None:
+    try:
+        pitch = float(value)
+        return round(pitch) if math.isfinite(pitch) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _sample_equipment(balance, armor, weapon, inventory, ammo, *, alive):
+    balance = _sample_count(balance)
+    if not alive:
+        return None if balance is None else [balance, None, None, None, None]
+    armor = _sample_count(armor)
+    active = weapon.strip()[:64] if isinstance(weapon, str) and weapon.strip() else None
+    ammo = _sample_count(ammo) if active else None
+    utility = None
+    if isinstance(inventory, (list, tuple)) and all(isinstance(item, str) for item in inventory):
+        utility = sum(item.lower().removeprefix("weapon_").replace(" ", "") in GRENADE_NAMES for item in inventory)
+    values = [balance, armor, active, utility, ammo]
+    return values if any(value is not None for value in values) else None
+
+
+def _equipment_changes(samples, ticks, sid):
+    previous = None
+    changes = []
+    for index, tick in enumerate(ticks):
+        current = samples.get(tick, {}).get(sid)
+        if current != previous:
+            changes.append([index, current])
+            previous = current
+    return changes
 
 
 def sample_positions(p, rounds: list[Round], valid: set[str]) -> dict:
     """Player positions for a 2D replay and heatmaps, one sample every POSITION_STEP ticks of each live round.
 
-    {"step": 32, "rounds": {"<n>": {"t": [tick, ...], "p": {steamid: [[x, y, yaw, hp, z?] | None, ...]}}}}
+    Position tuples preserve x, y, yaw, hp and optional z, then append pitch when recorded.
+    Each optional equipment track is `[position array index, [balance, armor, weapon, utility, ammo] | None]`
+    and records changes only, including a clear when the sample becomes unavailable.
     x/y are world units, rounded to integers; None = the player had no sample at that tick. Dead players keep hp 0 and
     their last position. The map image/calibration is not stored: the viewer fits the data's own bounds."""
     ticks = sorted({t for r in rounds for t in range(r.start_tick, r.end_tick + 1, POSITION_STEP)})
     if not ticks:
         return {}
-    df = p.parse_ticks(["X", "Y", "Z", "yaw", "health"], ticks=ticks)
-    zs = df["Z"] if "Z" in df else [None] * len(df)  # height, for the 3D view; a source without it just stays 2D
+    try:
+        df = p.parse_ticks([*POSITION_FIELDS, "pitch", *EQUIPMENT_FIELDS], ticks=ticks)
+    except Exception:
+        # Older demos or parser versions can reject optional properties as a batch.
+        df = p.parse_ticks(POSITION_FIELDS, ticks=ticks)
+
+    def column(name):
+        return df[name] if name in df else repeat(None)
+
     by_tick: dict[int, dict[str, list]] = {}
-    for tick, sid, x, y, z, yaw, hp in zip(df["tick"], df["steamid"], df["X"], df["Y"], zs, df["yaw"], df["health"]):
+    equipment: dict[int, dict[str, list]] = {}
+    for tick, sid, x, y, z, yaw, hp, pitch, *gear in zip(
+        df["tick"], df["steamid"], df["X"], df["Y"], column("Z"), df["yaw"], df["health"],
+        column("pitch"), *(column(name) for name in EQUIPMENT_FIELDS),
+    ):
         s = _sid(sid)
         if s in valid and x == x and y == y:  # NaN check
             sample = [round(float(x)), round(float(y)), round(float(yaw)) if yaw == yaw else 0, int(hp) if hp == hp else 0]
             if z is not None and z == z:
                 sample.append(round(float(z)))
-            by_tick.setdefault(int(tick), {})[s] = sample
+                if pitch is not None and (angle := _sample_pitch(pitch)) is not None:
+                    sample.append(angle)
+            at = int(tick)
+            by_tick.setdefault(at, {})[s] = sample
+            if (recorded := _sample_equipment(*gear, alive=sample[3] > 0)) is not None:
+                equipment.setdefault(at, {})[s] = recorded
+            elif at in equipment:
+                equipment[at].pop(s, None)
     out: dict[str, dict] = {}
     for r in rounds:
         ts = [t for t in range(r.start_tick, r.end_tick + 1, POSITION_STEP)]
-        who = set(r.t_players) | set(r.ct_players)
-        out[str(r.number)] = {"t": ts, "p": {sid: [by_tick.get(t, {}).get(sid) for t in ts] for sid in sorted(who)}}
+        who = sorted(set(r.t_players) | set(r.ct_players))
+        round_data = {"t": ts, "p": {sid: [by_tick.get(t, {}).get(sid) for t in ts] for sid in who}}
+        if equipment:
+            tracks = {sid: changes for sid in who if (changes := _equipment_changes(equipment, ts, sid))}
+            if tracks:
+                round_data["equipment"] = tracks
+        out[str(r.number)] = round_data
     return {"step": POSITION_STEP, "rounds": out}
 
 

@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pause, Play } from "lucide-react";
+import { Maximize, Minimize, Pause, Play } from "lucide-react";
 import { createPathBackdrop, tacticalFrame } from "@/lib/path-backdrop";
 import { getHeatmap, getPositions, type RoundPositions } from "@/lib/api";
 import { REPLAY_FOV, createReplayCameraView, replayCameraDistance, replayExtents, replayPlayerSample } from "@/lib/replayCamera";
 import { buildReplaySurface, SURFACE_CELL } from "@/lib/replaySurface";
 import { bombAt, buildReplayTimeline, clampSeek, replayFrame, sampleAt } from "@/lib/replayTimeline";
-import { useT } from "@/lib/i18n";
+import { useI18n, useT } from "@/lib/i18n";
 import { replayStorageErrorKey, type ReplayStorageErrorKey } from "@/lib/replayStorage";
 
 /* 3D tactical replay (preview). It draws the same recorded samples as the 2D replay as moving players in 3D space, with height,
@@ -29,6 +29,13 @@ function replayClock(tick: number, tickrate: number) {
 
 export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }: { cursor?:{current:{round:number;tick:number}|null}; initialRound?:number; onRound?:(round:number)=>void; matchId: string; rounds: number[]; me: string }) {
   const t = useT();
+  const { lang } = useI18n();
+  const words = (uz: string, ru: string, en: string) => lang === "uz" ? uz : lang === "ru" ? ru : en;
+  const section = useRef<HTMLElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [cameraMode, setCameraMode] = useState<"follow" | "eye">("follow");
+  const [showLabels, setShowLabels] = useState(true);
   const host = useRef<HTMLDivElement>(null);
   const [round, setRound] = useState(initialRound ?? rounds[0] ?? 1);
   const [data, setData] = useState<RoundPositions | null>(null);
@@ -42,7 +49,7 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
   const [retry, setRetry] = useState(0);
   const [showSurface, setShowSurface] = useState(true);
   const requestFrame = useRef<(() => void) | null>(null);
-  const state = useRef({ cur, follow, showSurface, fitRevision });
+  const state = useRef({ cur, follow, showSurface, fitRevision, cameraMode, showLabels });
   const timeline = useMemo(() => data && buildReplayTimeline(data), [data]);
   const order = useMemo(() => (data ? [...data.t_players, ...data.ct_players] : []), [data]);
   const surface = useMemo(() => (data ? buildReplaySurface(data.p) : []), [data]);
@@ -70,6 +77,27 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
     if(cursor && timeline && data?.round===round) cursor.current={round,tick:timeline.start+cur};
   },[cursor,data,round,timeline,cur]);
 
+  useEffect(() => {
+    const sync = () => setFullscreen(document.fullscreenElement === section.current);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setExpanded(false); };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [expanded]);
+
+  async function toggleFullscreen() {
+    if (expanded) { setExpanded(false); return; }
+    if (document.fullscreenElement === section.current) { await document.exitFullscreen(); return; }
+    if (!document.fullscreenEnabled || !section.current?.requestFullscreen) { setExpanded(true); return; }
+    try { await section.current.requestFullscreen(); }
+    catch { setExpanded(true); }
+  }
+
   const total = timeline?.duration ?? 0;
   const clock = `${replayClock(cur, data?.tickrate ?? 64)} / ${replayClock(total, data?.tickrate ?? 64)}`;
   const eventTicks = useMemo(() => {
@@ -83,9 +111,9 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
     return [...ticks];
   }, [timeline, total]);
   useEffect(() => {
-    state.current = { cur, follow, showSurface, fitRevision };
+    state.current = { cur, follow, showSurface, fitRevision, cameraMode, showLabels };
     requestFrame.current?.();
-  }, [cur, follow, showSurface, fitRevision]);
+  }, [cur, follow, showSurface, fitRevision, cameraMode, showLabels]);
 
   useEffect(() => {
     if (!playing || !data || !total || error) return;
@@ -119,16 +147,20 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
       const { OrbitControls } = await import("three/examples/jsm/controls/OrbitControls.js");
       if (controller.signal.aborted) return;
       const W = el.clientWidth || 640;
-      const heightFor = (width:number) => Math.min(660, Math.max(360, Math.round(width * .6)));
+      const heightFor = (width: number) => (document.fullscreenElement === section.current || el.closest("[data-expanded=true]"))
+        ? Math.max(280, Math.min(window.innerHeight * 0.72, width * 0.72))
+        : Math.min(660, Math.max(360, Math.round(width * .6)));
       let H = heightFor(W);
       const renderer = new THREE.WebGLRenderer({ antialias: true });
       const scene = new THREE.Scene();
       let controls: InstanceType<typeof OrbitControls> | undefined;
       let observer: ResizeObserver | undefined;
+      let resize: (() => void) | undefined;
       cleanup = () => {
         cancelAnimationFrame(raf);
         requestFrame.current = null;
         observer?.disconnect();
+        if (resize) document.removeEventListener("fullscreenchange", resize);
         controls?.dispose();
         renderer.domElement.removeEventListener("webglcontextlost", fail);
         scene.traverse((object) => {
@@ -281,7 +313,7 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
         raf = 0;
         if (controller.signal.aborted) return;
         try {
-          const { cur, follow, showSurface, fitRevision } = state.current;
+          const { cur, follow, showSurface, fitRevision, cameraMode, showLabels } = state.current;
           if (fittedRevision !== fitRevision) {
             fittedRevision = fitRevision;
             cameraView.fit();
@@ -308,7 +340,10 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
             player.body.rotation.z = dead ? Math.PI / 2 : 0;
             player.body.position.y = dead ? 12 : 32;
             (player.body.material as InstanceType<typeof THREE.MeshLambertMaterial>).color.setHex(dead ? COLOR.dead : COLOR[player.side]);
-            if (sid === follow && !dead) followed = sample;
+            if (sid === follow && !dead) {
+              followed = sample;
+              if (cameraMode === "eye") player.g.visible = false;
+            }
           }
           for (const smoke of smokes) {
             const { e, m } = smoke;
@@ -325,10 +360,17 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
             const yaw = followed[2] * Math.PI / 180;
             dir.set(Math.cos(yaw), 0, -Math.sin(yaw));
             eye.set(followed[0], Number.isFinite(followed[4]) ? followed[4] : floor + 8, -followed[1]);
-            camera.position.copy(eye).addScaledVector(dir, -230);
-            camera.position.y += 150;
+            // Demos currently give yaw and feet height, so use a level eye-line.
+            const firstPerson = cameraMode === "eye";
+            camera.position.copy(eye).addScaledVector(dir, firstPerson ? 0 : -230);
+            camera.position.y += firstPerson ? 64 : 150;
+            if (firstPerson && Number.isFinite(followed[5])) {
+              const pitch = followed[5] * Math.PI / 180;
+              dir.multiplyScalar(Math.cos(pitch));
+              dir.y = -Math.sin(pitch);
+            }
             orbit.target.copy(eye).addScaledVector(dir, 220);
-            orbit.target.y += 40;
+            orbit.target.y += firstPerson ? 64 : 40;
             camera.lookAt(orbit.target);
           }
           // Keep labels readable in CSS pixels and give the current player's label priority.
@@ -342,7 +384,7 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
             const x = Math.max(labelWidth / 2, Math.min(viewportWidth - labelWidth / 2, anchor));
             player.name.center.x = .5 + (anchor - x) / labelWidth;
             const y = (1 - screen.y) * H / 2;
-            player.name.visible = screen.z >= -1 && screen.z <= 1
+            player.name.visible = showLabels && screen.z >= -1 && screen.z <= 1
               && anchor >= 0 && anchor <= viewportWidth
               && y >= labelHeight && y <= H
               && !occupied.some((p) => Math.abs(p.x - x) < labelWidth && Math.abs(p.y - y) < labelHeight);
@@ -358,7 +400,7 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
       };
       requestFrame.current = schedule;
       orbit.addEventListener("change", schedule);
-      observer = new ResizeObserver(() => {
+      resize = () => {
         if (controller.signal.aborted) return;
         const width = el.clientWidth || W;
         viewportWidth = width;
@@ -370,15 +412,18 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
         calculateHome();
         cameraView.resize(nextHome);
         schedule();
-      });
+      };
+      observer = new ResizeObserver(resize);
       observer.observe(el);
+      document.addEventListener("fullscreenchange", resize);
       schedule();
     })().catch(fail);
     return () => { controller.abort(); cleanup(); };
   }, [matchId, data, order, me, surface, timeline, extents]);
 
   return (
-    <section aria-labelledby="r3" className="card p-3 sm:p-5">
+    <section ref={section} data-expanded={expanded} aria-labelledby="r3"
+      className={`card overflow-auto p-3 sm:p-5 ${expanded ? "fixed inset-0 z-50 rounded-none" : ""}`}>
       <h2 id="r3" className="font-semibold">{t("r3.title")} <span className="ml-1 rounded bg-warning/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-warning">{t("r3.preview")}</span></h2>
       {(surface.length > 0 || flatSamples) && (
         <p className="mb-3 text-xs text-muted">{t(surface.length ? "r3.info" : "r3.flat")}</p>
@@ -390,7 +435,24 @@ export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }:
           <option value="">{t("r3.free")}</option>
           {order.map((sid) => <option key={sid} value={sid}>{data?.names[sid] ?? sid}</option>)}</select></label>
         <label>{t("rp.speed")} <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className="rounded-lg border border-line bg-surface px-2 py-1">
-          {[0.5, 1, 2, 4].map((s) => <option key={s} value={s}>×{s}</option>)}</select></label>
+          {[0.25, 0.5, 1, 2, 4].map((s) => <option key={s} value={s}>×{s}</option>)}</select></label>
+        {follow && <label>{words("Kamera", "Камера", "Camera")}
+          <select value={cameraMode} onChange={(e) => setCameraMode(e.target.value === "eye" ? "eye" : "follow")}>
+            <option value="follow">{words("Kuzatuv", "Наблюдение", "Follow")}</option>
+            <option value="eye">{words("O‘yinchi ko‘zi · taxminiy", "От первого лица · приближённо", "Eye level · approximate")}</option>
+          </select>
+        </label>}
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} />
+          {words("Ismlar", "Имена", "Player names")}
+        </label>
+        {(
+          <button type="button" onClick={toggleFullscreen} disabled={!data || error}
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line px-3 disabled:opacity-50">
+            {(fullscreen || expanded) ? <Minimize size={16} /> : <Maximize size={16} />}
+            {(fullscreen || expanded) ? words("Ekrandan chiqish", "Свернуть", "Exit fullscreen") : words("To‘liq ekran", "На весь экран", "Fullscreen")}
+          </button>
+        )}
         <button type="button" disabled={!data || error} className="rounded-lg border border-line px-2 py-1 disabled:opacity-50"
           onClick={() => { setFollow(""); setFitRevision((revision) => revision + 1); }}>
           {t("r3.fit")}

@@ -59,7 +59,7 @@ def runtime_env(data, secret):
                MEDIA_ROOT=str(data / "media"), REDIS_URL="", CELERY_TASK_ALWAYS_EAGER="1",
                CORS_ALLOWED_ORIGINS=WEB_URL, PUBLIC_API_URL=WEB_URL, FRONTEND_URL=WEB_URL,
                AI_ENABLED="0", EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend",
-               TRUST_FORWARDED_FOR="0", DEMO_RETENTION_DAYS="0")
+               TRUST_FORWARDED_FOR="0", DEMO_RETENTION_DAYS="0", CITO_PUBLIC_DEMO="1")
     # Explicitly disable provider integrations in this local profile.
     keys = ("EMAIL_HOST", "EMAIL_HOST_USER", "EMAIL_HOST_PASSWORD", "S3_BUCKET", "SENTRY_DSN",
             "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "TELEGRAM_BOT_TOKEN", "STEAM_WEB_API_KEY",

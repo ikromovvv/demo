@@ -477,10 +477,13 @@ export const myInvites = () => call<{ results: { id: number; team: string; role:
 export const answerInvite = (id: number, accept: boolean) => call<unknown>("/auth/teams/invites", json("POST", { id, accept }));
 
 /* ---------- 2D replay & heatmaps ---------- */
+export type ReplayEquipment = [balance: number | null, armor: number | null, weapon: string | null, utility: number | null, ammo: number | null];
+export type ReplayEquipmentChange = [sampleIndex: number, value: ReplayEquipment | null];
 export interface RoundPositions {
   step: number; tickrate: number; map: string; round: number; winner: string; bounds: [number, number, number, number] | null;
-  t_players: string[]; ct_players: string[]; names: Record<string, string>; t: number[]; start_tick: number;
-  p: Record<string, (number[] | null)[]>; // x, y, yaw, hp, z (z only for matches analysed after height was recorded)
+  t_players: string[]; ct_players: string[]; names: Record<string, string>; t: number[]; start_tick: number; end_tick?: number;
+  p: Record<string, (number[] | null)[]>; // x, y, yaw, hp, then z and pitch when recorded
+  equipment?: Record<string, ReplayEquipmentChange[]>;
   kills: { tick: number; attacker: string | null; victim: string; weapon: string; headshot: boolean }[];
   events: ReplayEvent[];
 }

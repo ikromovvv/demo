@@ -6,9 +6,9 @@ import { Check, Clapperboard, Film, Layers3, Loader2, Play, Scissors, Sparkles }
 import { useAccount } from "@/components/AppShell";
 import { ClipsProvider, ClipVersions, useClips } from "@/components/clips";
 import { getToken, getMatch, listMatches, type ClipOptions, type MatchListDto } from "@/lib/api";
-import { AUTO_MONTAGE_ROUNDS, DEFAULT_OPTIONS, MAX_MONTAGE_ROUNDS, strongestRounds, withTemplate } from "@/lib/clipOptions";
+import { clipCost, AUTO_MONTAGE_ROUNDS, DEFAULT_OPTIONS, MAX_MONTAGE_ROUNDS, strongestRounds, withTemplate } from "@/lib/clipOptions";
 import { bestMoments, type Moment } from "@/lib/moments";
-import { useT } from "@/lib/i18n";
+import { useI18n, useT } from "@/lib/i18n";
 import { mapLabel } from "@/lib/data";
 import { useRegionalFormats } from "@/lib/RegionalContext";
 
@@ -22,19 +22,25 @@ const styles = [
 
 function Studio({ match }: { match: MatchListDto }) {
   const t = useT();
-  const { clips, openDialog, play, linkedSteamId } = useClips();
+  const { lang } = useI18n();
+  const label = (uz: string, ru: string, en: string) => lang === "uz" ? uz : lang === "ru" ? ru : en;
+  const { clips, credits, openDialog, play, linkedSteamId } = useClips();
   const [style, setStyle] = useState<ClipOptions["template"]>("pulse");
   const [moments, setMoments] = useState<Moment[] | null>(null);
   const [picked, setPicked] = useState<number[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const own = match.mine!;
-  const options = { ...withTemplate(DEFAULT_OPTIONS, style), beat: style === "pulse" || style === "hype" };
+  const templateOptions = (template: ClipOptions["template"]) => ({
+    ...withTemplate(DEFAULT_OPTIONS, template), beat: template === "pulse" || template === "hype",
+  });
+  const options = templateOptions(style);
+  const estimate = clipCost("montage", options);
   const renders = clips.filter(c => c.steamid === own.steamid);
   const montages = renders.filter(c => c.kind === "montage");
   const ready = renders.filter(c => c.status === "ready" && c.url);
-  const featured = ready.filter(c => c.kind === "montage" && c.options.template === style).at(-1)
-    ?? ready.filter(c => c.kind === "montage").at(-1) ?? ready.at(-1);
+  const exactPreview = ready.filter(c => c.kind === "montage" && c.options.template === style).at(-1);
+  const featured = exactPreview ?? ready.filter(c => c.kind === "montage").at(-1) ?? ready.at(-1);
   const job = montages.find(c => c.all_kills && c.options.template === style && ["queued", "rendering"].includes(c.status));
   const review = (multi: boolean) => openDialog({
     kind: "montage", round: 0, rounds: multi ? [] : [...picked].sort((a,b) => a-b), steamid: own.steamid, initialOptions: options,
@@ -64,7 +70,10 @@ function Studio({ match }: { match: MatchListDto }) {
         </button> : <Film size={60} className="text-cyan/60" />}
         <div className="absolute inset-x-5 bottom-4 flex items-end justify-between gap-2 font-semibold">
           <span>{mapLabel(match.map_name)} · {t("ml.rounds", { n: match.rounds_played })}</span>
-          {featured && <span className="text-xs uppercase text-cyan">{featured.kind === "montage" ? t("mont.title") : "POV"} · {featured.options.quality}</span>}
+          {featured && <span className="text-xs text-cyan">
+            {exactPreview ? label("Shablon namunasi", "Пример шаблона", "Template preview")
+              : label("Oldingi video", "Предыдущий ролик", "Previous render")} · {featured.options.quality}
+          </span>}
         </div>
       </div>
       <div className="space-y-4 p-5 sm:p-7">
@@ -74,6 +83,16 @@ function Studio({ match }: { match: MatchListDto }) {
           <span className="text-xs text-muted">{t("ml.colKda")}</span>
         </div>
         <p className="font-mono text-xs text-muted">{t(styles.find(s => s[0] === style)![1])} · {options.quality} · {options.fps} FPS · {options.format}</p>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="rounded-lg bg-elevated px-3 py-1.5">{label("Taxminiy narx", "Оценка стоимости", "Estimated cost")} · {estimate}</span>
+          {credits != null && <span className={estimate > credits ? "text-warning" : "text-muted"}>
+            {label("Balans", "Баланс", "Balance")} · {credits}
+          </span>}
+          <span className={own.kills > 0 ? "text-success" : "text-warning"}>
+            {own.kills > 0 ? label("Fraglar mavjud", "Есть фраги", "Eligible frags available")
+              : label("Kamida 1 frag kerak", "Нужен хотя бы 1 фраг", "Requires at least 1 frag")}
+          </span>
+        </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={loading || (!picked.length && (own.kills === 0 || !!job))} onClick={() => review(false)}
             className="btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold disabled:opacity-60">
@@ -103,7 +122,11 @@ function Studio({ match }: { match: MatchListDto }) {
             : <div className={`rounded border-2 border-white/65 bg-white/10 ${id === "square" ? "size-10" : id === "hype" ? "h-14 w-8" : id === "cinema" ? "h-8 w-20" : "h-10 w-16"}`} />}
           {id === style && <Check size={17} className="absolute right-3 top-3 text-white" />}
         </div>
-        <div className="min-h-24 p-3"><strong className="text-sm">{t(title)}</strong><p className="mt-1 text-xs leading-relaxed text-muted">{t(hint)}</p></div>
+        <div className="min-h-28 p-3">
+          <strong className="text-sm">{t(title)}</strong>
+          <p className="mt-1 text-xs leading-relaxed text-muted">{t(hint)}</p>
+          <p className="mt-2 text-xs text-cyan">{templateOptions(id).format} · {clipCost("montage", templateOptions(id))} {label("kredit", "кр.", "credits")}</p>
+        </div>
       </button>)}
     </div>
     <ClipVersions />

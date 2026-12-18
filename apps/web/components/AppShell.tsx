@@ -67,6 +67,8 @@ function NavList({ onNavigate, staff, admin }: { onNavigate?: () => void; staff?
       <ul className="space-y-0.5">
         {SECTIONS.slice(0,4).map((s) => item(s.href,s.label,s.icon))}
         {item("/replays",null,Video,"2D / 3D Replay")}
+        {item("/reels",null,Video,text("Reels","Рилс","Reels"))}
+        {item("/loadouts",null,ShieldCheck,text("Qurol to‘plamlari","Наборы оружия","Loadouts"))}
         {item("/crosshair",null,Crosshair,text("Nishon","Прицел","Crosshair"))}
         {item("/montage","mont.studio",Scissors)}
         {item("/records",null,Medal,text("Rekordlar","Рекорды","Records"))}

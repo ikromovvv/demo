@@ -7,11 +7,11 @@ import { call } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useRegionalFormats } from "@/lib/RegionalContext";
 
-type Fixture = { id:string; a:string; b:string; sa:number|null; sb:number|null; at:string; stage:string; bo:number|null };
+type Fixture = { state:string|null; id:string; a:string; b:string; sa:number|null; sb:number|null; at:string; stage:string; bo:number|null };
 type EventInfo = {id:string; name:string; first:string; last:string; state:"results"|"live"|"upcoming";tier:string};
 type Overview = EventInfo & {teams:number;count:number};
 type EventDetail = EventInfo & {teams:string[];matches:Fixture[]};
-type Response = {fetched:string;partial:boolean;events?:Overview[];event?:EventDetail};
+type Response = {fetched:string | null;schedule_at?:string|null;partial:boolean;events?:Overview[];event?:EventDetail};
 const pill = "min-h-10 rounded-full px-4 py-2 text-sm font-semibold text-muted transition-colors hover:text-ink aria-pressed:bg-[#424246] aria-pressed:text-white";
 function useWords() {
   const {lang,t}=useI18n();
@@ -27,7 +27,7 @@ function Emblem({name}:{name:string}) {
   return <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-xl border text-xs font-black tracking-tight"
     style={{color,borderColor:color+"24",background:"linear-gradient(145deg,"+color+"1f,#101113)"}}>{tag}</span>;
 }
-function Directory({events}:{events:Overview[]}) {
+function Directory({events,scheduleAt}:{events:Overview[];scheduleAt?:string|null}) {
   const {tr,t,days}=useWords();
   const [status,setStatus]=useState<Overview["state"]>("results");
   const [q,setQ]=useState("");
@@ -44,12 +44,12 @@ function Directory({events}:{events:Overview[]}) {
     <div className="flex flex-wrap items-center gap-3">
       <div className="flex w-fit max-w-full flex-wrap rounded-3xl bg-surface p-1">
         {(Object.keys(tabs) as Overview["state"][]).map(k=>{
-          const enabled=events.some(event=>event.state===k);
+          const enabled=events.some(event=>event.state===k) || Boolean(scheduleAt);
           return <button className={pill+" disabled:opacity-50"} key={k} disabled={!enabled}
             title={enabled?undefined:availability} aria-pressed={status===k} onClick={()=>setStatus(k)}>{tabs[k]}</button>;
         })}
       </div>
-      {events.every(event=>event.state==="results")&&<p className="text-xs text-muted">{availability}</p>}
+      {!scheduleAt && events.every(event=>event.state==="results")&&<p className="text-xs text-muted">{availability}</p>}
     </div>
     {!filtered.length && <div className="card py-10 text-center text-sm text-muted">
       <p>{q ? tr("Turnir topilmadi","Ничего не найдено","No matching events"):tr("Manbada bu holat uchun ma’lumot yo‘q.","В источнике нет данных для этой категории.","The feed has no data for this category.")}</p>
@@ -109,11 +109,15 @@ function Details({event:e}:{event:EventDetail}) {
         <div className="mt-3 flex flex-1 flex-col justify-around gap-2">
         {filtered.filter(m=>m.stage===col).map(m=><article className="card overflow-hidden" key={m.id}>
           {([ [m.a,m.sa,m.sb],[m.b,m.sb,m.sa] ] as const).map(([name,score,opp])=>{
-            const won=score!=null&&opp!=null&&score>opp;
+            const won=["completed","finished"].includes(m.state ?? "") && score!=null && opp!=null && score>opp;
             return <div key={name} className="flex items-center justify-between gap-2 border-b border-line pl-4 text-sm">
               <span className={won?"font-bold":"text-muted"}>{name}</span><strong className={"grid size-10 place-items-center font-mono "+(won?"bg-primary/15 text-primary":"bg-elevated")}>{score??"–"}</strong></div>;
           })}
-          <div className="flex justify-between gap-1 px-4 py-2 text-xs text-muted">{date(m.at)}<span>{m.bo?"BO"+m.bo:""}</span></div>
+          <div className="flex flex-wrap justify-between gap-1 px-4 py-2 text-xs text-muted">
+            <time dateTime={m.at}>{date(m.at)}</time>
+            <span>{["live", "ongoing", "in_progress"].includes(m.state ?? "") && <strong className="mr-2 text-success">{tr("Jonli","В эфире","Live")}</strong>}
+              {m.bo ? "BO" + m.bo : ""}</span>
+          </div>
         </article>)}</div>
       </section>)}
     </div>
@@ -127,16 +131,29 @@ export function ProEvents({id}:{id?:string}) {
   useEffect(()=>{
     const ctrl=new AbortController();
     setData(undefined);setFailed(false);
-    call<Response>("/pro/events"+(id?"/"+encodeURIComponent(id):""),{signal:ctrl.signal}).then(result=>{
-      if(!ctrl.signal.aborted)setData(result);
-    }).catch(()=>{if(!ctrl.signal.aborted)setFailed(true);});
-    return ()=>ctrl.abort();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function refresh() {
+      try {
+        if (!document.hidden || !timer) {
+          const result = await call<Response>("/pro/events" + (id ? "/" + encodeURIComponent(id) : ""), { signal: ctrl.signal });
+          if (!ctrl.signal.aborted) { setData(result); setFailed(false); }
+        }
+      } catch {
+        if (!ctrl.signal.aborted) setFailed(true);
+      } finally {
+        if (!ctrl.signal.aborted && !id) timer = setTimeout(refresh, 120000);
+      }
+    }
+    void refresh();
+    return () => { ctrl.abort(); clearTimeout(timer); };
   },[id,retry]);
   if(failed)return <div role="alert" className="card p-6">{t("mp.loadErr")} <button className={pill} onClick={()=>setRetry(x=>x+1)}>{t("r3.retry")}</button><Link href="/tournaments">{t("nav.tournaments")}</Link></div>;
   if(!data)return <div role="status" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"><p className="col-span-full">{tr("Turnirlar yuklanmoqda…","Загрузка турниров…","Loading tournaments…")}</p>{Array.from({length:9},(_,i)=><div className="h-32 animate-pulse rounded-2xl bg-surface" key={i}/>)}</div>;
   return <div className="space-y-6">
-    {data.partial&&<p role="status" className="text-sm text-warning">{tr("Ayrim ma’lumotlar yangilanmadi.","Часть данных не обновилась.","Some feeds could not be refreshed.")} · {date(data.fetched)}</p>}
-    {data.event?<Details event={data.event}/>:<Directory events={data.events??[]}/>}
+    {data.partial&&<p role="status" className="text-sm text-warning">{tr("Ayrim ma’lumotlar yangilanmadi.","Часть данных не обновилась.","Some feeds could not be refreshed.")} · {data.fetched ? date(data.fetched) : "—"}</p>}
+    <button type="button" className="inline-flex min-h-10 items-center rounded-xl border border-line px-3 text-sm"
+      onClick={()=>setRetry(x=>x+1)}>{tr("Yangilash","Обновить","Refresh")}</button>
+    {data.event?<Details event={data.event}/>:<Directory events={data.events??[]} scheduleAt={data.schedule_at}/>}
     <footer className="pb-3 text-xs leading-5 text-muted">{tr("Sanalar va jamoalar faqat mavjud o‘yinlar bo‘yicha. Taqvim to‘liq emas.","Даты и команды по доступным матчам. Календарь неполный.","Dates and teams reflect available matches only. Coverage is partial.")} · <a className="underline" href="https://citoapi.com/cs2-dataset/">Cito API</a> · <a className="underline" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></footer>
   </div>;
 }

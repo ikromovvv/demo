@@ -297,3 +297,6 @@ class SteamHistoryAccess(models.Model):
     steam_id = models.CharField(max_length=20)
     sealed = models.TextField(editable=False)
     verified_at = models.DateTimeField(auto_now=True)
+
+
+from .reel_models import Reel, ReelLike  # noqa: E402,F401

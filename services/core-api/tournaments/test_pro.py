@@ -1,7 +1,7 @@
 from unittest.mock import patch
 
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from accounts.models import User
@@ -12,6 +12,7 @@ ROW = dict(id="cs2-match-789", event_id="cs2-event-123", event_name="Open",
            starts_at="2026-11-01T22:00:00Z", stage_name="Final", status="completed")
 
 
+@override_settings(DEBUG=False)
 class ProTests(TestCase):
     def setUp(self):
         cache.clear()
@@ -25,6 +26,26 @@ class ProTests(TestCase):
         self.assertEqual(event["teams"], ["First", "Second"])
         match, = event["matches"]
         self.assertEqual((match["sa"], match["sb"]), (2, 0))
+
+    @override_settings(DEBUG=True)
+    @patch("tournaments.pro._read", return_value=[ROW])
+    @patch("tournaments.pro._read_schedule")
+    def test_live_and_upcoming_share_event_with_results(self, schedule, fetch):
+        schedule.side_effect = [
+            [dict(ROW, id="790", status="live")],
+            [dict(ROW, id="791", event_id="124", status="upcoming")],
+        ]
+        body = self.client.get("/api/v1/pro/events").json()
+        self.assertTrue(body["schedule_at"])
+        self.assertEqual({row["state"] for row in body["events"]}, {"live", "upcoming"})
+        self.assertIn("live", {item["state"] for item in self.client.get("/api/v1/pro/events/123").json()["event"]["matches"]})
+        self.assertEqual(schedule.call_count, 2)
+
+    def test_final_result_supersedes_cached_schedule(self):
+        stale = dict(ROW, status="upcoming", team1_score=None)
+        event, = series([stale, ROW])
+        self.assertEqual(event["state"], "results")
+        self.assertEqual(event["matches"][0]["sa"], 2)
 
     def test_malformed_score_remains_unknown(self):
         row = dict(ROW, team1_score="²")
