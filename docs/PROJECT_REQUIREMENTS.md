@@ -1213,3 +1213,8 @@ The product is designed for a full ecosystem across web, desktop and mobile, wit
 [Product acceptance register](PRODUCT_ACCEPTANCE_UZ.md) is part of this specification. Apply A01–A08 to acquisition and analytics, M01–M03 to match detail, R01–R06 to replay, V01–V08 to rendering and C01–C10 to community and account surfaces. Retain all earlier release gates. Observed external prices and policies are examples only. Track this extension separately from the original 56 roadmap items.
 
 [Settings S01–S10 and the nine-stage delivery sequence](SETTINGS_AUDIT_UZ.md) refine identity, integrations, privacy, appearance, notifications and sessions. These checks are mandatory for the relevant stages.
+
+
+## 2026-12-18 · UI
+
+[Ichki menyular, qabul mezonlari va lokal sinov](UI_AUDIT_UZ.md). Avval UI tekshiriladi. C03 asosiy turnirlar sahifasi API orqali professional natijalarni ko‘rsatadi. C04 yaratish interfeysi bu sahifadan chiqariladi.

@@ -5,9 +5,9 @@ export function LogoMark({ size = 28, className = "" }: { size?: number; classNa
     <svg width={size} height={size} viewBox="0 0 256 256" aria-hidden="true" className={className}>
       <defs>
         <linearGradient id="dl-mark" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#22D3EE" />
-          <stop offset=".48" stopColor="#855CFF" />
-          <stop offset="1" stopColor="#6D28D9" />
+          <stop offset="0" stopColor="#FFCA89" />
+          <stop offset=".48" stopColor="#FF793E" />
+          <stop offset="1" stopColor="#C44816" />
         </linearGradient>
       </defs>
       <path d="M45 42 Q45 28 61 37 L202 111 Q224 124 202 139 L61 219 Q45 228 45 212 Z" fill="url(#dl-mark)" />

@@ -3,7 +3,7 @@
 import { useRegionalFormats } from "@/lib/RegionalContext";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Play } from "lucide-react";
+import { Play, Scissors } from "lucide-react";
 import { getHighlightLibrary, getToken, setHighlightFeedback, type LibraryHighlight } from "@/lib/api";
 import { mapLabel } from "@/lib/data";
 import { useT } from "@/lib/i18n";
@@ -46,6 +46,9 @@ export default function HighlightsPage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">{t("nav.highlights")}</h1>
+          <Link href="/montage" className="my-2 inline-flex items-center gap-2 rounded-lg bg-primary/15 px-3 py-2 text-sm font-semibold text-[#c9baff] hover:bg-primary/25">
+            <Scissors size={16} /> {t("mont.studio")}
+          </Link>
           <p className="text-sm text-muted">{t("hl.lead", { n: notable })}</p>
         </div>
         <label className="flex cursor-pointer items-center gap-2 text-sm">

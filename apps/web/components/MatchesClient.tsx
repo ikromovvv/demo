@@ -15,7 +15,16 @@ import { fmtDuration } from "@/lib/moments";
 import type { TeamInfo } from "@/lib/types";
 import { useAccount } from "./AppShell";
 import { MatchOverview, type MatchFilter } from "./MatchOverview";
-import { MapBackdrop } from "./matchpage";
+const badges: Record<string, [string,string]> = {
+  dust2:["D2","#ffc16b"], mirage:["M","#f59077"], ancient:["AC","#64deb1"], anubis:["AN","#65c7ea"],
+  inferno:["IN","#ff8276"], nuke:["NU","#83aaff"], overpass:["OP","#e2cc79"], vertigo:["V","#c7abff"], train:["TR","#a6c0ce"]
+};
+function MapBadge({map}:{map:string}) {
+  const key=map.toLowerCase().replace(/^de_/,"").replaceAll(" ","");
+  const [label,color]=badges[key] ?? [key.slice(0,2).toUpperCase(),"#baa4ff"];
+  return <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-xl border text-base font-black tracking-tight"
+    style={{color,borderColor:color+"55",background:"linear-gradient(135deg,"+color+"38,transparent 70%),repeating-linear-gradient(-45deg,transparent 0 6px,"+color+"11 6px 7px)"}}>{label}</span>;
+}
 
 const CS2_MAGIC = "PBDEMS2\0";
 
@@ -96,7 +105,7 @@ function MatchRow({ c, canDownload, onImport, onExisting }: {
     <Wrap c={c} className={`group relative grid grid-cols-[minmax(0,1.6fr)_130px_110px_110px_90px_150px] items-center gap-3 overflow-hidden border-b border-line px-4 py-3 transition-colors last:border-0 max-md:grid-cols-[minmax(0,1fr)_auto] ${c.pending ? "" : "hover:bg-elevated/60"}`}>
       <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${won === null ? "bg-line" : won ? "bg-success" : "bg-error"}`} />
       <div className="flex min-w-0 items-center gap-3">
-        <span className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl ring-1 ring-line"><MapBackdrop map={c.map} /></span>
+        <MapBadge map={c.map} />
         <div className="min-w-0">
           <p className="flex items-center gap-2 font-semibold">
             <span className="truncate">{mapLabel(c.map) || "–"}</span>
@@ -111,6 +120,7 @@ function MatchRow({ c, canDownload, onImport, onExisting }: {
             {c.source && <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${c.source === "faceit" ? "bg-primary/15 text-primary" : "bg-elevated"}`}>{c.source === "faceit" ? "FACEIT" : t("ml.other")}</span>}
             {time ? format.date(time, matchDateOptions(format.locale, true)) : fmtDuration(c.duration, t)}
           </p>
+          {c.mine && <div className="mt-1 font-mono text-xs text-muted md:hidden">{c.mine.kills ?? "–"} / {c.mine.deaths ?? "–"} / {c.mine.assists ?? "–"}</div>}
           {feedback && (
             <p role="status" className={`mt-1 text-xs ${feedback.kind === "error" ? "text-error" : "text-muted"}`}>
               {feedback.kind === "error" ? feedback.message : t(unavailable ? "ml.autoUnavailable" : "ml.alreadyUploaded")}

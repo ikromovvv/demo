@@ -1,6 +1,6 @@
 # DemoLens 1.1 · Sozlamalar auditi va ish tartibi
 
-**2026-12-18 · Reja tasdiq kutmoqda.** [Asosiy TZ](PROJECT_REQUIREMENTS.md) §20 va [35 ta mahsulot talabi](PRODUCT_ACCEPTANCE_UZ.md) bilan birga o‘qiladi. Quyidagi 10 band A01, C05–C08 va C10 ni batafsil ochadi. Ular eski 56 bandga qo‘shib sanalmaydi.
+**2026-12-18 · Reja tasdiqlandi. Avval UI.** [Asosiy TZ](PROJECT_REQUIREMENTS.md) §20 va [35 ta mahsulot talabi](PRODUCT_ACCEPTANCE_UZ.md) bilan birga o‘qiladi. Quyidagi 10 band A01, C05–C08 va C10 ni batafsil ochadi. Ular eski 56 bandga qo‘shib sanalmaydi.
 
 ## Tekshiruv xulosasi
 
@@ -35,4 +35,4 @@
 | 8 | Reels, Telegram, bonus va AI · C01–02, C05–07, S04–05 | Yopiq nashr, haftalik tanlov, rozilik, limit va takroriy to‘lovdan himoya. |
 | 9 | Mavzu, til, mobil, yordam va reliz · C08–10, S07–08, TZ §12–17 | Har bosqichdagi UI tekshiruvlarini takrorlash, 26 FAQ mavzusi, yuklama, xavfsizlik, tiklash va CI/staging hisoboti. |
 
-**Hozirgi dalil.** 71 FACEIT yozuvi olindi. Bitta real Dust2 demo alohida olindi. 1080p60 montajda 10 frag tekshirildi. Bu avtomatik import yoki navbat sinovini yopmaydi. 2D o‘zgarishlari qoralama. 1.0 bazasidagi 41/56 yangi TZning bajarilish foizi emas. Yangi bosqichlar foydalanuvchi tasdig‘idan keyin tartib bilan boshlanadi.
+**Hozirgi dalil.** 71 FACEIT yozuvi olindi. Bitta real Dust2 demo alohida olindi. 1080p60 montajda 10 frag tekshirildi. Bu avtomatik import yoki navbat sinovini yopmaydi. 2D o‘zgarishlari qoralama. 1.0 bazasidagi 41/56 yangi TZning bajarilish foizi emas. [Yangilangan UI auditi](UI_AUDIT_UZ.md).

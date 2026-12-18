@@ -8,6 +8,7 @@ import { bestMoments, fmtDuration, MOMENT_LABEL, type Moment } from "@/lib/momen
 import { AUTO_MONTAGE_ROUNDS, MAX_MONTAGE_ROUNDS, strongestRounds } from "@/lib/clipOptions";
 import type { MatchView } from "@/lib/types";
 import { ClipButton, MontageButton, RecordAllButton, useClips } from "./clips";
+import { TrainingScene } from "./TrainingScene";
 import { Replay2D } from "./Replay2D";
 import { VerificationBadge } from "./match";
 
@@ -40,6 +41,8 @@ export function MapBackdrop({ map, className = "" }: { map: string; className?: 
           <rect x="600" y="40" width="80" height="30" />
         </g>
       </svg>
+      <TrainingScene name={map}/>
+      <div className="absolute inset-0 bg-black/45"/>
       <div className="absolute inset-0 bg-[radial-gradient(60%_80%_at_50%_50%,transparent,rgba(11,15,26,0.85))]" />
     </div>
   );

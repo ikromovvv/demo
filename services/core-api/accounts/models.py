@@ -315,12 +315,25 @@ class RecoveryCode(models.Model):
     used_at = models.DateTimeField(null=True, blank=True)
 
 
+class EmailSetupChallenge(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE)
+    email = models.EmailField()
+    session_key = models.CharField(max_length=64)
+    code_hash = models.CharField(max_length=64)
+    sent_at = models.DateTimeField()
+    window_started_at = models.DateTimeField()
+    send_count = models.PositiveSmallIntegerField()
+    failed_attempts = models.PositiveSmallIntegerField(default=0)
+    confirmed = models.BooleanField(default=False)
+
+
 class LoginSession(models.Model):
     """One signed-in browser/device. Its token is random and stored only as a SHA-256 (accounts/sessions.py)."""
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="login_sessions")
     key_hash = models.CharField(max_length=64, unique=True)
     user_agent = models.CharField(max_length=300, blank=True)
     ip = models.CharField(max_length=45, null=True, blank=True)
+    country_code = models.CharField(max_length=2, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     last_seen = models.DateTimeField()
 

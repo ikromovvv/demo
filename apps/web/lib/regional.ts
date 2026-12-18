@@ -77,7 +77,11 @@ export function regionalFormats(language: string, preferences: RegionalPreferenc
           formatter = new Intl.DateTimeFormat(locale, effective);
           dates.set(key, formatter);
         }
-        return formatter.format(date);
+        const formatted = formatter.format(date);
+          if (!/^uz(?:-|$)/i.test(locale) || !/M(0[1-9]|1[0-2])/.test(formatted)) return formatted;
+          const months = ["yanvar","fevral","mart","aprel","may","iyun","iyul","avgust","sentabr","oktabr","noyabr","dekabr"];
+          return formatted.replace(/(\d{4}) M(0[1-9]|1[0-2]) (\d{1,2})/, (_, y, m, d) => d+"-"+months[Number(m)-1]+" "+y)
+            .replace(/M(0[1-9]|1[0-2])/, (_, n) => months[Number(n) - 1]);
       } catch {
         return date.toISOString();
       }

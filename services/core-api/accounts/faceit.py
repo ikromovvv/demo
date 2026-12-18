@@ -208,8 +208,9 @@ class FaceitCallbackView(APIView):
 
 
 class FaceitUnlinkView(APIView):
+    @transaction.atomic
     def post(self, request):
-        user = request.user
+        user = User.objects.select_for_update().get(pk=request.user.pk)
         from .oauth import other_ways
 
         if not other_ways(user, "faceit"):

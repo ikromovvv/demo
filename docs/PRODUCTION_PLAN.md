@@ -1018,3 +1018,8 @@ Ikkinchi sinovda 2 500 ta hisob faqat do‘stlarga ochiq, 500 tasi yopiq, 500 ta
 - Ko‘rikda yordamchi skriptni bevosita ichki rejimda chaqirish tashqi PostgreSQL sozlamalarini olib qolishi mumkinligi aniqlandi. Bu parametr olib tashlandi. Alohida jarayonga faqat sinov uchun ajratilgan oltita muhit qiymati beriladi. To‘liq o‘lchovsiz yoki har xil xeshlar bilan sinov o‘tmaydi. Mustaqil qayta ko‘rik o‘tdi.
 - Lokal PostgreSQL 794 test o‘tdi, 2 ta o‘tkazib yuborildi. SQLite 45 o‘tdi, 2 ta parallel test o‘tkazib yuborildi. HTTP 2 va 40 raund, Redis tiklanishi, 34 yordamchi test, Go test, vet va build, PostgreSQL va media tiklash, Django va migratsiya tekshiruvlari o‘tdi. Vaqtinchalik xizmatlar to‘xtatildi. Webda 186 test, sakkiz til, 6 tarjima tekshiruvi, TypeScript va Next build o‘tdi.
 - PR va main CI alohida kuzatiladi. Haqiqiy WebGL, Windows GPU, staging va §13.2 ochiq. §14 hisobida 38/56, tashqi qabul bandlarisiz 38/48. Keyingi qadam Linux o‘lchovlarini qayd etish va qurilma sinovlarini davom ettirish.
+
+
+## 2026-12-18 · UI
+
+[Ichki menyular, qabul mezonlari va lokal sinov](UI_AUDIT_UZ.md). Avval UI tekshiriladi. C03 asosiy turnirlar sahifasi API orqali professional natijalarni ko‘rsatadi. C04 yaratish interfeysi bu sahifadan chiqariladi.

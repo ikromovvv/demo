@@ -4,6 +4,7 @@ export function accountSession<T>(
   fetchAccount: () => Promise<T>,
   changeAccount: (account: T | null) => void,
   changeSession: () => void,
+  onError?: () => void,
 ) {
   let revision = 0;
   let previousToken: string | null | undefined;
@@ -18,7 +19,7 @@ export function accountSession<T>(
       if (!token) return;
       fetchAccount().then((profile) => {
         if (request === revision) changeAccount(profile);
-      }).catch(() => {});
+      }).catch(() => { if (request === revision) onError?.(); });
     },
     stop() {
       revision++;

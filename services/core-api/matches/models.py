@@ -289,3 +289,11 @@ class CoachDrillCompletion(models.Model):
         constraints = [
             models.UniqueConstraint(fields=("user", "drill"), name="uniq_coach_user_drill"),
         ]
+
+
+class SteamHistoryAccess(models.Model):
+    """Owner-only grant bound to the Steam identity verified by Valve."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    steam_id = models.CharField(max_length=20)
+    sealed = models.TextField(editable=False)
+    verified_at = models.DateTimeField(auto_now=True)

@@ -1,15 +1,19 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Pause, Play } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Maximize, Minus, Pause, Play, Plus } from "lucide-react";
 import { getHeatmap, getPositions, getUtility, type Heatmap, type RoundPositions, type UtilityData } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import { createPathBackdrop, tacticalFrame } from "@/lib/path-backdrop";
+import { mapLabel } from "@/lib/data";
+import { panRadar, placeRadarLabels, RADAR_HOME, RADAR_MAX_ZOOM, radarSample, radarTimeline, sampleAtTick, zoomRadar } from "@/lib/replayHud";
+import { useRegionalFormats } from "@/lib/RegionalContext";
 import { replayStorageErrorKey, type ReplayStorageErrorKey } from "@/lib/replayStorage";
 
 const SIZE = 640;
-const PAD = 28;
+
 const TRAIL = 6; // samples of fading trail behind each player
-const COLORS = { T: "#f59e0b", CT: "#22d3ee", dead: "#6b7280", kill: "#ef4444" };
+const COLORS = { T: "#f59e0b", CT: "#22d3ee", neutral: "#c4b5fd", dead: "#6b7280", kill: "#ef4444" };
 // World radii and default lifetimes (seconds) used when the demo gives no expiry event.
 const KIND_COLOR = { smoke: "#cbd5e1", flash: "#ffffff", he: "#ef4444", fire: "#fb923c" } as const;
 const SMOKE_R = 144, SMOKE_S = 18, FIRE_R = 110, FIRE_S = 7, FLASH_S = 0.6, HE_S = 0.8, BOOM_S = 1.5;
@@ -21,28 +25,20 @@ function radarProjector(r: Radar) {
   return (x: number, y: number): [number, number] => [((x - r.pos_x) / r.scale) * k, ((r.pos_y - y) / r.scale) * k];
 }
 
-/** world → canvas, keeping the aspect ratio; world Y grows up, canvas Y grows down. */
-function projector(b: [number, number, number, number]) {
-  const [x0, y0, x1, y1] = b;
-  const k = (SIZE - 2 * PAD) / Math.max(x1 - x0, y1 - y0, 1);
-  const ox = (SIZE - (x1 - x0) * k) / 2, oy = (SIZE - (y1 - y0) * k) / 2;
-  return (x: number, y: number): [number, number] => [ox + (x - x0) * k, SIZE - (oy + (y - y0) * k)];
-}
+const secs = (v: number) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, "0")}`;
 
-type Pt = number[]; // x, y, yaw, hp (+ z, unused in 2D)
-function at(arr: (Pt | null)[], i: number, f: number): Pt | null {
-  const a = arr[i], b = arr[i + 1];
-  if (a && b) return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2], f < 0.5 ? a[3] : b[3]];
-  return a ?? b ?? null;
-}
-
-export function Replay2D({ matchId, rounds, me, previewTick }: {
+export function Replay2D({ matchId, rounds, me, previewTick, initialRound, onRound, winners, cursor }: {
+  cursor?:{current:{round:number;tick:number}|null};
+  winners?:(string|null)[];
+  initialRound?:number; onRound?:(round:number)=>void;
   matchId: string; rounds: number[]; me: string; previewTick?: number;
 }) {
   const titleId = useId();
   const t = useT();
+  const { number } = useRegionalFormats();
+  const [focus,setFocus] = useState("");
   const [mode, setMode] = useState<"replay" | "heat" | "utility">("replay");
-  const [round, setRound] = useState(rounds[0] ?? 1);
+  const [round, setRound] = useState(initialRound ?? rounds[0] ?? 1);
   const [data, setData] = useState<RoundPositions | null>(null);
   const [bounds, setBounds] = useState<[number, number, number, number] | null>(null);
   const [replayError, setReplayError] = useState<ReplayStorageErrorKey>();
@@ -51,17 +47,40 @@ export function Replay2D({ matchId, rounds, me, previewTick }: {
   const [missing, setMissing] = useState(false);
   const [cur, setCur] = useState(0); // ticks since the first sample of the round
   const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState(2);
+  const [speed, setSpeed] = useState(1);
+  const playhead = useRef(0);
+  const moveCursor = useCallback((position: number) => {
+    playhead.current = position;
+    setCur(position);
+  }, []);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [radar, setRadar] = useState<{ cfg: Radar; img: HTMLImageElement } | null>(null);
+  const [hudScale, setHudScale] = useState(1);
+  const [view, setView] = useState(RADAR_HOME);
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+  const [radarAsset, setRadarAsset] = useState<{ match: string; map: string; asset: { cfg: Radar; img: HTMLImageElement } | null }>();
+  const [pathHeat, setPathHeat] = useState<{ match: string; heat: Heatmap }>();
   const [heat, setHeat] = useState<Heatmap | null>(null);
   const [util, setUtil] = useState<UtilityData | null>(null);
   const [kind, setKind] = useState<string>("all");
   const [who, setWho] = useState(me);
   const [side, setSide] = useState("all");
+  const storageError = mode === "replay" ? replayError : mode === "heat" ? heatError : utilityError;
 
   useEffect(() => {
-    setData(null); setCur(0); setPlaying(false); setMissing(false); setReplayError(undefined);
+    const element = canvas.current;
+    if (!element) return;
+    const resize = () => {
+      const width = element.clientWidth;
+      if (width > 0) setHudScale(Math.max(1, Math.min(2.5, SIZE / width)));
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [storageError]);
+
+  useEffect(() => {
+    setData(null); moveCursor(0); setPlaying(false); setMissing(false); setReplayError(undefined);
     const controller = new AbortController();
     getPositions(matchId, round, controller.signal).then((d) => {
       if (controller.signal.aborted) return;
@@ -69,9 +88,11 @@ export function Replay2D({ matchId, rounds, me, previewTick }: {
       setData(d);
       setBounds(d.bounds);
       setMissing(false);
-      if (previewTick !== undefined && round === rounds[0]) {
+      if (cursor?.current?.round === round) {
+        moveCursor(Math.max(0, Math.min(d.t[d.t.length-1] - d.t[0], cursor.current.tick-d.t[0])));
+      } else if (previewTick !== undefined && round === (initialRound ?? rounds[0])) {
         const first = d.t[0];
-        setCur(Math.max(0, Math.min(d.t[d.t.length - 1] - first, previewTick - first - 3 * d.tickrate)));
+        moveCursor(Math.max(0, Math.min(d.t[d.t.length - 1] - first, previewTick - first - 3 * d.tickrate)));
       }
     }).catch((error: unknown) => {
       if (controller.signal.aborted) return;
@@ -80,7 +101,10 @@ export function Replay2D({ matchId, rounds, me, previewTick }: {
       setMissing(!key);
     });
     return () => controller.abort();
-  }, [matchId, round, previewTick, rounds[0]]);
+  }, [matchId, round, previewTick, initialRound, rounds[0], moveCursor, cursor]);
+  useEffect(()=>{
+    if (cursor && data && data.round===round) cursor.current={round,tick:data.t[0]+cur};
+  },[cursor,data,round,cur]);
   useEffect(() => {
     if (mode !== "utility") return;
     const controller = new AbortController();
@@ -105,44 +129,81 @@ export function Replay2D({ matchId, rounds, me, previewTick }: {
   }, [mode, matchId, who, side]);
 
   const mapName = data?.map;
+  const radar = radarAsset?.match === matchId ? radarAsset.asset : null;
+  const missingRadar = radarAsset?.match === matchId && radarAsset.asset === null;
+  const aggregate = pathHeat?.match === matchId ? pathHeat.heat : null;
+  useEffect(() => { setView(RADAR_HOME); drag.current = null; }, [matchId]);
   useEffect(() => {
-    if (!mapName) return;
-    let dead = false;
-    fetch("/radars/manifest.json").then((r) => r.json()).then((m: Record<string, Radar>) => {
+    if (!mapName || radarAsset?.match === matchId && radarAsset.map === mapName) return;
+    const controller = new AbortController();
+    const settle = (asset: { cfg: Radar; img: HTMLImageElement } | null) => {
+      if (!controller.signal.aborted) setRadarAsset({ match: matchId, map: mapName, asset });
+    };
+    fetch("/radars/manifest.json", { signal: controller.signal }).then((r) => r.json()).then((m: Record<string, Radar>) => {
       const cfg = m[mapName];
-      if (!cfg || typeof cfg !== "object" || !cfg.image) return;
+      if (!cfg || typeof cfg !== "object" || !cfg.image) { settle(null); return; }
       const img = new Image();
-      img.onload = () => { if (!dead) setRadar({ cfg, img }); };
+      img.onload = () => settle({ cfg, img });
+      img.onerror = () => settle(null);
       img.src = `/radars/${cfg.image}`;
+    }).catch(() => settle(null));
+    return () => controller.abort();
+  }, [mapName, matchId, radarAsset]);
+  useEffect(() => {
+    if (!missingRadar) return;
+    const controller = new AbortController();
+    getHeatmap(matchId, "", "all", controller.signal).then((heat) => {
+      if (!controller.signal.aborted) setPathHeat({ match: matchId, heat });
     }).catch(() => {});
-    return () => { dead = true; };
-  }, [mapName]);
+    return () => controller.abort();
+  }, [matchId, missingRadar]);
+
+  const extent = aggregate?.bounds ?? bounds;
+  const baseProjection = useMemo(() => {
+    if (radar) return radarProjector(radar.cfg);
+    return extent ? tacticalFrame(extent,SIZE).project : null;
+  }, [radar, extent]);
+  const backdrop = useMemo(() =>
+    !radar && aggregate && baseProjection ? createPathBackdrop(aggregate, tacticalFrame(aggregate.bounds,SIZE*2).project, SIZE*2) : null,
+  [radar, aggregate, baseProjection]);
 
   const total = data ? data.t[data.t.length - 1] - data.t[0] : 0;
   useEffect(() => {
-    if (!playing || !data) return;
+    if (!playing || !data || data.tickrate <= 0) return;
     let raf = 0, last = performance.now();
     const loop = (now: number) => {
       const dt = (now - last) / 1000; last = now;
-      setCur((c) => { const n = c + dt * data.tickrate * speed; if (n >= total) { setPlaying(false); return total; } return n; });
-      raf = requestAnimationFrame(loop);
+      moveCursor(Math.min(total, playhead.current + dt * data.tickrate * speed));
+      if (playhead.current >= total) setPlaying(false);
+      else raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [playing, data, speed, total]);
+  }, [playing, data, speed, total, moveCursor]);
 
-  const seek = (tick: number) => { if (data) { setPlaying(false); setCur(Math.max(0, Math.min(total, tick - data.t[0] - 3 * data.tickrate))); } };
-  const order = useMemo(() => (data ? [...data.t_players, ...data.ct_players] : []), [data]);
+  const seek = (tick: number) => { if (data) { setPlaying(false); moveCursor(Math.max(0, Math.min(total, tick - data.t[0]))); } };
+  const order = useMemo(() => data ? [...new Set([...data.t_players, ...data.ct_players, ...Object.keys(data.p)])] : [], [data]);
+  const timeline = useMemo(() => data ? radarTimeline(data) : [], [data]);
 
   useEffect(() => {
     const cv = canvas.current, ctx = cv?.getContext("2d");
-    if (!cv || !ctx || !bounds) return;
+    if (!cv || !ctx) return;
+    ctx.setTransform(2,0,0,2,0,0);
     ctx.clearRect(0, 0, SIZE, SIZE);
     ctx.fillStyle = "#0b1020"; ctx.fillRect(0, 0, SIZE, SIZE);
+    if (!baseProjection) return;
     ctx.strokeStyle = "#1f2a44"; ctx.lineWidth = 1;
-    if (!radar) for (let g = 1; g < 8; g++) { const p = (SIZE / 8) * g; ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, SIZE); ctx.moveTo(0, p); ctx.lineTo(SIZE, p); ctx.stroke(); }
-    const P = radar ? radarProjector(radar.cfg) : projector(bounds);
-    if (radar) ctx.drawImage(radar.img, 0, 0, SIZE, SIZE);
+    const image = radar?.img ?? backdrop;
+    if (image) ctx.drawImage(image, view.x, view.y, SIZE * view.zoom, SIZE * view.zoom);
+    else for (let g = 1; g < 8; g++) {
+      const p = (SIZE / 8) * g * view.zoom;
+      ctx.beginPath(); ctx.moveTo(p + view.x, 0); ctx.lineTo(p + view.x, SIZE);
+      ctx.moveTo(0, p + view.y); ctx.lineTo(SIZE, p + view.y); ctx.stroke();
+    }
+    const P = (x: number, y: number) => {
+      const [px, py] = baseProjection(x, y);
+      return [px * view.zoom + view.x, py * view.zoom + view.y] as const;
+    };
 
     if (mode === "heat") {
       if (!heat) return;
@@ -168,11 +229,9 @@ export function Replay2D({ matchId, rounds, me, previewTick }: {
       ctx.globalAlpha = 1;
       return;
     }
-    if (!data) return;
-    const step = data.step;
-    const idx = Math.min(data.t.length - 2, Math.max(0, Math.floor(cur / step)));
-    const f = Math.min(1, Math.max(0, (cur - idx * step) / step));
+    if (!data || data.tickrate <= 0) return;
     const tickNow = data.t[0] + cur;
+    const { index: idx, fraction: f } = sampleAtTick(data.t, tickNow);
     const px = (x: number, y: number, r: number) => { const [ax, ay] = P(x, y), [bx] = P(x + r, y); return [ax, ay, Math.abs(bx - ax)] as const; };
     const hz = data.tickrate;
     // Utility and bomb underneath the players.
@@ -219,7 +278,7 @@ export function Replay2D({ matchId, rounds, me, previewTick }: {
       ctx.beginPath(); ctx.rect(x - 5, y - 5, 10, 10); ctx.fill(); ctx.stroke();
     }
     // kills in the last 1.5 s: attacker → victim line
-    const pos = (sid: string) => at(data.p[sid] ?? [], idx, f);
+    const pos = (sid: string) => radarSample(data.p[sid] ?? [], idx, f);
     for (const k of data.kills) {
       const age = (tickNow - k.tick) / data.tickrate;
       if (age < 0 || age > 1.5 || !k.attacker) continue;
@@ -229,8 +288,12 @@ export function Replay2D({ matchId, rounds, me, previewTick }: {
       ctx.strokeStyle = COLORS.kill; ctx.globalAlpha = 1 - age / 1.5; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(vx, vy); ctx.stroke(); ctx.globalAlpha = 1;
     }
+    const markers = [];
+    const labelHeight = 19 * hudScale;
+    const radius = 8.5 * hudScale;
     for (const sid of order) {
-      const side = data.t_players.includes(sid) ? "T" : "CT";
+      const t = data.t_players.includes(sid), ct = data.ct_players.includes(sid);
+      const side = t === ct ? "neutral" : t ? "T" : "CT";
       const arr = data.p[sid] ?? [];
       ctx.strokeStyle = COLORS[side]; ctx.lineWidth = 1.5;
       for (let j = Math.max(0, idx - TRAIL); j < idx; j++) {
@@ -241,74 +304,207 @@ export function Replay2D({ matchId, rounds, me, previewTick }: {
         ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
       }
       ctx.globalAlpha = 1;
-      const p = at(arr, idx, f);
+      const p = pos(sid);
       if (!p) continue;
       const [x, y] = P(p[0], p[1]);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > SIZE || y < 0 || y > SIZE) continue;
       const dead = p[3] <= 0;
+      const color = dead ? COLORS.dead : COLORS[side];
+      const own = sid === (focus || me);
       if (dead) {
-        ctx.strokeStyle = COLORS.dead; ctx.lineWidth = 2;
+        ctx.fillStyle = "#0a111e"; ctx.strokeStyle = color; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(x - 5, y - 5); ctx.lineTo(x + 5, y + 5); ctx.moveTo(x + 5, y - 5); ctx.lineTo(x - 5, y + 5); ctx.stroke();
       } else {
-        ctx.fillStyle = COLORS[side];
-        ctx.beginPath(); ctx.arc(x, y, sid === me ? 7 : 5.5, 0, Math.PI * 2); ctx.fill();
-        if (sid === me) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke(); }
-        const yaw = (-p[2] * Math.PI) / 180; // world yaw is counter-clockwise with Y up; canvas Y is flipped
-        ctx.strokeStyle = COLORS[side]; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(yaw) * 13, y + Math.sin(yaw) * 13); ctx.stroke();
+        ctx.fillStyle = "#0a111e";
+        ctx.strokeStyle = own ? "#fff" : color;
+        ctx.lineWidth = own ? 2.5 : 2;
+        ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = color;
+        ctx.beginPath(); ctx.arc(x, y, 4 * hudScale, 0, Math.PI * 2); ctx.fill();
+        if (Number.isFinite(p[2])) {
+          const yaw = (-p[2] * Math.PI) / 180;
+          if (own) {
+            const cone=ctx.createRadialGradient(x,y,radius,x,y,78*hudScale);
+            cone.addColorStop(0,color+"88"); cone.addColorStop(1,color+"00");
+            ctx.beginPath();ctx.moveTo(x,y);ctx.arc(x,y,78*hudScale,yaw-.68,yaw+.68);ctx.closePath();
+            ctx.fillStyle=cone;ctx.fill();ctx.fillStyle=color;
+          }
+          ctx.save();
+          ctx.translate(x, y); ctx.rotate(yaw);
+          ctx.scale(hudScale, hudScale);
+          ctx.beginPath(); ctx.moveTo(18, 0); ctx.lineTo(10, -4); ctx.lineTo(10, 4); ctx.closePath();
+          ctx.strokeStyle = "#0a111e"; ctx.lineWidth = 1.5; ctx.stroke(); ctx.fill();
+          ctx.restore();
+        }
       }
-      ctx.fillStyle = dead ? COLORS.dead : "#e5e7eb"; ctx.font = "11px sans-serif"; ctx.textAlign = "center";
-      ctx.fillText((data.names[sid] ?? sid).slice(0, 12), x, y - 10);
+      ctx.font = `600 ${12 * hudScale}px sans-serif`;
+      const name = Array.from(data.names[sid] || "—").slice(0, 18).join("");
+      if (focus && !own) continue;
+      markers.push({ x, y, width: Math.min(124 * hudScale, Math.ceil(ctx.measureText(name).width) + 16 * hudScale), name, color, dead, own, hp: p[3] });
     }
-  }, [cur, data, bounds, mode, heat, order, me, radar, util, who, kind]);
-
-  if (missing && mode === "replay") return <section className="card p-5"><h2 className="font-semibold">{t("rp.title")}</h2><p className="mt-2 text-sm text-muted">{t("rp.none")}</p></section>;
-  const storageError = mode === "replay" ? replayError : mode === "heat" ? heatError : utilityError;
-  const secs = (v: number) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, "0")}`;
+    markers.sort((a, b) => Number(b.own) - Number(a.own) || Number(a.dead) - Number(b.dead));
+    const labels = placeRadarLabels(markers, SIZE, labelHeight, 14 * hudScale);
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    for (let i = 0; i < markers.length; i++) {
+      const label = labels[i];
+      if (!label) continue;
+      const marker = markers[i];
+      ctx.strokeStyle = marker.color; ctx.lineWidth = 1; ctx.globalAlpha = 0.48;
+      const cx = label.x + label.w / 2, cy = label.y + label.h / 2;
+      const distance = Math.hypot(cx - marker.x, cy - marker.y);
+      const offset = Math.min(1, radius / Math.max(1, distance));
+      ctx.beginPath(); ctx.moveTo(marker.x + (cx - marker.x) * offset, marker.y + (cy - marker.y) * offset); ctx.lineTo(cx, cy); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < markers.length; i++) {
+      const label = labels[i];
+      if (!label) continue;
+      const marker = markers[i];
+      ctx.fillStyle = "rgba(10,17,30,0.95)";
+      ctx.beginPath(); ctx.roundRect(label.x, label.y, label.w, label.h, 4); ctx.fill();
+      ctx.fillStyle = marker.dead ? "#c0c7d3" : "#f0f5ff";
+      ctx.fillText(marker.name, label.x + 8 * hudScale, label.y + 9 * hudScale, label.w - 16 * hudScale);
+      if (!marker.dead && Number.isFinite(marker.hp)) {
+        ctx.fillStyle = marker.color;
+        ctx.fillRect(label.x + 5 * hudScale, label.y + 16 * hudScale,
+          (label.w - 10 * hudScale) * Math.min(1, Math.max(0, marker.hp / 100)), 2 * hudScale);
+      }
+    }
+    ctx.textBaseline = "alphabetic";
+  }, [focus, cur, data, mode, heat, order, me, radar, util, who, kind, view, hudScale, baseProjection, backdrop, storageError]);
   const players = data ? order.map((s) => [s, data.names[s] ?? s] as const) : [];
+  const time = data && data.tickrate > 0 ? `${secs(cur / data.tickrate)} / ${secs(total / data.tickrate)}` : "—";
+  const frame = data && sampleAtTick(data.t,data.t[0]+cur);
+  const teamCard = (team:"T"|"CT",ids:string[]) => {
+    if (!data || !frame) return null;
+    const rows=ids.map(id=>({id,hp:radarSample(data.p[id]??[],frame.index,frame.fraction)?.[3]}));
+    const color=COLORS[team];
+    return <div className="min-w-0 rounded-xl border border-line bg-bg/60 p-2">
+      <div className="mb-1 flex items-center justify-between px-1 text-xs font-bold" style={{color}}>
+        {team}<span>{rows.filter(r=>r.hp!=null && r.hp>0).length} / {rows.length}</span>
+      </div>
+      {rows.map(({id,hp})=><button key={id} aria-pressed={focus===id} onClick={()=>setFocus(id===focus?"":id)}
+        className={`block w-full rounded-md px-1.5 py-1.5 text-xs hover:bg-white/10 ${id===focus?"bg-white/15":""}`}>
+        <span className="flex items-center justify-between gap-1"><span className={`truncate ${id===me?"font-bold text-white":hp?"text-ink":"text-muted"}`}>{data.names[id]||"—"}</span>
+        <span className="font-mono" style={{color:hp?color:"#91a0af"}}>{hp ?? "–"}</span></span>
+        <span className="mt-1 block h-0.5 rounded bg-white/10"><span className="block h-full rounded" style={{backgroundColor:color,width:Math.max(0,Math.min(hp??0,100))+"%"}}/></span>
+      </button>)}
+    </div>;
+  };
+  const canPlay = Boolean(data && data.tickrate > 0 && total > 0);
+  const zoom = (change: number) => setView((previous) => zoomRadar(previous, previous.zoom + change, SIZE));
   return (
-    <section aria-labelledby={titleId} className="card p-5">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <h2 id={titleId} className="font-semibold">{t("rp.title")}</h2>
-        <div role="tablist" className="flex rounded-xl border border-line bg-surface p-1 text-sm">
+    <section aria-labelledby={titleId} className="card p-3 sm:p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/25 bg-linear-to-r from-primary/15 to-cyan/7 px-3 py-2.5 sm:px-4">
+        <div>
+          <h2 id={titleId} className="font-semibold">{t("rp.title")}</h2>
+          {mapName && <p className="text-xs text-muted">{mapLabel(mapName)}</p>}
+        </div>
+        <div role="tablist" aria-labelledby={titleId} className="flex rounded-xl border border-line bg-bg/60 p-1 text-sm">
           {(["replay", "heat", "utility"] as const).map((k) => (
             <button key={k} role="tab" aria-selected={mode === k} onClick={() => { setMode(k); setPlaying(false); }}
               className={`rounded-lg px-3 py-1 ${mode === k ? "bg-primary font-semibold text-white" : "text-muted hover:text-ink"}`}>{t(`rp.${k}` as never)}</button>
           ))}
         </div>
       </div>
+      {mode==="replay" && rounds.length>1 && <div role="group" aria-label={t("rp.round")} className="mb-3 flex flex-wrap gap-1">
+        {rounds.map((n,i)=><button key={n} aria-pressed={round===n} onClick={()=>{setRound(n);onRound?.(n);setFocus("");}}
+          className="min-h-9 min-w-9 rounded-lg border-b-[3px] bg-elevated px-2 text-xs font-bold tabular-nums hover:bg-white/20 aria-pressed:bg-primary"
+          style={{borderColor:winners?.[i]==="CT"?COLORS.CT:winners?.[i]==="T"?COLORS.T:"transparent"}}>{n}</button>)}
+      </div>}
       {storageError ? <p role="alert" className="text-sm text-muted">{t(storageError)}</p> : <div className="flex flex-col gap-4 lg:flex-row">
-        <canvas ref={canvas} width={SIZE} height={SIZE} role="img" aria-label={t("rp.alt")} className="aspect-square w-full max-w-[640px] rounded-xl border border-line" />
+        <div className="min-w-0 w-full max-w-[640px] lg:flex-[1.6]">
+          <canvas ref={canvas} width={SIZE*2} height={SIZE*2} role="img" tabIndex={0} aria-label={t("rp.alt")}
+            className={`block aspect-square w-full rounded-xl border border-line bg-bg ${view.zoom > 1 ? "touch-none cursor-grab active:cursor-grabbing" : ""}`}
+            onPointerDown={(event) => {
+              if (view.zoom <= 1 || event.button !== 0 || drag.current) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+            }}
+            onPointerMove={(event) => {
+              const last = drag.current;
+              if (!last || last.id !== event.pointerId) return;
+              const scale = SIZE / event.currentTarget.getBoundingClientRect().width;
+              const x = (event.clientX - last.x) * scale, y = (event.clientY - last.y) * scale;
+              drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+              setView((previous) => panRadar(previous, x, y, SIZE));
+            }}
+            onLostPointerCapture={() => { drag.current = null; }}
+            onKeyDown={(event) => {
+              if (event.key === "+" || event.key === "=" || event.key === "-") {
+                event.preventDefault(); zoom(event.key === "-" ? -0.25 : 0.25);
+              } else if (event.key === "Home") {
+                event.preventDefault(); setView(RADAR_HOME);
+              } else if (view.zoom > 1 && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
+                event.preventDefault();
+                const x = event.key === "ArrowLeft" ? 30 : event.key === "ArrowRight" ? -30 : 0;
+                const y = event.key === "ArrowUp" ? 30 : event.key === "ArrowDown" ? -30 : 0;
+                setView((previous) => panRadar(previous, x, y, SIZE));
+              }
+            }} />
+          <div className="mt-2 flex items-center gap-2 text-xs" role="group" aria-label={t("r3.follow")}>
+            <button type="button" onClick={() => zoom(-0.25)} disabled={view.zoom <= 1} aria-label={`${t("r3.follow")} −`}
+              className="grid size-9 place-items-center rounded-lg border border-line hover:border-cyan disabled:opacity-40"><Minus size={16} aria-hidden="true" /></button>
+            <button type="button" onClick={() => zoom(0.25)} disabled={view.zoom >= RADAR_MAX_ZOOM} aria-label={`${t("r3.follow")} +`}
+              className="grid size-9 place-items-center rounded-lg border border-line hover:border-cyan disabled:opacity-40"><Plus size={16} aria-hidden="true" /></button>
+            <span className="font-mono text-muted">{number(view.zoom, { maximumFractionDigits: 2 })}×</span>
+            <button type="button" onClick={() => setView(RADAR_HOME)} disabled={view.zoom <= 1}
+              className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 hover:border-cyan disabled:opacity-40">
+              <Maximize size={15} aria-hidden="true" /> {t("r3.fit")}
+            </button>
+          </div>
+        </div>
         <div className="min-w-0 flex-1 space-y-3 text-sm">
           {mode === "replay" ? (
             <>
               <label className="block">{t("rp.round")}
-                <select value={round} onChange={(e) => setRound(Number(e.target.value))} className="mt-1 block rounded-lg border border-line bg-surface px-3 py-2">
+                <select value={round} onChange={(e) => {setRound(Number(e.target.value)); onRound?.(Number(e.target.value)); setFocus("");}} className="mt-1 block rounded-lg border border-line bg-surface px-3 py-2">
                   {rounds.map((r) => <option key={r} value={r}>R{r}</option>)}
                 </select>
               </label>
-              <div className="flex items-center gap-3">
-                <button onClick={() => { if (cur >= total) setCur(0); setPlaying((p) => !p); }} disabled={!data} aria-label={playing ? t("rp.pause") : t("rp.play")}
-                  className="grid h-10 w-10 place-items-center rounded-full bg-primary text-white disabled:opacity-50">{playing ? <Pause size={18} /> : <Play size={18} />}</button>
-                <input type="range" min={0} max={Math.max(total, 1)} value={cur} onChange={(e) => { setPlaying(false); setCur(Number(e.target.value)); }} aria-label={t("rp.seek")} className="flex-1 accent-primary" />
-                <span className="font-mono text-xs text-muted">{data ? `${secs(cur / data.tickrate)} / ${secs(total / data.tickrate)}` : "—"}</span>
+              {missing && <p role="status" className="text-xs text-muted">{t("rp.none")}</p>}
+              {!data && !missing && <p role="status" className="text-xs text-muted">{t("mp.loading")}</p>}
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-bg/50 p-2.5">
+                <button onClick={() => { if (cur >= total) moveCursor(0); setPlaying((p) => !p); }} disabled={!canPlay} aria-label={playing ? t("rp.pause") : t("rp.play")}
+                  className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-white disabled:opacity-50">{playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}</button>
+                <div className="min-w-20 flex-1">
+                  {data && total > 0 && <div aria-hidden="true" className="relative mx-2 h-2">
+                    {timeline.map((event, i) => <span key={i} className="absolute bottom-0 h-1 w-px" style={{
+                      left: `${(event.tick - data.t[0]) / total * 100}%`,
+                      background: event.kind === "kill" ? COLORS.kill : event.kind in KIND_COLOR ? KIND_COLOR[event.kind as keyof typeof KIND_COLOR] : COLORS.CT,
+                    }} />)}
+                  </div>}
+                  <input type="range" min={0} max={Math.max(total, 1)} value={cur} disabled={!canPlay}
+                    onChange={(e) => { setPlaying(false); moveCursor(Number(e.target.value)); }} aria-label={t("rp.seek")}
+                    aria-valuetext={time} className="block w-full accent-primary disabled:opacity-50" />
+                </div>
+                <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{time}</span>
               </div>
               <div className="flex items-center gap-2">
                 {t("rp.speed")}
-                {[1, 2, 4].map((s) => <button key={s} onClick={() => setSpeed(s)} aria-pressed={speed === s} className={`rounded-md border px-2 py-0.5 text-xs ${speed === s ? "border-primary text-primary" : "border-line text-muted"}`}>{s}×</button>)}
+                {[0.5, 1, 2, 4].map((s) => <button key={s} onClick={() => setSpeed(s)} aria-pressed={speed === s} className={`min-h-8 rounded-md border px-2 text-xs ${speed === s ? "border-primary bg-primary/15 text-ink" : "border-line text-muted"}`}>{number(s)}×</button>)}
               </div>
+              {data && <div className="grid grid-cols-2 gap-2">{teamCard("T",data.t_players)}{teamCard("CT",data.ct_players)}</div>}
               {data && <p className="text-xs text-muted">{t("rp.winner", { w: data.winner || "?" })}</p>}
-              {data && data.kills.length > 0 && (
+              {data && data.tickrate > 0 && timeline.length > 0 && (
                 <div>
-                  <p className="mb-1 text-xs font-semibold uppercase text-muted">{t("rp.kills", { n: data.kills.length })}</p>
-                  <ul className="max-h-48 space-y-1 overflow-y-auto pr-1">
-                    {data.kills.map((k, i) => {
-                      const mine = k.attacker === me, died = k.victim === me;
+                  <p className="mb-2 text-xs font-semibold text-muted">{t("r3.events")}</p>
+                  <ul className="max-h-56 space-y-1 overflow-y-auto pr-1">
+                    {timeline.map((event, i) => {
+                      const kill = event.kind === "kill" ? event : null;
+                      const mine = kill ? kill.attacker === me : event.kind !== "kill" && event.steamid === me;
+                      const died = kill?.victim === me;
+                      const label = kill
+                        ? `${data.names[kill.attacker ?? ""] ?? "—"} → ${data.names[kill.victim] ?? "—"}`
+                        : t(event.label);
                       return (
-                        <li key={`${k.tick}-${i}`}>
-                          <button onClick={() => seek(k.tick)} className={`flex w-full items-center gap-2 rounded-lg border px-2 py-1 text-left text-xs hover:border-primary ${mine ? "border-primary/60 bg-primary/10" : died ? "border-error/50" : "border-line"}`}>
-                            <span className="font-mono text-muted">{secs((k.tick - data.t[0]) / data.tickrate)}</span>
-                            <span className="min-w-0 flex-1 truncate">{data.names[k.attacker ?? ""] ?? "—"} → {data.names[k.victim] ?? "?"}</span>
-                            <span className="text-muted">{k.weapon}{k.headshot ? " · HS" : ""}</span>
+                        <li key={`${event.tick}-${i}`}>
+                          <button onClick={() => seek(event.tick)} title={label} className={`flex min-h-8 w-full items-center gap-2 rounded-lg border px-2 py-1 text-left text-xs hover:border-primary ${mine ? "border-primary/60 bg-primary/10" : died ? "border-error/50" : "border-line"}`}>
+                            <span className="font-mono text-muted">{secs((event.tick - data.t[0]) / data.tickrate)}</span>
+                            <span className="min-w-0 flex-1 truncate">{label}</span>
+                            {kill && <span className="text-muted">{kill.weapon}{kill.headshot ? " · HS" : ""}</span>}
                           </button>
                         </li>
                       );
@@ -365,7 +561,8 @@ export function Replay2D({ matchId, rounds, me, previewTick }: {
               <p className="text-xs text-muted">{heat ? t("rp.samples", { n: heat.samples }) : "…"}</p>
             </>
           )}
-          <p className="text-xs text-muted">{radar ? t("rp.legendRadar") : t("rp.legend")}</p>
+          {backdrop && <p className="text-xs text-muted">{t("r3.info")}</p>}
+          <p className="text-xs text-muted">{radar || backdrop ? t("rp.legendRadar") : t("rp.legend")}</p>
         </div>
       </div>}
     </section>

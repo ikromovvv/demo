@@ -103,7 +103,12 @@ export const updateMe = (patch: Partial<Pick<Me, "username" | "show_steam_id" | 
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Token ${token}` } : {}) },
     body: JSON.stringify(patch),
   });
-export const logout = () => call<null>("/auth/logout", { method: "POST" }).finally(() => setToken(null));
+export const logout = () => {
+  const token = getToken();
+  return call<null>("/auth/logout", { method: "POST" }).finally(() => {
+    if (getToken() === token) setToken(null);
+  });
+};
 
 /** Starts Steam OpenID or FACEIT OAuth. With a token this links the provider to the signed-in account. */
 export async function providerSignIn(provider: "steam" | "faceit", next: string) {
@@ -371,7 +376,7 @@ export interface PublicProfile {
   username: string; faceit_nickname: string | null; steam_id: string | null; joined: string;
   sections: { stats: boolean; matches: boolean; highlights: boolean };
   stats?: Agg | null; rating_formula?: string;
-  matches?: { map: string; at: string; result: "win" | "loss" | "draw" | null; score: number[] | null; kills: number; deaths: number; assists: number; rating: number | null; verification: string }[];
+  matches?: { map: string; at: string; result: "win" | "loss" | "draw" | null; score: number[] | null; kills: number | null; deaths: number | null; assists: number | null; rating: number | null; verification: string }[];
   highlights?: { map: string; round: number; seconds: number | null; clip_url: string }[];
 }
 export const getPublicProfile = (username: string, signal?: AbortSignal) => call<PublicProfile>(`/players/${encodeURIComponent(username)}`, { signal });
@@ -434,7 +439,9 @@ export async function downloadMyData(): Promise<void> {
   const token = getToken();
   const res = await fetch(`${API_URL}/auth/me/export`, { headers: token ? { Authorization: `Token ${token}` } : {} });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const url = URL.createObjectURL(await res.blob());
+  const blob = await res.blob();
+  if (!token || token !== getToken()) return;
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url; a.download = "demolens-export.json"; a.click();
   URL.revokeObjectURL(url);

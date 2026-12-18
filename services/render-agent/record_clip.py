@@ -587,7 +587,8 @@ def compose_takes(takes: list[tuple[Path, Path | None]], out: Path, starts: list
                   vertical: bool, fps: int, slowmo: bool, template: str, broadcast_hud: bool,
                   encoder: str = "h264_nvenc", beat: bool = False, shake: bool = False, freeze: bool = False,
                   victim_takes: dict[int, tuple[str, int]] | None = None, hud_lang: str = "en",
-                  hud_palette: str = "default", branding: dict | None = None) -> float:
+                  hud_palette: str = "default", branding: dict | None = None,
+                  capture_plan: list[dict] | None = None) -> float:
     victim_takes = victim_takes or {}
     has_events = bool(kills or victim_takes)
     if not broadcast_hud and not beat and (not has_events or (not (slowmo or shake or freeze) and template not in FAST_TEMPLATES)):
@@ -602,7 +603,9 @@ def compose_takes(takes: list[tuple[Path, Path | None]], out: Path, starts: list
     except OSError as error:
         raise RenderError("could not load a font for the broadcast HUD") from error
     for index, ((video, wav), start) in enumerate(zip(takes, starts, strict=True)):
-        duration = ffprobe_duration(video)
+        duration = ffprobe_duration(video, video_only=True)
+        if capture_plan:
+            check_take_length(index + 1, duration, capture_plan[index], rate)
         victim = victim_takes.get(index)
         shot_player, shot_kills = (victim[0], [victim[1]]) if victim else (player, kills)
         events = [(kill - start) / rate for kill in shot_kills]
@@ -643,6 +646,13 @@ def plan_takes(player: str, segments: list[list[int]], victim_views: list[dict] 
             if start <= view["tick"] <= end:
                 out.append({**take(view["player"], view["start"], view["end"]), "victim_tick": view["tick"]})
     return out
+
+
+def check_take_length(index: int, duration: float, segment: dict, rate: int) -> None:
+    # HLAE can close a file early even when the console reports both tick markers.
+    expected = (segment["end"] - segment["start"]) / rate
+    if duration < expected - min(0.25, expected * 0.2):
+        raise RenderError(f"Recording {index} truncated: {duration:.2f}s of {expected:.2f}s")
 
 
 def _bot_completed(console: Path, marker: str) -> bool:
@@ -800,7 +810,7 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
                           fps=fps, slowmo=o["slowmo"],
                           template=o["template"], broadcast_hud=o["broadcast_hud"], beat=o["beat"],
                           shake=o["shake"], freeze=o["freeze"], victim_takes=victim_takes,
-                          hud_lang=o["hud_lang"], hud_palette=o["hud_palette"],
+                          hud_lang=o["hud_lang"], hud_palette=o["hud_palette"], capture_plan=segs,
                           **({"branding": branding} if branding else {}))
     shutil.rmtree(job, ignore_errors=True)
     log(f"done: {out.stat().st_size / 1e6:.1f} MB, {total:.1f}s in {time.monotonic() - t0:.0f}s")

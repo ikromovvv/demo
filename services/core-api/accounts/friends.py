@@ -66,8 +66,21 @@ def friend_ids(user) -> set[int]:
     return {b if a == user.pk else a for a, b in rows} - blocked_ids(user)
 
 
-def _name(u) -> str:
-    return u.faceit_nickname or u.username
+def profile_by_username(username: str) -> User | None:
+    """Do not resolve a differently cased lookup to an arbitrary account."""
+    exact = User.objects.filter(username=username).first()
+    if exact is None:
+        matches = list(User.objects.filter(username__iexact=username)[:2])
+        if len(matches) != 1:
+            return None
+        exact = matches[0]
+    return exact if exact.is_active else None
+
+
+def _name(u, *, accepted=False) -> str:
+    if u.profile_visibility == User.Visibility.PUBLIC or (accepted and u.profile_visibility == User.Visibility.FRIENDS):
+        return u.faceit_nickname or u.username
+    return u.username
 
 
 class FriendsView(APIView):
@@ -76,17 +89,20 @@ class FriendsView(APIView):
     def get(self, request):
         me = request.user
         blocked = blocked_ids(me)
-        visible = Friendship.objects.exclude(Q(requester_id__in=blocked) | Q(addressee_id__in=blocked))
+        visible = Friendship.objects.filter(requester__is_active=True, addressee__is_active=True).exclude(
+            Q(requester_id__in=blocked) | Q(addressee_id__in=blocked))
         accepted = visible.filter(accepted=True).filter(Q(requester=me) | Q(addressee=me)).select_related("requester", "addressee")
         friends = [{"user_id": (f.addressee if f.requester_id == me.pk else f.requester).pk,
                     "username": (f.addressee if f.requester_id == me.pk else f.requester).username,
-                    "name": _name(f.addressee if f.requester_id == me.pk else f.requester), "since": f.created_at} for f in accepted]
+                    "name": _name(f.addressee if f.requester_id == me.pk else f.requester, accepted=True),
+                    "since": f.created_at} for f in accepted]
         incoming = [{"id": f.id, "user_id": f.requester_id, "username": f.requester.username, "name": _name(f.requester)}
                     for f in visible.filter(addressee=me, accepted=False).select_related("requester")]
         outgoing = [{"id": f.id, "user_id": f.addressee_id, "username": f.addressee.username, "name": _name(f.addressee)}
                     for f in visible.filter(requester=me, accepted=False).select_related("addressee")]
         friends.sort(key=lambda f: f["name"].lower())
-        return Response({"friends": friends, "incoming": incoming, "outgoing": outgoing})
+        return Response({"friends": friends, "incoming": incoming, "outgoing": outgoing},
+                        headers={"Cache-Control": "private, no-store"})
 
 
 class FriendRequestView(APIView):
@@ -94,7 +110,7 @@ class FriendRequestView(APIView):
 
     def post(self, request):
         me = request.user
-        target = User.objects.filter(username__iexact=str(request.data.get("username") or "").strip()).first()
+        target = profile_by_username(str(request.data.get("username") or "").strip())
         if not target:
             raise ValidationError({"username": "No such user."})
         if target.pk == me.pk:
@@ -119,7 +135,7 @@ class FriendRequestView(APIView):
             except IntegrityError:
                 raise ValidationError({"username": "Request already sent."})
             notify(target, "friend_request", url="/friends", dedupe_key=f"friend_request:{fr.id}",
-                   defer_delivery=True, who=_name(me))
+                   defer_delivery=True, who=me.username)
         return Response({"status": "sent", "id": fr.id}, status=status.HTTP_201_CREATED)
 
 

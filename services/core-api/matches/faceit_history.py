@@ -146,6 +146,7 @@ def history(faceit_id: str) -> list[dict]:
             "finished_at": finished_at if finished_at and finished_at <= MAX_FINISHED_AT else None,
         })
     cache.set(key, out, TTL)
+    cache.set(key + ":synced", datetime.now(timezone.utc).isoformat(), 86400)
     return out
 
 
@@ -259,7 +260,9 @@ def _signed(resource_url: str) -> str:
         if e.code in (401, 403):
             if token and token == settings.FACEIT_DOWNLOADS_TOKEN:
                 try:
-                    cache.set(_auto_import_pause_key(token), True, AUTO_IMPORT_PAUSE_SECONDS)
+                    cache.set(_auto_import_pause_key(token),
+                              (datetime.now(timezone.utc) + timedelta(seconds=AUTO_IMPORT_PAUSE_SECONDS)).isoformat(),
+                              AUTO_IMPORT_PAUSE_SECONDS)
                 except Exception:
                     log.warning("Could not record FACEIT automatic import pause")
             raise ValidationError({"detail": "Automatic download needs FACEIT's Downloads API access for this server's API key. "
@@ -589,3 +592,44 @@ class FaceitMatchesView(APIView):
             results.append(r)
         return Response({"results": results, "linked": True, "auto_import_enabled": _auto_import_enabled(),
                          "downloads_available": bool(settings.FACEIT_DOWNLOADS_TOKEN or settings.FACEIT_LEGACY_DOWNLOADS)})
+
+
+class FaceitStatusView(APIView):
+    """Read-only provider health. Never issue a signed demo request on Settings."""
+    def get(self, request):
+        fid = request.user.faceit_id
+        data = {"linked": bool(fid), "matches": None, "last_sync": None,
+                "automatic": False, "retry_at": None, "level": None, "elo": None}
+        if fid and settings.FACEIT_API_KEY:
+            key = _history_key(fid)
+            try:
+                data["matches"] = len(history(fid))
+            except Exception:
+                log.info("FACEIT history unavailable for settings")
+            data["last_sync"] = cache.get(key + ":synced")
+            data["automatic"] = _auto_import_enabled()
+            if settings.FACEIT_DOWNLOADS_TOKEN:
+                pause = cache.get(_auto_import_pause_key(settings.FACEIT_DOWNLOADS_TOKEN))
+                if isinstance(pause, str):
+                    data["retry_at"] = pause
+            rank = cache.get(key + ":rank")
+            if rank is None:
+                rank = {}
+                try:
+                    req = urllib.request.Request(BASE + urllib.parse.quote(fid, safe=""),
+                                                 headers={"Authorization": f"Bearer {settings.FACEIT_API_KEY}"})
+                    with _open_faceit(req, timeout=5) as response:
+                        player = json.load(response)
+                    game = player["games"]["cs2"]
+                    if player["player_id"] == fid:
+                        for field, source in (("level", "skill_level"), ("elo", "faceit_elo")):
+                            value = game.get(source)
+                            if type(value) is int and value >= 0:
+                                rank[field] = value
+                except (OSError, KeyError, ValueError, TypeError, AttributeError):
+                    log.info("FACEIT ranking unavailable for settings")
+                cache.set(key + ":rank", rank, TTL if rank else 30)
+            data.update(rank)
+        response = Response(data)
+        response["Cache-Control"] = "private, no-store"
+        return response

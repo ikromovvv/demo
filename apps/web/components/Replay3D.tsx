@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
-import { getPositions, type RoundPositions } from "@/lib/api";
+import { createPathBackdrop, tacticalFrame } from "@/lib/path-backdrop";
+import { getHeatmap, getPositions, type RoundPositions } from "@/lib/api";
 import { REPLAY_FOV, createReplayCameraView, replayCameraDistance, replayExtents, replayPlayerSample } from "@/lib/replayCamera";
 import { buildReplaySurface, SURFACE_CELL } from "@/lib/replaySurface";
 import { bombAt, buildReplayTimeline, clampSeek, replayFrame, sampleAt } from "@/lib/replayTimeline";
@@ -26,10 +27,10 @@ function replayClock(tick: number, tickrate: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: number[]; me: string }) {
+export function Replay3D({ matchId, rounds, me, initialRound, onRound, cursor }: { cursor?:{current:{round:number;tick:number}|null}; initialRound?:number; onRound?:(round:number)=>void; matchId: string; rounds: number[]; me: string }) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
-  const [round, setRound] = useState(rounds[0] ?? 1);
+  const [round, setRound] = useState(initialRound ?? rounds[0] ?? 1);
   const [data, setData] = useState<RoundPositions | null>(null);
   const [storageError, setStorageError] = useState<ReplayStorageErrorKey>();
   const [error, setError] = useState(false);
@@ -52,14 +53,22 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
     const controller = new AbortController();
     setData(null); setCur(0); setPlaying(false); setError(false); setStorageError(undefined); setFollow("");
     getPositions(matchId, round, controller.signal).then((positions) => {
-      if (!controller.signal.aborted) setData(positions);
+      if (controller.signal.aborted) return;
+      if (cursor?.current?.round===round) {
+        const tl=buildReplayTimeline(positions);
+        setCur(clampSeek(cursor.current.tick-tl.start,tl.duration));
+      }
+      setData(positions);
     }).catch((failure: unknown) => {
       if (controller.signal.aborted) return;
       setStorageError(replayStorageErrorKey(failure));
       setError(true);
     });
     return () => controller.abort();
-  }, [matchId, round, retry]);
+  }, [matchId, round, retry, cursor]);
+  useEffect(()=>{
+    if(cursor && timeline && data?.round===round) cursor.current={round,tick:timeline.start+cur};
+  },[cursor,data,round,timeline,cur]);
 
   const total = timeline?.duration ?? 0;
   const clock = `${replayClock(cur, data?.tickrate ?? 64)} / ${replayClock(total, data?.tickrate ?? 64)}`;
@@ -109,7 +118,9 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
       const THREE = await import("three");
       const { OrbitControls } = await import("three/examples/jsm/controls/OrbitControls.js");
       if (controller.signal.aborted) return;
-      const W = el.clientWidth || 640, H = 420;
+      const W = el.clientWidth || 640;
+      const heightFor = (width:number) => Math.min(660, Math.max(360, Math.round(width * .6)));
+      let H = heightFor(W);
       const renderer = new THREE.WebGLRenderer({ antialias: true });
       const scene = new THREE.Scene();
       let controls: InstanceType<typeof OrbitControls> | undefined;
@@ -154,7 +165,7 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
 
       const heights = new THREE.InstancedMesh(
         new THREE.BoxGeometry(SURFACE_CELL * .88, 4, SURFACE_CELL * .88),
-        new THREE.MeshLambertMaterial({ color: 0x4f7397, transparent: true, opacity: .38, depthWrite: false }),
+        new THREE.MeshLambertMaterial({ color: 0x4f7397, transparent: true, opacity: .18, depthWrite: false }),
         surface.length,
       );
       const matrix = new THREE.Matrix4();
@@ -165,10 +176,11 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
       void (async () => {
         try {
           const response = await fetch("/radars/manifest.json", { signal: controller.signal });
-          if (!response.ok) return;
+          if (!response.ok) throw new Error();
           const manifest: Record<string, Radar> = await response.json();
           const cfg = Object.hasOwn(manifest, data.map) ? manifest[data.map] : undefined;
-          if (!cfg?.image || controller.signal.aborted) return;
+          if (controller.signal.aborted) return;
+          if (!cfg?.image) throw new Error();
           const tex = await new THREE.TextureLoader().loadAsync(`/radars/${cfg.image}`);
           if (controller.signal.aborted) { tex.dispose(); return; }
           tex.colorSpace = THREE.SRGBColorSpace;
@@ -179,7 +191,23 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
           scene.add(plane);
           grid.visible = false;
           requestFrame.current?.();
-        } catch { /* Use the grid if the local radar is unavailable. */ }
+        } catch {
+          if (controller.signal.aborted) return;
+          const heat = await getHeatmap(matchId,"","all",controller.signal).catch(()=>null);
+          if (!heat || controller.signal.aborted) return;
+          const frame = tacticalFrame(heat.bounds,1280);
+          const canvas = createPathBackdrop(heat,frame.project,1280);
+          if (!canvas) return;
+          const tex = new THREE.CanvasTexture(canvas);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = Math.min(8,renderer.capabilities.getMaxAnisotropy());
+          const plane = new THREE.Mesh(new THREE.PlaneGeometry(frame.side,frame.side), new THREE.MeshBasicMaterial({map:tex}));
+          plane.rotation.x = -Math.PI/2;
+          plane.position.copy(V(frame.x,frame.y,floor-2));
+          scene.add(plane);
+          grid.visible=false;
+          requestFrame.current?.();
+        }
       })();
 
       const labelHeight = 27;
@@ -232,9 +260,9 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
       const center = V(cx, cy, cz);
       const home = new THREE.Vector3();
       const nextHome = new THREE.Vector3();
-      const homeDirection = new THREE.Vector3(0, 1, 1).normalize();
+      const homeDirection = new THREE.Vector3(0, 1, .65).normalize();
       const calculateHome = () => {
-        const distance = replayCameraDistance(radius, camera.aspect);
+        const distance = replayCameraDistance(radius, camera.aspect) * .88;
         nextHome.copy(center).addScaledVector(homeDirection, distance);
         camera.far = Math.max(30000, distance + radius * 3);
         camera.updateProjectionMatrix();
@@ -334,6 +362,9 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
         if (controller.signal.aborted) return;
         const width = el.clientWidth || W;
         viewportWidth = width;
+        H = heightFor(width);
+        const scale = 2 * Math.tan(REPLAY_FOV * Math.PI / 360) / H;
+        for (const player of people.values()) player.name.scale.set(labelWidth*scale,labelHeight*scale,1);
         renderer.setSize(width, H);
         camera.aspect = width / H;
         calculateHome();
@@ -344,16 +375,16 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
       schedule();
     })().catch(fail);
     return () => { controller.abort(); cleanup(); };
-  }, [data, order, me, surface, timeline, extents]);
+  }, [matchId, data, order, me, surface, timeline, extents]);
 
   return (
-    <section aria-labelledby="r3" className="card p-5">
+    <section aria-labelledby="r3" className="card p-3 sm:p-5">
       <h2 id="r3" className="font-semibold">{t("r3.title")} <span className="ml-1 rounded bg-warning/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-warning">{t("r3.preview")}</span></h2>
       {(surface.length > 0 || flatSamples) && (
         <p className="mb-3 text-xs text-muted">{t(surface.length ? "r3.info" : "r3.flat")}</p>
       )}
       <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
-        <label>{t("rp.round")} <select value={round} onChange={(e) => setRound(Number(e.target.value))} className="rounded-lg border border-line bg-surface px-2 py-1">
+        <label>{t("rp.round")} <select value={round} onChange={(e) => {setRound(Number(e.target.value)); onRound?.(Number(e.target.value));}} className="rounded-lg border border-line bg-surface px-2 py-1">
           {rounds.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
         <label>{t("r3.follow")} <select value={follow} onChange={(e) => setFollow(e.target.value)} className="rounded-lg border border-line bg-surface px-2 py-1">
           <option value="">{t("r3.free")}</option>
@@ -377,7 +408,7 @@ export function Replay3D({ matchId, rounds, me }: { matchId: string; rounds: num
       </div>}
       <div ref={host} hidden={error} tabIndex={data && !error && !follow ? 0 : undefined} role="group"
         aria-label={t("r3.title")} aria-describedby="r3-camera-help"
-        className="w-full overflow-hidden rounded-xl border border-line focus-visible:ring-2 focus-visible:ring-primary" style={{ minHeight: 420 }} />
+        className="w-full overflow-hidden rounded-xl border border-line focus-visible:ring-2 focus-visible:ring-primary" style={{ minHeight: 360 }} />
       {!data && !error && <p className="mt-2 text-sm text-muted" aria-live="polite">{t("mp.loading")}</p>}
       <div className="mt-3 flex items-center gap-3">
         <button onClick={() => { if (cur >= total) setCur(0); setPlaying((p) => !p); }} disabled={!total || error} aria-label={t(playing ? "rp.pause" : "rp.play")}

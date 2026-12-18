@@ -3,23 +3,38 @@
 
 /* Design tokens -> Tailwind utilities (bg-surface, text-muted, border-line, ...) */
 @theme {
-  --color-primary: #855cff;
-  --color-deep: #6d28d9;
-  --color-cyan: #22d3ee;
-  --color-success: #10b981;
+  --color-primary: #ff824f;
+  --color-deep: #c54018;
+  --color-cyan: #ffb17e;
+  --color-success: #43d7a0;
   --color-warning: #f59e0b;
-  --color-error: #ef4444;
-  --color-bg: #0b0f1a;
-  --color-surface: #151b2b;
-  --color-elevated: #1e2638;
+  --color-error: #ff696b;
+  --color-bg: #0c0d0f;
+  --color-surface: #1b1c1f;
+  --color-elevated: #28292d;
   --color-ink: #f9fafb;
-  --color-muted: #a1a1aa;
-  --color-line: #2b3448;
+  --color-muted: #adaeb5;
+  --color-line: #323336;
   --font-sans: var(--font-inter), var(--dl-font-ui);
   --font-mono: var(--font-jetbrains), var(--dl-font-mono);
   --radius-card: 16px;
 }
 
+/* Web palette lives here so mobile themes remain independent. */
+:root {
+  --dl-bg: var(--color-bg);
+  --dl-primary: var(--color-primary);
+  --dl-cyan: var(--color-cyan);
+  --dl-deep-purple: var(--color-deep);
+  --dl-surface: var(--color-surface);
+  --dl-surface-elevated: var(--color-elevated);
+  --dl-border: var(--color-line);
+  --dl-text-secondary: var(--color-muted);
+  --dl-shadow-card: 0 1px 3px #0002;
+  --dl-gradient-brand: linear-gradient(125deg,#ffba73,#ff6938);
+  --dl-shadow-glow: 0 4px 20px #ff702030;
+}
+.bg-primary.text-white, .bg-primary.text-ink { color: #231209; }
 html {
   background: var(--dl-bg);
   color: var(--dl-text);
@@ -48,7 +63,7 @@ body {
 .card-glow {
   background:
     linear-gradient(var(--dl-surface), var(--dl-surface)) padding-box,
-    linear-gradient(135deg, rgba(34, 211, 238, 0.55), rgba(133, 92, 255, 0.55) 45%, rgba(43, 52, 72, 0.6)) border-box;
+    linear-gradient(135deg, rgba(255, 174, 102, 0.55), rgba(255, 126, 71, 0.55) 45%, rgba(56, 55, 54, 0.6)) border-box;
   border: 1px solid transparent;
   border-radius: var(--radius-card);
 }
@@ -61,19 +76,19 @@ body {
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, #7848ed, #6032d9);
-  box-shadow: 0 0 0 1px rgba(133, 92, 255, 0.6), 0 8px 24px -8px rgba(133, 92, 255, 0.8);
+  background: linear-gradient(180deg, #d74918, #b33512);
+  box-shadow: 0 0 0 1px rgba(255, 126, 71, 0.6), 0 8px 24px -8px rgba(255, 126, 71, 0.8);
   transition: transform var(--dl-motion-fast) var(--dl-easing), box-shadow var(--dl-motion-base) var(--dl-easing);
 }
 .btn-primary:hover {
   transform: translateY(-1px);
-  box-shadow: 0 0 0 1px rgba(150, 115, 255, 0.9), 0 12px 32px -8px rgba(133, 92, 255, 0.95);
+  box-shadow: 0 0 0 1px rgba(242, 92, 36, 0.9), 0 12px 32px -8px rgba(255, 126, 71, 0.95);
 }
 
 .grid-bg {
   background-image:
-    linear-gradient(rgba(133, 92, 255, 0.06) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(133, 92, 255, 0.06) 1px, transparent 1px);
+    linear-gradient(rgba(255, 126, 71, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 126, 71, 0.06) 1px, transparent 1px);
   background-size: 48px 48px;
   mask-image: radial-gradient(ellipse at 60% 30%, black 20%, transparent 70%);
 }
@@ -91,4 +106,74 @@ body {
 
 .sr-only-focusable:not(:focus) {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+@layer components {
+  :where(input:not([type]), input:is([type=text],[type=search],[type=url],[type=email],[type=password],[type=number],[type=tel],[type=date],[type=datetime-local]), select, textarea) {
+    max-width: 100%;
+    min-width: 0;
+    min-height: 42px;
+    border: 1px solid #404145;
+    border-radius: 12px;
+    background-color: #131416;
+    color: var(--color-ink);
+    padding: .625rem .85rem;
+    font-size: .875rem;
+    line-height: 1.45;
+    transition: border-color .14s, background-color .14s, box-shadow .14s;
+  }
+  :where(input,textarea)::placeholder {color:#95969c;opacity:1}
+  :where(input,select,textarea):disabled {opacity:.6;cursor:not-allowed}
+  :where(input[type=checkbox],input[type=radio],input[type=range]) {accent-color:var(--color-primary)}
+  select:not([multiple]):not([size]) {
+    appearance:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23c8c8ce' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-position:right .75rem center;
+    background-repeat:no-repeat;
+    cursor:pointer;
+    text-overflow:ellipsis;
+  }
+  option { background:#222326; color:#f4f4f5; }
+  button:enabled,summary {cursor:pointer}
+  button:disabled {cursor:not-allowed}
+}
+select:not([multiple]):not([size]) {padding-right:2.3rem}
+select:disabled {cursor:not-allowed}
+:where(input:not([type=range],[type=checkbox],[type=radio],[type=file],[type=color]),select,textarea):hover:enabled {border-color:#64656b}
+:where(input,select,textarea):focus-visible {
+  border-color:var(--color-primary);
+  outline:2px solid #ff824f80;
+  outline-offset:2px;
+  box-shadow:0 0 0 4px #ff824f12;
+}
+:is(input,select,textarea):is([aria-invalid=true],:user-invalid) {border-color:var(--color-error);outline-color:var(--color-error)}
+@media(max-width:640px) {
+  :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file]),select,textarea) {font-size:16px;min-height:44px}
+}
+
+.training-scene {
+  position:absolute;
+  inset:0;
+  overflow:hidden;
+  pointer-events:none;
+  container-type:size;
+}
+.training-scene > span {
+  position:absolute;
+  top:50%;
+  left:50%;
+  width:max(100cqw,225cqh);
+  aspect-ratio: 2.25;
+  transform:translate(-50%,-50%);
+  background-image:url("/courts.webp");
+  background-size:202% 303%;
+  background-repeat:no-repeat;
+}
+@media(prefers-reduced-motion:no-preference) {
+  .training-scene {animation:scene-in .18s ease-out}
+  @keyframes scene-in {from{opacity:.4}to{opacity:1}}
+  main :where(button,a,input,select) {transition-property:background-color,color,border-color,box-shadow,transform;transition-duration:140ms}
+  main button:enabled:active {transform:scale(.985)}
+  dialog[open] {animation:dialog-in .16s ease-out}
+  @keyframes dialog-in {from{opacity:.2;translate:0 6px}to{opacity:1;translate:0}}
 }

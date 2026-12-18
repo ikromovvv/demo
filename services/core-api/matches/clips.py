@@ -7,6 +7,7 @@ import math
 import re
 import time
 from datetime import timedelta
+from functools import cache as memoize
 from threading import Lock
 
 from config.live_events import clip_changed, device_changed
@@ -16,7 +17,7 @@ from django.conf import settings
 from django.core.cache import cache
 from django.core.files.storage import FileSystemStorage
 from django.db import transaction
-from django.db.models import F, Max, Min, Q
+from django.db.models import Exists, F, Max, Min, OuterRef, Q
 from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -25,6 +26,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from accounts.entitlements import mp4_storage_rejection
@@ -32,7 +34,7 @@ from accounts.models import Device, User
 
 from . import broadcast, montage, pricing, render_capacity, render_queue
 from .posters import make_poster, poster_url
-from .models import Clip, Match, PlayerMatchStat
+from .models import Clip, Highlight, Match, PlayerMatchStat, Round
 
 logger = logging.getLogger(__name__)
 
@@ -62,12 +64,11 @@ MAX_MONTAGE_ROUNDS = montage.MAX_ROUNDS
 KILLS_SUFFIX = ":kills"  # options_key marker of a montage that holds every kill of the player, not just highlights
 
 
-def _round_end(match: Match, rnd, rate: float) -> int:
+def _round_end(end_tick: int, rate: float, *, last: bool) -> int:
     """Last tick a clip may use in a round. round_end fires on the winning kill, so clamping to it cut the video
     off the instant the kill landed; the demo keeps playing for several seconds afterwards, so allow the normal
     after-padding past it. The final round gets less: the demo may stop soon after its round_end."""
-    last = not match.rounds.filter(number__gt=rnd.number).exists()
-    return rnd.end_tick + int((1 if last else PAD_AFTER_S) * rate)
+    return end_tick + int((1 if last else PAD_AFTER_S) * rate)
 
 
 def weapon_of(kill: dict) -> str:
@@ -80,7 +81,9 @@ def _kill_segments(match: Match, steamid: str, weapon: str = "", only_round: int
     """Every enemy kill of the player, padded and clamped to its round: (rounds with kills, merged spans).
     With a weapon only the kills made with it; with a round only that round's."""
     rate = match.tickrate or 64
-    bounds = {r.number: (r.start_tick, _round_end(match, r, rate)) for r in match.rounds.all()}
+    rows = list(match.rounds.values_list("number", "start_tick", "end_tick"))
+    last = max((n for n, _, _ in rows), default=None)
+    bounds = {n: (start, _round_end(end, rate, last=n == last)) for n, start, end in rows}
     spans, rounds = [], set()
     for k in match.kills:
         if k.get("attacker") != steamid or k.get("attacker_team") == k.get("victim_team") or k["round"] not in bounds:
@@ -151,17 +154,44 @@ def _visible_match(request, match_id) -> Match:
     return get_object_or_404(Match.objects.filter(demo__uploads__user=request.user).distinct(), pk=match_id)
 
 
-def _ticks(match: Match, kind: str, round_number: int, steamid: str) -> tuple[int, int]:
-    rnd = match.rounds.filter(number=round_number).first()
-    if not rnd:
-        raise ValidationError({"round_number": "No such round in this match."})
-    if kind == Clip.Kind.ROUND:
-        return rnd.start_tick, rnd.end_tick
-    span = match.highlights.filter(round_number=round_number, steamid=steamid).aggregate(s=Min("start_tick"), e=Max("end_tick"))
-    if span["s"] is None:
-        raise ValidationError({"round_number": "This player has no highlight in that round."})
-    rate = match.tickrate or 64
-    return max(rnd.start_tick, span["s"] - int(PAD_BEFORE_S * rate)), min(_round_end(match, rnd, rate), span["e"] + int(PAD_AFTER_S * rate))
+def _tick_lookup(sources):
+    """Load once per request, on the first callback after montage.plan validates ownership."""
+    @memoize
+    def load(steamid, kind):
+        selected_rounds, selected_highlights = Q(), Q()
+        for source in sources:
+            pk, numbers = source["match_id"], source["rounds"]
+            if any(not 0 <= n < 2**31 for n in numbers):
+                raise ValidationError({"round_number": "No such round in this match."})
+            selected_rounds |= Q(match_id=pk, number__in=numbers)
+            selected_highlights |= Q(match_id=pk, round_number__in=numbers)
+        # A later round may exist outside the selection. Use the unique (match, number) index.
+        later = Round.objects.filter(match_id=OuterRef("match_id"), number__gt=OuterRef("number"))
+        rows = Round.objects.filter(selected_rounds).order_by().values_list(
+            "match_id", "number", "start_tick", "end_tick", ~Exists(later))
+        bounds = {(pk, n): (start, end, last) for pk, n, start, end, last in rows}
+        if kind == Clip.Kind.ROUND:
+            return bounds, {}
+        highlights = (Highlight.objects.filter(selected_highlights, steamid=steamid).order_by()
+                      .values("match_id", "round_number").annotate(start=Min("start_tick"), end=Max("end_tick")))
+        spans = {(h["match_id"], h["round_number"]): (h["start"], h["end"]) for h in highlights}
+        return bounds, spans
+
+    def ticks(match: Match, kind: str, round_number: int, steamid: str) -> tuple[int, int]:
+        bounds, spans = load(steamid, kind)
+        key = (match.pk, round_number)
+        if key not in bounds:
+            raise ValidationError({"round_number": "No such round in this match."})
+        start, end, last = bounds[key]
+        if kind == Clip.Kind.ROUND:
+            return start, end
+        if key not in spans:
+            raise ValidationError({"round_number": "This player has no highlight in that round."})
+        lo, hi = spans[key]
+        rate = match.tickrate or 64
+        return max(start, lo - int(PAD_BEFORE_S * rate)), min(_round_end(end, rate, last=last), hi + int(PAD_AFTER_S * rate))
+
+    return ticks
 
 
 def _merge(segments: list[tuple[int, int]]) -> list[list[int]]:
@@ -443,13 +473,26 @@ def _require_mp4_storage(owner):
         raise ValidationError({"detail": detail, "code": code})
 
 
+class ClipReadThrottle(UserRateThrottle):
+    # A queued render can be polled for an hour. Keep the interactive API budget independent.
+    scope = "clip_reads"
+    rate = "30/min"
+
+
 class MatchClipsView(APIView):
     """GET: clips of a match.
     POST {kind: moment|round, round_number, steamid} or {kind: montage, rounds: [...], steamid}: queue (or return) a clip."""
 
+    def get_throttles(self):
+        if self.request.method in ("GET", "HEAD"):
+            return [ClipReadThrottle()]
+        return super().get_throttles()
+
     def get(self, request, match_id):
         match = _visible_match(request, match_id)
-        return Response(ClipSerializer(match.clips.filter(requested_by=request.user), many=True).data)
+        response = Response(ClipSerializer(match.clips.filter(requested_by=request.user), many=True).data)
+        response["Cache-Control"] = "private, no-store"
+        return response
 
     @transaction.atomic
     def post(self, request, match_id):
@@ -487,7 +530,8 @@ class MatchClipsView(APIView):
         if "sources" in request.data:
             if kind != Clip.Kind.MONTAGE or weapon or all_kills or "rounds" in request.data or "round_number" in request.data:
                 raise ValidationError({"sources": "Use only sources for a multi-match montage."})
-            sources = montage.plan(owner, match.pk, steamid, request.data["sources"], _ticks, _merge,
+            raw_sources = request.data["sources"]
+            sources = montage.plan(owner, match.pk, steamid, raw_sources, _tick_lookup(raw_sources), _merge,
                                    victim_views=_victim_views if options["victim_pov"] else None)
             if options["victim_pov"] and not any(s["victim_views"] for s in sources):
                 raise ValidationError({"options": "No eligible opponent replays in the selected rounds."})
@@ -558,8 +602,12 @@ class MatchClipsView(APIView):
         if active >= MAX_ACTIVE_PER_USER:
             raise ValidationError({"detail": f"At most {MAX_ACTIVE_PER_USER} clips can be in the queue at once."})
 
-        span_kind = Clip.Kind.MOMENT if kind == Clip.Kind.MONTAGE else kind
-        segments = kill_segments or _merge([_ticks(match, span_kind, r, steamid) for r in rounds])
+        if kill_segments:
+            segments = kill_segments
+        else:
+            span_kind = Clip.Kind.MOMENT if kind == Clip.Kind.MONTAGE else kind
+            ticks = _tick_lookup([{"match_id": match.pk, "rounds": rounds}])
+            segments = _merge([ticks(match, span_kind, r, steamid) for r in rounds])
         if options["victim_pov"] and not sources and not _victim_views(match, steamid, segments, weapon):
             raise ValidationError({"options": "No eligible opponent replays in the selected rounds."})
         start, end = segments[0][0], segments[-1][1]

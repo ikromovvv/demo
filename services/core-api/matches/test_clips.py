@@ -45,6 +45,16 @@ class ClipTests(TestCase):
     def agent(self):
         return APIClient()
 
+    def test_polling_has_a_separate_budget_from_profile_and_paid_writes(self):
+        url = f"/api/v1/matches/{self.match.id}/clips"
+        with mock.patch("matches.clips.ClipReadThrottle.rate", "1/min"):
+            first = self.c.get(url)
+            self.assertEqual(first.status_code, 200)
+            self.assertIn("no-store", first["Cache-Control"])
+            self.assertEqual(self.c.get(url).status_code, 429)
+            self.assertEqual(self.c.get("/api/v1/auth/me").status_code, 200)
+            self.assertIn(self.queue().status_code, (200, 201, 202))
+
     def test_queue_is_idempotent_and_padded_within_round(self):
         r = self.queue()
         self.assertEqual(r.status_code, 201, r.content)

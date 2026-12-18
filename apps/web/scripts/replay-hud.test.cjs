@@ -1,0 +1,47 @@
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { panRadar, placeRadarLabels, RADAR_HOME, radarSample, radarTimeline, sampleAtTick, zoomRadar } = require("../lib/replayHud.ts");
+
+test("radar zoom preserves its anchor and panning stops at the frame edge", () => {
+  const zoomed = zoomRadar(RADAR_HOME, 2, 640, 250, 300);
+  assert.deepEqual(zoomed, { zoom: 2, x: -250, y: -300 });
+  assert.deepEqual(panRadar(zoomed, 500, -1000, 640), { zoom: 2, x: 0, y: -640 });
+  assert.deepEqual(zoomRadar(zoomed, 0.5, 640), RADAR_HOME);
+  assert.equal(zoomRadar(zoomed, 99, 640).zoom, 3);
+});
+
+test("labels stay in view and avoid neighboring labels in crowded positions", () => {
+  for (const [x, y] of [[320, 320], [2, 630]]) {
+    const markers = Array.from({ length: 10 }, (_, i) => ({ x: x + i, y, width: 94 }));
+    const boxes = placeRadarLabels(markers, 640, 26, 17).filter(Boolean);
+    assert.ok(boxes.length >= 7);
+    boxes.forEach((a, i) => {
+      assert.ok(a.x >= 0 && a.y >= 0 && a.x + a.w <= 640 && a.y + a.h <= 640);
+      for (const b of boxes.slice(i + 1)) {
+        assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y);
+      }
+    });
+  }
+});
+
+test("samples use the reported tick spacing, turn through the short arc, and keep gaps", () => {
+  assert.deepEqual(sampleAtTick([100, 120, 180], 150), { index: 1, fraction: 0.5 });
+  assert.deepEqual(sampleAtTick([100], 100), { index: 0, fraction: 0 });
+  assert.deepEqual(sampleAtTick([100, 120], 120), { index: 1, fraction: 0 });
+  assert.deepEqual(radarSample([[0, 0, 350, 90], [10, 20, 10, 85]], 0, 0.5), [5, 10, 360, 90]);
+  assert.equal(radarSample([null, [10, 20, 0, 100]], 0, 0.9), null);
+  assert.deepEqual(radarSample([[0, 0, 20, 50], [10, 20, 100, 0]], 0, 0.9), [0, 0, 20, 50]);
+});
+
+test("event timeline merges the actual events and only shows ticks inside the available recording", () => {
+  const data = {
+    t: [100, 120, 200],
+    kills: [{ tick: 150, attacker: "a", victim: "b" }, { tick: 222, attacker: "b", victim: "a" }],
+    events: [
+      { tick: 190, kind: "smoke" }, { tick: 80, kind: "flash" }, { tick: 110, kind: "plant" },
+    ],
+  };
+  assert.deepEqual(radarTimeline(data).map(({ tick, label }) => [tick, label]), [
+    [110, "r3.plant"], [150, "r3.kill"], [190, "rp.k.smoke"],
+  ]);
+});

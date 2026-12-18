@@ -220,7 +220,7 @@ CELERY_TASK_EAGER_PROPAGATES = False
 CELERY_TASK_ROUTES = {"matches.tasks.process_demo": {"queue": "parsing"}}
 CELERY_TASK_ACKS_LATE = True
 CELERY_TASK_TIME_LIMIT = 15 * 60
-CORS_EXPOSE_HEADERS = ["X-Request-ID"]
+CORS_EXPOSE_HEADERS = ["X-Request-ID", "Retry-After"]
 
 # Cache: shared Redis when available (one-time login codes and OpenID nonces must be visible to
 # every API process); per-process memory only for single-process dev and tests.

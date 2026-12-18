@@ -3,7 +3,10 @@ from rest_framework.routers import DefaultRouter
 
 from .coach import CareerCoachView, CoachProgressView, MatchCoachView
 from .analytics import AnalyticsView, HeatmapView, HighlightLibraryView, LeaderboardView, PositionsView, PublicProfileView, UtilityView, WeaponKillsView
-from .faceit_history import AgentDemoView, FaceitImportView, FaceitMatchesView
+from .steam_access import SteamAccessView
+from .analytics import KillMapView
+from .faceit_compare import FaceitCompareView
+from .faceit_history import AgentDemoView, FaceitImportView, FaceitMatchesView, FaceitStatusView
 from .clips import (AgentHeartbeatView, ClaimView, JobAliveView, JobCompleteView, JobDemoView, JobFailView,
                     JobReleaseView, MatchClipsView, RenderCapabilitiesView)
 from .economy import EconomyView
@@ -18,6 +21,9 @@ router.register("highlights", HighlightViewSet, basename="highlight")
 urlpatterns = [
     path("demos/upload", DemoUploadView.as_view()),
     path("me/stats", MyStatsView.as_view()),
+    path("steam/access", SteamAccessView.as_view()),
+    path("faceit/compare", FaceitCompareView.as_view()),
+    path("faceit/status", FaceitStatusView.as_view()),
     path("faceit/matches", FaceitMatchesView.as_view()),
     path("faceit/matches/<str:faceit_match_id>/import", FaceitImportView.as_view()),
     path("matches/<int:match_id>/clips", MatchClipsView.as_view()),
@@ -26,6 +32,7 @@ urlpatterns = [
     path("highlight-library", HighlightLibraryView.as_view()),
     path("weapon-kills", WeaponKillsView.as_view()),
     path("matches/<int:match_id>/positions", PositionsView.as_view()),
+    path("matches/<int:match_id>/killmap", KillMapView.as_view()),
     path("matches/<int:match_id>/heatmap", HeatmapView.as_view()),
     path("matches/<int:match_id>/utility", UtilityView.as_view()),
     path("matches/<int:match_id>/coach", MatchCoachView.as_view()),

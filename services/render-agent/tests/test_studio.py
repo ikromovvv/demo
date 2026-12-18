@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 from agent import Api, VERSION
 from record_clip import (
     RenderError, WINDOWS_COMMAND_LIMIT, compose_takes, composition_size, frame_size, join_clips, join_takes, render_clip,
-    run_ffmpeg,
+    run_ffmpeg, check_take_length,
 )
 from studio import BroadcastHud, hud_frames, merge_windows, slow_time, trim_fast_segments
 from studio_audio import SAMPLE_RATE, write_beat
@@ -25,6 +25,16 @@ def snapshot(tick, *, start=64, round_number=1, score=(1, 0), kills=0):
 
 
 class StudioTests(unittest.TestCase):
+    def test_pulse_rejects_a_short_take_before_mixing_the_beat(self):
+        segment = {"start": 84132, "end": 84308}
+        check_take_length(5, 2.7667, segment, 64)
+        with patch("record_clip.ffprobe_duration", return_value=0.25), \
+             self.assertRaisesRegex(RenderError, "Recording 5 truncated"):
+            compose_takes([(Path("video.mp4"), None)] * 5, Path("out.mp4"), [84132] * 5,
+                          64, [84238], "player", [], size=(1920, 1080), vertical=False, fps=60,
+                          slowmo=False, template="pulse", broadcast_hud=False, beat=True,
+                          capture_plan=[{"start": 84132, "end": 84148}] * 4 + [segment])
+
     def test_windows_hud_playlist_quotes_absolute_file_entries(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

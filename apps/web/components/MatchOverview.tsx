@@ -33,7 +33,7 @@ function FeaturedClip({ match }: { match: MatchListDto }) {
         {clip.poster && <img alt="" src={clip.poster} className="absolute inset-0 -z-20 h-full w-full object-cover transition-transform duration-500 motion-safe:group-hover:scale-105" />}
         <span className="absolute inset-0 -z-10 bg-gradient-to-r from-black/90 via-black/50 to-black/10" />
         <span className="absolute left-5 top-4 flex items-center gap-1.5 text-xs font-bold tracking-wider text-white">
-          <Clapperboard size={14} className="text-cyan" /> POV · {clip.options.quality}
+          <Clapperboard size={14} className="text-cyan" /> {clip.kind === "montage" ? t("mont.title") : "POV"} · {clip.options.quality}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-2xl font-black tracking-tight text-white">{mapLabel(match.map_name)}</span>
@@ -48,7 +48,7 @@ function FeaturedClip({ match }: { match: MatchListDto }) {
           </span>}
         </span>
       </button>
-      {open && <ClipPlayer matchId={String(match.id)} clipId={clip.id} title={title} onClose={() => setOpen(false)} />}
+      {open && <ClipPlayer initial={clip} matchId={String(match.id)} clipId={clip.id} title={title} onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -73,7 +73,7 @@ export function MatchOverview({ matches, total, filter, change, name }: {
           {([
             ["all", t("ml.all"), total, Layers3],
             ["ready", t("ml.analyzed"), matches.length, CheckCheck],
-            ["clips", t("ml.colClips"), videos.length, Clapperboard],
+            ["clips", t("ml.colClips"), videos.reduce((n,m)=>n+m.clips,0), Clapperboard],
           ] as const).map(([id, label, count, Icon]) => (
             <button key={id} aria-pressed={filter === id} onClick={() => change(id)}
               className={`rounded-xl px-2.5 py-3 text-left ring-1 transition sm:px-4 ${filter === id ? "bg-primary/15 ring-primary/70" : "bg-bg/45 ring-line hover:ring-primary/60"}`}>

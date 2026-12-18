@@ -4,6 +4,7 @@ from rest_framework.authtoken.models import Token
 from . import sessions
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.throttling import UserRateThrottle
 
 from adminpanel import flags
 from config.live_events import notification_changed
@@ -48,7 +49,22 @@ class LogoutView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class ProfileReadThrottle(UserRateThrottle):
+    scope = "profile_reads"
+    rate = "40/min"
+
+
+class NotificationReadThrottle(UserRateThrottle):
+    scope = "notification_reads"
+    rate = "20/min"
+
+
 class MeView(generics.RetrieveUpdateAPIView):
+    def get_throttles(self):
+        if self.request.method in ("GET", "HEAD"):
+            return [ProfileReadThrottle()]
+        return super().get_throttles()
+
     serializer_class = MeSerializer
 
     def get_object(self):
@@ -57,6 +73,11 @@ class MeView(generics.RetrieveUpdateAPIView):
 
 class NotificationsView(APIView):
     """GET → newest notifications + unread count. POST {"read": [ids]} or {"all": true} → mark as read."""
+
+    def get_throttles(self):
+        if self.request.method in ("GET", "HEAD"):
+            return [NotificationReadThrottle()]
+        return super().get_throttles()
 
     def get(self, request):
         qs = request.user.notifications.all()

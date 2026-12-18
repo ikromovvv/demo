@@ -1,10 +1,12 @@
 "use client";
 
-import { useRegionalFormats } from "@/lib/RegionalContext";
-
-import { useCallback, useEffect, useState } from "react";
-import { changePassword, endOtherSessions, endSession, getSessions, setToken, type LoginSessionRow, twoFactorDisable, twoFactorEnable, twoFactorSetup, twoFactorStatus, type TwoFactorStatus } from "@/lib/api";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { changePassword, getToken, setToken, twoFactorDisable, twoFactorEnable, twoFactorSetup, twoFactorStatus, type TwoFactorStatus } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import { useRegionalFormats } from "@/lib/RegionalContext";
+import { createSessionControls, sessionCountry, type SessionSnapshot } from "@/lib/session-management";
+import { useAccount } from "./AppShell";
 
 const field = "w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm focus:border-primary focus:outline-none";
 const btn = "rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-60";
@@ -18,10 +20,13 @@ function PasswordForm() {
     e.preventDefault();
     const form = e.currentTarget;
     const f = new FormData(form);
+    const token = getToken();
+    if (!token) return;
     setBusy(true);
     setNote(null);
     try {
       const r = await changePassword(String(f.get("current")), String(f.get("password")));
+      if (getToken() !== token) return;
       setToken(r.token); // the old token ended with the change; this device stays signed in
       form.reset();
       setNote({ ok: true, text: t("pw.changed") });
@@ -122,52 +127,106 @@ function TwoFactor({ st, reload }: { st: TwoFactorStatus; reload: () => void }) 
 }
 
 function Sessions() {
+  const router = useRouter();
   const t = useT();
   const format = useRegionalFormats();
-  const [rows, setRows] = useState<LoginSessionRow[] | null>(null);
-  const [note, setNote] = useState("");
-  const load = useCallback(() => { getSessions().then((r) => setRows(r.results)).catch(() => setRows([])); }, []);
-  useEffect(load, [load]);
-  const when = (s: string | null) => (s ? format.date(s) : "—");
-  if (!rows) return null;
-  const others = rows.filter((r) => !r.current).length;
+  const manager = useRef<ReturnType<typeof createSessionControls> | null>(null);
+  const [snapshot, setSnapshot] = useState<SessionSnapshot | null>(null);
+  const [signedIn, setSignedIn] = useState(true);
+  useEffect(() => {
+    const token = getToken();
+    setSignedIn(Boolean(token));
+    if (!token) return;
+    const controls = createSessionControls(token, getToken, setSnapshot, () => {
+      setToken(null);
+      router.replace("/login");
+    });
+    manager.current = controls;
+    void controls.refresh();
+    return () => {
+      manager.current = null;
+      controls.close();
+    };
+  }, [router]);
+  const rows = snapshot?.rows;
+  const current = rows?.filter((row) => row.current) ?? [];
+  const others = rows?.filter((row) => !row.current) ?? [];
+  const when = (s: string | null) => s ? format.date(s) : "—";
+  const actionClass = "min-h-9 shrink-0 rounded-lg border border-line px-3 py-1.5 text-xs hover:border-error disabled:opacity-50";
+  const revoke = (action: "current" | "others" | number) => {
+    const label = action === "others" ? t("ss.endOthers") : t("ss.end");
+    if (window.confirm(`${label}?`)) void manager.current?.revoke(action);
+  };
   return (
     <div className="border-t border-line pt-4">
       <h3 className="font-medium">{t("ss.title")}</h3>
       <p className="mb-3 text-sm text-muted">{t("ss.lead")}</p>
+      {!signedIn && <p className="text-sm text-muted">{t("set.needLogin")}</p>}
+      {signedIn && !rows && !snapshot?.error && <p role="status" className="text-sm text-muted">{t("mp.loading")}</p>}
       <ul className="space-y-2">
-        {rows.map((r) => (
-          <li key={r.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-bg px-3 py-2 text-sm">
+        {[...current, ...others].map((row) => (
+          <li key={row.id} className={`flex flex-wrap items-start gap-3 rounded-xl border px-3 py-3 text-sm ${row.current ? "border-primary/45 bg-primary/8" : "border-line bg-bg"}`}>
             <div className="min-w-0 flex-1">
-              <p className="font-medium">{r.legacy ? t("ss.legacy") : `${r.browser} · ${r.os}`}{r.current && <span className="ml-2 rounded bg-primary/20 px-1.5 py-0.5 text-xs text-primary">{t("ss.current")}</span>}</p>
-              <p className="text-xs text-muted">{r.ip ? `${r.ip} · ` : ""}{t("ss.since")} {when(r.created_at)}{r.last_seen ? ` · ${t("ss.last")} ${when(r.last_seen)}` : ""}</p>
+              <p className="flex flex-wrap items-center gap-2 font-medium">
+                <span>{row.legacy ? t("ss.legacy") : `${row.browser} · ${row.os}`}</span>
+                {row.current && <span className="rounded bg-primary/20 px-1.5 py-0.5 text-xs text-ink">{t("ss.current")}</span>}
+              </p>
+              <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
+                <div><dt className="sr-only">{t("regional.region")}</dt><dd className="text-ink">{sessionCountry(row.country_code, format.locale) ?? "—"}{row.ip && <> · <span className="font-mono">{row.ip}</span></>}</dd></div>
+                <div><dt>{t("ss.since")}</dt><dd className="text-ink">{when(row.created_at)}</dd></div>
+                <div><dt>{t("ss.last")}</dt><dd className="text-ink">{when(row.last_seen)}</dd></div>
+              </dl>
             </div>
-            {!r.current && <button className="rounded-lg border border-line px-3 py-1.5 text-xs hover:border-error" onClick={() => { endSession(r.id).then(() => { setNote(""); load(); }).catch(() => {}); }}>{t("ss.end")}</button>}
+            <button type="button" disabled={snapshot?.busy} className={actionClass} onClick={() => revoke(row.current ? "current" : row.id)}>
+              {t("ss.end")}
+            </button>
           </li>
         ))}
       </ul>
-      {others === 0 && <p className="mt-2 text-sm text-muted">{t("ss.none")}</p>}
-      {others > 0 && <button className="mt-3 rounded-lg border border-line px-4 py-2 text-sm hover:border-error" onClick={() => { endOtherSessions().then((r) => { setNote(t("ss.ended", { n: r.ended })); load(); }).catch(() => {}); }}>{t("ss.endOthers")}</button>}
-      {note && <p role="status" className="mt-2 text-sm text-success">{note}</p>}
+      {rows && others.length === 0 && <p className="mt-2 text-sm text-muted">{t("ss.none")}</p>}
+      {others.length > 0 && <button type="button" className={`mt-3 ${actionClass}`} disabled={snapshot?.busy} onClick={() => revoke("others")}>
+        {t("ss.endOthers")}
+      </button>}
+      {signedIn && current.length === 0 && Boolean(snapshot?.error || rows) && (
+        <button type="button" className={`mt-3 ${actionClass}`} disabled={snapshot?.busy} onClick={() => revoke("current")}>{t("ss.end")} · {t("ss.current")}</button>
+      )}
+      {snapshot?.error && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-sm text-error">{t(snapshot.error === "load" ? "fr.loadFailed" : "lb.unavailable")}</p>
+          {snapshot.error === "load" && <button type="button" className={actionClass} disabled={snapshot.busy} onClick={() => void manager.current?.refresh()}>
+            {t("cb.retry")}
+          </button>}
+        </div>
+      )}
+      {snapshot?.ended != null && <p role="status" className="mt-2 text-sm text-success">{t("ss.ended", { n: format.number(snapshot.ended) })}</p>}
     </div>
   );
 }
 
 export function SecuritySection() {
+  const { sessionEpoch } = useAccount();
+  return <SecurityContent key={sessionEpoch} />;
+}
+
+function SecurityContent() {
   const t = useT();
   const [st, setSt] = useState<TwoFactorStatus | null>(null);
-  const reload = useCallback(() => { twoFactorStatus().then(setSt).catch(() => {}); }, []);
+  const reload = useCallback(() => {
+    const token = getToken();
+    if (token) twoFactorStatus().then((status) => { if (getToken() === token) setSt(status); }).catch(() => {});
+  }, []);
   useEffect(reload, [reload]);
-  if (!st) return null;
   return (
     <section aria-labelledby="sec" className="card space-y-5 p-5">
       <h2 id="sec" className="font-semibold">{t("pw.title")}</h2>
-      {st.has_password ? <PasswordForm /> : <p className="text-sm text-muted">{t("pw.noPassword")}</p>}
-      <div className="border-t border-line pt-4">
-        <h3 className="font-medium">{t("2fa.title")}</h3>
-        <p className="mb-3 text-sm text-muted">{t("2fa.lead")}</p>
-        <TwoFactor st={st} reload={reload} />
-      </div>
+      {st && <>
+        {st.has_password ? <PasswordForm /> : <p className="text-sm text-muted">{t("pw.noPassword")}</p>}
+        <div className="border-t border-line pt-4">
+          <h3 className="font-medium">{t("2fa.title")}</h3>
+          <p className="mb-3 text-sm text-muted">{t("2fa.lead")}</p>
+          <TwoFactor st={st} reload={reload} />
+        </div>
+      </>}
       <Sessions />
     </section>
   );

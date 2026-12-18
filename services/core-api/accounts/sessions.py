@@ -8,11 +8,13 @@ New device: a password sign-in from a browser+OS combination this account has no
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import secrets
+from datetime import timedelta
 
 from django.conf import settings
-from django.db import models
+from django.db import transaction
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
@@ -32,6 +34,17 @@ def client_ip(request) -> str | None:
     return (request.META.get("REMOTE_ADDR") or None) and request.META["REMOTE_ADDR"][:45]
 
 
+def client_country(request) -> str | None:
+    """Read a country code only from a configured proxy that replaces X-DemoLens-Country."""
+    proxy = getattr(settings, "SESSION_COUNTRY_TRUSTED_PROXY", os.getenv("SESSION_COUNTRY_TRUSTED_PROXY", ""))
+    if not proxy or request.META.get("REMOTE_ADDR") != proxy:
+        return None
+    code = request.META.get("HTTP_X_DEMOLENS_COUNTRY", "").strip()
+    if not re.fullmatch(r"[A-Za-z]{2}", code) or code.upper() in {"XX", "ZZ"}:
+        return None
+    return code.upper()
+
+
 def describe(ua: str) -> tuple[str, str]:
     """(browser, os) from a User-Agent: coarse on purpose, for people, not for tracking."""
     ua = ua or ""
@@ -46,7 +59,10 @@ def issue(request, user, *, notify_new_device: bool = False) -> str:
     """Create a session for this sign-in and return the raw token (shown to the client once)."""
     raw = secrets.token_urlsafe(32)
     ua = request.META.get("HTTP_USER_AGENT", "")[:300]
-    LoginSession.objects.create(user=user, key_hash=_hash(raw), user_agent=ua, ip=client_ip(request), last_seen=timezone.now())
+    LoginSession.objects.create(
+        user=user, key_hash=_hash(raw), user_agent=ua, ip=client_ip(request), country_code=client_country(request),
+        last_seen=timezone.now(),
+    )
     if notify_new_device:
         _check_new_device(user, ua, request)
     return raw
@@ -72,7 +88,10 @@ def end_all(user) -> None:
 
 def _row(s: LoginSession, current: bool) -> dict:
     b, o = describe(s.user_agent)
-    return {"id": s.id, "browser": b, "os": o, "ip": s.ip, "created_at": s.created_at, "last_seen": s.last_seen, "current": current, "legacy": False}
+    return {
+        "id": s.id, "browser": b, "os": o, "ip": s.ip, "country_code": s.country_code,
+        "created_at": s.created_at, "last_seen": s.last_seen, "current": current, "legacy": False,
+    }
 
 
 class SessionsView(APIView):
@@ -80,11 +99,17 @@ class SessionsView(APIView):
 
     def get(self, request):
         cur = request.auth if isinstance(request.auth, LoginSession) else None
-        rows = [_row(s, cur is not None and s.pk == cur.pk) for s in LoginSession.objects.filter(user=request.user).order_by("-last_seen")]
+        active = LoginSession.objects.filter(
+            user=request.user, last_seen__gte=timezone.now() - timedelta(days=IDLE_DAYS),
+        ).order_by("-last_seen", "-pk")
+        rows = [_row(s, cur is not None and s.pk == cur.pk) for s in active]
         legacy = Token.objects.filter(user=request.user).first()
         if legacy:
-            rows.append({"id": 0, "browser": "", "os": "", "ip": None, "created_at": legacy.created, "last_seen": None, "current": isinstance(request.auth, Token), "legacy": True})
-        return Response({"results": rows})
+            rows.append({
+                "id": 0, "browser": "", "os": "", "ip": None, "country_code": None, "created_at": legacy.created,
+                "last_seen": None, "current": isinstance(request.auth, Token), "legacy": True,
+            })
+        return Response({"results": rows}, headers={"Cache-Control": "private, no-store"})
 
 
 class SessionDetailView(APIView):
@@ -103,6 +128,7 @@ class SessionDetailView(APIView):
 class RevokeOthersView(APIView):
     """POST → sign out everywhere except here."""
 
+    @transaction.atomic
     def post(self, request):
         qs = LoginSession.objects.filter(user=request.user)
         if isinstance(request.auth, LoginSession):

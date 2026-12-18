@@ -1,5 +1,6 @@
 "use client";
 
+import { playbackDelay, nextPollMs } from "@/lib/playbackRetry";
 import { LogoPreview } from "./LogoPicker";
 import { useRegionalFormats } from "@/lib/RegionalContext";
 import { useRouter } from "next/navigation";
@@ -79,9 +80,10 @@ function MatchClips({ matchId, enabled, children }: ClipsProviderProps) {
       if (initialVersion === revision.current) setCredits(me.credits);
       setLinkedSteamId(me.steam_id);
     }).catch(() => {});
+    let last = "", unchanged = 0;
     const updates = createLiveRefresh({
       visible: () => !document.hidden && navigator.onLine && getToken() === token,
-      fallbackMs: 4000,
+      fallbackMs: 15000,
       liveMs: 30_000,
       shouldPoll: () => pending.current,
       async refresh(signal) {
@@ -91,7 +93,10 @@ function MatchClips({ matchId, enabled, children }: ClipsProviderProps) {
           pending.current = result.some((clip) => clip.status === "queued" || clip.status === "rendering");
           setClips(result);
         }
-        return 4000;
+        const signature = result.map(c => c.id + ":" + c.status).join(",");
+        unchanged = signature === last ? unchanged + 1 : 0;
+        last = signature;
+        return nextPollMs(result.some(c => c.status === "rendering"), unchanged);
       },
     });
     liveSession.current = { token, wake: updates.wake };
@@ -200,7 +205,7 @@ function MatchClips({ matchId, enabled, children }: ClipsProviderProps) {
             return err;
           }} />
       )}
-      {playing && <ClipPlayer key={playing.id} matchId={matchId} clipId={playing.id} title={clipTitle(playing, t)} onClose={() => setPlaying(null)} />}
+      {playing && <ClipPlayer key={playing.id} initial={playing} matchId={matchId} clipId={playing.id} title={clipTitle(playing, t)} onClose={() => setPlaying(null)} />}
     </Ctx.Provider>
   );
 }
@@ -358,28 +363,56 @@ function clipTitle(clip: Clip, t: ReturnType<typeof useT>) {
     : `${clip.player_name} · ${scope}`;
 }
 
-export function ClipPlayer({ matchId, clipId, title, onClose }: {
+export function ClipPlayer({ matchId, clipId, title, onClose, initial }: {
+  initial?: Clip;
   matchId: string;
   clipId: number;
   title: string;
   onClose: () => void;
 }) {
-  const t = useT();
-  const [playback, setPlayback] = useState<{ status: "loading" | "error" } | { status: "ready"; url: string; format?: ClipOptions["format"] }>({ status: "loading" });
+  const { t, lang } = useI18n();
+  const [playback, setPlayback] = useState<{ status: "loading" | "error" | "waiting" | "signin" } | { status: "ready"; url: string; format?: ClipOptions["format"] }>(
+    initial?.id === clipId && initial.status === "ready" && initial.url
+      ? { status: "ready", url: initial.url, format: initial.options.format } : { status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
+  const resume = useRef(0);
+  const failures = useRef(0);
+  const [session] = useState(getToken);
+  const [delay, setDelay] = useState(0);
   const renew = () => {
+    failures.current = 0;
+    setDelay(0);
     setPlayback({ status: "loading" });
-    setAttempt((previous) => previous + 1);
+    setAttempt(previous => previous + 1);
   };
+  function retry(status = 0, seconds = 0) {
+    const wait = playbackDelay(status, failures.current++, seconds);
+    if (wait === null || !session || getToken() !== session) {
+      setPlayback({ status: status === 401 ? "signin" : "error" });
+      return;
+    }
+    setPlayback({ status: "waiting" });
+    setDelay(wait);
+    setAttempt(previous => previous + 1);
+  }
   useEffect(() => {
-    let active = true;
-    listClips(matchId).then((fresh) => {
-      const clip = fresh.find((item) => item.id === clipId && item.status === "ready");
-      if (active) setPlayback(clip?.url ? { status: "ready", url: clip.url, format: clip.options.format } : { status: "error" });
-    }).catch(() => { if (active) setPlayback({ status: "error" }); });
-    return () => { active = false; };
-  }, [attempt, clipId, matchId]);
+    if (!attempt && initial?.id === clipId && initial.status === "ready" && initial.url) return;
+    const controller = new AbortController();
+    const current = () => !controller.signal.aborted && session && getToken() === session;
+    const timer = setTimeout(async () => {
+      if (!current()) return;
+      try {
+        const fresh = await listClips(matchId, controller.signal);
+        const clip = fresh.find(item => item.id === clipId && item.status === "ready");
+        if (current()) setPlayback(clip?.url ? { status: "ready", url: clip.url, format: clip.options.format } : { status: "error" });
+      } catch (error) {
+        const e = error as { status?: number; retryAfter?: number };
+        if (current()) retry(e.status, e.retryAfter);
+      }
+    }, delay);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [attempt, delay, clipId, matchId, session, initial?.id]);
   useEffect(() => {
     const node = dialog.current;
     node?.showModal();
@@ -391,11 +424,16 @@ export function ClipPlayer({ matchId, clipId, title, onClose }: {
       className="fixed inset-0 m-auto w-[calc(100%-1rem)] max-w-5xl overflow-hidden rounded-2xl border border-line bg-surface p-0 text-ink backdrop:bg-black/80 backdrop:backdrop-blur-sm">
       <div>
         {playback.status === "ready" ? (
-          <video src={playback.url} controls autoPlay playsInline onError={() => setPlayback({ status: "error" })}
+          <video src={playback.url} controls autoPlay playsInline onError={() => retry()}
+            onTimeUpdate={event => { if (!event.currentTarget.error) resume.current = event.currentTarget.currentTime; }}
+            onLoadedMetadata={event => {
+              if (resume.current > 0 && resume.current < event.currentTarget.duration) event.currentTarget.currentTime = resume.current;
+            }}
             className={`mx-auto max-h-[75dvh] w-full bg-black object-contain ${playback.format === "1:1" ? "aspect-square max-w-[75dvh]" : ""}`} />
         ) : (
           <div className="grid min-h-40 place-content-center gap-3 p-5 text-center">
-            <p role="status" className="text-sm text-muted">{t(playback.status === "loading" ? "mp.loading" : "studio.playbackError")}</p>
+            <p role="status" className="text-sm text-muted">{playback.status === "waiting" ? (lang === "uz" ? "Video avtomatik qayta yuklanadi…" : "Retrying playback automatically…")
+              : playback.status === "signin" ? t("set.needLogin") : playback.status === "loading" ? t("mont.multiLoading") : t("studio.playbackError")}</p>
             {playback.status === "error" && <button type="button" className="rounded-lg bg-elevated px-3 py-2 text-sm ring-1 ring-line" onClick={renew}>{t("studio.refreshLink")}</button>}
           </div>
         )}

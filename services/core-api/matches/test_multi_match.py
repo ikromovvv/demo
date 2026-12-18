@@ -3,13 +3,15 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import User
 from . import retention, tests
-from .models import Clip, Demo, DemoUpload, Match
+from .models import Clip, Demo, DemoUpload, Highlight, Match, Round
 from .test_clips import AGENT, LOGO_MARK
 
 
@@ -56,6 +58,58 @@ class MultiMatchTests(TestCase):
     def claim(self, **extra):
         params = {"agent": "pc", "multi_match_v1": True, "studio_v1": True, "format_4_3": True, **extra}
         return self.agent.post("/api/v1/render/claim", params, format="json", **AGENT).json()["job"]
+
+    def timeline_reads(self, queries):
+        return sum(any(model._meta.db_table in q["sql"] for model in (Round, Highlight)) for q in queries)
+
+    def test_single_match_batch_and_kills_only(self):
+        for n in range(2, 13):
+            base = n * 2000
+            self.a.rounds.create(number=n, start_tick=base, end_tick=base + 1000)
+            self.a.highlights.create(round_number=n, steamid="a1", start_tick=base + 100, end_tick=base + 200)
+        for selection, reads in (({"rounds": list(range(1, 13))}, 2), ({"all_kills": True}, 1)):
+            body = {"kind": "montage", "steamid": "a1", **selection}
+            with CaptureQueriesContext(connection) as queries:
+                result = self.client.post(self.url, body, format="json")
+            self.assertEqual(result.status_code, 201, result.content)
+            self.assertEqual(self.timeline_reads(queries), reads)
+        invalid = {"kind": "moment", "round_number": 2**80, "steamid": "a1"}
+        self.assertEqual(self.client.post(self.url, invalid, format="json").status_code, 400)
+
+    def test_round_queries_stay_constant_for_two_and_twelve_rounds(self):
+        for match in (self.a, self.b):
+            for number in range(2, 8):
+                base = number * 2000
+                match.rounds.create(number=number, start_tick=base, end_tick=base + 1000)
+                for player, start, end in (("a1", 480, 510), ("a1", 960, 1000), ("b1", 10, 50)):
+                    match.highlights.create(round_number=number, steamid=player,
+                                            start_tick=base + start, end_tick=base + end)
+        # An unselected later round changes the allowed end padding only in the first match.
+        self.a.rounds.create(number=9, start_tick=18000, end_tick=19000)
+
+        def measured_request(**params):
+            with CaptureQueriesContext(connection) as queries:
+                response = self.request(**params)
+            self.assertIn(response.status_code, (200, 201), response.content)
+            return response.json(), self.timeline_reads(queries)
+
+        small, small_reads = measured_request(preview=True)
+        for group in self.groups:
+            group["rounds"] = list(range(2, 8))
+        large, large_reads = measured_request(preview=True)
+        booked, booking_reads = measured_request(quote=large["quote"])
+        self.assertEqual([small_reads, large_reads, booking_reads], [2, 2, 2])
+        self.assertEqual(small["credit_cost"], large["credit_cost"])
+        self.assertEqual(self.balance(), self.initial - large["credit_cost"])
+        sources = Clip.objects.get(pk=booked["id"]).sources
+        for source, rate in zip(sources, (64, 128), strict=True):
+            expected = [[n * 2000 + 480 - 3 * rate,
+                         n * 2000 + 1000 + (1 if n == 7 and rate == 128 else 2) * rate]
+                        for n in range(2, 8)]
+            self.assertEqual(source["segments"], expected)
+        self.b.highlights.filter(steamid="a1", round_number=7).delete()
+        self.assertIn("round_number", self.request(preview=True).json())
+        self.assertEqual(self.balance(), self.initial - large["credit_cost"])
 
     @override_settings(RENDER_UHD_PLANS=("free",), RENDER_UHD_SURCHARGE="10", REDIS_URL=None)
     def test_uhd_montage_price_bound_to_quote_and_works_only_on_capable_agents(self):

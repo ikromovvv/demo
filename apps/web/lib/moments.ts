@@ -68,14 +68,21 @@ export function bestMoments(m: MatchView, me: string, t: T): Moment[] {
     groups.set(k, [...(groups.get(k) ?? []), h]);
   }
 
+  const byAttacker = new Map<string, KillEvent[]>();
+  for (const kill of m.kills) {
+    if (!kill.attacker || kill.victim === kill.attacker) continue;
+    const key = `${kill.round}:${kill.attacker}`;
+    if (!groups.has(key)) continue;
+    const bucket = byAttacker.get(key);
+    if (bucket) bucket.push(kill);
+    else byAttacker.set(key, [kill]);
+  }
   const moments: Moment[] = [];
   for (const [key, hs] of groups) {
     const sorted = [...hs].sort((a, b) => weight(b) - weight(a));
     const top = sorted[0];
     const { round, player } = top;
-    const roundKills: KillEvent[] = m.kills
-      .filter((k) => k.round === round && k.attacker === player && k.victim !== player)
-      .sort((a, b) => a.tick - b.tick);
+    const roundKills = (byAttacker.get(key) ?? []).sort((a, b) => a.tick - b.tick);
     const evidence = new Set(sorted.flatMap((h) => h.evidence_ticks));
     const shown = top.type === "clutch" || ["ace", "4k", "3k"].includes(top.type) ? roundKills : roundKills.filter((k) => evidence.has(k.tick));
     const kills = shown.map((k) => ({

@@ -228,13 +228,13 @@ class PublicProfileView(APIView):
     permission_classes = []  # anonymous visitors allowed; a signed-in viewer is identified so "friends" can work
 
     def get(self, request, username):
-        from .models import Clip, Highlight
+        from accounts.friends import can_view, profile_by_username
+        from .models import Clip
 
-        from accounts.friends import can_view
-
-        u = User.objects.filter(username__iexact=username).first()
+        headers = {"Cache-Control": "private, no-store"}
+        u = profile_by_username(username)
         if not u or not can_view(u.profile_visibility, u, request.user):
-            return Response({"detail": "Not found."}, status=404)
+            return Response({"detail": "Not found."}, status=404, headers=headers)
         sections = {
             "stats": can_view(u.stats_visibility, u, request.user),
             "matches": can_view(u.match_visibility, u, request.user),
@@ -260,16 +260,21 @@ class PublicProfileView(APIView):
                 other = next((t for t in m.teams or [] if t is not mine), None)
                 recent.append({"map": m.map_name, "at": m.played_at or m.created_at, "result": _result(m, r.steamid),
                                "score": [mine.get("score"), other.get("score")] if mine and other else None,
-                               "kills": r.kills, "deaths": r.deaths, "assists": r.assists, "rating": r.rating,
+                               "kills": r.kills if sections["stats"] else None,
+                               "deaths": r.deaths if sections["stats"] else None,
+                               "assists": r.assists if sections["stats"] else None,
+                               "rating": r.rating if sections["stats"] else None,
                                "verification": m.verification})  # no match id: the match page itself stays private
             out["matches"] = recent
-        if sections["highlights"] and u.steam_id:
+        # Section visibility alone never publishes a private render. Until an explicit
+        # per-clip publication exists, only the owner can preview their signed media.
+        if sections["highlights"] and u.steam_id and request.user.pk == u.pk:
             clips = (Clip.objects.filter(requested_by=u, kind="moment", status="ready", steamid=u.steam_id).exclude(file="")
                      .select_related("match").only("match__map_name", "round_number", "duration_s", "file")
                      .order_by("-finished_at")[:12])
             out["highlights"] = [{"map": c.match.map_name, "round": c.round_number, "seconds": c.duration_s,
                                   "clip_url": clip_url(c)} for c in clips]
-        return Response(out)
+        return Response(out, headers=headers)
 
 
 def _visible(request, match_id, *, fields=()):
@@ -324,6 +329,38 @@ class PositionsView(APIView):
                          "t_players": r.t_players, "ct_players": r.ct_players, "names": names,
                          "t": rnd["t"], "p": rnd["p"], "kills": kills, "start_tick": r.start_tick,
                          "events": pos["events"]})
+
+
+class KillMapView(APIView):
+    """Project all frags from one read, with no guess across gaps or round boundaries."""
+
+    def get(self, request, match_id):
+        from bisect import bisect_right
+        from .models import MatchPositions
+
+        match = _visible(request, match_id, fields=("kills", "tickrate"))
+        _require_replay(match)
+        data = MatchPositions.objects.filter(match=match).values_list("data", flat=True).first()
+        if not data or not data.get("rounds"):
+            raise NotFound()
+        step = data.get("step") or match.tickrate
+        points = []
+        for index, kill in enumerate(match.kills):
+            rnd = data["rounds"].get(str(kill["round"]), {})
+            ticks = rnd.get("t", [])
+            i = bisect_right(ticks, kill["tick"]) - 1
+            if i < 0 or kill["tick"] - ticks[i] > step:
+                continue
+            for role in ("attacker", "victim"):
+                track = rnd.get("p", {}).get(kill.get(role), [])
+                for j in (i, i - 1):
+                    if j < 0 or j >= len(track) or kill["tick"] - ticks[j] > step:
+                        continue
+                    sample = track[j]
+                    if sample and sample[3] > 0:
+                        points.append({"event": index, "role": role, "x": sample[0], "y": sample[1]})
+                        break
+        return Response({"points": points, "step": step})
 
 
 class HeatmapView(APIView):

@@ -262,15 +262,17 @@ class SteamExchangeView(APIView):
 
 
 class SteamUnlinkView(APIView):
+    @transaction.atomic
     def post(self, request):
-        user = request.user
+        user = User.objects.select_for_update().get(pk=request.user.pk)
         from .oauth import other_ways
 
         if not other_ways(user, "steam"):
             return Response({"detail": "Set a password first: Steam is your only way to sign in."}, status=status.HTTP_400_BAD_REQUEST)
-        from matches.models import PlayerMatchStat
+        from matches.models import PlayerMatchStat, SteamHistoryAccess
 
         PlayerMatchStat.objects.filter(user=user).update(user=None)
+        SteamHistoryAccess.objects.filter(user=user).delete()
         user.steam_id = None
         user.save(update_fields=["steam_id"])
         return Response(MeSerializer(user).data)

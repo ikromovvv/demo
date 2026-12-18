@@ -4,11 +4,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BarChart3, Brain, Clapperboard, Crown, Flag, LayoutDashboard, LifeBuoy, Menu, Search, Settings, ShieldCheck, Swords, Trophy, UserRoundPlus, UsersRound, X,
+  BarChart3, Brain, Clapperboard, Crown, Flag, LayoutDashboard, LifeBuoy, Menu, Search, Settings, ShieldCheck, Swords, Trophy, UserRoundPlus, UsersRound, X, Scissors, Crosshair, GitCompareArrows, Medal, BookOpen, Coins, Video,
 } from "lucide-react";
 import { accountSession } from "@/lib/accountSession";
 import { getMe, getToken, updateMe, SESSION_CHANGED, TOKEN_KEY, type Me } from "@/lib/api";
-import { LangSwitch, useT, type Key } from "@/lib/i18n";
+import { LangSwitch, useT, useI18n, type Key } from "@/lib/i18n";
 import { playerProfilePath } from "@/lib/player-navigation";
 import { Logo } from "./Logo";
 import { RegionalProvider } from "@/lib/RegionalContext";
@@ -28,6 +28,7 @@ export const SECTIONS: (Section & { shortLabel: Key })[] = [
 ];
 
 const SECONDARY_SECTIONS: Section[] = [
+  { href: "/compare", label: "cmp.run", icon: GitCompareArrows },
   { href: "/coach", label: "nav.coach", icon: Brain },
   { href: "/teams", label: "nav.teams", icon: UsersRound },
   { href: "/friends", label: "nav.friends", icon: UserRoundPlus },
@@ -36,8 +37,11 @@ const SECONDARY_SECTIONS: Section[] = [
 
 function NavList({ onNavigate, staff, admin }: { onNavigate?: () => void; staff?: boolean; admin?: boolean }) {
   const path = usePathname();
-  const t = useT();
-  const item = (href: string, label: Key, Icon: typeof Swords) => {
+  const {profile} = useAccount();
+  const { t,lang } = useI18n();
+  const text = (uz:string,ru:string,en:string) => lang==="uz"?uz:lang==="ru"?ru:en;
+  const sectionTitle = (name:string) => <p className="mb-2 pl-3 text-[10px] font-bold uppercase tracking-[.16em] text-muted/80">{name}</p>;
+  const item = (href: string, label: Key | null, Icon: typeof Swords, custom?: string) => {
     const active = path === href || path.startsWith(`${href}/`);
     return (
       <li key={href}>
@@ -45,31 +49,42 @@ function NavList({ onNavigate, staff, admin }: { onNavigate?: () => void; staff?
           href={href}
           onClick={onNavigate}
           aria-current={active ? "page" : undefined}
-          className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors ${
+          className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors ${
             active
-              ? "bg-gradient-to-r from-primary to-deep font-semibold text-white shadow-[0_0_24px_-6px_rgba(133,92,255,0.9)]"
+              ? "bg-primary/15 font-semibold text-primary"
               : "text-muted hover:bg-elevated hover:text-ink"
           }`}
         >
-          <Icon size={18} aria-hidden="true" />
-          {t(label)}
+          <Icon size={18} className={active?"text-cyan":""} aria-hidden="true" />
+          {label ? t(label) : custom}
         </Link>
       </li>
     );
   };
   return (
     <div className="flex min-h-full flex-col">
-      <ul className="space-y-1">
-        {[...SECTIONS, ...SECONDARY_SECTIONS].map((s) => item(s.href, s.label, s.icon))}
+      {sectionTitle(text("O‘yinlar","Игра","Play"))}
+      <ul className="space-y-0.5">
+        {SECTIONS.slice(0,4).map((s) => item(s.href,s.label,s.icon))}
+        {item("/replays",null,Video,"2D / 3D Replay")}
+        {item("/crosshair",null,Crosshair,text("Nishon","Прицел","Crosshair"))}
+        {item("/montage","mont.studio",Scissors)}
+        {item("/records",null,Medal,text("Rekordlar","Рекорды","Records"))}
+      </ul>
+      <div className="mt-4 border-t border-line pt-4">{sectionTitle(text("Hamjamiyat","Сообщество","Community"))}</div>
+      <ul className="space-y-0.5">
+        {profile?.username && item(playerProfilePath(profile.username) || "/settings",null,UsersRound,text("Profilim","Мой профиль","My profile"))}
+        {item("/leaderboard","nav.leaderboard",Trophy)}
+        {SECONDARY_SECTIONS.map((s) => item(s.href, s.label, s.icon))}
         {staff && item("/review", "nav.review", ShieldCheck)}
         {admin && item("/admin", "nav.admin", Settings)}
       </ul>
       <div className="mt-auto space-y-3 pt-6">
-        <ul className="space-y-1">{item("/support", "nav.support", LifeBuoy)}{item("/settings", "nav.settings", Settings)}</ul>
+        <ul className="space-y-0.5">{item("/guides",null,BookOpen,text("Qo‘llanmalar","Помощь","Guides"))}{item("/support", "nav.support", LifeBuoy)}{item("/settings", "nav.settings", Settings)}</ul>
         <Link
           href="/pro"
           onClick={onNavigate}
-          className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-deep to-primary px-4 py-3 text-sm font-semibold text-white ring-1 ring-primary/50"
+          className="flex items-center gap-2 rounded-xl bg-deep px-4 py-3 text-sm font-semibold text-white ring-1 ring-primary/50"
         >
           <Crown size={18} className="text-warning" aria-hidden="true" /> {t("nav.pro")}
         </Link>
@@ -83,7 +98,7 @@ function BottomBar() {
   const path = usePathname();
   const t = useT();
   return (
-    <nav aria-label={t("shell.mobileNav")} className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-[#0d1220]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+    <nav aria-label={t("shell.mobileNav")} className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-[#151618]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
       {SECTIONS.map(({ href, label, shortLabel, icon: Icon }) => {
         const active = path === href || path.startsWith(`${href}/`);
         const title = t(label);
@@ -103,10 +118,11 @@ function BottomBar() {
 const AccountContext = createContext<{
   id: number | null;
   sessionEpoch: number;
+  profileError: boolean;
   profile: Me | null;
   ownsSession: (token: string) => boolean;
   updateRegion: (patch: RegionalPatch) => Promise<RegionalPreferences | null>;
-}>({ id: null, sessionEpoch: 0, profile: null, ownsSession: () => false, updateRegion: async () => null });
+}>({ id: null, sessionEpoch: 0, profileError: false, profile: null, ownsSession: () => false, updateRegion: async () => null });
 
 function readToken() {
   try { return getToken(); } catch { return null; }
@@ -121,12 +137,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [invalidName, setInvalidName] = useState(false);
   const [signedIn, setSignedIn] = useState<SignedInProfile | null>(null);
   const me = signedIn?.profile ?? null;
+  const [profileError,setProfileError] = useState(false);
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const account = useMemo(() => {
     const token = signedIn?.token ?? null;
     return {
       id: me?.id ?? null,
-      sessionEpoch,
+      sessionEpoch, profileError,
       profile: me,
       ownsSession: (candidate: string) => token === candidate && readToken() === candidate,
       async updateRegion(patch: RegionalPatch) {
@@ -140,7 +157,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         return preferences;
       },
     };
-  }, [me, sessionEpoch, signedIn?.token]);
+  }, [me, sessionEpoch, signedIn?.token, profileError]);
   const t = useT();
   const closeDrawer = () => drawer.current?.close();
   useEffect(() => {
@@ -149,7 +166,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       if (!token) return null;
       const profile = await getMe();
       return readToken() === token ? { profile, token } : null;
-    }, setSignedIn, () => setSessionEpoch((epoch) => epoch + 1));
+    }, setSignedIn, () => { setProfileError(false); setSessionEpoch((epoch) => epoch + 1); }, () => setProfileError(true));
     const onStorage = (event: StorageEvent) => {
       if (event.key === TOKEN_KEY || event.key === null) session.refresh();
     };
@@ -172,9 +189,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const name = me?.faceit_nickname || me?.username;
   return (
     <AccountContext.Provider value={account}><RegionalProvider profile={me}>
-    <div className="min-h-dvh lg:grid lg:grid-cols-[248px_1fr]">
-      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-[#0d1220] px-4 py-5 lg:flex">
-        <div className="mb-8 px-2">
+    <div className="min-h-dvh lg:grid lg:grid-cols-[228px_minmax(0,1fr)]">
+      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-[#151618] px-4 py-5 lg:flex">
+        <div className="mb-5 px-2">
           <Logo href="/" />
         </div>
         <nav aria-label={t("shell.mobileNav")} className="min-h-0 flex-1 overflow-y-auto p-1">
@@ -227,6 +244,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {invalidName && <p id="player-search-error" role="alert" className="absolute left-0 top-full mt-2 w-max max-w-[min(14rem,70vw)] rounded-lg bg-surface px-2 py-1 text-xs text-error ring-1 ring-line">{t("shell.invalidName")}</p>}
           </form>
           <div className="ml-auto flex items-center gap-2">
+            {me && <Link href="/settings#usg" className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/20 bg-amber-400/5 px-2.5 py-1.5 text-xs font-bold tabular-nums text-amber-300"><Coins size={15}/>{me.credits}</Link>}
             <LangSwitch />
             <NotificationBell key={sessionEpoch} />
             {name ? (
@@ -246,7 +264,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
         </header>
-        <main id="main" className="mx-auto max-w-7xl px-4 py-6 pb-24 md:px-8 lg:pb-6">
+        <main key={sessionEpoch} id="main" className="mx-auto max-w-[2240px] px-4 py-6 pb-24 md:px-8 lg:pb-6">
           {children}
         </main>
       </div>

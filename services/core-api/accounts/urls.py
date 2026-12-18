@@ -18,6 +18,7 @@ from .push import PushConfigView, PushSubscribeView, PushUnsubscribeView
 from .mobile_auth import MobileLaunchView, MobileProvidersView, MobileStartView
 from .mobile_push import MobilePushView
 from .emailverify import VerifyConfirmView, VerifyRequestView
+from .emailsetup import EmailSetupConfirmView, EmailSetupRequestView, PasswordSetupView
 from .friend_feed import FriendFeedView
 from .friends import FriendAnswerView, FriendBlocksView, FriendBlockView, FriendDetailView, FriendRequestView, FriendsView
 from .devices import (DeviceApproveView, DeviceCodeView, DeviceDetailView, DeviceRefreshView, DeviceSelfView, DevicesView,
@@ -47,6 +48,7 @@ urlpatterns = [
     path("password/forgot", ForgotPasswordView.as_view()),
     path("password/reset", ResetPasswordView.as_view()),
     path("password/change", ChangePasswordView.as_view()),
+    path("password/setup", PasswordSetupView.as_view()),
     path("2fa/status", TwoFactorStatusView.as_view()),
     path("2fa/setup", TwoFactorSetupView.as_view()),
     path("2fa/enable", TwoFactorEnableView.as_view()),
@@ -79,6 +81,8 @@ urlpatterns = [
     path("push/mobile", MobilePushView.as_view()),
     path("email/verify-request", VerifyRequestView.as_view()),
     path("email/verify", VerifyConfirmView.as_view()),
+    path("email/setup/request", EmailSetupRequestView.as_view()),
+    path("email/setup/confirm", EmailSetupConfirmView.as_view()),
     path("me/delete", DeleteAccountView.as_view()),
     path("entitlements", EntitlementsView.as_view()),
     path("apps", AppsView.as_view()),

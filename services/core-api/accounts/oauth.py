@@ -221,10 +221,12 @@ class CallbackView(APIView):
 
 
 class UnlinkView(APIView):
+    @transaction.atomic
     def post(self, request, provider):
         if provider not in PROVIDERS:
             return Response(status=404)
-        if not other_ways(request.user, provider):
+        user = User.objects.select_for_update().get(pk=request.user.pk)
+        if not other_ways(user, provider):
             return Response({"detail": f"{PROVIDERS[provider]['label']} is your only way to sign in. Set a password or link another account first.", "code": "last_method"}, status=400)
-        OAuthIdentity.objects.filter(user=request.user, provider=provider).delete()
-        return Response(MeSerializer(request.user).data)
+        OAuthIdentity.objects.filter(user=user, provider=provider).delete()
+        return Response(MeSerializer(user).data)

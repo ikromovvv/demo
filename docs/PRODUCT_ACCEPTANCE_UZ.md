@@ -74,3 +74,8 @@ Chrome’da tizimga kirilgan web versiyaning 14 asosiy yo‘nalishi, hisob va ba
 1. A02 → M01 → R01–05 → V02–04 zanjiri yangi FACEIT va Steam matchida qo‘lda fayl ko‘chirmasdan, xizmat qayta ishga tushirilgandan keyin ham bajarilsin. 403 holatini testdan o‘tgan avtomatik import deb sanamang. §5.12 API va mavjud mobil, admin, xavfsizlik talablarini alohida tekshiring.
 2. Bir xil qurilma, tarmoq, kesh va o‘yin bilan har ikki tizimda kamida 30 o‘lchov. Sovuq va iliq p50/p95, LCP, INP, CLS, birinchi replay kadri, seek, GPU va xotira, import, navbat va MP4 vaqti alohida. Maqsad LCP ≤2.5 s, INP ≤200 ms, CLS ≤0.1. Tezroq degan xulosa faqat taqqoslanadigan dalil bo‘lsa. Og‘ir parser va hisoblashlarda Go/Rust variantini bir xil kirish va teng natija bilan profillash.
 3. Qabul qaydi har ID uchun ochiq, qisman, bloklangan yoki tasdiqlangan holatda yuritiladi. Mahalliy, CI, staging va provayder sinovi alohida. Maxfiy ma’lumotli screenshotlar repoga kirmaydi. Nosoz release’da yangi fon ishlarini o‘chirib, avvalgi o‘qish rejimi va tarixni saqlash kerak.
+
+
+## 2026-12-18 · UI
+
+[Ichki menyular, qabul mezonlari va lokal sinov](UI_AUDIT_UZ.md). Avval UI tekshiriladi. C03 asosiy turnirlar sahifasi API orqali professional natijalarni ko‘rsatadi. C04 yaratish interfeysi bu sahifadan chiqariladi.

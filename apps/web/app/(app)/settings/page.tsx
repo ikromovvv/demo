@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, LogOut, ShieldCheck } from "lucide-react";
+import { Bell, CheckCircle2, Copy, Code2, Globe2, Loader2, LogOut, Monitor, ShieldCheck, UserRound } from "lucide-react";
 import { useAccount } from "@/components/AppShell";
 import { RegionalSettings } from "@/components/RegionalSettings";
 import { useRegionalFormats } from "@/lib/RegionalContext";
@@ -11,6 +11,8 @@ import { InstallApp } from "@/components/InstallApp";
 import { ConnectedApps, DeveloperApps } from "@/components/AppsSection";
 import { KeyUsage } from "@/components/KeyUsage";
 import { OAuthButton, useProviders } from "@/components/OAuthButtons";
+import { FaceitHealth, SteamGrant } from "@/components/ProviderHealth";
+import { EmailSetup } from "@/components/EmailSetup";
 import { SecuritySection } from "@/components/SecuritySection";
 import { FaceitButton, SteamButton } from "@/components/SteamButton";
 import { disablePush, enablePush, isPushOn, pushConfig, pushSupported } from "@/lib/push";
@@ -156,8 +158,10 @@ function YourData() {
   if (!me) return null;
   const del = (e: React.FormEvent) => {
     e.preventDefault(); setErr(""); setBusy(true);
+    const session = getToken();
+    if (!session) return;
     deleteAccount(typed.trim(), pw)
-      .then(() => { setToken(null); window.location.href = "/"; })
+      .then(() => { if (getToken() !== session) return; setToken(null); window.location.href = "/"; })
       .catch((x) => { setErr(x.message); setBusy(false); });
   };
   return (
@@ -585,104 +589,101 @@ function NotificationPrefs() {
   );
 }
 
+const panels = [
+  ["account", "set.account", UserRound, ["steam","faceit","auth","acc","oa","usg"]],
+  ["security", "pw.title", ShieldCheck, ["sec","privacy","prv","yd"]],
+  ["notifications", "notif.title", Bell, ["ntf"]],
+  ["devices", "dev.title", Monitor, ["dev","pwa"]],
+  ["language", "set.language", Globe2, ["lng","region"]],
+  ["developer", "ak.title", Code2, ["api-keys","apk","apps","whk","webhooks"]],
+] as const;
+
+function panelForHash() {
+  const hash = location.hash.slice(1);
+  return panels.find(([id,,,anchors]) => id === hash || anchors.some(a => a === hash))?.[0] ?? "account";
+}
+
 export default function SettingsPage() {
   const { sessionEpoch } = useAccount();
+  return <AccountSettings key={sessionEpoch} sessionEpoch={sessionEpoch} />;
+}
+
+function AccountSettings({sessionEpoch}: {sessionEpoch: number}) {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const uz = lang === "uz";
   const [me, setMe] = useState<Me | null>(null);
-  const [authed, setAuthed] = useState<boolean | null>(null);
+  const [securityVisited, setSecurityVisited] = useState(false);
+  const [panel, setPanel] = useState<(typeof panels)[number][0]>("account");
+  const [state, setState] = useState<"loading" | "ready" | "signin" | "expired" | "failed">("loading");
+  const [retry, setRetry] = useState(0);
   const [msg, setMsg] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    const ok = !!getToken();
-    setAuthed(ok);
-    if (ok) getMe().then(setMe).catch((e: Error) => setMsg(e.message));
+    const select = () => { const next = panelForHash(); setPanel(next); if (next === "security") setSecurityVisited(true); setMsg(null); };
+    select();
+    window.addEventListener("hashchange",select);
+    return () => window.removeEventListener("hashchange",select);
   }, []);
+  useEffect(() => {
+    const token = getToken();
+    if (!token) { setState("signin"); return; }
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    setState("loading");
+    getMe().then(profile => {
+      if (active && getToken() === token) { setMe(profile); setState("ready"); }
+    }).catch(error => {
+      if (!active || getToken() !== token) return;
+      setState(error?.status === 401 ? "expired" : "failed");
+      if (error?.status === 429) timer = setTimeout(() => setRetry(v => v+1), Math.max(1,error.retryAfter || 60)*1000);
+    });
+    return () => { active = false; clearTimeout(timer); };
+  }, [retry]);
+  useEffect(() => {
+    if (!me || !location.hash) return;
+    document.getElementById(location.hash.slice(1))?.scrollIntoView({block:"nearest"});
+  }, [panel, me]);
 
-  if (authed === false)
-    return (
-      <div className="card mx-auto mt-10 max-w-md p-6 text-center">
-        <p className="text-muted">{t("set.needLogin")}</p>
-        <Link href="/login" className="btn-primary mt-4 inline-block rounded-xl px-5 py-2.5 text-sm font-semibold text-white">{t("shell.signIn")}</Link>
+  if (!me) return <div className="card mx-auto grid max-w-md justify-items-center gap-4 p-8 text-center" role="status">
+    {state === "loading" ? <><Loader2 className="animate-spin text-cyan"/>{t("set.account")}</> :
+      state === "failed" ? <><p>{uz ? "Profilni yuklab bo‘lmadi." : "Could not load your profile."}</p>
+        <button className="btn-primary rounded-lg px-5 py-2" onClick={() => setRetry(v => v+1)}>{t("ml.retry")}</button></> :
+      <><p>{state === "expired" ? (uz ? "Sessiya tugadi. Qayta kiring." : "Your session expired. Sign in again.") : t("set.needLogin")}</p>
+        <Link href="/login?next=/settings" className="btn-primary rounded-lg px-5 py-2 text-white">{t("shell.signIn")}</Link></>}
+  </div>;
+
+  const name = me.faceit_nickname || me.username;
+  return <div className="mx-auto max-w-5xl space-y-5">
+    <h1 className="text-2xl font-bold">{t("set.title")}</h1>
+    <header className="relative isolate flex flex-wrap items-center gap-4 overflow-hidden rounded-2xl border border-line bg-gradient-to-r from-[#232044] via-[#161d34] to-[#102930] p-5 sm:p-7">
+      <div className="grid size-16 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-cyan to-indigo-500 text-xl font-bold text-bg">{name.slice(0,2).toUpperCase()}</div>
+      <div className="min-w-0 flex-1">
+        <h2 id="acc" className="truncate text-xl font-bold">{name}</h2>
+        <button type="button" title={uz ? "ID nusxasini olish" : "Copy ID"} className="flex items-center gap-2 py-1 text-sm text-muted hover:text-cyan"
+          onClick={async () => { try { await navigator.clipboard.writeText(String(me.id)); setCopied(true); } catch { setMsg("ID " + me.id); } }}>
+          ID {me.id} {copied ? <CheckCircle2 size={14} className="text-success"/> : <Copy size={14}/>}
+        </button>
       </div>
-    );
-
-  return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <h1 className="text-2xl font-bold">{t("set.title")}</h1>
-
-      <section aria-labelledby="acc" className="card p-5">
-        <h2 id="acc" className="font-semibold">{t("set.account")}</h2>
-        {me && (
-          <dl className="mt-3 grid grid-cols-[120px_1fr] gap-y-2 text-sm">
-            <dt className="text-muted">{t("set.username")}</dt><dd>{me.username}</dd>
-            <dt className="text-muted">{t("set.email")}</dt><dd>{me.email ?? "—"}</dd>
-            <dt className="text-muted">{t("set.plan")}</dt><dd className="capitalize">{me.role}</dd>
-          </dl>
-        )}
-      </section>
-
-      <section aria-labelledby="steam" className="card p-5">
-        <h2 id="steam" className="font-semibold">{t("set.steam")}</h2>
-        <p className="mt-1 text-sm text-muted">
-          {t("set.steamText")}
-        </p>
-        {me?.steam_id ? (
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <span className="inline-flex items-center gap-2 rounded-xl bg-success/10 px-3 py-2 text-sm text-success ring-1 ring-success/30">
-              <CheckCircle2 size={16} aria-hidden="true" /> {t("set.linked")} · <span className="font-mono">{me.steam_id}</span>
-            </span>
-            <a href={`https://steamcommunity.com/profiles/${me.steam_id}`} target="_blank" rel="noreferrer" className="text-sm text-primary hover:underline">
-              {t("set.profile")}
-            </a>
-            <button
-              onClick={() => providerUnlink("steam").then(setMe).catch((e: Error) => setMsg(e.message))}
-              className="ml-auto rounded-lg border border-line px-3 py-1.5 text-sm hover:border-error hover:text-error"
-            >
-              {t("set.unlink")}
-            </button>
-          </div>
-        ) : (
-          <div className="mt-4 max-w-xs">
-            <SteamButton label={t("set.link")} next="/settings" onError={setMsg} />
-          </div>
-        )}
-        <p className="mt-4 flex items-start gap-2 text-xs text-muted">
-          <ShieldCheck size={14} className="mt-0.5 shrink-0 text-success" aria-hidden="true" />
-          {t("set.privacy")}
-        </p>
-      </section>
-
-      <Privacy />
-
-      <Usage key={sessionEpoch} />
-
-      <YourData />
-
-      <Devices key={sessionEpoch} />
-
-      <ApiKeys />
-      <DeveloperApps />
-      <ConnectedApps />
-
-      <Webhooks />
-
-      <NotificationPrefs />
-
-      <SecuritySection />
-
-      <InstallSection />
-
-      <section aria-labelledby="lng" className="card p-5">
-        <h2 id="lng" className="font-semibold">{t("set.language")}</h2>
-        <LangSwitch key={sessionEpoch} className="mt-3" accountSave={authed === true} />
-      </section>
-
-      <RegionalSettings />
-
+      <div className="flex w-full items-center gap-6 border-t border-white/10 pt-3 text-sm sm:w-auto sm:border-0 sm:pt-0"><div><p className="text-muted">{t("set.plan")}</p><strong className="capitalize">{me.role === "user" ? t("shell.free") : me.role}</strong></div>
+      <div><p className="text-muted">{uz ? "Kreditlar" : "Credits"}</p><strong className="tabular-nums text-cyan">{me.credits}</strong></div></div>
+    </header>
+    <div className="grid items-start gap-5 lg:grid-cols-[234px_minmax(0,1fr)]">
+      <nav aria-label={t("set.title")} className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface p-2 sm:grid-cols-3 lg:sticky lg:top-20 lg:grid-cols-1">
+        {panels.map(([id,label,Icon]) => <a key={id} href={"#"+id} aria-current={id===panel?"page":undefined}
+          className={`flex min-h-11 shrink-0 items-center gap-3 rounded-lg px-3 text-sm font-medium ${id===panel?"bg-primary/20 text-white ring-1 ring-inset ring-primary/40":"text-muted hover:bg-elevated hover:text-ink"}`}>
+          <Icon size={17} className={id===panel?"text-cyan":""}/>{t(label)}</a>)}
+        <button onClick={async () => { await logout().catch(() => {}); if (!getToken()) router.push("/login"); }}
+          className="flex min-h-11 shrink-0 items-center gap-3 rounded-lg px-3 text-sm text-muted hover:text-error"><LogOut size={17}/>{t("set.signOut")}</button>
+      </nav>
+      <div className="min-w-0 space-y-4">
+        {msg && <p role="alert" className="rounded-xl bg-error/10 p-4 text-sm text-error">{msg}</p>}
+        {panel === "account" && <>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><h2 className="font-semibold">{uz ? "Integratsiyalar" : "Integrations"}</h2><span className="max-w-full truncate text-muted">{me.username} · {me.email || "—"}</span></div>
       <section aria-labelledby="faceit" className="card p-5">
         <h2 id="faceit" className="font-semibold">{t("set.faceit")}</h2>
-        <p className="mt-1 text-sm text-muted">{t("set.faceitText")}</p>
+        {!me.faceit_id && <p className="mt-1 text-sm text-muted">{t("set.faceitText")}</p>}
         {me?.faceit_id ? (
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-2 rounded-xl bg-success/10 px-3 py-2 text-sm text-success ring-1 ring-success/30">
@@ -705,18 +706,58 @@ export default function SettingsPage() {
             <FaceitButton label={t("set.faceitLink")} next="/settings" onError={setMsg} />
           </div>
         )}
+        {me.faceit_id && <FaceitHealth key={me.faceit_id}/>}
       </section>
 
-      <LinkedProviders me={me} setMe={setMe} setMsg={setMsg} />
+      <section aria-labelledby="steam" className="card p-5">
+        <h2 id="steam" className="font-semibold">{t("set.steam")}</h2>
+        <p className="mt-1 text-sm text-muted">
+          {!me.steam_id && t("set.steamText")}
+        </p>
+        {me?.steam_id ? (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-2 rounded-xl bg-success/10 px-3 py-2 text-sm text-success ring-1 ring-success/30">
+              <CheckCircle2 size={16} aria-hidden="true" /> {t("set.linked")} · <span className="font-mono">{me.steam_id}</span>
+            </span>
+            <a href={`https://steamcommunity.com/profiles/${me.steam_id}`} target="_blank" rel="noreferrer" className="text-sm text-primary hover:underline">
+              {t("set.profile")}
+            </a>
+            <button
+              onClick={() => providerUnlink("steam").then(setMe).catch((e: Error) => setMsg(e.message))}
+              className="ml-auto rounded-lg border border-line px-3 py-1.5 text-sm hover:border-error hover:text-error"
+            >
+              {t("set.unlink")}
+            </button>
+          </div>
+        ) : (
+          <div className="mt-4 max-w-xs">
+            <SteamButton label={t("set.link")} next="/settings" onError={setMsg} />
+          </div>
+        )}
+        {me.steam_id && <SteamGrant key={me.steam_id}/>}
+        <p className="mt-4 flex items-start gap-2 text-xs text-muted">
+          <ShieldCheck size={14} className="mt-0.5 shrink-0 text-success" aria-hidden="true" />
+          {t("set.privacy")}
+        </p>
+      </section>
 
-      {msg && <p role="alert" className="text-sm text-error">{msg}</p>}
+        <LinkedProviders me={me} setMe={setMe} setMsg={setMsg} />
+        <Usage />
+        </>}
+        {securityVisited && <div hidden={panel !== "security"} className="space-y-4"><Privacy /><EmailSetup me={me} onUpdated={setMe}/><SecuritySection /><YourData /></div>}
+        {panel === "notifications" && <NotificationPrefs />}
+        {panel === "devices" && <><Devices /><InstallSection /></>}
+        {panel === "developer" && <><ApiKeys /><DeveloperApps /><ConnectedApps /><Webhooks /></>}
+        {panel === "language" && <>
+      <section aria-labelledby="lng" className="card p-5">
+        <h2 id="lng" className="font-semibold">{t("set.language")}</h2>
+        <LangSwitch key={sessionEpoch} className="mt-3" accountSave />
+      </section>
 
-      <button
-        onClick={() => logout().catch(() => {}).finally(() => router.push("/login"))}
-        className="inline-flex items-center gap-2 rounded-xl border border-line px-4 py-2 text-sm hover:border-error hover:text-error"
-      >
-        <LogOut size={16} /> {t("set.signOut")}
-      </button>
+      <RegionalSettings />
+
+        </>}
+      </div>
     </div>
-  );
+  </div>;
 }

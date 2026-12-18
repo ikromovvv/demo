@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { ArrowLeft, Trophy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   cancelTournament, clearScoreReports, getTournament, joinTournament, leaveTournament, reportResult, reportScore, startTournament, undoResult, type TFixture, type TournamentDetail, type TStage,
@@ -10,6 +11,7 @@ import { useAccount } from "@/components/AppShell";
 import { TournamentTeamSelect } from "@/components/TournamentTeamSelect";
 import { TournamentScore } from "@/components/TournamentScore";
 import { useT } from "@/lib/i18n";
+import { hasRegistrationSpace } from "@/lib/tournament-directory";
 
 export default function TournamentPage() {
   const { id } = useParams<{ id: string }>();
@@ -29,6 +31,7 @@ function TournamentContent({ id }: { id: string }) {
   const [joiningTeam, setJoiningTeam] = useState(false);
   const [teamId, setTeamId] = useState<number>();
   const acting = useRef(false);
+  const movedToSection = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
     getTournament(id, controller.signal).then((data) => {
@@ -46,6 +49,16 @@ function TournamentContent({ id }: { id: string }) {
     });
     return () => controller.abort();
   }, [id, attempt]);
+  useEffect(() => {
+    if (!d || movedToSection.current) return;
+    const section = window.location.hash;
+    if (section !== "#registration" && section !== "#bracket") return;
+    const target = document.getElementById(section.slice(1));
+    if (!target) return;
+    movedToSection.current = true;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "nearest" });
+  }, [d]);
   function refresh() {
     setErr("");
     setLoadFailed(false);
@@ -74,6 +87,7 @@ function TournamentContent({ id }: { id: string }) {
   }
   const blocked = busy || loading;
   const teamMode = d.mode === "team";
+  const canRegister = !d.joined && hasRegistrationSpace(d);
   const need = d.format === "groups" ? 6 : 4;
   const heading = (s: TStage) => s.stage === "group" ? t("tn.group", { g: String.fromCharCode(64 + s.group) }) : s.stage === "main" ? t("tn.bracket") : t(`tn.s.${s.stage}`);
   const label = (s: TStage, n: number) => {
@@ -100,27 +114,35 @@ function TournamentContent({ id }: { id: string }) {
 
   return (
     <div className="space-y-6">
-      <Link href="/tournaments" className="text-sm text-muted hover:text-primary">← {t("tn.back")}</Link>
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">{d.name}</h1>
-          <p className="text-sm text-muted">{t(`tn.st.${d.status}` as never)} · {t(`tn.f.${d.format}`)} · {t(teamMode ? "tn.teams" : "tn.players", { n: d.players, max: d.max_players })} · {t("tn.by", { name: d.owner })}</p>
-          {d.description && <p className="mt-2 text-sm">{d.description}</p>}
-          {d.champion && <p className="mt-2 font-semibold text-success">{t("tn.champion", { name: d.champion })}</p>}
+      <Link href="/tournaments" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-muted hover:text-cyan">
+        <ArrowLeft aria-hidden="true" className="size-4" />{t("tn.back")}
+      </Link>
+      <header className="card-glow flex flex-wrap items-start justify-between gap-5 p-5 sm:p-7">
+        <div className="flex min-w-0 gap-3 sm:gap-4">
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-cyan/25 bg-cyan/10 text-cyan sm:size-12">
+            <Trophy aria-hidden="true" className="size-5 sm:size-6" />
+          </span>
+          <div className="min-w-0 [overflow-wrap:anywhere]">
+            <p className="text-xs font-semibold text-cyan">{t(`tn.st.${d.status}`)}</p>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">{d.name}</h1>
+            <p className="mt-1 text-sm text-muted">{t(`tn.f.${d.format}`)} · {t(teamMode ? "tn.teams" : "tn.players", { n: d.players, max: d.max_players })} · {t("tn.by", { name: d.owner })}</p>
+            {d.description && <p className="mt-3 text-sm leading-6">{d.description}</p>}
+            {d.champion && <p className="mt-2 font-semibold text-success">{t("tn.champion", { name: d.champion })}</p>}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button disabled={blocked} onClick={refresh} className="rounded-lg border border-line px-4 py-2 text-sm">{t(loading ? "mp.loading" : "tn.refresh")}</button>
-          {d.status === "open" && !d.joined && <button disabled={blocked} aria-expanded={teamMode ? joiningTeam : undefined} onClick={() => teamMode ? setJoiningTeam((v) => !v) : void act(() => joinTournament(d.id))} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white">{t(teamMode ? "tn.joinTeam" : "tn.join")}</button>}
-          {d.status === "open" && d.joined && <button disabled={blocked} onClick={() => void act(() => leaveTournament(d.id))} className="rounded-lg border border-line px-4 py-2 text-sm">{t("tn.leave")}</button>}
+        <div id="registration" tabIndex={-1} className="scroll-mt-24 flex flex-wrap gap-2 rounded-lg">
+          {canRegister && <button disabled={blocked} aria-expanded={teamMode ? joiningTeam : undefined} onClick={() => teamMode ? setJoiningTeam((v) => !v) : void act(() => joinTournament(d.id))} className="btn-primary min-h-11 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t(teamMode ? "tn.joinTeam" : "tn.join")}</button>}
+          {d.status === "open" && d.joined && <button disabled={blocked} onClick={() => void act(() => leaveTournament(d.id))} className="min-h-11 rounded-lg border border-line px-4 py-2 text-sm hover:border-primary">{t("tn.leave")}</button>}
           {d.is_owner && d.status === "open" && (
-            <button disabled={blocked || d.players < need} onClick={() => void act(() => startTournament(d.id))} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t("tn.start")}</button>
+            <button disabled={blocked || d.players < need} onClick={() => void act(() => startTournament(d.id))} className="btn-primary min-h-11 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t("tn.start")}</button>
           )}
+          <button disabled={blocked} onClick={refresh} className="min-h-11 rounded-lg border border-line px-4 py-2 text-sm hover:border-primary">{t(loading ? "mp.loading" : "tn.refresh")}</button>
           {d.is_owner && (d.status === "open" || d.status === "running") && (
-            <button disabled={blocked} onClick={() => window.confirm(t("tn.confirmCancel")) && void act(() => cancelTournament(d.id))} className="rounded-lg border border-line px-4 py-2 text-sm text-error">{t("tn.cancel")}</button>
+            <button disabled={blocked} onClick={() => window.confirm(t("tn.confirmCancel")) && void act(() => cancelTournament(d.id))} className="min-h-11 rounded-lg border border-line px-4 py-2 text-sm text-error hover:border-error/75">{t("tn.cancel")}</button>
           )}
         </div>
       </header>
-      {joiningTeam && !d.joined && d.status === "open" && teamMode && (
+      {joiningTeam && canRegister && teamMode && (
         <form className="card max-w-md space-y-3 p-4" onSubmit={(event) => {
           event.preventDefault();
           if (teamId !== undefined) void act(() => joinTournament(d.id, teamId));
@@ -155,8 +177,9 @@ function TournamentContent({ id }: { id: string }) {
 
       {d.stages.length > 0 ? (
         // the playoff comes first once it exists: that is where the tournament is by then
-        [...d.stages].sort((a, b) => Number(b.stage === "playoff") - Number(a.stage === "playoff")).map((s) => (
-          <section key={`${s.stage}-${s.group}`} aria-label={heading(s)} className="space-y-3">
+        [...d.stages].sort((a, b) => Number(b.stage === "playoff") - Number(a.stage === "playoff")).map((s, index) => (
+          <section key={`${s.stage}-${s.group}`} id={index === 0 ? "bracket" : undefined} tabIndex={index === 0 ? -1 : undefined}
+            aria-label={heading(s)} className="scroll-mt-24 space-y-3">
             <h2 className={s.stage === "main" ? "sr-only" : "font-semibold"}>{heading(s)}</h2>
             <div className="overflow-x-auto">
               <div className="flex min-w-max gap-6">
