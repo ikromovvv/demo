@@ -12,12 +12,13 @@ import {
 } from "../account/billingState";
 import { formatStorageBytes } from "../account/storageMeters";
 import { DevicePanel } from "../account/DevicePanel";
+import { ConnectedAppsPanel } from "../account/ConnectedAppsPanel";
 import { TelegramPanel } from "../IntegrationsPanel";
 /* The "more" menu, settings, support tickets and the plan. */
 import { BrainCircuit, Crown, LifeBuoy, LogOut, Settings as Gear, Trophy, Users, UsersRound } from "lucide-react-native";
 import { useLayoutEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
-import type { ConnectedApp, Profile, Session, Ticket } from "../api";
+import type { Profile, Session, Ticket } from "../api";
 import type { Key } from "../i18n";
 import { confirm, Field, Head, Item, Link, Toggle, useAction } from "../kit";
 import { useNav, type Route } from "../nav";
@@ -51,15 +52,17 @@ export function Settings({ signOut }: { signOut: () => void }) {
   const [password, setPassword] = useState("");
   const [done, setDone] = useState("");
   const act = useAction();
-  const get = async () => ({
-    profile: await api.call<Profile>("/auth/me"),
-    kinds: (await api.call<{ kinds: Record<string, boolean> }>("/auth/notifications/prefs")).kinds,
-    sessions: (await api.call<{ results: Session[] }>("/auth/sessions")).results,
-    apps: (await api.call<{ results: ConnectedApp[] }>("/auth/connected-apps")).results,
-  });
+  const get = async (signal: AbortSignal) => {
+    const [profile, preferences, sessions] = await Promise.all([
+      api.call<Profile>("/auth/me", undefined, "GET", signal),
+      api.call<{ kinds: Record<string, boolean> }>("/auth/notifications/prefs", undefined, "GET", signal),
+      api.call<{ results: Session[] }>("/auth/sessions", undefined, "GET", signal),
+    ]);
+    return { profile, kinds: preferences.kinds, sessions: sessions.results };
+  };
   return (
     <Page get={get} deps={[api]}>
-      {({ profile, kinds, sessions, apps }, reload) => {
+      {({ profile, kinds, sessions }, reload) => {
         const patch = (body: object) => act.run(() => api.call("/auth/me", body, "PATCH"), reload);
         return (
           <>
@@ -106,11 +109,7 @@ export function Settings({ signOut }: { signOut: () => void }) {
                 </View>
               ))}
             </View>
-            <View style={s.card}>
-              <Text style={s.bold}>{t("apps")}</Text>
-              {apps.length === 0 && <Text style={s.muted}>{t("noApps")}</Text>}
-              {apps.map((a) => <View key={a.app_id} style={s.row}><Text style={s.text}>{a.name}</Text><Link danger title={t("disconnect")} onPress={() => confirm(t("sure"), t("disconnect"), t("cancel"), () => act.run(() => api.call(`/auth/connected-apps/${a.app_id}`, undefined, "DELETE"), reload))} /></View>)}
-            </View>
+            <ConnectedAppsPanel refreshKey={profile} />
             <DevicePanel />
             <AccountExport />
             <AccountControls username={profile.username} hasPassword={profile.has_password} signOut={signOut} />

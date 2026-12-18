@@ -364,6 +364,26 @@ impl Queue {
         Ok(updated != 0)
     }
 
+    /// Recover expired leases and check for work without spending an attempt.
+    pub fn has_ready_task(&mut self, permission: &Permission, now: u64) -> Result<bool> {
+        let now = i64::try_from(now)?;
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        ensure!(
+            permission_current(&transaction, permission)?,
+            "parser permission changed"
+        );
+        recover_expired_leases(&transaction, now)?;
+        let ready = transaction.query_row(
+            "SELECT EXISTS (SELECT 1 FROM tasks WHERE state = 'pending' AND ready_at <= ?1)",
+            [now],
+            |row| row.get(0),
+        )?;
+        transaction.commit()?;
+        Ok(ready)
+    }
+
     /// Claim one task. Times supplied to the queue are Unix seconds.
     pub fn claim(&mut self, now: u64) -> Result<Option<Lease>> {
         self.claim_inner(None, now)
@@ -387,12 +407,7 @@ impl Queue {
         {
             return Ok(None);
         }
-        transaction.execute(
-            "UPDATE tasks SET state = CASE WHEN attempt >= ?1 THEN 'failed' ELSE 'pending' END,
-                 lease_until = NULL, lease_token = NULL
-             WHERE state = 'leased' AND lease_until <= ?2",
-            params![MAX_ATTEMPTS, now],
-        )?;
+        recover_expired_leases(&transaction, now)?;
         let row = transaction
             .query_row(
                 "UPDATE tasks SET state = 'leased', attempt = attempt + 1, lease_until = ?1,
@@ -594,6 +609,16 @@ fn require_generation(connection: &Connection, expected: Option<[u8; 16]>) -> Re
         )?;
         ensure!(current, "folder grant changed");
     }
+    Ok(())
+}
+
+fn recover_expired_leases(connection: &Connection, now: i64) -> Result<()> {
+    connection.execute(
+        "UPDATE tasks SET state = CASE WHEN attempt >= ?1 THEN 'failed' ELSE 'pending' END,
+             lease_until = NULL, lease_token = NULL
+         WHERE state = 'leased' AND lease_until <= ?2",
+        params![MAX_ATTEMPTS, now],
+    )?;
     Ok(())
 }
 

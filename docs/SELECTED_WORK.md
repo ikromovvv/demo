@@ -132,3 +132,9 @@ Render agenti parallel so‘rovlar uchun qurilma tokenini bir marta yangilaydi. 
 ## 2026-12-18 · 4, 14, 15, 31 va 32-bandlar
 
 Telefonda foydalanuvchi faqat o‘z kompyuteridagi kodni kiritib, alohida tasdiqlaydi. Kod saqlanmaydi. Kutish to‘xtasa serverdagi natija noma’lum bo‘lishi mumkin. Qurilmalar ro‘yxati yangilanadi. Sakkiz til, akkauntni almashtirish va kechikkan javoblar lokal sinaldi. Desktopda xato bilan tugagan demolarni qayta navbatga olish qo‘shildi. Haqiqiy telefon va Windows sinovi ochiq.
+
+## 2026-12-18 · 15, 21, 29, 31 va 32-bandlar
+
+Mobil sozlamalarda OAuth ilovasining ishlab chiquvchisi, ruxsatlari, ulanish va oxirgi foydalanish sanalari ko‘rinadi. Ilovani uzishdan oldin nomi bilan tasdiq so‘raladi. Ro‘yxatni boshqa sozlamalardan alohida yangilash mumkin. Windows agenti CS2 ochiq yoki holati noma’lum bo‘lsa render ishini olmaydi. Ikkala o‘zgarish sakkiz tilda. Haqiqiy telefon, Windows fon rejimi va GPU sinovi ochiq.
+
+Windows agenti uchun [sinov tartibi va ish jurnali](WINDOWS_HANDOFF.md) alohida yuritiladi. Undagi raqamlar to‘liq TZ bo‘yicha ochiq talablar ro‘yxatiga tegishli.

@@ -65,7 +65,8 @@ if __name__ == "__main__":
     load_env()
 
 from record_clip import (  # noqa: E402
-    CS2_EXE, HLAE_DIR, WORK_ROOT, RenderError, find_tool, join_clips, output_size, render_clip, verify_video_size,
+    CS2_EXE, HLAE_DIR, WORK_ROOT, RenderError, cs2_running, find_tool, join_clips, output_size, render_clip,
+    verify_video_size,
 )
 
 DEMO_CACHE = WORK_ROOT / "demos"
@@ -185,7 +186,7 @@ def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-VERSION = "0.8.5"
+VERSION = "0.8.6"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
 
 
@@ -1086,6 +1087,16 @@ def console_parser(argv: list[str]) -> tuple[argparse.ArgumentParser, str]:
     return ap, lang
 
 
+def capture_blocker() -> str | None:
+    """Return the localized message key for a Windows capture blocker."""
+    if sys.platform != "win32":
+        return None
+    try:
+        return "capture_busy" if cs2_running() else None
+    except RenderError:
+        return "capture_unknown"
+
+
 def main() -> None:
     # Windows consoles may use cp1252 and external tools can emit any character.
     if WINDOWLESS:
@@ -1138,6 +1149,9 @@ def main() -> None:
             ffmpeg=resolve_tool("ffmpeg"), ffprobe=resolve_tool("ffprobe"),
             api_ready_url=f"{base}/ready", http_get=http_get,
         )
+        if sys.platform == "win32":
+            blocker = capture_blocker()
+            checks.append((translated("capture_check"), blocker is None, translated(blocker or "capture_ready")))
         if os.environ.get("RENDER_UHD_ENABLED") == "1":
             ready = worker.uhd_ready(WORK_ROOT, resolve_tool("ffmpeg"), resolve_tool("ffprobe"))
             checks.append(("UHD render", ready, "Both orientations passed NVENC and disk checks" if ready else
@@ -1158,6 +1172,7 @@ def main() -> None:
               os.environ.get("AGENT_NAME") or os.environ.get("COMPUTERNAME", "agent"), uhd_v1=uhd_v1, lang=lang)
     log(f"render agent '{api.agent}' polling {api.base} ({'operator token' if api.token else 'linked device'})")
     last_beat = 0.0
+    last_capture_blocker = None
     stop = worker.Stop()
     if args.worker:
         stop.install()
@@ -1166,17 +1181,27 @@ def main() -> None:
         if time.time() - last_beat > 30:
             try:
                 api.heartbeat("idle")
+            except DeviceRelinkRequired as e:
+                log(str(e))
+                break
             except (OSError, http.client.HTTPException):
                 pass
             last_beat = time.time()
-        try:
-            job = api.claim()
-        except DeviceRelinkRequired as e:
-            log(str(e))
+        blocker = capture_blocker()
+        if stop.flag:
             break
-        except (OSError, http.client.HTTPException) as e:  # URLError, or the server dropping mid-answer
-            log(f"API unreachable: {e}")
-            job = None
+        if blocker != last_capture_blocker:
+            log(translated(blocker or "capture_ready"))
+            last_capture_blocker = blocker
+        job = None
+        if blocker is None:
+            try:
+                job = api.claim()
+            except DeviceRelinkRequired as e:
+                log(str(e))
+                break
+            except (OSError, http.client.HTTPException) as e:  # URLError, or the server dropping mid-answer
+                log(f"API unreachable: {e}")
         if not job and not args.worker:
             import_downloads(api)
         if job:
@@ -1190,7 +1215,7 @@ def main() -> None:
                 break
             if args.worker:
                 worker.trim_cache(DEMO_CACHE, DEMO_CACHE_MAX_BYTES)
-        elif args.once:
+        elif args.once and blocker is None:
             log("no job")
         if args.once:
             return

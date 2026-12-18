@@ -111,6 +111,88 @@ fn parser_and_lock_are_checked_before_spending_an_attempt() -> Result<()> {
 }
 
 #[test]
+fn idle_queue_recovers_scratch_and_skips_parser_readiness() -> Result<()> {
+    let (_venv, python) = interpreter();
+    // The installed parser cannot produce a readiness marker. Any probe would fail.
+    assert!(Command::new(&python)
+        .args(["-I", "-c", "import pathlib, sysconfig; (pathlib.Path(sysconfig.get_path('purelib'))/'missing').touch()"])
+        .status()?.success());
+    let limit = Duration::from_secs(10);
+
+    let mut empty = Fixture::new("ok")?;
+    let lease = empty.queue.claim(1)?.unwrap();
+    assert!(empty.queue.complete(&lease, 1)?);
+    let abandoned = scratch::create(&empty.state)?;
+    let abandoned_path = abandoned.path().to_path_buf();
+    fs::write(
+        abandoned_path.join("input.dem"),
+        b"synthetic abandoned demo",
+    )?;
+    std::mem::forget(abandoned);
+    assert!(matches!(
+        parse_one(&mut empty.queue, &empty.state, &python, limit),
+        Ok(None)
+    ));
+    assert!(!abandoned_path.exists());
+    empty.clean()?;
+
+    let stamp = now()? + 3600;
+    let mut active = Fixture::new("ok")?;
+    let permission = active.queue.permission()?;
+    let lease = active.queue.claim(stamp)?.unwrap();
+    assert!(matches!(
+        parse_one(&mut active.queue, &active.state, &python, limit),
+        Ok(None)
+    ));
+    assert!(active.queue.is_current(&permission, &lease, now()?)?);
+    assert!(active.queue.retry(&lease, stamp)?);
+    assert!(matches!(
+        parse_one(&mut active.queue, &active.state, &python, limit),
+        Ok(None)
+    ));
+    assert!(active.queue.claim(stamp + 14)?.is_none());
+    assert_eq!(active.queue.claim(stamp + 15)?.unwrap().attempt, 2);
+    active.clean()?;
+
+    let mut expired = Fixture::new("ok")?;
+    expired.queue.claim(1)?.unwrap();
+    assert!(matches!(
+        parse_one(&mut expired.queue, &expired.state, &python, limit),
+        Err(Failure::Runtime)
+    ));
+    assert_eq!(expired.queue.claim(now()?)?.unwrap().attempt, 2);
+    expired.clean()?;
+
+    let mut exhausted = Fixture::new("ok")?;
+    for (attempt, stamp) in (1..=4).zip([1, 121, 241, 361]) {
+        assert_eq!(exhausted.queue.claim(stamp)?.unwrap().attempt, attempt);
+    }
+    assert!(matches!(
+        parse_one(&mut exhausted.queue, &exhausted.state, &python, limit),
+        Ok(None)
+    ));
+    let status = exhausted.queue.status()?;
+    assert_eq!((status.pending, status.failed), (0, 1));
+    exhausted.clean()
+}
+
+#[test]
+fn ready_check_rejects_stale_paused_and_revoked_permissions() -> Result<()> {
+    let mut f = Fixture::new("ok")?;
+    let permission = f.queue.permission()?;
+    let mut control = Queue::open(&f.state.join("queue.sqlite3"))?;
+    control.pause()?;
+    assert!(f.queue.has_ready_task(&permission, now()?).is_err());
+    control.resume()?;
+    assert!(f.queue.has_ready_task(&permission, now()?).is_err());
+    let resumed = f.queue.permission()?;
+    assert!(f.queue.has_ready_task(&resumed, now()?)?);
+    control.revoke()?;
+    assert!(f.queue.has_ready_task(&resumed, now()?).is_err());
+    f.clean()
+}
+
+#[test]
 fn parses_one_verified_snapshot_and_revokes_the_summary() -> Result<()> {
     let (_venv, python) = interpreter();
     let mut f = Fixture::new("ok")?;

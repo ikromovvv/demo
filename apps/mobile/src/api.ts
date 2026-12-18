@@ -156,7 +156,14 @@ export interface TDetail extends TBrief { description: string; is_owner: boolean
 export interface Profile { username: string; has_password: boolean; profile_visibility: string; stats_visibility: string; match_visibility: string; highlight_visibility: string;
   email_notifications: boolean; weekly_digest: boolean; email_verified: boolean; totp_enabled: boolean }
 export interface Session { id: number; browser: string; os: string; ip: string | null; last_seen: string | null; current: boolean }
-export interface ConnectedApp { app_id: number; name: string; developer: string }
+export interface ConnectedApp {
+  app_id: number;
+  name: string;
+  developer: string;
+  scopes: string[];
+  since: string | null;
+  last_used_at: string | null;
+}
 export interface Ticket { id: number; subject: string; status: "open" | "answered" | "closed"; updated_at: string }
 export interface TicketDetail extends Ticket { messages: { id: number; from_staff: boolean; body: string; at: string }[] }
 export interface Billing {

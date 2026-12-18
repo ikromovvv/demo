@@ -59,6 +59,10 @@ A linked agent only ever receives the clip jobs *you* requested and can only han
 Remove it in Settings to cut it off; a replayed refresh token revokes the device. `RENDER_AGENT_TOKEN` remains for an operator's
 own render farm.
 
+## Windows game check in 0.8.6
+
+Before claiming a render job, the agent checks the Windows process list. If CS2 is open or the list cannot be verified, the job stays in the queue. The agent continues sending heartbeats and resumes polling automatically. In this situation `--once` exits without claiming a job. The normal Downloads import policy still applies. Run `--preflight` to see the game check. A second check before capture protects an existing game if it starts after the claim. That race can still cost a render attempt.
+
 ## Device refresh and recovery in 0.8.5
 
 A linked agent shares one token refresh between concurrent heartbeat and transfer requests. Normal uploads do not hold the refresh lock. After an authorization rejection the agent can retry once with the current access token. A FACEIT upload still has to match its original account and server.
