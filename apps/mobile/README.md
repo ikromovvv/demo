@@ -73,3 +73,24 @@ read-only folders, a full disk, switching accounts while waiting and large
 exports on low-memory devices. Check that the profile ID matches the intended
 account and that no partial export remains after a failed write. Roll back by
 removing the Settings control. The export API and database stay unchanged.
+
+### Check release identifiers locally
+
+Set the following environment variables using the identifiers registered for the
+target app and Expo project.
+
+| Variable | Value |
+| --- | --- |
+| `DEMOLENS_ANDROID_PACKAGE` | Android application ID |
+| `DEMOLENS_IOS_BUNDLE_IDENTIFIER` | iOS bundle identifier |
+| `DEMOLENS_EAS_PROJECT_ID` | EAS project UUID |
+
+Run `npm run check:release` from this directory to check their format offline.
+Set `DEMOLENS_MOBILE_RELEASE=1` in the release build environment to apply the
+identifiers and reject missing or malformed values. Without that switch,
+Expo uses the defaults in `app.json`. Preview the resolved configuration with
+`npx expo config --type public` in the same environment.
+
+Use public identifiers only. Signing credentials belong in the release
+provider's credential store. The local check verifies syntax. Release acceptance
+still requires store ownership, signing, device testing and push delivery tests.

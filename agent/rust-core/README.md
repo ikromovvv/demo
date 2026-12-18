@@ -108,3 +108,22 @@ Choose the installed product (`desktop` or `render-agent`), target (`windows-x86
 | sha256 | SHA-256 of the entire artifact, 64 hexadecimal digits |
 
 The manifest limit is 8 KiB. Missing trust configuration, expired metadata, signature mismatch and package mismatch all produce a nonzero exit and `{"verified":false}`. A successful check returns exit code zero with `verified`, `version` and `size_bytes`. The result covers only the bytes read during that invocation. A future installer must bind the check to the exact bytes it uses. No package is fetched, extracted, installed or executed. No trust root ships here, and automatic updates remain disabled.
+
+### Stage an authenticated package offline
+
+Append `--stage DESTINATION` to the verification command to save a new package.
+For example, use `--stage .\private-staging\candidate.zip` with a directory
+provisioned in advance. Keep it outside the queue and installation trees.
+Use a trusted local path whose ancestors cannot be replaced by other users.
+The verifier rejects linked staging directories and Windows reparse points.
+On Unix the directory must belong to the caller and exclude group and other
+access. On Windows the temporary file inherits the directory ACL. The operator
+must restrict and check this ACL before use.
+
+The command writes a temporary file as it hashes the same stream. It checks
+length and digest, syncs the file and publishes it without replacing any
+existing destination. Success adds `"staged":true` to the verification result.
+Normal failures discard the temporary file. A process crash can leave an
+unpublished temporary file. Never use that file as a verified package.
+Before installation, verify the bytes again under a trusted installer.
+To roll back, omit the flag and remove only staging files you own.

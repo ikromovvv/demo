@@ -693,3 +693,12 @@ Bu katta bazada yozuvlarni qulflaydi va WAL yukini oshiradi. Texnik xizmat vaqti
 - Mustaqil qayta ko‘rik va 96 agent testi o‘tdi. PostgreSQL 18, Redis, Go va yangilangan API bilan 721 testdan 720 tasi o‘tdi, bittasi o‘tkazib yuborildi. Migratsiya yo‘q. Ortga qaytishda eski versiyani ishga tushirishdan oldin papka kuzatuvini to‘xtating yoki alohida bo‘sh papka tanlang. Import tarixini saqlang.
 - Muvaffaqiyatli va yakuniy yozuvlar hali fayl nomiga bog‘liq. Akkaunt almashishi, avvalgi nom bilan almashtirilgan demo, Windows fayl xususiyatlari va jonli FACEIT ruxsati ochiq. Provayder bilan avtomatik yuklash yoqilmadi.
 - [#53](https://github.com/ikromovvv/demo/pull/53) 4f2cc73 bilan main’ga kirdi. 10 ta PR tekshiruvi o‘tdi. Asosiy yechimlar 38/56, ochiq yoki qisman bandlar 18/56.
+
+## 2026-12-18 · §12.1 va §4.3 · Yangilanish paketini saqlash va mobil reliz
+
+- [#54 main CI](https://github.com/ikromovvv/demo/actions/runs/50134046960) 9cdd1b1 uchun muvaffaqiyatli tugadi.
+- 11-band uchun [Rust tekshiruvchisi](../agent/rust-core/README.md) ixtiyoriy `--stage` bilan imzo, hajm va SHA-256 tekshiruvlaridan o‘tgan baytlarni yopiq papkada yangi faylga saqlaydi. Mavjud fayl, asl paket va navbat saqlanadi. Dastur uzilib qolsa vaqtinchalik fayl qolishi mumkin. Windows papkasiga kirish huquqlarini operator tekshiradi.
+- 13-band uchun [mobil sozlamalar](../apps/mobile/README.md) Android, iOS va EAS identifikatorlarini oflayn tekshiradi. Faqat DEMOLENS_MOBILE_RELEASE=1 bo‘lsa Expo reliz qiymatlarini qo‘llaydi. Haqiqiy qiymatlar kiritilmadi. Sintetik qiymatlar, standart sozlamalar va noto‘g‘ri rejim bilan Expo tekshirildi.
+- Mustaqil ko‘rik, lokal Rust format, Clippy, 79 Rust testi, 188 mobil test, til kataloglari va TypeScript tekshiruvi o‘tdi. Ortga qaytishda --stage parametrini va mobil reliz rejimini o‘chiring. Faqat o‘zingiz yaratgan paket nusxasini olib tashlang.
+- Avtomatik o‘rnatish o‘chiq. Haqiqiy kalit, uzilgan o‘rnatishni tiklash, Windows va GPU, telefon, do‘kon imzosi, bildirishnomalar va staging ochiq. §14 hisobi 38/56.
+- Android va iOS Expo eksportlari standart rejimda lokal yig‘ildi.

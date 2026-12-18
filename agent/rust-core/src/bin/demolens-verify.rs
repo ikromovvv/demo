@@ -1,25 +1,46 @@
-//! Offline checks only. No installer, network client or queue is initialized.
+//! Offline verification and staging.
 use std::env;
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::Read;
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail, ensure};
-use demolens_core::update::{Channel, Product, Target, UpdatePolicy, verify_manifest};
+use demolens_core::update::{
+    Channel, Product, Target, UpdatePolicy, is_link_or_reparse, verify_manifest,
+};
 use semver::Version;
 use serde_json::json;
 
-const HELP: &str = "demolens-verify <desktop|render-agent> <windows-x86_64|windows-aarch64> <stable|beta|nightly> INSTALLED_VERSION MANIFEST SIGNATURE ARTIFACT\nSet DEMOLENS_UPDATE_PUBLIC_KEY_HEX from a trusted source. Offline verification only.";
+const HELP: &str = "demolens-verify <desktop|render-agent> <windows-x86_64|windows-aarch64> <stable|beta|nightly> INSTALLED_VERSION MANIFEST SIGNATURE ARTIFACT [--stage DESTINATION]\nSet DEMOLENS_UPDATE_PUBLIC_KEY_HEX from a trusted source. Stage into an existing private directory.";
 
 fn regular(path: &OsStr) -> Result<File> {
+    let metadata = fs::symlink_metadata(path)?;
     ensure!(
-        fs::symlink_metadata(path)?.is_file(),
+        metadata.is_file() && !is_link_or_reparse(&metadata),
         "Expected a regular file"
     );
-    let file = File::open(path)?;
-    ensure!(file.metadata()?.is_file(), "Expected a regular file");
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path)?;
+    let opened = file.metadata()?;
+    ensure!(
+        opened.is_file() && !is_link_or_reparse(&opened),
+        "Expected a regular file"
+    );
     Ok(file)
 }
 
@@ -29,6 +50,12 @@ fn check() -> Result<()> {
         println!("{HELP}");
         return Ok(());
     }
+    let (args, destination) = match args.as_slice() {
+        [base @ .., flag, destination] if base.len() == 7 && flag == "--stage" => {
+            (base, Some(Path::new(destination)))
+        }
+        args => (args, None),
+    };
     let [
         product,
         target,
@@ -37,7 +64,7 @@ fn check() -> Result<()> {
         manifest,
         signature,
         artifact,
-    ] = args.as_slice()
+    ] = args
     else {
         bail!("Invalid arguments. See --help")
     };
@@ -71,11 +98,16 @@ fn check() -> Result<()> {
     let mut sig = Vec::new();
     regular(signature)?.take(65).read_to_end(&mut sig)?;
     let release = verify_manifest(&policy, regular(manifest)?, &sig)?;
-    release.verify_artifact(regular(artifact)?)?;
-    println!(
-        "{}",
-        json!({"verified": true, "version": release.version().to_string(), "size_bytes": release.size_bytes()})
-    );
+    let artifact = regular(artifact)?;
+    let mut result = json!({"verified": true, "version": release.version().to_string(), "size_bytes": release.size_bytes()});
+    match destination {
+        Some(destination) => {
+            release.stage_artifact(artifact, destination)?;
+            result["staged"] = json!(true);
+        }
+        None => release.verify_artifact(artifact)?,
+    }
+    println!("{result}");
     Ok(())
 }
 
