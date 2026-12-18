@@ -29,3 +29,5 @@ Buyruqlar D:/demo ichidan bajariladi. Kalit terminal promptida yashirin kiritila
 Steam Web API tarix va ruxsatli do‘stlar ro‘yxatini beradi. Valve’ning ochiq Web API hujjatlarida match share-code’ni demo fayli URL’iga aylantirish yo‘li tasdiqlanmadi. Steam demo fayli uchun ruxsatli manba yoki o‘yindan rasmiy yuklangan fayl kerak. FACEIT fon importida terminal holatdagi ayni match qayta-qayta yuklab olinmaydi.
 
 Telegram qabulining keyingi tekshiruvi. Egasi bot orqali akkauntni bog‘ladi. Test endpointi faqat shu chatga yubordi va real Telegram API xabarni muvaffaqiyatli qabul qildi. U20 SMTP va Steam qismlari uchun ochiq. FACEIT do‘stlari jonli API birinchi sahifasida 8 ta qaytdi.
+
+Steam jonli sinovi. Saqlangan server kaliti ishladi. Steam do‘stlari API HTTP 200 va 29 ta yozuv qaytardi, Chrome’da 29 ta karta ko‘rindi. Match tarixi holati `configured=true, verified=false`. Game Authentication Code va oxirgi match sharing kodi faqat DemoLens sozlamasidagi maxfiy maydonlarga kiritiladi.

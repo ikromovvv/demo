@@ -36,7 +36,7 @@
 
 - D26 · U20. Telegram Bot API getMe orqali bot tasdiqlandi, mahalliy DPAPI credential saqlandi. Webhook mavjud emasligi tekshirildi va polling ishga tushdi. Egasi Start bosdi va bot ulanishni tasdiqladi. Test endpointi faqat tasdiqlangan chatni manzil qiladi. Real Telegram API sinov xabarini qabul qildi va endpoint HTTP 200 qaytardi. Native SMTP va Steam credentiallari ham xavfsiz terminal promptiga ega.
 - D27 · U17. FACEIT worker terminal yoki vaqtinchalik xatoda ayni matchni nazoratli tartibda to‘xtatadi yoki kechiktiradi. Compose backend rollari ixtiyoriy server credentiallarini qabul qiladi. Jonli Downloads tokeni yo‘qligi tasdiqlandi. Steam demo resolveri ochiq.
-- D28 · A08. Tasdiqlangan DemoLens do‘stlari, Steam va FACEIT provayder ro‘yxatlari alohida. Ochiq API va akkaunt ruxsatlari amal qiladi. Kalitlar mijozga uzatilmaydi. Jonli FACEIT so‘rovida birinchi sahifadan 8 ta do‘st qaytdi. Chrome’da do‘st tanlangach haqiqiy taqqoslash 71 va 99 matchni ko‘rsatdi. Steam Web API kaliti yo‘q, live sinov ochiq.
+- D28 · A08. Tasdiqlangan DemoLens do‘stlari, Steam va FACEIT provayder ro‘yxatlari alohida. Ochiq API va akkaunt ruxsatlari amal qiladi. Kalitlar mijozga uzatilmaydi. Jonli FACEIT so‘rovida birinchi sahifadan 8 ta do‘st qaytdi. Chrome’da do‘st tanlangach haqiqiy taqqoslash 71 va 99 matchni ko‘rsatdi. Steam kaliti DPAPI orqali saqlandi. Lokal server qayta ishga tushgach Valve 29 ta do‘stni qaytardi va 29 ta karta Chrome’da ko‘rindi. Steam match tarixi hali foydalanuvchi ruxsatiga ulanmagan.
 
 ## UI sinovi · 2026-12-18
 
