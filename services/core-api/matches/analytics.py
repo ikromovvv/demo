@@ -14,7 +14,7 @@ from accounts.models import User
 
 from .leaderboard import LeaderboardView, MIN_LEADERBOARD_MATCHES  # noqa: F401 (re-exported)
 from .models import PlayerMatchStat
-from .positions import round_projection
+from .positions import round_projection, utility_projection
 from .posters import poster_url
 
 _ANALYTICS_JSON_FIELDS = (
@@ -301,7 +301,7 @@ class PositionsView(APIView):
     def get(self, request, match_id):
         from rest_framework.exceptions import ValidationError
 
-        match = _visible(request, match_id)
+        match = _visible(request, match_id, fields=("kills", "map_name", "tickrate"))
         _require_replay(match)
         try:
             n = int(request.query_params["round"])
@@ -316,7 +316,7 @@ class PositionsView(APIView):
         r = match.rounds.filter(number=n).first()
         if rnd is None or r is None:
             raise NotFound("No such round.")
-        names = {p.steamid: p.name for p in match.players.all()}
+        names = dict(match.players.values_list("steamid", "name"))
         kills = [{"tick": k["tick"], "attacker": k.get("attacker"), "victim": k["victim"], "weapon": k.get("weapon", ""),
                   "headshot": k.get("headshot", False)} for k in match.kills if k["round"] == n]
         return Response({"step": pos["step"], "tickrate": match.tickrate, "map": match.map_name, "round": n,
@@ -346,28 +346,27 @@ class UtilityView(APIView):
     rounds played) and every throw's landing point (round, kind, x, y, thrower) for the replay's utility view."""
 
     def get(self, request, match_id):
-        match = _visible(request, match_id)
+        match = _visible(request, match_id, fields=("map_name",))
         _require_replay(match)
-        pos = getattr(match, "positions", None)
-        if pos is None or "utility" not in pos.data:
+        projected = utility_projection(match)
+        if projected is None:
             raise NotFound("No utility data for this match (analyzed before it was recorded).")
-        stats = {s.steamid: s for s in match.players.all()}
+        utility, events = projected
         rounds_in = {}
-        for r in match.rounds.all():
-            for sid in set(r.t_players) | set(r.ct_players):
+        for t_players, ct_players in match.rounds.values_list("t_players", "ct_players"):
+            for sid in set(t_players) | set(ct_players):
                 rounds_in[sid] = rounds_in.get(sid, 0) + 1
         players = []
-        for sid, name in {p.steamid: p.name for p in match.players.all()}.items():
-            u = pos.data["utility"].get(sid, {})
-            st = stats.get(sid)
-            n = max(rounds_in.get(sid, 0), 1)
+        for sid, name, damage in match.players.values_list("steamid", "name", "utility_damage"):
+            u = utility.get(sid, {})
+            rounds = rounds_in.get(sid, 0)
             players.append({"steamid": sid, "name": name, "smokes": u.get("smokes", 0), "flashes": u.get("flashes", 0),
                             "hes": u.get("hes", 0), "fires": u.get("fires", 0),
                             "enemies_blinded": u.get("enemies_blinded"), "enemy_blind_s": u.get("enemy_blind_s"),
                             "team_blinded": u.get("team_blinded"), "team_blind_s": u.get("team_blind_s"),
-                            "utility_damage": st.utility_damage if st else 0, "rounds": rounds_in.get(sid, 0),
-                            "damage_per_round": round((st.utility_damage if st else 0) / n, 1)})
+                            "utility_damage": damage, "rounds": rounds,
+                            "damage_per_round": round(damage / max(rounds, 1), 1)})
         players.sort(key=lambda p: (p["enemy_blind_s"] is None, -(p["enemy_blind_s"] or 0)))
         throws = [{"round": int(n), "kind": e["kind"], "x": e["x"], "y": e["y"], "steamid": e.get("steamid"), "tick": e["tick"]}
-                  for n, lst in pos.data.get("events", {}).items() for e in lst if e["kind"] in ("smoke", "flash", "he", "fire")]
+                  for n, lst in events.items() for e in lst if e["kind"] in ("smoke", "flash", "he", "fire")]
         return Response({"players": players, "throws": throws, "map": match.map_name})

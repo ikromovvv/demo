@@ -1,8 +1,9 @@
 import { Pause, Play } from "lucide-react-native";
-import { useEffect, useState, type ReactNode } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { AppState, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Line, Rect, Text as SvgText } from "react-native-svg";
-import { ApiError, type Positions } from "../api";
+import { ApiError } from "../api";
+import { killTimeline, lastBombEnd, loadRoundReplay, replayClock, replaySeek, type RoundData, type RoundResult } from "../roundReplay";
 import { projector, sampleAt } from "../logic";
 import { heatmapCells, heatmapPath, radarDirectory, radarFor, radarProjection, type Bounds, type Heatmap, type HeatSide, type Projection, type Radar } from "../replayData";
 import { Button, c, Pills, s, useApp } from "../ui";
@@ -120,53 +121,69 @@ export function Replay(props: ReplayProps) {
   );
 }
 
-type RoundData = Positions & { map: string };
-
 function RoundReplay({ matchId, rounds, me }: ReplayProps) {
   const { api, lang, t } = useApp();
+  const strings = replayStrings[lang];
+  const token = api.token;
   const [round, setRound] = useState("1");
-  const [data, setData] = useState<RoundData | null>(null);
-  const [storageError, setStorageError] = useState<ReplayStorageErrorKey>();
-  const [missing, setMissing] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const scope = useMemo(() => ({ api, token, matchId, round, attempt }), [api, token, matchId, round, attempt]);
+  const [loaded, setLoaded] = useState<{ scope: typeof scope; result: RoundResult } | null>(null);
+  const result = loaded?.scope === scope && api.isCurrentToken(token) ? loaded.result : null;
+
+  useLayoutEffect(() => loadRoundReplay(api, matchId, round, (result) => setLoaded({ scope, result })),
+    [scope, api, matchId, round]);
+
+  const picker = <Pills value={round} onChange={setRound} items={Array.from({ length: rounds }, (_, i) => ({ id: String(i + 1), label: String(i + 1) }))} />;
+  return <>
+    {picker}
+    {!result && <Text style={s.muted}>{strings.loadingRound}</Text>}
+    {result && "error" in result && <>
+      {result.error === "missing" ? <Text style={s.muted}>{t("noReplay")}</Text>
+        : result.error === "failed" ? <>
+          <Text accessibilityRole="alert" style={s.error}>{strings.roundError}</Text>
+          <Button title={t("retry")} onPress={() => setAttempt((n) => n + 1)} />
+        </> : <Text accessibilityRole="alert" style={s.error}>{t(result.error)}</Text>}
+    </>}
+    {result && "data" in result && <RoundPlayback data={result.data} me={me} />}
+  </>;
+}
+
+function RoundPlayback({ data, me }: { data: RoundData; me: ReplayProps["me"] }) {
+  const { lang, t } = useApp();
+  const strings = replayStrings[lang];
   const [cur, setCur] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState("2");
+  const timeline = useMemo(() => killTimeline(data, strings.unknown), [data, strings.unknown]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    setData(null); setMissing(false); setStorageError(undefined); setCur(0); setPlaying(false);
-    api.call<RoundData>(`/matches/${matchId}/positions?round=${round}`, undefined, undefined, controller.signal)
-      .then((d) => { if (!controller.signal.aborted) setData(d); })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        const key = replayStorageErrorKey(error);
-        setStorageError(key);
-        setMissing(!key);
-      });
-    return () => controller.abort();
-  }, [api, matchId, round]);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") setPlaying(false);
+    });
+    return () => subscription.remove();
+  }, []);
 
-  const total = data?.t.length ? data.t[data.t.length - 1] - data.t[0] : 0;
+  const total = Math.max(0, data.t[data.t.length - 1] - data.t[0]);
   useEffect(() => {
-    if (!playing || !data) return;
-    const timer = setInterval(() => setCur((v) => Math.min(total, v + data.tickrate * Number(speed) * 0.1)), 100);
+    if (!playing) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === "active" || AppState.currentState === null) {
+        setCur((v) => Math.min(total, v + data.tickrate * Number(speed) * 0.1));
+      }
+    }, 100);
     return () => clearInterval(timer);
   }, [playing, data, speed, total]);
   useEffect(() => { if (cur >= total) setPlaying(false); }, [cur, total]);
-
-  const picker = <Pills value={round} onChange={setRound} items={Array.from({ length: rounds }, (_, i) => ({ id: String(i + 1), label: String(i + 1) }))} />;
-  if (storageError) return <>{picker}<Text accessibilityRole="alert" style={s.error}>{t(storageError)}</Text></>;
-  if (missing || (data && (!data.bounds || !data.t.length))) return <>{picker}<Text style={s.muted}>{t("noReplay")}</Text></>;
-  if (!data) return <>{picker}<Text style={s.muted}>…</Text></>;
 
   const now = data.t[0] + cur;
   const hz = data.tickrate;
   const who = [...data.t_players, ...data.ct_players];
   const at = (id: string) => sampleAt(data.p[id] ?? [], cur, data.step);
-  const clock = `${Math.floor(cur / hz / 60)}:${String(Math.floor((cur / hz) % 60)).padStart(2, "0")}`;
+  const clock = replayClock(cur, hz);
+  const bombEnd = lastBombEnd(data.events, now);
   return (
     <>
-      {picker}
       <RadarCanvas key={data.map} map={data.map} bounds={data.bounds!} label={replayStrings[lang].mapLabel}>
         {(P) => {
           const scale = P(1, 0)[0] - P(0, 0)[0];
@@ -178,8 +195,7 @@ function RoundReplay({ matchId, rounds, me }: ReplayProps) {
               if (e.kind === "smoke" && now <= (e.end ?? e.tick + 18 * hz)) return <Circle key={i} cx={x} cy={y} r={144 * scale} fill="rgba(200,205,215,0.35)" stroke="rgba(220,225,235,0.7)" />;
               if (e.kind === "fire" && now <= (e.end ?? e.tick + 7 * hz)) return <Circle key={i} cx={x} cy={y} r={110 * scale} fill="rgba(249,115,22,0.4)" />;
               if ((e.kind === "flash" || e.kind === "he") && age <= 0.8) return <Circle key={i} cx={x} cy={y} r={200 * scale} fill="none" stroke={e.kind === "he" ? c.error : "#fff"} strokeWidth={2} />;
-              const over = data.events.some((o) => (o.kind === "defuse" || o.kind === "explode") && o.tick >= e.tick && o.tick <= now);
-              if (e.kind === "plant" && !over) return <Rect key={i} x={x - 5} y={y - 5} width={10} height={10} fill={c.error} stroke="#fff" />;
+              if (e.kind === "plant" && e.tick > bombEnd) return <Rect key={i} x={x - 5} y={y - 5} width={10} height={10} fill={c.error} stroke="#fff" />;
               return null;
             })}
             {data.kills.map((k, i) => {
@@ -212,11 +228,22 @@ function RoundReplay({ matchId, rounds, me }: ReplayProps) {
       <Pills value={speed} onChange={setSpeed} items={["1", "2", "4", "8"].map((v) => ({ id: v, label: `${v}×` }))} />
       <Pills value={String(Math.min(9, Math.round((cur / Math.max(total, 1)) * 9)))} onChange={(v) => { setPlaying(false); setCur((Number(v) / 9) * total); }}
         items={Array.from({ length: 10 }, (_, i) => ({ id: String(i), label: `${Math.round((i / 9) * 100)}%` }))} />
+      {timeline.length > 0 && <View style={s.card}>
+        <Text accessibilityRole="header" style={s.bold}>{strings.killTimeline}</Text>
+        {timeline.map((kill, index) => <Pressable key={`${kill.tick}-${index}`} accessibilityRole="button"
+          accessibilityLabel={`${kill.time} · ${kill.description}`} accessibilityHint={strings.seekKill}
+          onPress={() => { setPlaying(false); setCur(replaySeek(kill.tick, data.t[0], total, hz)); }}
+          style={({ pressed }) => [styles.timelineRow, pressed && { backgroundColor: c.elevated }]}>
+          <Text style={s.mono}>{kill.time}</Text>
+          <Text style={[s.text, { flex: 1 }]}>{kill.description}</Text>
+        </Pressable>)}
+      </View>}
     </>
   );
 }
 
 const styles = StyleSheet.create({
+  timelineRow: { minHeight: 48, flexDirection: "row", alignItems: "center", paddingHorizontal: 8, gap: 12 },
   canvas: {
     width: "100%",
     maxWidth: 560,

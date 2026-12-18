@@ -26,7 +26,8 @@ class TerminalQuotaTests(TestCase):
                 with (mock.patch.object(agent, "OUT_DIR", Path(folder)),
                       mock.patch.object(agent.worker, "record") as record,
                       mock.patch.object(agent, "keep_alive", return_value=stopped),
-                      mock.patch.object(agent, "render_clip", return_value=1)):
+                      mock.patch.object(agent, "render_clip", return_value=1),
+                      mock.patch.object(agent, "validate_rendered_video", return_value=1)):
                     agent.run_job(api, job)
                 api.complete.assert_called_once()
                 api.release.assert_not_called()
@@ -54,7 +55,8 @@ class TerminalQuotaTests(TestCase):
                       mock.patch.object(agent, "TemporaryDirectory") as work,
                       mock.patch.object(agent.worker, "record") as record,
                       mock.patch.object(agent, "keep_alive", return_value=stopped),
-                      mock.patch.object(agent, "render_clip", return_value=1)):
+                      mock.patch.object(agent, "render_clip", return_value=1),
+                      mock.patch.object(agent, "validate_rendered_video", return_value=1)):
                     work.return_value.name = folder
 
                     def locked():

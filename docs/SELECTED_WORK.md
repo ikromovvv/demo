@@ -158,3 +158,7 @@ Agent 0.8.8 bitta faol render ishida uzilgan demo yuklamasini ikki martagacha qa
 ## 2026-12-18 · 15, 21, 31, 32, 33 va 34-bandlar
 
 Desktop navbatida tayyor, qayta urinishni kutayotgan, band, tiklanishni kutayotgan, tugagan va xatoli ishlar ajratildi. Mobil ilovada o‘yinchi match bo‘yicha ariza yuborishi va javobni o‘qishi mumkin. Har ikkala interfeys sakkiz tilda. Statistikada keraksiz JSON maydonlari olib tashlandi. [Lokal o‘lchovlar](PRODUCTION_PLAN.md) va [qurilma tekshiruvlari](WINDOWS_HANDOFF.md) alohida qayd etildi.
+
+## 2026-12-18 · 1, 15, 21, 24, 31, 32 va 33-bandlar
+
+Mobil replayda kill tanlanganda uch soniya oldingi holat ochiladi. Raund boshidan oldinga o‘tilmaydi. Yuklash xatosida qayta urinish mumkin. Granata statistikasi uchun server barcha raundlarning koordinatalarini Python xotirasiga ko‘chirmaydi. Agent 0.8.9 har bir klip va yakuniy montajni yuborishdan oldin hajm, o‘lcham, davomiylik, tasvir va ovoz yo‘li bo‘yicha tekshiradi. Haqiqiy CS2/GPU va telefon sinovlari ochiq.

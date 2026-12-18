@@ -682,11 +682,30 @@ class ClipTests(TestCase):
         Device.objects.filter(pk=device.pk).update(revoked_at=timezone.now())
         self.assertFalse(self.c.get(url).json()["uhd_available"])
 
+    def test_nonpositive_or_nonfinite_duration_is_unknown(self):
+        agent = self.agent()
+        for raw in ("-4", "0", "NaN", "inf", "-Infinity", "1e999", "bad", ""):
+            with self.subTest(duration=raw):
+                clip = Clip.objects.create(
+                    match=self.match, requested_by=User.objects.get(username="owner"),
+                    kind=Clip.Kind.MOMENT, round_number=1, start_tick=1, end_tick=30,
+                    agent="pc1", operator_claim=True, status=Clip.Status.RENDERING,
+                )
+                response = agent.post(f"/api/v1/render/jobs/{clip.pk}/complete", {
+                    "agent": "pc1", "duration_s": raw, "file": SimpleUploadedFile("clip.mp4", b"mp4"),
+                }, **AGENT)
+                self.assertEqual(response.status_code, 200, response.content)
+                self.assertIsNone(response.json()["duration_s"])
+                clip.refresh_from_db()
+                self.assertIsNone(clip.duration_s)
+
+    @override_settings(CLIP_MAX_BYTES=123456)
     def test_full_render_cycle(self):
         clip_id = self.queue().json()["id"]
         a = self.agent()
         job = a.post("/api/v1/render/claim", {"agent": "pc1"}, format="json", **AGENT).json()["job"]
         self.assertEqual(job["id"], clip_id)
+        self.assertEqual(job["max_output_bytes"], 123456)
         self.assertIsNone(a.post("/api/v1/render/claim", {"agent": "pc1"}, format="json", **AGENT).json()["job"])
 
         demo = a.get(f"/api/v1/render/jobs/{clip_id}/demo", **AGENT)
