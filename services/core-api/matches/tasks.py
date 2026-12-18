@@ -5,7 +5,7 @@ import errno
 import json
 import logging
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from celery import shared_task
 from celery.exceptions import SoftTimeLimitExceeded
@@ -159,17 +159,23 @@ def process_demo(demo_id: int, expected_attempt: int | None = None) -> str:
     return Demo.Status.ANALYZED
 
 
-@shared_task(name="matches.tasks.recover_parses")
-def recover_parses() -> int:
-    """Redis delivery and the recovery tick may both dispatch a job; the database grants one claim."""
-    now = timezone.now()
-    expired = (
+def parse_recovery_due(now: datetime) -> Q:
+    """Eligibility for the recovery tick, excluding pending analysis notifications."""
+    reclaimable = (
         Q(status=Demo.Status.PARSING)
         & (Q(parse_lease_until__isnull=True) | Q(parse_lease_until__lte=now))
         & (Q(parse_retry_at__isnull=True) | Q(parse_retry_at__lte=now))
     )
     unsent = Q(status=Demo.Status.DOWNLOADED, created_at__lte=now - INITIAL_DISPATCH_GRACE)
-    due = Demo.objects.filter(expired | unsent).order_by("id").values_list("id", "attempts")[:RECOVERY_BATCH_SIZE]
+    return reclaimable | unsent
+
+
+@shared_task(name="matches.tasks.recover_parses")
+def recover_parses() -> int:
+    """Redis delivery and the recovery tick may both dispatch a job; the database grants one claim."""
+    due = Demo.objects.filter(parse_recovery_due(timezone.now())).order_by("id").values_list(
+        "id", "attempts"
+    )[:RECOVERY_BATCH_SIZE]
     pending = Demo.objects.filter(parse_notification_pending=True, status=Demo.Status.ANALYZED).order_by(
         "id"
     ).values_list("id", "attempts")[:RECOVERY_BATCH_SIZE]

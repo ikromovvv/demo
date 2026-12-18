@@ -10,7 +10,7 @@ from django.utils import timezone
 from accounts.models import Notification, User
 
 from .models import Demo, DemoUpload, Match
-from .tasks import MAX_PARSE_ATTEMPTS, notify_demo_analysis, process_demo, recover_parses
+from .tasks import INITIAL_DISPATCH_GRACE, MAX_PARSE_ATTEMPTS, notify_demo_analysis, process_demo, recover_parses
 from .tests import DEMO_BYTES, fake_result
 
 
@@ -27,6 +27,22 @@ class ParseRecoveryTests(TestCase):
 
     def expire(self, field="parse_lease_until"):
         Demo.objects.filter(pk=self.demo.pk).update(**{field: timezone.now() - timedelta(seconds=1)})
+
+    def test_recovery_dispatches_at_grace_boundary_with_current_attempt_generation(self):
+        now = timezone.now()
+        grace_cutoff = now - INITIAL_DISPATCH_GRACE
+        demos = Demo.objects.filter(pk=self.demo.pk)
+        # A reparse reuses the original upload time and retains the generation of prior attempts.
+        demos.update(status=Demo.Status.DOWNLOADED, created_at=grace_cutoff + timedelta(microseconds=1), attempts=4)
+        with (
+            patch("matches.tasks.timezone.now", return_value=now),
+            patch.object(process_demo, "apply_async") as dispatch,
+        ):
+            self.assertEqual(recover_parses(), 0)
+            dispatch.assert_not_called()
+            demos.update(created_at=grace_cutoff)
+            self.assertEqual(recover_parses(), 1)
+            dispatch.assert_called_once_with(args=(self.demo.pk, 4), expires=60)
 
     def test_transient_failure_retries_with_backoff_and_stops_at_limit(self):
         with patch("matches.tasks.run_parser", side_effect=TimeoutError("temporary parser failure")) as parser:

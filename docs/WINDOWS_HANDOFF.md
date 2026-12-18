@@ -16,9 +16,13 @@ Bu sahifadan boshlang. Oxirgi sinovning commitini quyidagi jadvaldan oling. Jori
 
 ### 2026-12-18 · Dockersiz ishga tushirish
 
-[#66 PR tekshiruvlari](https://github.com/ikromovvv/demo/actions/runs/50272695588) 10/10 o‘tdi. [Main CI](https://github.com/ikromovvv/demo/actions/runs/50274361109) natijasini alohida tekshiring. Keyingi o‘zgarishlar `codex/windows-smoke-queue-tier` tarmog‘ida. Lokal macOS sinovida ikki marta ishga tushirish, portlarni bo‘shatish, SQLite yozuvi va kalitni saqlash o‘tdi. Windows CI’da **Windows native web and SQLite smoke** natijasini ko‘ring. Xatoda o‘rnatish, parser, migratsiya, API, web va ikkinchi ishga tushirishdan qaysi biri to‘xtaganini yozing. Web ishlashi uchun `packages/design-system` ham kerak.
+[#66 PR tekshiruvlari](https://github.com/ikromovvv/demo/actions/runs/50272695588) 10/10 o‘tdi. [#66 main CI](https://github.com/ikromovvv/demo/actions/runs/50274361109) keyingi merge paytida bekor qilindi. [#67](https://github.com/ikromovvv/demo/pull/67) main’ga 6c26f3b bilan qo‘shildi. [PR tekshiruvlari](https://github.com/ikromovvv/demo/actions/runs/50274885641) 11/11 o‘tdi. [Windows 3.12 x64 va Node 22](https://github.com/ikromovvv/demo/actions/runs/50274885641/job/155066182874) muhitida ikki marta ishga tushirish, portlarni bo‘shatish, SQLite yozuvi va kalitni saqlash sinaldi. [#67 main CI](https://github.com/ikromovvv/demo/actions/runs/50276058366) natijasini alohida tekshiring. Xatoda o‘rnatish, parser, migratsiya, API, web va ikkinchi ishga tushirishdan qaysi biri to‘xtaganini yozing. Web ishlashi uchun `packages/design-system` ham kerak.
 
 Web va mobil tarif sahifasida shaxsiy tarif va operator render navbati alohida. API `operator_queue_tier` bermasa navbat darajasi yashiriladi. Standart lokal sozlamada bu kutiladi. Jamoaga a’zolikdan ruxsatni taxmin qilmang.
+
+### Parser navbati · server uchun
+
+`codex/parse-recovery-metrics` tarmog‘ida [Go opscheck](../tools/opscheck/README.md) va himoyalangan API ko‘rsatkichlari birga tekshiriladi. Eski API bilan yangi parser parametrini yoqmang. Mahalliy Windows profilida `METRICS_TOKEN` o‘chiq va tahlil so‘rov ichida bajariladi. Shu sababli bu profilga monitoring kaliti qo‘shmang. Kichik serverda haqiqiy ishchi jarayonlar va tiklanish vaqtini alohida tekshirish kerak.
 
 ### Alohida hisob · tashqi qabuldan oldingi ishlar
 

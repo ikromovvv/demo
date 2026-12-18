@@ -110,14 +110,15 @@ def metrics(request):
     from django.http import HttpResponse
     from django.utils import timezone
 
-    from matches.clips import CLAIM_TIMEOUT, RENDER_OPERATOR_LAST_SEEN_KEY
-    from matches.models import Clip, Demo
-    from matches.render_capacity import configuration, operator_jobs
-
     expected = getattr(settings, "METRICS_TOKEN", "")
     given = request.headers.get("Authorization", "")
     if not expected or not given.startswith("Bearer ") or not hmac.compare_digest(given[7:], expected):
         return JsonResponse({"detail": "Forbidden"}, status=403)
+
+    from matches.clips import CLAIM_TIMEOUT, RENDER_OPERATOR_LAST_SEEN_KEY
+    from matches.models import Clip, Demo
+    from matches.render_capacity import configuration, operator_jobs
+    from matches.tasks import parse_recovery_due
 
     now = timezone.now()
     lines: list[str] = []
@@ -131,6 +132,18 @@ def metrics(request):
 
     demos = dict(Demo.objects.values_list("status").annotate(n=Count("id")))
     gauge("demolens_demos", "Demos by processing status", [({"status": s}, demos.get(s, 0)) for s in Demo.Status.values])
+    parsing = Q(status=Demo.Status.PARSING)
+    recovery = Demo.objects.filter(parse_recovery_due(now)).aggregate(
+        due=Count("id"),
+        expired_leases=Count("id", filter=parsing & Q(parse_lease_until__lte=now)),
+        overdue_retries=Count("id", filter=parsing & Q(parse_retry_at__lte=now)),
+    )
+    gauge("demolens_parse_recovery_due", "Parse jobs eligible for recovery dispatch, before the batch limit",
+          [({}, recovery["due"])])
+    gauge("demolens_parse_expired_leases", "Recovery-eligible parse jobs with an expired lease",
+          [({}, recovery["expired_leases"])])
+    gauge("demolens_parse_overdue_retries", "Recovery-eligible parse jobs with a retry due",
+          [({}, recovery["overdue_retries"])])
     clips = dict(Clip.objects.values_list("status").annotate(n=Count("id")))
     gauge("demolens_clips", "Clips by status", [({"status": s}, clips.get(s, 0)) for s in Clip.Status.values])
     capacity = configuration()
