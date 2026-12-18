@@ -1,5 +1,6 @@
 export const accountStrings = {
   en: {
+    planSuspended: "Paused due to plan limit",
     security: "2FA", keys: "API keys", hooks: "Webhooks", deletion: "Delete account",
     loading: "Loading…", failed: "The request could not be completed.", retry: "Retry",
     teamOwner: "Transfer ownership of your teams or delete them before deleting your account.",
@@ -24,6 +25,7 @@ export const accountStrings = {
     deleteStart: "Review account deletion", typeUser: "Type your username", deleteFinal: "Permanently delete account",
   },
   uz: {
+    planSuspended: "Tarif limiti tufayli to‘xtatildi",
     security: "2FA", keys: "API kalitlari", hooks: "Webhooklar", deletion: "Akkauntni o‘chirish",
     loading: "Yuklanmoqda…", failed: "So‘rovni bajarib bo‘lmadi.", retry: "Qayta urinish",
     teamOwner: "Akkauntni o‘chirishdan oldin jamoalaringiz egasini almashtiring yoki jamoalarni o‘chiring.",
@@ -48,6 +50,7 @@ export const accountStrings = {
     deleteStart: "O‘chirish shartlarini ko‘rish", typeUser: "Foydalanuvchi nomingizni kiriting", deleteFinal: "Akkauntni butunlay o‘chirish",
   },
   es: {
+    planSuspended: "En pausa por el límite del plan",
     security: "2FA", keys: "Claves de API", hooks: "Webhooks", deletion: "Eliminar cuenta",
     loading: "Cargando…", failed: "No se pudo completar la solicitud.", retry: "Volver a intentar",
     teamOwner: "Antes de eliminar tu cuenta, transfiere la propiedad de tus equipos o disuélvelos.",
@@ -72,6 +75,7 @@ export const accountStrings = {
     deleteStart: "Revisar la eliminación de la cuenta", typeUser: "Escribe tu nombre de usuario", deleteFinal: "Eliminar cuenta permanentemente",
   },
   tr: {
+    planSuspended: "Plan sınırı nedeniyle duraklatıldı",
     security: "2FA", keys: "API anahtarları", hooks: "Webhook’lar", deletion: "Hesabı sil",
     loading: "Yükleniyor…", failed: "İstek tamamlanamadı.", retry: "Tekrar dene",
     teamOwner: "Hesabınızı silmeden önce takımlarınızın sahipliğini devredin veya takımları silin.",
@@ -96,6 +100,7 @@ export const accountStrings = {
     deleteStart: "Hesap silme işlemini incele", typeUser: "Kullanıcı adınızı yazın", deleteFinal: "Hesabı kalıcı olarak sil",
   },
   ru: {
+    planSuspended: "Приостановлено из-за лимита тарифа",
     security: "2FA", keys: "Ключи API", hooks: "Вебхуки", deletion: "Удаление аккаунта",
     loading: "Загрузка…", failed: "Не удалось выполнить запрос.", retry: "Повторить",
     teamOwner: "Перед удалением аккаунта передайте свои команды другим владельцам или удалите их.",
@@ -120,6 +125,7 @@ export const accountStrings = {
     deleteStart: "Перейти к удалению аккаунта", typeUser: "Введите имя пользователя", deleteFinal: "Удалить аккаунт навсегда",
   },
   pt: {
+    planSuspended: "Em pausa por limite do plano",
     security: "2FA", keys: "Chaves de API", hooks: "Webhooks", deletion: "Excluir conta",
     loading: "Carregando…", failed: "Não foi possível concluir a solicitação.", retry: "Tentar novamente",
     teamOwner: "Transfira a propriedade das suas equipes ou dissolva-as antes de excluir a conta.",
@@ -144,6 +150,7 @@ export const accountStrings = {
     deleteStart: "Revisar a exclusão da conta", typeUser: "Digite seu nome de usuário", deleteFinal: "Excluir conta permanentemente",
   },
   de: {
+    planSuspended: "Wegen Tariflimit pausiert",
     security: "2FA", keys: "API-Schlüssel", hooks: "Webhooks", deletion: "Konto löschen",
     loading: "Wird geladen…", failed: "Die Anfrage konnte nicht abgeschlossen werden.", retry: "Erneut versuchen",
     teamOwner: "Übertrage oder löse deine Teams auf, bevor du dein Konto löschst.",
@@ -168,6 +175,7 @@ export const accountStrings = {
     deleteStart: "Kontolöschung prüfen", typeUser: "Gib deinen Benutzernamen ein", deleteFinal: "Konto endgültig löschen",
   },
   fr: {
+    planSuspended: "En pause en raison de la limite du forfait",
     security: "2FA", keys: "Clés API", hooks: "Webhooks", deletion: "Supprimer le compte",
     loading: "Chargement…", failed: "Impossible de traiter la demande.", retry: "Réessayer",
     teamOwner: "Transférez la propriété de vos équipes ou dissolvez-les avant de supprimer votre compte.",

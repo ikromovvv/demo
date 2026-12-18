@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Linking, Text, View } from "react-native";
-import { createFaceitImports, hasPendingImports, telegramStatus, telegramUnlink, telegramURL, type FaceitSnapshot } from "./integrations";
+import { createFaceitImports, faceitMatchDetails, hasPendingImports, telegramStatus, telegramUnlink, telegramURL, type FaceitSnapshot } from "./integrations";
 import { confirm, useAction } from "./kit";
 import { Button, c, Page, s, useApp, useScreenRefresh } from "./ui";
 
@@ -207,16 +207,19 @@ export function FaceitImports({ onRefresh }: { onRefresh: () => void }) {
       : !matches ? <ActivityIndicator color={c.primary} />
       : !matches.linked ? <Text style={s.muted}>{copy.linkFirst}</Text>
       : pending.length === 0 ? <Text style={s.muted}>{copy.noMatches}</Text>
-      : (all ? pending : pending.slice(0, 4)).map(m => <View key={m.faceit_match_id} style={[s.row, { paddingVertical: 4 }]}>
-        <View style={{ flex: 1 }}>
-          <Text style={s.bold}>{[m.map, m.score?.join(" – ")].filter(Boolean).join(" · ")}</Text>
-          {!!m.finished_at && <Text style={s.muted}>{regional.date(m.finished_at * 1000)}</Text>}
-          {m.import_state === "failed" && <Text style={s.error}>{copy.failed}</Text>}
-        </View>
-        <Button quiet compact disabled={snapshot?.busy || m.import_state === "importing"} title={m.import_state === "importing"
-          ? copy.importing : m.import_state === "failed" ? t("retry") : copy.importMatch}
-          onPress={() => { void panel?.start(m.faceit_match_id); }} />
-      </View>)}
+      : (all ? pending : pending.slice(0, 4)).map(m => {
+        const { title, date } = faceitMatchDetails(m);
+        return <View key={m.faceit_match_id} style={[s.row, { paddingVertical: 4 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.bold}>{title}</Text>
+            {date && <Text style={s.muted}>{regional.date(date)}</Text>}
+            {m.import_state === "failed" && <Text style={s.error}>{copy.failed}</Text>}
+          </View>
+          <Button quiet compact disabled={snapshot?.busy || m.import_state === "importing"} title={m.import_state === "importing"
+            ? copy.importing : m.import_state === "failed" ? t("retry") : copy.importMatch}
+            onPress={() => { void panel?.start(m.faceit_match_id); }} />
+        </View>;
+      })}
     {!snapshot?.unavailable && pending.length > 4 && <Button quiet compact title={all ? "▲" : `▼ ${pending.length - 4}`} onPress={() => setAll(v => !v)} />}
     {(matches?.linked || snapshot?.unavailable) && <Button quiet compact disabled={snapshot?.busy} title={copy.refresh} onPress={() => panel?.refresh()} />}
     {notice === "failed" ? <Text accessibilityRole="alert" style={s.error}>{copy.failed}</Text>

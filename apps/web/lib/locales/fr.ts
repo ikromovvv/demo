@@ -19,6 +19,7 @@ export const fr = {
   "ak.name": "Nom de la clé (p. ex. mon bot Discord)",
   "ak.create": "Créer une clé",
   "ak.sdk": "SDK : packages/sdk-python, packages/sdk-js",
+  "ak.planSuspended": "En pause en raison de la limite du forfait",
   "ak.revoked": "révoquée",
   "ak.used": "Utilisations : {n}",
   "ak.revoke": "Révoquer",

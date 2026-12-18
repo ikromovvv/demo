@@ -1,5 +1,9 @@
 # Tanlangan 25 band
 
+## 2026-12-18 · 4, 5, 15 va 32–34-bandlar
+
+Web va mobil mijozlarda tarif limitidan tashqaridagi API kalitlari va webhooklar sakkiz tilda belgilandi. FACEIT tarixi noma’lum qiymatlarni saqlaydi. To‘liq bo‘lmagan yozuvlar yangi mijozga alohida parametr bilan beriladi. Windows agenti 0.8.11 da apparat tekshiruvi va HUD fayl manzillari tuzatildi. [Windows dalillari](WINDOWS_HANDOFF.md) va [sinov cheklovlari](PRODUCTION_PLAN.md) qayd etildi. Jonli provayder, telefon va CS2 qabul sinovlari ochiq.
+
 2026-12-17 · [TZ](PROJECT_REQUIREMENTS.md) · [Sinov va reliz dalillari](PRODUCTION_PLAN.md)
 
 Raqamlar foydalanuvchi tanlagan ro‘yxatga mos. Lokal tekshiruv, CI va jonli qabul natijalari alohida qayd etiladi. Windows va GPU sinovi yakunda foydalanuvchi bilan bajariladi.

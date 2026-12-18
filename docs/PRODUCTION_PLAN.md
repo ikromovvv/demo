@@ -4,6 +4,27 @@
 
 **Qaror — ishlab chiqishni davom ettirish, ommaviy relizni kutish.** Upload → parser → statistika → replay zanjiri bor. [ROADMAP](ROADMAP.md) tarixiy qaydlarida ayrim tayyor funksiyalar ham navbatda turibdi. Foizlar reliz mezoni sifatida ishlatilmaydi. Quyidagi jadval ustuvor ishlarni ko‘rsatadi. Har bir relizda TZ va funksiyalar ro‘yxati bo‘yicha qamrovni qayta tekshiramiz.
 
+## 2026-12-18 · Windows sinovi, FACEIT va tarif limitlari
+
+Asos `73061d5`, lokal tarmoq `codex/windows-acceptance`. [Windows jurnali](WINDOWS_HANDOFF.md) va [ochiq bandlar](OPEN_REQUIREMENTS.md). TZ §14 bo‘yicha 38/56 hisobi o‘zgarmadi.
+
+- FACEIT tarixida tasdiqlanmagan K/D/A, natija, hisob va sana noma’lum qoladi. Haqiqiy nol saqlanadi. Noto‘g‘ri match ID chiqarilmaydi. K/D/A to‘liq bo‘lmasa mavjud baho o‘zgarmaydi. Eski mijozlarga faqat to‘liq qatorlar beriladi. Web va mobil mijozlar `?sparse=1` bilan qo‘shimcha yozuvlarni oladi. Yangi kesh avvalgi noto‘g‘ri nollarni qayta ishlatmaydi. Oldingi tekshiruv yozuvlari ommaviy o‘zgartirilmadi.
+- Tarif pasayganda eng oldin yaratilgan, bekor qilinmagan kalitlar va eng eski webhooklar limit doirasida ishlaydi. O‘chirilmagan nofaol webhook ham joy egallaydi. Ortiqcha resurslar `suspended` deb ko‘rsatiladi. Joy bo‘shasa yoki tarif oshsa huquq tiklanadi. Boshlangan so‘rov tugashi mumkin. Cheklov paytida o‘tkazib yuborilgan xabarlar avtomatik qayta jo‘natilmaydi. Tarixni ko‘rish va resursni olib tashlash mumkin.
+- Windows agenti 0.8.11 da NVENC tekshiruvi va HUD manzillari tuzatildi. RTX 5080 da sintetik ikki klipdan 16:9, 4:3, cho‘zilgan 4:3, 9:16 va 1:1 MP4 yaratildi. FFprobe va to‘liq dekodlash orqali 720p, 60 FPS, H.264, 1,25 soniya, 48 kHz stereo AAC hamda ovoz oralig‘i tekshirildi. Zaxira sinovi media ildizi va ichki papkalarda symlink hamda Windows reparse point orqali boshqa papkaga o‘tishni rad etadi.
+
+| Lokal tekshiruv | Natija |
+|---|---|
+| PostgreSQL 18.0, `manage.py test --noinput` | 805 dan 800 o‘tdi, 5 tasi o‘tkazib yuborildi, 175 s. Vaqtinchalik klaster to‘xtatildi. Alohida 79 ta limit va import testi ham o‘tdi. |
+| Django va SQLite | Dastlabki to‘liq sinovda 804 dan 767 o‘tdi, 37 tasi o‘tkazib yuborildi. Yakuniy FACEIT tekshiruvida 35 ta o‘tdi. `check` va `makemigrations --check --dry-run` o‘tdi. |
+| Web va mobil | 188 va 294 test, ikkala TypeScript tekshiruvi, til kataloglari, 6 ta katalog testi, Next.js production build va Expo orqali Android, iOS hamda web eksporti o‘tdi. |
+| Windows agenti | 167 dan 164 o‘tdi, 3 tasi platforma va symlink ruxsati tufayli o‘tkazib yuborildi. ZIP checksum, yangilash va ikki PowerShell versiyasida tiklash sinovi o‘tdi. |
+| Parser, skript va SDK | Parser 76 o‘tdi, 2 tasi o‘tkazib yuborildi. Skriptlar 32 o‘tdi, 3 tasi o‘tkazib yuborildi. Python va JS SDK uchun 4 tadan o‘tdi. |
+| HTTP, SQLite va mahalliy Django serveri | Alohida vaqtinchalik profilda ro‘yxatdan o‘tish, restart va sessiyani yopish o‘tdi. 4 parallel mijoz bilan ready, profil, kalitlar va ulanmagan FACEIT tarixi uchun 120 GET so‘rovning barchasi 200. p95 28,64 ms, 406,18 so‘rov/s. CPU va maksimal RAM o‘lchanmadi. |
+
+Mustaqil ko‘rikda eski mijozlarga moslik va ID tekshiruvi tuzatilib qayta ko‘rildi. Migratsiya yo‘q. Avval API, keyin mijozlar yangilanadi. Qaytarishda agentni to‘xtating, navbat va import tarixini saqlang. Oldingi paketda NVENC tekshiruvi xato berishi mumkin. API ortga qaytarilsa tarifdan tashqari kalitlar va webhooklar yana ishlashi mumkin. Avval bunday resurslarni tekshiring.
+
+Yangi branch uchun CI va staging bajarilmadi. FACEIT javoblari va tashqi webhooklar testda modellashtirildi. HLAE, haqiqiy demo, mobil qurilma, litsenziyali xarita, jonli provayderlar va cheklangan serverdagi yuklama sinovi ochiq. §13.2 bo‘yicha relizga ruxsat berilmadi.
+
 ## 2026-12-18 · §5.2 · FACEIT import tarixi
 
 - [Render agenti 0.8.3](../services/render-agent/README.md) brauzerdan olingan faylni UUID va SHA-256 bilan ajratadi. API manzili va akkauntga bog‘langan yozuv birinchi yuborishdan oldin saqlanadi. Operator rejimi alohida. Fayl o‘zgarishi har bir bo‘lak yuborilishidan oldin tekshiriladi. Tarixda token va ism saqlanmaydi.

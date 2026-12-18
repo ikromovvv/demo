@@ -119,6 +119,30 @@ class OpenApiTests(TestCase):
 
 
 class UsageAndVersioningTests(ApiKeyTests):
+    def test_downgrade_suspends_only_overflow_keys_and_preserves_history(self):
+        User.objects.filter(pk=self.u.pk).update(role=User.Role.PRO)
+        self.u.refresh_from_db()
+        keys = [self.create(name=f"key {i}") for i in range(6)]
+        clients = [self.key_client(key["secret"]) for key in keys]
+        path = "/api/v1/dev/me"
+        self.assertEqual(clients[3].get(path).status_code, 200)
+
+        User.objects.filter(pk=self.u.pk).update(role=User.Role.USER)
+        self.assertEqual([client.get(path).status_code for client in clients], [200, 200, 200, 401, 401, 401])
+        listed = {key["id"]: key for key in self.c.get("/api/v1/auth/api-keys").json()["results"]}
+        self.assertEqual([listed[key["id"]]["suspended"] for key in keys], [False, False, False, True, True, True])
+        overflow_id = keys[3]["id"]
+        self.assertEqual(listed[overflow_id]["use_count"], 1)
+        self.assertEqual(self.c.get(f"/api/v1/auth/api-keys/{overflow_id}/usage").json()["total"], 1)
+
+        self.assertEqual(self.c.delete(f"/api/v1/auth/api-keys/{keys[5]['id']}").status_code, 204)
+        self.assertEqual(self.c.delete(f"/api/v1/auth/api-keys/{keys[0]['id']}").status_code, 204)
+        self.assertEqual(clients[3].get(path).status_code, 200)
+        self.assertEqual(clients[4].get(path).status_code, 401)
+        User.objects.filter(pk=self.u.pk).update(role=User.Role.PRO)
+        self.assertEqual(clients[4].get(path).status_code, 200)
+        self.assertEqual(clients[5].get(path).status_code, 401)
+
     def test_version_header_on_every_dev_response(self):
         k = self.create()
         c = self.key_client(k["secret"])

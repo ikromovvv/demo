@@ -16,7 +16,7 @@ from record_clip import (
     RenderError, WINDOWS_COMMAND_LIMIT, compose_takes, composition_size, frame_size, join_clips, join_takes, render_clip,
     run_ffmpeg,
 )
-from studio import hud_frames, merge_windows, slow_time, trim_fast_segments
+from studio import BroadcastHud, hud_frames, merge_windows, slow_time, trim_fast_segments
 from studio_audio import SAMPLE_RATE, write_beat
 
 
@@ -25,6 +25,22 @@ def snapshot(tick, *, start=64, round_number=1, score=(1, 0), kills=0):
 
 
 class StudioTests(unittest.TestCase):
+    def test_windows_hud_playlist_quotes_absolute_file_entries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            hud_dir = root / "HUD #1's кадры"
+            hud = object.__new__(BroadcastHud)
+            with patch("studio.sys.platform", "win32"), patch.object(BroadcastHud, "save") as save:
+                playlist = hud.timeline(hud_dir, [(0, None, None)], "Player", 1, 24, [])
+
+            root_token = root.as_posix().replace("'", "'\\''")
+            entry = f"file 'file:{root_token}/HUD #1'\\''s кадры/hud-0000.png'"
+            self.assertEqual(playlist.read_text(encoding="utf-8").splitlines(), [
+                "ffconcat version 1.0", entry, "option framerate 24", "duration 1.000000000",
+                entry, "option framerate 24",
+            ])
+            save.assert_called_once_with(hud_dir / "hud-0000.png", "Player", None, None, False)
+
     def test_pulse_cuts_around_kills_and_preserves_empty_segments(self):
         self.assertEqual(trim_fast_segments([[0, 640], [700, 950]], [128, 192, 500], 64, "pulse"),
                          [[22, 262], [394, 570], [700, 950]])
@@ -60,7 +76,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(list(hud_frames([], 144, 1, 64)), [(0, None, None)])
 
     def test_claim_advertises_studio_only_with_pillow(self):
-        self.assertEqual(VERSION, "0.8.10")
+        self.assertEqual(VERSION, "0.8.11")
         api = Api("https://example.invalid", "test", "local")
         api.post_json = Mock(return_value={"job": None})
         for pillow in (None, object()):
@@ -143,7 +159,8 @@ class StudioTests(unittest.TestCase):
     def test_long_montage_passes_a_filter_script_in_a_windows_sized_command(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            paths = [root / "DemoLens capture path" / f"segment-{i:03d}" for i in range(60)]
+            capture = Path("C:/DemoLens Work/recordings/synthetic capture")
+            paths = [capture / f"segment-{i:03d}" for i in range(60)]
             takes = [(path / "capture.mp4", path / "audio.wav") for path in paths]
             overlays = [path / "hud.ffconcat" for path in paths]
 

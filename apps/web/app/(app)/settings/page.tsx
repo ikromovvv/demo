@@ -232,7 +232,7 @@ function ApiKeys() {
               <span className="font-medium">{k.name}</span>
               <code className="text-xs text-muted">{k.prefix}…</code>
               <span className="text-xs text-muted">{k.scopes.join(", ")}</span>
-              <span className="ml-auto text-xs text-muted">{k.revoked ? t("ak.revoked") : t("ak.used", { n: k.use_count })}</span>
+              <span className="ml-auto text-xs text-muted">{k.revoked ? t("ak.revoked") : k.suspended ? t("ak.planSuspended") : t("ak.used", { n: k.use_count })}</span>
               <button aria-expanded={open === k.id} onClick={() => setOpen(open === k.id ? null : k.id)} className="rounded-lg border border-line px-3 py-1.5 text-xs hover:border-primary">{t("ak.stats")}</button>
               {!k.revoked && <button onClick={() => revokeApiKey(k.id).then(load)} className="rounded-lg border border-line px-3 py-1.5 text-xs hover:border-error hover:text-error">{t("ak.revoke")}</button>}
               {open === k.id && <div className="w-full"><KeyUsage id={k.id} /></div>}
@@ -287,9 +287,9 @@ function Webhooks() {
           {d.results.map((h) => (
             <li key={h.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
               <span className="min-w-0 flex-1 break-all">{h.url}<span className="block text-xs text-muted">{h.events.join(", ")}</span></span>
-              {!h.active && <span className="text-xs text-error">{t("wh.off")}</span>}
-              {!h.active && <button onClick={() => enableWebhook(h.id).then(load)} className="rounded-lg border border-line px-3 py-1.5 text-xs hover:border-primary">{t("wh.enable")}</button>}
-              <button onClick={() => testWebhook(h.id).then((r) => { setMsg({ ok: r.ok, text: r.ok ? t("wh.testOk", { c: r.status_code ?? 0 }) : t("wh.testFail", { e: r.error }) }); load(); }).catch(fail)}
+              {(h.suspended || !h.active) && <span className="text-xs text-error">{h.suspended ? t("ak.planSuspended") : t("wh.off")}</span>}
+              {!h.suspended && !h.active && <button onClick={() => enableWebhook(h.id).then(load)} className="rounded-lg border border-line px-3 py-1.5 text-xs hover:border-primary">{t("wh.enable")}</button>}
+              <button disabled={h.suspended} onClick={() => testWebhook(h.id).then((r) => { setMsg({ ok: r.ok, text: r.ok ? t("wh.testOk", { c: r.status_code ?? 0 }) : t("wh.testFail", { e: r.error }) }); load(); }).catch(fail)}
                 className="rounded-lg border border-line px-3 py-1.5 text-xs hover:border-primary">{t("wh.test")}</button>
               <button onClick={() => deleteWebhook(h.id).then(load)} className="rounded-lg border border-line px-3 py-1.5 text-xs hover:border-error hover:text-error">{t("ak.revoke")}</button>
             </li>

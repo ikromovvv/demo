@@ -19,6 +19,7 @@ export const ru = {
   "ak.name": "Название ключа (например, «Мой бот Discord»)",
   "ak.create": "Создать ключ",
   "ak.sdk": "SDK — packages/sdk-python, packages/sdk-js",
+  "ak.planSuspended": "Приостановлено из-за лимита тарифа",
   "ak.revoked": "отозван",
   "ak.used": "Использований — {n}",
   "ak.revoke": "Отозвать",

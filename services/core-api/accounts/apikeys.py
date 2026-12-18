@@ -10,7 +10,8 @@ import secrets
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.authentication import BaseAuthentication
@@ -30,6 +31,15 @@ def _hash(secret: str) -> str:
     return hashlib.sha256(secret.encode()).hexdigest()
 
 
+def _unrevoked_keys(owner):
+    return owner.api_keys.filter(revoked_at__isnull=True)
+
+
+def _key_slots(owner):
+    # Keep the oldest unrevoked credentials usable when the plan limit shrinks.
+    return _unrevoked_keys(owner).order_by("pk").values_list("pk", flat=True)[:limit(owner, "api_keys")]
+
+
 class ApiKeyAuthentication(BaseAuthentication):
     def authenticate(self, request):
         raw = request.headers.get("X-API-Key", "")
@@ -43,7 +53,9 @@ class ApiKeyAuthentication(BaseAuthentication):
         key = ApiKey.objects.select_related("user").filter(key_hash=_hash(raw), revoked_at__isnull=True).first()
         if not key or not key.user.is_active:
             raise AuthenticationFailed("Invalid or revoked API key.")
-        ApiKey.objects.filter(pk=key.pk).update(last_used_at=timezone.now(), use_count=F("use_count") + 1)
+        usable = _unrevoked_keys(key.user).filter(pk=key.pk, pk__in=_key_slots(key.user))
+        if not usable.update(last_used_at=timezone.now(), use_count=F("use_count") + 1):
+            raise AuthenticationFailed("API key unavailable under your current plan.")
         return key.user, key
 
     def authenticate_header(self, request):
@@ -112,16 +124,20 @@ def _count(key: ApiKey, endpoint: str, status_code: int) -> None:
     ApiKeyUsage.objects.filter(pk=row.pk).update(count=F("count") + 1)
 
 
-def _public(k: ApiKey) -> dict:
+def _public(k: ApiKey, *, suspended: bool = False) -> dict:
     return {"id": k.id, "name": k.name, "prefix": k.prefix, "scopes": k.scopes, "created_at": k.created_at,
-            "last_used_at": k.last_used_at, "use_count": k.use_count, "revoked": k.revoked_at is not None}
+            "last_used_at": k.last_used_at, "use_count": k.use_count, "revoked": k.revoked_at is not None,
+            "suspended": suspended}
 
 
 class ApiKeysView(APIView):
     """GET → my keys (never the secret). POST {name, scopes} → create; the secret appears in this response only."""
 
     def get(self, request):
-        return Response({"results": [_public(k) for k in request.user.api_keys.order_by("-created_at")], "scopes": list(API_SCOPES)})
+        owner = get_object_or_404(User, pk=request.user.pk)
+        keys = owner.api_keys.annotate(within_plan=Q(pk__in=_key_slots(owner))).order_by("-created_at")
+        return Response({"results": [_public(k, suspended=k.revoked_at is None and not k.within_plan) for k in keys],
+                         "scopes": list(API_SCOPES)})
 
     def post(self, request):
         name = str(request.data.get("name") or "").strip()[:60]
@@ -136,7 +152,7 @@ class ApiKeysView(APIView):
             if owner is None:
                 raise NotAuthenticated()
             cap = limit(owner, "api_keys")
-            if owner.api_keys.filter(revoked_at__isnull=True).count() >= cap:
+            if _unrevoked_keys(owner).count() >= cap:
                 raise ValidationError({"detail": f"Your plan allows {cap} active keys. Revoke one first."})
             secret = PREFIX + secrets.token_urlsafe(32)
             key = ApiKey.objects.create(

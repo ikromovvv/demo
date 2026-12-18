@@ -8,6 +8,7 @@ from functools import lru_cache
 from itertools import pairwise
 from pathlib import Path
 import re
+import sys
 from unicodedata import category, normalize
 
 TEMPLATES = ("classic", "pulse", "cinema", "hype", "square")
@@ -337,14 +338,19 @@ class BroadcastHud:
         boundaries = sorted({*changes, last, *(frame for cue in cues for frame in cue)})
         change_frames = list(changes)
         lines = ["ffconcat version 1.0"]
-        names = []
+        files = []
         for index, (start, end) in enumerate(pairwise(boundaries)):
             name = f"hud-{index:04d}.png"
+            path = directory / name
             state_frame = change_frames[bisect_right(change_frames, start) - 1]
-            self.save(directory / name, player, *changes[state_frame], any(a <= start < b for a, b in cues))
-            names.append(name)
-            lines += [f"file {name}", f"option framerate {fps}", f"duration {(end - start) / fps:.9f}"]
-        lines += [f"file {names[-1]}", f"option framerate {fps}"]
+            self.save(path, player, *changes[state_frame], any(a <= start < b for a, b in cues))
+            if sys.platform == "win32":
+                # FFmpeg can truncate a Windows playlist base path at # when resolving a relative image name.
+                escaped_path = path.absolute().as_posix().replace("'", "'\\''")
+                name = f"'file:{escaped_path}'"
+            files.append(f"file {name}")
+            lines += [files[-1], f"option framerate {fps}", f"duration {(end - start) / fps:.9f}"]
+        lines += [files[-1], f"option framerate {fps}"]
         result = directory / "hud.ffconcat"
-        result.write_text("\n".join(lines) + "\n", encoding="ascii")
+        result.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return result

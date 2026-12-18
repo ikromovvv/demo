@@ -24,8 +24,9 @@ def _run(cmd: list[str], timeout: int = 20) -> tuple[int, str]:
         return 1, ""
 
 
+# A tiny probe can fall below the encoder's minimum frame dimensions on RTX 50 GPUs.
 def _check_nvenc(ffmpeg: str | None, run: Callable[[list[str]], tuple[int, str]],
-                 width: int = 128, height: int = 128, fps: int = 30) -> Check:
+                 width: int = 1280, height: int = 720, fps: int = 30) -> Check:
     name = "ffmpeg with NVENC"
     if not ffmpeg:
         return name, False, "ffmpeg not found (winget install Gyan.FFmpeg)"

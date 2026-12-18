@@ -1,6 +1,7 @@
 from contextlib import redirect_stderr
 from io import StringIO
 import os
+import stat
 from pathlib import Path
 import subprocess
 import tempfile
@@ -62,11 +63,33 @@ class RestoreDrillTests(unittest.TestCase):
         backup.mkdir()
         outside = self.workspace / "private"
         outside.write_bytes(b"outside the backup")
-        (backup / "clip.mp4").symlink_to(outside)
+        try:
+            (backup / "clip.mp4").symlink_to(outside)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                self.skipTest("Windows requires permission to create symbolic links")
+            raise
         target = self.workspace / "restored"
         with self.assertRaisesRegex(RuntimeError, "Media symlink"):
             drill.restore_media(backup, target, {})
         self.assertFalse(target.exists())
+
+    def test_media_reparse_points_rejected_before_traversal(self):
+        root = self.workspace / "backup"
+        root.mkdir()
+        child = root / "nested"
+        child.mkdir()
+        original = Path.lstat
+        for link in (root, child):
+            def metadata(path):
+                if path == link:
+                    return Mock(st_mode=stat.S_IFDIR, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+                return original(path)
+
+            with self.subTest(link=link), patch.object(Path, "lstat", metadata):
+                with self.assertRaisesRegex(RuntimeError, "reparse point"):
+                    drill.restore_media(root, self.workspace / "target", {})
+                self.assertFalse((self.workspace / "target").exists())
 
     def test_tampered_archive_aborts_before_database_commands(self):
         archive = self.workspace / "source.dump"
@@ -127,7 +150,9 @@ class RestoreDrillTests(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError):
                     with drill.cluster(Path("/pg18")) as (_, socket, env):
                         self.assertEqual(env["PGHOST"], str(socket))
-                        self.assertEqual(socket.stat().st_mode & 0o777, 0o700)
+                        self.assertTrue(socket.is_dir())
+                        if os.name == "posix":
+                            self.assertEqual(socket.stat().st_mode & 0o777, 0o700)
                         raise subprocess.CalledProcessError(1, "pg_restore")
         self.assertEqual(commands[-1][0], "pg_ctl")
         self.assertEqual(commands[-1][1][-1], "stop")

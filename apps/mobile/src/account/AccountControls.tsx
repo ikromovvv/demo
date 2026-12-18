@@ -195,12 +195,13 @@ function ApiKeys({ lockTabs }: LockTabs) {
         {data.results.map((key: ApiKey) => <View style={s.card} key={key.id}>
           <Text style={s.bold}>{key.name}</Text>
           <Text style={s.mono}>{key.prefix}… · {key.scopes.join(", ")}</Text>
-          <Text style={s.muted}>{key.revoked ? words.revoked : `${words.uses} · ${key.use_count}`}</Text>
+          <Text style={s.muted}>{key.revoked ? words.revoked : key.suspended ? words.planSuspended : `${words.uses} · ${key.use_count}`}</Text>
           {!key.revoked && (confirm === key.id
             ? <ConfirmRow warning={words.revokeWarning} busy={action.busy} cancel={() => setConfirm(null)} confirm={() => void action.run(async () => {
               await client.revokeKey(key.id);
               setSecret((current) => retireSecret(current, key.id));
               keys.setData({ ...data, results: data.results.map((item) => item.id === key.id ? { ...item, revoked: true } : item) });
+              keys.reload();
               setConfirm(null);
             })} />
             : <Button title={words.revoke} disabled={action.busy} onPress={() => setConfirm(key.id)} quiet />)}
@@ -240,12 +241,12 @@ function Webhooks({ lockTabs }: LockTabs) {
         {data.results.map((hook: Webhook) => <View style={s.card} key={hook.id}>
           <Text style={s.bold}>{hook.url}</Text>
           <Text style={s.mono}>{hook.events.join(", ")}</Text>
-          <Text style={s.muted}>{hook.active ? words.hookActive : words.hookInactive}</Text>
-          {!hook.active && <Button title={words.hookEnable} disabled={action.busy} quiet onPress={() => void action.run(async () => {
+          <Text style={s.muted}>{hook.suspended ? words.planSuspended : hook.active ? words.hookActive : words.hookInactive}</Text>
+          {!hook.suspended && !hook.active && <Button title={words.hookEnable} disabled={action.busy} quiet onPress={() => void action.run(async () => {
             const enabled = await client.enableWebhook(hook.id);
             hooks.setData({ ...data, results: data.results.map((item) => item.id === hook.id ? enabled : item) });
           })} />}
-          <Button title={words.hookTest} disabled={action.busy} quiet onPress={() => void action.run(async () => {
+          <Button title={words.hookTest} disabled={action.busy || !!hook.suspended} quiet onPress={() => void action.run(async () => {
             setTest(undefined);
             const result = await client.testWebhook(hook.id);
             setTest({ id: hook.id, ok: result.ok, status: result.status_code });
@@ -258,6 +259,7 @@ function Webhooks({ lockTabs }: LockTabs) {
               await client.deleteWebhook(hook.id);
               setSecret((current) => retireSecret(current, hook.id));
               hooks.setData({ ...data, results: data.results.filter((item) => item.id !== hook.id) });
+              hooks.reload();
               setConfirm(null);
             })} />
             : <Button title={words.deleteHook} disabled={action.busy} quiet onPress={() => setConfirm(hook.id)} />}

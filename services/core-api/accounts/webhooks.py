@@ -21,9 +21,10 @@ from urllib.parse import urlsplit
 
 from celery import shared_task
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.exceptions import NotAuthenticated, ValidationError
+from rest_framework.exceptions import NotAuthenticated, PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -72,10 +73,27 @@ def _post(url: str, headers: dict, body: bytes) -> int:
         return e.code
 
 
+def _webhook_slots(owner):
+    # Reserve slots before filtering for enabled hooks or a particular event.
+    return owner.webhooks.order_by("pk").values_list("pk", flat=True)[:limit(owner, "webhooks")]
+
+
+def _hook_within_plan(hook: Webhook) -> bool:
+    owner = hook.user
+    return owner.is_active and owner.webhooks.filter(pk=hook.pk, pk__in=_webhook_slots(owner)).exists()
+
+
+def _hook_for_use(owner, pk: int) -> Webhook:
+    hook = get_object_or_404(Webhook.objects.select_related("user"), user=owner, pk=pk)
+    if not _hook_within_plan(hook):
+        raise PermissionDenied("Webhook unavailable under your current plan.")
+    return hook
+
+
 @shared_task(bind=True, max_retries=3)
 def deliver(self, delivery_id: int) -> None:
-    d = WebhookDelivery.objects.select_related("webhook").filter(pk=delivery_id).first()
-    if not d or d.ok or not d.webhook.active:
+    d = WebhookDelivery.objects.select_related("webhook__user").filter(pk=delivery_id).first()
+    if not d or d.ok or not d.webhook.active or not _hook_within_plan(d.webhook):
         return
     hook = d.webhook
     d.attempts += 1
@@ -109,7 +127,10 @@ def deliver(self, delivery_id: int) -> None:
 def emit(user, event: str, event_id: str, data: dict) -> None:
     """Queue this event for each of the user's active hooks that subscribed to it. Never raises into the caller."""
     try:
-        for hook in Webhook.objects.filter(user=user, active=True):
+        owner = User.objects.filter(pk=user.pk, is_active=True).first()
+        if owner is None:
+            return
+        for hook in owner.webhooks.filter(pk__in=_webhook_slots(owner), active=True):
             if event not in hook.events:
                 continue
             d, created = WebhookDelivery.objects.get_or_create(webhook=hook, event_id=event_id, defaults={"event": event, "payload": data})
@@ -119,15 +140,18 @@ def emit(user, event: str, event_id: str, data: dict) -> None:
         log.exception("webhook emit failed for user %s", user.pk)
 
 
-def _public(h: Webhook) -> dict:
-    return {"id": h.id, "url": h.url, "events": h.events, "active": h.active, "consecutive_failures": h.consecutive_failures, "created_at": h.created_at}
+def _public(h: Webhook, *, suspended: bool = False) -> dict:
+    return {"id": h.id, "url": h.url, "events": h.events, "active": h.active, "consecutive_failures": h.consecutive_failures,
+            "created_at": h.created_at, "suspended": suspended}
 
 
 class WebhooksView(APIView):
     """GET → my hooks (never the secret). POST {url, events} → create; the secret is in this response only."""
 
     def get(self, request):
-        return Response({"results": [_public(h) for h in request.user.webhooks.order_by("-created_at")], "events": list(USER_EVENTS)})
+        owner = get_object_or_404(User, pk=request.user.pk)
+        hooks = owner.webhooks.annotate(within_plan=Q(pk__in=_webhook_slots(owner))).order_by("-created_at")
+        return Response({"results": [_public(h, suspended=not h.within_plan) for h in hooks], "events": list(USER_EVENTS)})
 
     def post(self, request):
         url = str(request.data.get("url") or "").strip()
@@ -157,7 +181,7 @@ class WebhookDetailView(APIView):
 
     def post(self, request, pk):
         """POST → re-enable a hook that was switched off after repeated failures."""
-        hook = get_object_or_404(Webhook, pk=pk, user=request.user)
+        hook = _hook_for_use(request.user, pk)
         hook.active, hook.consecutive_failures = True, 0
         hook.save(update_fields=["active", "consecutive_failures"])
         return Response(_public(hook))
@@ -167,7 +191,7 @@ class WebhookTestView(APIView):
     """POST → send a signed `ping` now so the owner can check their receiver."""
 
     def post(self, request, pk):
-        hook = get_object_or_404(Webhook, pk=pk, user=request.user)
+        hook = _hook_for_use(request.user, pk)
         d = WebhookDelivery.objects.create(webhook=hook, event="ping", event_id=f"ping:{secrets.token_hex(6)}", payload={"hello": "world"})
         deliver.apply(args=[d.id])  # in-process, no retries: the owner is waiting for the answer
         d.refresh_from_db()

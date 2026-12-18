@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -110,11 +111,18 @@ def sha256(path):
 
 
 def digest_tree(root):
-    require(root.is_dir(), f"Media directory missing: {root}")
     result = {}
-    for path in sorted(root.rglob("*")):
-        require(not path.is_symlink(), f"Media symlink found: {path}")
-        if path.is_file():
+    pending = [root]
+    while pending:
+        path = pending.pop()
+        info = path.lstat()
+        # Check the root too, before traversing any directory junctions.
+        reparse = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        require(not stat.S_ISLNK(info.st_mode) and not reparse, f"Media symlink or reparse point found: {path}")
+        if stat.S_ISDIR(info.st_mode):
+            pending.extend(path.iterdir())
+        else:
+            require(path != root and stat.S_ISREG(info.st_mode), f"Unexpected media entry: {path}")
             result[path.relative_to(root).as_posix()] = sha256(path)
     return result
 

@@ -7,7 +7,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from .models import User, Webhook, WebhookDelivery
-from .webhooks import check_url, emit, sign
+from .webhooks import check_url, deliver, emit, sign
 
 PUBLIC = [(2, 1, 6, "", ("93.184.216.34", 443))]
 
@@ -147,3 +147,55 @@ class WebhookApiTests(TestCase):
         self.assertEqual(o.post(f"/api/v1/auth/webhooks/{h['id']}/test").status_code, 404)
         self.assertEqual(o.get(f"/api/v1/auth/webhooks/{h['id']}/deliveries").status_code, 404)
         self.assertEqual(self.c.delete(f"/api/v1/auth/webhooks/{h['id']}").status_code, 204)
+
+    def test_downgrade_checks_event_slots_and_queued_deliveries(self):
+        User.objects.filter(pk=self.u.pk).update(role=User.Role.PRO)
+        self.u.refresh_from_db()
+        disabled, other_event, overflow = self.make(), self.make(events=["clip.ready"]), self.make()
+        Webhook.objects.filter(pk=disabled["id"]).update(active=False, consecutive_failures=10)
+        with mock.patch("accounts.webhooks.deliver.delay"):
+            emit(self.u, "match.analyzed", "queued", {"match_id": 7})
+        delivery = WebhookDelivery.objects.get(webhook_id=overflow["id"], event_id="queued")
+
+        User.objects.filter(pk=self.u.pk).update(role=User.Role.USER)
+        with mock.patch("accounts.webhooks.deliver.delay") as enqueue, mock.patch("accounts.webhooks._post") as post:
+            emit(self.u, "match.analyzed", "new", {})
+            enqueue.assert_not_called()
+            deliver.run(delivery.pk)
+            self.assertEqual(self.c.post(f"/api/v1/auth/webhooks/{overflow['id']}/test").status_code, 403)
+            post.assert_not_called()
+
+        listed = {hook["id"]: hook for hook in self.c.get("/api/v1/auth/webhooks").json()["results"]}
+        self.assertFalse(listed[disabled["id"]]["suspended"])
+        self.assertFalse(listed[other_event["id"]]["suspended"])
+        self.assertTrue(listed[overflow["id"]]["suspended"])
+        self.assertTrue(listed[overflow["id"]]["active"])
+        deliveries = self.c.get(f"/api/v1/auth/webhooks/{overflow['id']}/deliveries").json()["results"]
+        self.assertEqual([(d["event"], d["attempts"]) for d in deliveries], [("match.analyzed", 0)])
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.payload, {"match_id": 7})
+
+        self.assertEqual(self.c.delete(f"/api/v1/auth/webhooks/{disabled['id']}").status_code, 204)
+        with mock.patch("accounts.webhooks._post", return_value=200) as post:
+            emit(self.u, "match.analyzed", "now eligible", {})
+            post.assert_called_once()
+
+    def test_downgraded_hook_cannot_be_enabled_until_it_is_eligible(self):
+        User.objects.filter(pk=self.u.pk).update(role=User.Role.PRO)
+        self.make()
+        self.make()
+        hook = self.make()
+        Webhook.objects.filter(pk=hook["id"]).update(active=False, consecutive_failures=10)
+        path = f"/api/v1/auth/webhooks/{hook['id']}"
+        User.objects.filter(pk=self.u.pk).update(role=User.Role.USER)
+        self.assertEqual(self.c.post(path).status_code, 403)
+        row = Webhook.objects.get(pk=hook["id"])
+        self.assertEqual((row.active, row.consecutive_failures), (False, 10))
+
+        User.objects.filter(pk=self.u.pk).update(role=User.Role.PRO)
+        response = self.c.post(path)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["active"])
+        self.assertFalse(response.json()["suspended"])
+        User.objects.filter(pk=self.u.pk).update(role=User.Role.USER)
+        self.assertEqual(self.c.delete(path).status_code, 204)

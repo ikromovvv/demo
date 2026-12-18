@@ -19,6 +19,7 @@ export const de = {
   "ak.name": "Schlüsselname (z. B. mein Discord-Bot)",
   "ak.create": "Schlüssel erstellen",
   "ak.sdk": "SDK: packages/sdk-python, packages/sdk-js",
+  "ak.planSuspended": "Wegen Tariflimit pausiert",
   "ak.revoked": "Widerrufen",
   "ak.used": "Verwendungen: {n}",
   "ak.revoke": "Widerrufen",

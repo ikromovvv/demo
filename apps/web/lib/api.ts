@@ -173,19 +173,19 @@ interface MatchDto extends MatchListDto {
 export interface FaceitMatchDto {
   faceit_match_id: string;
   map: string;
-  score: [number, number]; // my team first
-  won: boolean;
-  kills: number;
-  deaths: number;
-  assists: number;
+  score: [number, number] | null; // my team first, when known
+  won: boolean | null;
+  kills: number | null;
+  deaths: number | null;
+  assists: number | null;
   adr: number | null;
-  finished_at: number; // unix seconds
+  finished_at: number | null; // unix seconds
   match_id: number | null; // DemoLens match, once the demo is imported
   import_state: "importing" | "failed" | null;
   import_error: string;
 }
-export const importFaceitMatch = (id: string) => call<{ state: string }>(`/faceit/matches/${id}/import`, { method: "POST" });
-export const listFaceitMatches = () => call<{ results: FaceitMatchDto[]; linked: boolean; error?: string }>("/faceit/matches");
+export const importFaceitMatch = (id: string) => call<{ state: string }>(`/faceit/matches/${encodeURIComponent(id)}/import`, { method: "POST" });
+export const listFaceitMatches = () => call<{ results: FaceitMatchDto[]; linked: boolean; error?: string }>("/faceit/matches?sparse=1");
 
 export interface MyStats {
   available: boolean;
@@ -391,12 +391,12 @@ export const getFriendFeed = (before: number | null, signal?: AbortSignal) =>
   call<FriendFeed>(`/auth/friends/feed${before === null ? "" : `?before=${encodeURIComponent(before)}`}`, { signal, cache: "no-store" });
 
 /* ---------- developer API keys ---------- */
-export interface ApiKeyRow { id: number; name: string; prefix: string; scopes: string[]; created_at: string; last_used_at: string | null; use_count: number; revoked: boolean }
+export interface ApiKeyRow { suspended?: boolean; id: number; name: string; prefix: string; scopes: string[]; created_at: string; last_used_at: string | null; use_count: number; revoked: boolean }
 export const listApiKeys = () => call<{ results: ApiKeyRow[]; scopes: string[] }>("/auth/api-keys");
 export const createApiKey = (name: string, scopes: string[]) => call<ApiKeyRow & { secret: string }>("/auth/api-keys", json("POST", { name, scopes }));
 export const revokeApiKey = (id: number) => call<null>(`/auth/api-keys/${id}`, { method: "DELETE" });
 
-export interface WebhookRow { id: number; url: string; events: string[]; active: boolean; consecutive_failures: number; created_at: string }
+export interface WebhookRow { suspended?: boolean; id: number; url: string; events: string[]; active: boolean; consecutive_failures: number; created_at: string }
 export const listWebhooks = () => call<{ results: WebhookRow[]; events: string[] }>("/auth/webhooks");
 export const createWebhook = (url: string, events: string[]) => call<WebhookRow & { secret: string }>("/auth/webhooks", json("POST", { url, events }));
 export const deleteWebhook = (id: number) => call<null>(`/auth/webhooks/${id}`, { method: "DELETE" });

@@ -2,8 +2,8 @@ import type { Api } from "../api.ts";
 
 type Client = Pick<Api, "call">;
 export type TwoFactorStatus = { enabled: boolean; recovery_left: number; has_password: boolean };
-export type ApiKey = { id: number; name: string; prefix: string; scopes: string[]; revoked: boolean; use_count: number };
-export type Webhook = { id: number; url: string; events: string[]; active: boolean };
+export type ApiKey = { suspended?: boolean; id: number; name: string; prefix: string; scopes: string[]; revoked: boolean; use_count: number };
+export type Webhook = { suspended?: boolean; id: number; url: string; events: string[]; active: boolean };
 export type WebhookTest = { ok: boolean; status_code: number | null; error: string };
 
 export function accountApi(api: Client) {

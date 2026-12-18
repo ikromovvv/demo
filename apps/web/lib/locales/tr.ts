@@ -19,6 +19,7 @@ export const tr = {
   "ak.name": "Anahtar adı (ör. Discord botum)",
   "ak.create": "Anahtar oluştur",
   "ak.sdk": "SDK: packages/sdk-python, packages/sdk-js",
+  "ak.planSuspended": "Plan sınırı nedeniyle duraklatıldı",
   "ak.revoked": "iptal edildi",
   "ak.used": "{n} kez kullanıldı",
   "ak.revoke": "İptal et",

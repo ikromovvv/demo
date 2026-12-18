@@ -139,5 +139,6 @@ def test_isolated_runtime_ready_and_rejects_invalid_demo(tmp_path):
         [*command, "parse-local", str(demo), "--out", str(output)],
         capture_output=True, check=False, timeout=30,
     )
-    assert (invalid.returncode, invalid.stdout, invalid.stderr) == (1, b"", b"Local parsing failed.\n")
+    expected_error = b"Local parsing failed." + os.linesep.encode("ascii")
+    assert (invalid.returncode, invalid.stdout, invalid.stderr) == (1, b"", expected_error)
     assert not output.exists()

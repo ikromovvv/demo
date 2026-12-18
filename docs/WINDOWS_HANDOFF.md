@@ -1,5 +1,14 @@
 # DemoLens · Windows agenti uchun ish jurnali
 
+## 2026-12-18 · Windows 11, RTX 5080, agent 0.8.11
+
+`codex/windows-acceptance` tarmog‘i, asos `73061d5`. Windows build 26300, NVIDIA 610.88, Python 3.12.16, FFmpeg 9.1, Node 24.13.1. [Yakuniy lokal sinovlar va cheklovlar](PRODUCTION_PLAN.md). CI va staging bu tarmoqda bajarilmadi.
+
+1. `python scripts/native.py setup` va ikki marta `python scripts/native.py smoke` o‘tdi. SQLite, parser, web, API va namuna javob berdi. Har safar portlar bo‘shadi. Alohida vaqtinchalik bazada qayta ishga tushirgandan keyin profil va sessiya saqlandi. Chiqishdan keyin eski token rad etildi.
+2. Windows PowerShell 5.1 va pwsh bilan `packaging/tests/packaging.test.ps1` o‘tdi. `packaging/build.ps1` arxivlari SHA-256 bilan tekshirildi. Alohida papkada 0.8.10 dan 0.8.11 ga o‘tish va `--status` o‘tdi. Avtomatik ishga tushirish va yorliq o‘chiq qoldi. Rust/Tauri navbati bu paketdan alohida.
+3. 0.8.10 da 128×128 NVENC kadri minimal o‘lcham xatosini berdi. 0.8.11 da 1280×720 kadr muvaffaqiyatli kodlandi. Lokal API bilan o‘rnatilgan agentning `--preflight` tekshiruvlaridan 9/10 tasi o‘tdi. HLAE va uning x64 kutubxonasi topilmadi. [NVENC sinovi](../services/render-agent/README.md) uchun `DEMOLENS_TEST_NVENC=1` bilan `python -m unittest discover -s tests -v` bajarildi.
+4. Keyingi qadam uchun ruxsatli .dem va HLAE kerak. CS2 yopiq paytda avval preflight qayta bajarilsin. Oflayn yozuvda o‘yinchi, raund, HUD, ovoz va kadr mosligini tekshiring. Real demo, jonli FACEIT, imzolangan tarqatish va mobil qurilma sinovlari ochiq.
+
 Bu sahifadan boshlang. Oxirgi sinovning commitini quyidagi jadvaldan oling. Joriy HEAD va CI holatini GitHub bilan solishtiring. Har PRda ushbu jurnalni, [sinov dalillarini](PRODUCTION_PLAN.md) va [tanlangan 25 bandni](SELECTED_WORK.md) yangilang.
 
 ## 2026-12-18 · Qabul qilish chegarasi

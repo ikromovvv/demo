@@ -94,7 +94,7 @@ def verify(secret: str, header: str, raw: bytes) -> bool:
 
       <Section id="limits" title="Errors and limits">
         <ul className="list-disc space-y-1 pl-5 text-sm">
-          <li><code>401</code> the key is missing, wrong or revoked.</li>
+          <li><code>401</code> the key is missing, wrong, revoked or over the current plan limit. After a downgrade, the oldest unrevoked keys keep their slots.</li>
           <li><code>403</code> the key does not have the scope for this route.</li>
           <li><code>429</code> more than 1000 requests in an hour for one key. Wait for the number of seconds in <code>Retry-After</code>.</li>
         </ul>

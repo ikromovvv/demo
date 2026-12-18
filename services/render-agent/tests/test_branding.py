@@ -211,7 +211,8 @@ class BrandingTests(unittest.TestCase):
             raw, plain, branded = [root / name for name in ("source.mp4", "plain.mp4", "branded.mp4")]
             ffmpeg("-f", "lavfi", "-i", "color=red:s=320x240:r=24:d=4", "-c:v", "libx264", raw)
             hud = BroadcastHud((960, 720), vertical=False)
-            playlist = hud.timeline(root / "hud", [(0, None, None)], "Player", 4, 24, [])
+            hud_dir = "HUD #1's frames" if sys.platform == "win32" else "hud"
+            playlist = hud.timeline(root / hud_dir, [(0, None, None)], "Player", 4, 24, [])
             settings = dict(size=(960, 720), fps=24, beat=True, encoder="libx264", overlays=[playlist])
             plain_duration = join_takes([(raw, None)], plain, **settings)
             branding = dict(zip(BRANDING_TEXT_FIELDS, ("INTRO", "OUTRO", "DL")))

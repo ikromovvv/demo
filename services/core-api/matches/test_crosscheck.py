@@ -1,8 +1,13 @@
-from django.test import TestCase
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+from django.core.cache import cache
+from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
 
 from accounts.models import User
 
-from .faceit_history import crosscheck, pair_rows
+from .faceit_history import _history_key, crosscheck, pair_rows
 from .models import Demo, DemoUpload, Match, PlayerMatchStat
 
 STEAM = "76561199000000001"
@@ -57,3 +62,62 @@ class CrosscheckTests(TestCase):
         r = row("1-zzzz", (30, 5, 5))
         pair_rows(self.u, [r])
         self.assertEqual(r["match_id"], m.id)
+
+    def test_heuristic_pairing_requires_map_score_and_kills_but_accepts_zero(self):
+        m = make_match(self.u, "manual.dem", (0, 0, 0))
+        good = row("1-aaaa", (0, 0, 0))
+        rows = [{**good, key: value} for key, value in (("map", ""), ("score", None), ("kills", None))]
+        pair_rows(self.u, [*rows, good])
+        self.assertEqual([r["match_id"] for r in rows], [None, None, None])
+        self.assertEqual(good["match_id"], m.id)
+        self.assertEqual(crosscheck(self.u, [good]), {m.id: 0})
+
+    def test_heuristic_pairing_requires_the_player_on_one_team(self):
+        make_match(self.u, "manual.dem", (4, 5, 0))
+        self.u.steam_id = "missing"
+        r = row("1-aaaa", (4, 5, 0))
+        pair_rows(self.u, [r])
+        self.assertIsNone(r["match_id"])
+
+    def test_incomplete_kda_keeps_filename_link_and_existing_evidence(self):
+        m = make_match(self.u, "1-aaaa.dem", (0, 0, 0))
+        r = row("1-aaaa", (0, None, 0), map_name="")
+        r["score"] = None
+        pair_rows(self.u, [r])
+        self.assertEqual(r["match_id"], m.id)
+        self.assertEqual(crosscheck(self.u, [r]), {})
+        m.refresh_from_db()
+        self.assertEqual(m.verification, Match.Verification.UNVERIFIED)
+        self.assertNotIn("faceit_check", m.provenance)
+
+        self.assertEqual(crosscheck(self.u, [{**r, "deaths": 0}]), {m.id: 0})
+        m.refresh_from_db()
+        previous = m.provenance["faceit_check"]
+        self.assertEqual(crosscheck(self.u, [r]), {})
+        m.refresh_from_db()
+        self.assertEqual(m.verification, Match.Verification.VERIFIED)
+        self.assertEqual(m.provenance["faceit_check"], previous)
+
+    @override_settings(FACEIT_API_KEY="fixture")
+    def test_only_reported_valid_date_is_recorded_on_filename_match(self):
+        mid = "1-00000000-0000-0000-0000-000000000001"
+        m = make_match(self.u, f"{mid}.dem", (0, 0, 0))
+        c = APIClient()
+        c.force_authenticate(self.u)
+        key = _history_key(self.u.faceit_id)
+        self.addCleanup(cache.delete, key)
+        for timestamp, expected in (
+            (None, None), ("Infinity", None), ("1760000000123", datetime.fromtimestamp(1760000000, timezone.utc)),
+        ):
+            with self.subTest(timestamp=timestamp):
+                cache.delete(key)
+                with patch("matches.faceit_history._stats", return_value=[
+                    {"stats": {"Match Id": mid, "Match Finished At": timestamp}},
+                ]):
+                    response = c.get("/api/v1/faceit/matches?sparse=1")
+                self.assertEqual(response.status_code, 200)
+                item = response.json()["results"][0]
+                self.assertEqual(item["match_id"], m.id)
+                self.assertEqual(item["finished_at"], int(expected.timestamp()) if expected else None)
+                m.refresh_from_db()
+                self.assertEqual(m.played_at, expected)

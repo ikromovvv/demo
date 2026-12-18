@@ -19,6 +19,7 @@ export const pt = {
   "ak.name": "Nome da chave (ex.: meu bot do Discord)",
   "ak.create": "Criar chave",
   "ak.sdk": "SDK: packages/sdk-python, packages/sdk-js",
+  "ak.planSuspended": "Em pausa por limite do plano",
   "ak.revoked": "Revogada",
   "ak.used": "Usos: {n}",
   "ak.revoke": "Revogar",

@@ -87,7 +87,7 @@ class Preflight(unittest.TestCase):
         self.assertFalse(self.checks(run=run)["ffmpeg with NVENC"][0])
         self.assertEqual(calls[1], [
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-xerror",
-            "-f", "lavfi", "-i", "color=c=black:s=128x128:r=30",
+            "-f", "lavfi", "-i", "color=c=black:s=1280x720:r=30",
             "-frames:v", "1", "-an", "-c:v", "h264_nvenc", "-preset", "p5",
             "-abort_on", "empty_output", "-f", "null", "-",
         ])

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronRight, Clapperboard, FileUp, Loader2, LogIn, XCircle } from "lucide-react";
 import { demoProgress, getToken, importFaceitMatch, listDemos, listFaceitMatches, listMatches, type FaceitMatchDto, uploadDemo, type DemoDto, type MatchListDto } from "@/lib/api";
-import { DONE, mergeDemos, mergeHistory, nextPollDelay, refreshOnFocus } from "@/lib/progress";
+import { DONE, faceitMatchDate, mergeDemos, mergeHistory, nextPollDelay, refreshOnFocus } from "@/lib/progress";
 import { createLiveRefresh, subscribeLive } from "@/lib/live";
 import { mapLabel } from "@/lib/data";
 import { useRegionalFormats } from "@/lib/RegionalContext";
@@ -31,13 +31,14 @@ interface CardData {
   map: string;
   teams: [TeamInfo, TeamInfo] | null;
   meTeam?: TeamInfo;
-  rounds: number;
   duration: number | null;
   date: string | null;
   moments: Record<string, number>;
-  mine?: { kills: number; deaths: number; assists: number; rating: number | null } | null;
+  mine?: { kills: number | null; deaths: number | null; assists: number | null; rating: number | null } | null;
   clips: number;
-  pending?: { id: string; score: [number, number]; won: boolean; adr: number | null; state: FaceitMatchDto["import_state"]; error: string }; // FACEIT match without an imported demo
+  pending?: Pick<FaceitMatchDto, "score" | "won"> & {
+    id: string; state: FaceitMatchDto["import_state"]; error: string;
+  }; // FACEIT match without an imported demo
   source?: string;
   sample?: boolean;
 }
@@ -83,7 +84,7 @@ function MatchRow({ c, onImport }: { c: CardData; onImport: (id: string) => void
         <span className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl ring-1 ring-line"><MapBackdrop map={c.map} /></span>
         <div className="min-w-0">
           <p className="flex items-center gap-2 font-semibold">
-            <span className="truncate">{mapLabel(c.map)}</span>
+            <span className="truncate">{mapLabel(c.map) || "–"}</span>
             {score && (
               <span className={`font-mono text-sm ${won === null ? "text-muted" : won ? "text-success" : "text-error"}`}>{score[0]}–{score[1]}</span>
             )}
@@ -99,7 +100,7 @@ function MatchRow({ c, onImport }: { c: CardData; onImport: (id: string) => void
         </div>
       </div>
       <p className="whitespace-nowrap text-center font-mono text-sm max-md:hidden">
-        {c.mine ? <><b>{c.mine.kills}</b> / {c.mine.deaths} / {c.mine.assists}</> : <span className="text-muted">–</span>}
+        {c.mine ? <><b>{c.mine.kills ?? "–"}</b> / {c.mine.deaths ?? "–"} / {c.mine.assists ?? "–"}</> : <span className="text-muted">–</span>}
       </p>
       <div className="max-md:hidden">
         {c.mine?.rating != null ? (
@@ -277,7 +278,6 @@ export function MatchesClient() {
     href: `/matches/${m.id}`,
     map: m.map_name,
     teams,
-    rounds: m.rounds_played,
     duration: m.duration_seconds,
     date: m.played_at ?? m.created_at,
     moments: m.top_highlights ?? {},
@@ -286,17 +286,20 @@ export function MatchesClient() {
   for (const f of faceit) {
     if (f.match_id) continue;
     cards.push({
-      href: `#${f.faceit_match_id}`, map: f.map, teams: null, rounds: f.score[0] + f.score[1], duration: null,
-      date: new Date(f.finished_at * 1000).toISOString(), moments: {}, clips: 0, source: "faceit",
+      href: `#${f.faceit_match_id}`, map: f.map, teams: null, duration: null,
+      date: faceitMatchDate(f.finished_at), moments: {}, clips: 0, source: "faceit",
       mine: { kills: f.kills, deaths: f.deaths, assists: f.assists, rating: null },
-      pending: { id: f.faceit_match_id, score: f.score, won: f.won, adr: f.adr, state: f.import_state, error: f.import_error },
+      pending: { id: f.faceit_match_id, score: f.score, won: f.won, state: f.import_state, error: f.import_error },
     });
   }
   const sources = { all: cards.length, faceit: cards.filter((c) => c.source === "faceit").length };
-  const maps = [...new Set(cards.map((c) => c.map))].sort();
+  const maps = [...new Set(cards.map((c) => c.map).filter(Boolean))].sort();
   const shown = cards
     .filter((c) => (source === "all" || (source === "faceit") === (c.source === "faceit")) && (mapSel === "all" || c.map === mapSel))
-    .sort((x, y) => (new Date(y.date ?? 0).getTime() - new Date(x.date ?? 0).getTime()) * (order === "new" ? 1 : -1));
+    .sort((x, y) => {
+      if (!x.date || !y.date) return Number(!x.date) - Number(!y.date);
+      return (new Date(y.date).getTime() - new Date(x.date).getTime()) * (order === "new" ? 1 : -1);
+    });
   const groups: { day: string; items: CardData[] }[] = [];
   for (const c of shown) {
     const day = c.date ? format.date(c.date, { dateStyle: "medium" }) : "";
@@ -399,7 +402,7 @@ export function MatchesClient() {
                 aria-expanded={!closed.has(g.day)}
                 className="flex w-full items-center gap-2 border-b border-line bg-elevated/40 px-4 py-2 text-sm">
                 <ChevronDown size={14} className={`transition-transform ${closed.has(g.day) ? "-rotate-90" : ""}`} aria-hidden="true" />
-                <b>{g.day}</b><span className="text-xs text-muted">· {t("ml.nGames", { n: g.items.length })}</span>
+                {g.day && <b>{g.day}</b>}<span className="text-xs text-muted">{g.day && "· "}{t("ml.nGames", { n: g.items.length })}</span>
               </button>
               {!closed.has(g.day) && g.items.map((c) => <MatchRow key={c.href} c={c} onImport={onImport} />)}
             </div>

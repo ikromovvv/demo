@@ -2,11 +2,13 @@
 whose demo has not been imported yet. One cached call per user: the stats endpoint carries map,
 score and K/D/A, so no per-match requests are needed."""
 
-import hashlib
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+import hashlib
 import json
 import logging
+import math
 import re
 import tempfile
 import threading
@@ -42,6 +44,8 @@ CS2_MAGIC = b"PBDEMS2\x00"
 BASE = "https://open.faceit.com/data/v4/players/"
 TTL = 300
 IMPORT_TTL = 3600
+EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+MAX_FINISHED_AT = 253_402_300_799  # 9999-12-31 23:59:59 UTC
 _local_import_lock = threading.Lock()
 
 
@@ -72,11 +76,34 @@ def _stats(faceit_id: str, limit: int = 100) -> list[dict]:
         return json.load(r).get("items", [])
 
 
-def _num(v, cast=int, default=0):
+def _number(value) -> Decimal | None:
+    if type(value) not in (str, int, float):
+        return None
     try:
-        return cast(float(v))
-    except (TypeError, ValueError):
-        return default
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+    return number if number.is_finite() and number >= 0 else None
+
+
+def _count(value) -> int | None:
+    number = _number(value)
+    if number is None or number > 2**53 - 1 or number != number.to_integral_value():
+        return None
+    return int(number)
+
+
+def _score(value, won: bool | None) -> list[int] | None:
+    if won is None or not isinstance(value, str):
+        return None
+    parts = value.split("/")
+    if len(parts) != 2:
+        return None
+    first, second = map(_count, parts)
+    if first is None or second is None:
+        return None
+    # The API's score is faction1/faction2. Put the user's team first based on the result.
+    return sorted((first, second), reverse=won)
 
 
 def _canonical_match_id(match_id):
@@ -85,25 +112,37 @@ def _canonical_match_id(match_id):
     return match_id
 
 
+def _history_key(faceit_id: str) -> str:
+    return f"faceit-history:v2:{faceit_id}"
+
+
 def history(faceit_id: str) -> list[dict]:
-    key = f"faceit-history:{faceit_id}"
+    key = _history_key(faceit_id)
     hit = cache.get(key)
     if hit is not None:
         return [dict(row, faceit_match_id=_canonical_match_id(row["faceit_match_id"])) for row in hit]
     out = []
     for it in _stats(faceit_id):
-        s = it.get("stats", {})
-        score = [_num(x) for x in str(s.get("Score", "")).split("/")]
-        if len(score) != 2 or not s.get("Match Id"):
+        s = it.get("stats") if isinstance(it, dict) else None
+        if not isinstance(s, dict):
             continue
-        won = s.get("Result") == "1"
-        # FACEIT's "Score" is faction1 / faction2, not mine / theirs: orient it by the result.
-        score = sorted(score, reverse=won)
+        mid = s.get("Match Id")
+        if not isinstance(mid, str) or not FACEIT_MATCH_ID.fullmatch(mid):
+            continue
+        result = _count(s.get("Result"))
+        won = result == 1 if result in (0, 1) else None
+        map_name = s.get("Map")
+        adr = _number(s.get("ADR"))
+        adr = float(adr) if adr is not None else None
+        finished_ms = _count(s.get("Match Finished At"))
+        finished_at = finished_ms // 1000 if finished_ms is not None else None
         out.append({
-            "faceit_match_id": _canonical_match_id(s["Match Id"]), "map": s.get("Map", ""), "score": score,  # my team first
-            "won": won, "kills": _num(s.get("Kills")), "deaths": _num(s.get("Deaths")),
-            "assists": _num(s.get("Assists")), "adr": _num(s.get("ADR"), float, None),
-            "finished_at": _num(s.get("Match Finished At")) // 1000,
+            "faceit_match_id": _canonical_match_id(mid),
+            "map": map_name.strip() if isinstance(map_name, str) else "",
+            "score": _score(s.get("Score"), won),
+            "won": won, "kills": _count(s.get("Kills")), "deaths": _count(s.get("Deaths")),
+            "assists": _count(s.get("Assists")), "adr": adr if adr is not None and math.isfinite(adr) else None,
+            "finished_at": finished_at if finished_at and finished_at <= MAX_FINISHED_AT else None,
         })
     cache.set(key, out, TTL)
     return out
@@ -260,7 +299,7 @@ def _ingest(tmp, digest: str, size: int, name: str, faceit_ids: dict[int, str], 
     """Store a FACEIT demo and invalidate history for admitted accounts after commit."""
     result = ingest_demo(tmp, digest, size, name, faceit_ids,
                          source=Demo.Source.FACEIT, required_user_id=required_user_id, faceit_ids=faceit_ids)
-    keys = [f"faceit-history:{faceit_ids[pk]}" for pk in result.admitted_user_ids]
+    keys = [_history_key(faceit_ids[pk]) for pk in result.admitted_user_ids]
     transaction.on_commit(lambda: cache.delete_many(keys), robust=True)
     return result
 
@@ -399,13 +438,19 @@ def pair_rows(u, rows: list[dict]) -> None:
 
     def my_first(teams):
         """[my score, their score] for a parsed match, by finding the user's side via their SteamID."""
-        ordered = sorted(teams, key=lambda t: u.steam_id not in t.get("players", []))
-        return [t.get("score", -1) for t in ordered] if len(ordered) == 2 else None
+        if len(teams) != 2 or not u.steam_id:
+            return None
+        first, second = teams
+        in_first = u.steam_id in first.get("players", [])
+        in_second = u.steam_id in second.get("players", [])
+        if in_first == in_second:
+            return None
+        return [first.get("score"), second.get("score")] if in_first else [second.get("score"), first.get("score")]
 
     for r in rows:
         r["faceit_match_id"] = _canonical_match_id(r["faceit_match_id"])
         r["match_id"] = by_name.get(f"{r['faceit_match_id']}.dem")  # agent-fetched demos are named after the match
-        if r["match_id"] is None:
+        if r["match_id"] is None and r.get("map") and r.get("score") is not None and r.get("kills") is not None:
             # Hand-uploaded demos carry no id: same map, same result from my side, and about the same kills.
             for m in mine:
                 if (m["id"] not in claimed and m["map_name"] == r["map"] and my_first(m["teams"]) == r["score"]
@@ -426,15 +471,17 @@ def crosscheck(u, rows: list[dict]) -> dict[int, int]:
     stats = {ps.match_id: ps for ps in PlayerMatchStat.objects.filter(user=u, match_id__in=[r["match_id"] for r in rows if r.get("match_id")])}
     for r in rows:
         ps = stats.get(r.get("match_id"))
-        if not ps:
+        faceit = [r.get("kills"), r.get("deaths"), r.get("assists")]
+        if not ps or None in faceit:
             continue
-        diff = abs(ps.kills - r["kills"]) + abs(ps.deaths - r["deaths"]) + abs(ps.assists - r["assists"])
+        demolens = [ps.kills, ps.deaths, ps.assists]
+        diff = sum(abs(parsed - provider) for parsed, provider in zip(demolens, faceit))
         out[ps.match_id] = diff
         level = (Match.Verification.VERIFIED if diff <= EXACT_DIFF else
                  Match.Verification.PARTIAL if diff <= PARTIAL_DIFF else Match.Verification.UNVERIFIED)
         m = Match.objects.get(pk=ps.match_id)
-        check = {"source": "faceit_data_api", "diff": diff, "demolens": [ps.kills, ps.deaths, ps.assists],
-                 "faceit": [r["kills"], r["deaths"], r["assists"]], "faceit_match_id": r["faceit_match_id"]}
+        check = {"source": "faceit_data_api", "diff": diff, "demolens": demolens,
+                 "faceit": faceit, "faceit_match_id": r["faceit_match_id"]}
         if m.verification != level or m.provenance.get("faceit_check") != check:
             m.verification = level
             m.provenance = {**m.provenance, "faceit_check": check}
@@ -454,7 +501,7 @@ def crosscheck_demo(demo) -> None:
         if not u.faceit_id:
             continue
         try:
-            cache.delete(f"faceit-history:{u.faceit_id}")  # a just-finished match is not in a stale cache
+            cache.delete(_history_key(u.faceit_id))  # a just-finished match is not in a stale cache
             rows = history(u.faceit_id)
             pair_rows(u, rows)
             crosscheck(u, rows)
@@ -476,13 +523,21 @@ class FaceitMatchesView(APIView):
         pair_rows(u, rows)
         crosscheck(u, rows)
 
+        include_sparse = request.query_params.get("sparse") == "1"
+        results = []
         for r in rows:
-            if r["match_id"] and r["finished_at"]:  # remember when it was really played
+            if r["match_id"] and r["finished_at"] is not None:  # remember when it was really played
                 Match.objects.filter(pk=r["match_id"], played_at__isnull=True).update(
-                    played_at=datetime.fromtimestamp(r["finished_at"], tz=timezone.utc))
+                    played_at=EPOCH + timedelta(seconds=r["finished_at"]))
+            # Older clients assume a known score, outcome, K/D/A and date.
+            if not include_sparse and (not r["map"] or any(
+                r[field] is None for field in ("score", "won", "kills", "deaths", "assists", "finished_at")
+            )):
+                continue
             st = _import_status(cache.get(_state_key(u.id, r["faceit_match_id"])))
             r["import_state"] = None if r["match_id"] else ("importing" if st == "importing" else "failed" if st else None)
             messages = {"storage_quota": "This demo could not be stored within storage limits.",
                         "faceit_link_changed": "The FACEIT link changed during import. Check your linked account and retry."}
             r["import_error"] = messages.get(st, "Import failed. Please retry.") if r["import_state"] == "failed" else ""
-        return Response({"results": rows, "linked": True})
+            results.append(r)
+        return Response({"results": results, "linked": True})

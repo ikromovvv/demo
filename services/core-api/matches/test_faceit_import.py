@@ -162,7 +162,7 @@ class FaceitImportGuards(TestCase):
         from .faceit_history import _state_key
         pair.side_effect = lambda user, rows: rows[0].update(match_id=None)
         cache.set(_state_key(self.u.id, MID), "failed: /private/download?secret=abc", 60)
-        r = self.c.get("/api/v1/faceit/matches")
+        r = self.c.get("/api/v1/faceit/matches?sparse=1")
         self.assertEqual(r.json()["results"][0]["import_state"], "failed")
         self.assertNotIn(b"/private/", r.content)
         self.assertNotIn(b"secret", r.content)
@@ -202,10 +202,10 @@ class FaceitImportGuards(TestCase):
         self.assertEqual((response.status_code, response.json()), (202, {"state": "importing"}))
 
     def test_uppercase_provider_and_cached_history_share_import_state(self):
-        from .faceit_history import _state_key
+        from .faceit_history import _history_key, _state_key
 
         self.history.side_effect = history
-        history_key = f"faceit-history:{self.u.faceit_id}"
+        history_key = _history_key(self.u.faceit_id)
         with mock.patch("matches.faceit_history._stats", return_value=[{
             "stats": {"Match Id": MID.upper(), "Score": "13/8"}
         }]) as stats, mock.patch("matches.faceit_history._demo_url", return_value="https://x") as sign, \
@@ -215,12 +215,70 @@ class FaceitImportGuards(TestCase):
             self.assertEqual(rows[0]["faceit_match_id"], MID)
             rows[0]["faceit_match_id"] = MID.upper()
             cache.set(history_key, rows, 60)
-            response = self.c.get("/api/v1/faceit/matches")
+            response = self.c.get("/api/v1/faceit/matches?sparse=1")
         row = response.json()["results"][0]
         self.assertEqual((row["faceit_match_id"], row["import_state"]), (MID, "importing"))
         self.assertEqual(_state_key(self.u.id, MID.upper()), _state_key(self.u.id, MID))
         stats.assert_called_once_with(self.u.faceit_id)
         sign.assert_called_once_with(self.u.faceit_id, MID)
+
+    def test_incomplete_history_refreshes_old_cache_and_still_allows_demo_import(self):
+        self.history.side_effect = history
+        cache.set(f"faceit-history:{self.u.faceit_id}", [{
+            "faceit_match_id": MID, "map": "", "score": [0, 0], "won": False,
+            "kills": 0, "deaths": 0, "assists": 0, "adr": None, "finished_at": 0,
+        }], 60)
+        with mock.patch.object(faceit_history, "_stats", return_value=[{"stats": {"Match Id": MID}}]) as stats, \
+                mock.patch.object(faceit_history, "_demo_url", return_value="https://x") as authorize, \
+                mock.patch.object(faceit_history.threading, "Thread"):
+            legacy = self.c.get("/api/v1/faceit/matches")
+            self.assertEqual((legacy.status_code, legacy.json()["results"]), (200, []))
+            response = self.c.get("/api/v1/faceit/matches?sparse=1")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["results"], [{
+                "faceit_match_id": MID, "map": "", "score": None, "won": None,
+                "kills": None, "deaths": None, "assists": None, "adr": None, "finished_at": None,
+                "match_id": None, "import_state": None, "import_error": "",
+            }])
+            self.assertEqual(self.post().status_code, 202)
+        stats.assert_called_once_with(self.u.faceit_id)
+        authorize.assert_called_once_with(self.u.faceit_id, MID)
+
+    def test_history_handles_malformed_values_and_keeps_reported_zeros(self):
+        self.history.side_effect = history
+        broken_id, zero_id, unknown_id, won_id = (
+            f"1-00000000-0000-0000-0000-{n:012x}" for n in range(1, 5)
+        )
+        malformed, zeros, no_result, win = (
+            {"Match Id": broken_id, "Map": None, "Score": "13/NA", "Result": "0", "Kills": "-1",
+             "Deaths": True, "Assists": "1.5", "ADR": "Infinity", "Match Finished At": "253402300800000"},
+            {"Match Id": zero_id, "Map": "de_mirage", "Score": "0/0", "Result": 0, "Kills": "0.0",
+             "Deaths": 0, "Assists": 0.0, "Match Finished At": "1760000000123"},
+            {"Match Id": unknown_id, "Score": "13/2", "Result": "?", "Kills": "NaN", "Match Finished At": 0},
+            {"Match Id": won_id, "Score": "2/13", "Result": "1", "ADR": "0.0"},
+        )
+        provider_items = [None, {"stats": None}, {"stats": {"Kills": 4}}]
+        provider_items += [{"stats": {"Match Id": mid}} for mid in MALFORMED_IDS]
+        provider_items += [{"stats": s} for s in (malformed, zeros, no_result, win)]
+        with mock.patch.object(faceit_history, "_stats", return_value=provider_items):
+            broken, empty, unknown, won = history(self.u.faceit_id)
+            legacy = self.c.get("/api/v1/faceit/matches")
+        self.assertEqual(broken, {
+            "faceit_match_id": broken_id, "map": "", "score": None, "won": False, "kills": None,
+            "deaths": None, "assists": None, "adr": None, "finished_at": None,
+        })
+        self.assertEqual(empty, {
+            "faceit_match_id": zero_id, "map": "de_mirage", "score": [0, 0], "won": False, "kills": 0,
+            "deaths": 0, "assists": 0, "adr": None, "finished_at": 1760000000,
+        })
+        self.assertEqual(legacy.json()["results"], [
+            {**empty, "match_id": None, "import_state": None, "import_error": ""},
+        ])
+        for field in ("score", "won", "kills", "finished_at"):
+            self.assertIsNone(unknown[field])
+        self.assertEqual(won["score"], [13, 2])
+        self.assertIs(won["won"], True)
+        self.assertEqual(won["adr"], 0.0)
 
     @mock.patch("matches.faceit_history._download")
     @mock.patch("matches.faceit_history.threading.Thread")

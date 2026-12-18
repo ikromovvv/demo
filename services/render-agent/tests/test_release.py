@@ -1,5 +1,6 @@
 """A job that does not finish goes back to the queue: no network and no game."""
 import sys
+import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -32,6 +33,10 @@ class FakeApi:
 @mock.patch.object(agent, "log", lambda *_: None)
 @mock.patch.object(agent.worker, "record", lambda *a, **k: None)
 class ReleaseTests(unittest.TestCase):
+    def setUp(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(mock.patch.object(agent, "OUT_DIR", Path(folder)))
+
     def test_ctrl_c_releases_the_job_and_stops(self):
         api = FakeApi(KeyboardInterrupt())
         with self.assertRaises(KeyboardInterrupt):

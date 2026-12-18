@@ -19,6 +19,12 @@ export function mergeHistory(previous: FaceitMatchDto[], page: {results: FaceitM
   return [...tracked.values(), ...rows];
 }
 
+export function faceitMatchDate(finishedAt: FaceitMatchDto["finished_at"]) {
+  if (!finishedAt || finishedAt < 0) return null;
+  const date = new Date(finishedAt * 1000);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
 export function refreshOnFocus(target: Window, refresh: () => void) {
   target.addEventListener("focus", refresh);
   return () => target.removeEventListener("focus", refresh);

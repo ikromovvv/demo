@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Api } from "./api.ts";
-import { createFaceitImports, hasPendingImports, history, importMatch, telegramStatus, telegramURL, telegramUnlink, type FaceitSnapshot } from "./integrations.ts";
+import { createFaceitImports, faceitMatchDetails, hasPendingImports, history, importMatch, telegramStatus, telegramURL, telegramUnlink, type FaceitSnapshot } from "./integrations.ts";
 
 test("FACEIT imports use one authenticated request per action and reject path segments", async t => {
   const api = new Api("https://demo.example", "fixture");
@@ -14,7 +14,7 @@ test("FACEIT imports use one authenticated request per action and reject path se
   assert.equal((await history(api)).linked, true);
   assert.equal((await importMatch(api, "1-abc")).state, "importing");
   for (const id of ["", "..", "x/y", "id?token", "bad%2f"]) await assert.rejects(importMatch(api, id));
-  assert.deepEqual(calls, ["GET https://demo.example/api/v1/faceit/matches", "POST https://demo.example/api/v1/faceit/matches/1-abc/import"]);
+  assert.deepEqual(calls, ["GET https://demo.example/api/v1/faceit/matches?sparse=1", "POST https://demo.example/api/v1/faceit/matches/1-abc/import"]);
 });
 
 test("Telegram opens only the configured bot with its one-time code", async t => {
@@ -39,10 +39,21 @@ test("Telegram opens only the configured bot with its one-time code", async t =>
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 const faceitRow = (state: "importing" | "failed" | null, matchId: number | null = null) => ({
-  faceit_match_id: "faceit-1", match_id: matchId, map: "de_mirage", finished_at: 0, import_state: state, score: null,
+  faceit_match_id: "faceit-1", match_id: matchId, map: "de_mirage", finished_at: null, import_state: state, score: null,
 });
 const matches = (state: "importing" | "failed" | null, matchId: number | null = null) =>
   Response.json({ linked: true, results: [faceitRow(state, matchId)] });
+
+test("FACEIT rows show reported details and remain identifiable when they're missing", () => {
+  const row = faceitRow("importing");
+  assert.deepEqual(faceitMatchDetails(row), { title: "de_mirage", date: null });
+  for (const finished_at of [null, 0, -1, Infinity, 1e20]) {
+    assert.deepEqual(faceitMatchDetails({ ...row, map: "", finished_at }), { title: "FACEIT", date: null });
+  }
+  assert.deepEqual(faceitMatchDetails({ ...row, score: [0, 0], finished_at: 1760000000 }), {
+    title: "de_mirage · 0 – 0", date: new Date("2025-10-09T08:53:20.000Z"),
+  });
+});
 
 test("only pending imports poll, survive upstream outages and refresh match list once", async t => {
   const api = new Api("https://demo.example", "owner");

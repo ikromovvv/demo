@@ -59,6 +59,10 @@ A linked agent only ever receives the clip jobs *you* requested and can only han
 Remove it in Settings to cut it off; a replayed refresh token revokes the device. `RENDER_AGENT_TOKEN` remains for an operator's
 own render farm.
 
+## Windows video checks in 0.8.11
+
+Preflight encodes one 1280×720 frame. The previous 128×128 frame was below the minimum accepted by the tested RTX 5080 driver. The UHD checks still test both full-size orientations. Windows HUD playlists now use quoted absolute file paths so a work path containing `#` or an apostrophe keeps its full name.
+
 ## Free disk space before rendering in 0.8.10
 
 On Windows, the agent checks the drive containing its work folder before claiming a render. The render queue pauses when that drive has less than 20 GiB free or when Windows cannot report its free space. The agent keeps sending heartbeats and resumes claiming automatically once its checks pass. Normal mode continues importing from Downloads. An idle `--once` run exits after these checks.
@@ -107,6 +111,21 @@ Choose the HUD language separately for each export. Saved styles keep the curren
   discarded locally. The check does not start CS2 or upload footage. A pass confirms basic encoder startup. Use a real demo to
   verify capture, full-resolution encoding and audio sync.
 - Tests: `python -m unittest discover -s tests` (no network, no registry changes).
+
+On a Windows PC with a working NVIDIA driver and FFmpeg with `h264_nvenc` and `libx264`, run the opt-in montage
+test from `services/render-agent`. Make `ffmpeg` and `ffprobe` available to the agent before starting.
+
+```powershell
+$env:DEMOLENS_TEST_NVENC = '1'
+try {
+    python -m unittest discover -v -s tests -p test_windows_nvenc.py
+} finally {
+    Remove-Item Env:DEMOLENS_TEST_NVENC
+}
+```
+
+The test joins two generated clips in all five aspect modes at 720p and 60 FPS, then checks the exported streams,
+dimensions, duration and decoded audio. FFmpeg and FFprobe work only with the synthetic files in a temporary folder.
 
 Not done yet: a packaged installer (.exe/MSI) and code signing, an update channel, macOS/Linux recording (HLAE is Windows only).
 

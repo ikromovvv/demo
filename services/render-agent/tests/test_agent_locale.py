@@ -37,11 +37,14 @@ class AgentLanguageTests(unittest.TestCase):
             self.assertIn(language.message(code, "description"), parser.format_help())
 
     def test_status_is_localized_and_machine_outputs_unchanged(self):
+        # Exercise the console in a fresh process without reading the user's auto-start settings.
+        script = "import agent; agent.autostart.installed = lambda: False; agent.main()"
         with tempfile.TemporaryDirectory() as work:
             def run(*args):
                 return subprocess.check_output(
-                    [sys.executable, str(Path(agent.__file__).resolve()), "--lang", "ru", *args],
-                    env={**os.environ, "RENDER_WORK_DIR": work}, encoding="utf-8",
+                    [sys.executable, "-c", script, "--lang", "ru", *args],
+                    cwd=Path(agent.__file__).resolve().parent,
+                    env={**os.environ, "RENDER_WORK_DIR": work, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8",
                 ).strip()
             self.assertEqual(run("--version"), agent.VERSION)
             self.assertEqual(run("--status").splitlines()[0], "версия " + agent.VERSION)

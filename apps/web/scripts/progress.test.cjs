@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { mergeDemos, mergeHistory, refreshOnFocus } = require("../lib/progress.ts");
-const { demoProgress } = require("../lib/api.ts");
+const { faceitMatchDate, mergeDemos, mergeHistory, refreshOnFocus } = require("../lib/progress.ts");
+const { demoProgress, listFaceitMatches } = require("../lib/api.ts");
 
 test("fallback imports refresh on return and remove the handler on unmount", () => {
   const target = new EventTarget();
@@ -23,6 +23,20 @@ test("new first pages retain unfinished work and errors cannot erase imports", (
   }
   const done = {...row, match_id: 9, import_state: null};
   assert.deepEqual(mergeHistory([row], {results:[done]}), [done]);
+});
+
+test("FACEIT history only displays reported dates", () => {
+  for (const timestamp of [null, 0, -1, Infinity, 1e20]) assert.equal(faceitMatchDate(timestamp), null);
+  assert.equal(faceitMatchDate(1760000000), "2025-10-09T08:53:20.000Z");
+});
+
+test("FACEIT history opts in to nullable stats", async t => {
+  const row = { match_id: null, score: null, won: null, kills: 0, deaths: null, assists: null, finished_at: null };
+  t.mock.method(globalThis, "fetch", async url => {
+    assert.ok(url.endsWith("/faceit/matches?sparse=1"));
+    return Response.json({ results: [row], linked: true });
+  });
+  assert.deepEqual(await listFaceitMatches(), { results: [row], linked: true });
 });
 
 test("one cancellable request polls a batch", async t => {

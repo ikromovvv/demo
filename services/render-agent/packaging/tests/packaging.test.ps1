@@ -78,10 +78,11 @@ function Remove-ItemProperty {
     $mockRun.DemoLensAgent = $null
 }
 function Test-Path {
-    param($LiteralPath)
+    # Windows PowerShell 5.1 Get-FileHash checks whether the path is a container.
+    param($LiteralPath, $PathType = 'Any')
     if ($LiteralPath -eq $script:WindowsRunKey) { return $true }
     if ([IO.Path]::GetFileName($LiteralPath) -eq 'DemoLens Agent.lnk') { return $false }
-    Microsoft.PowerShell.Management\Test-Path -LiteralPath $LiteralPath
+    Microsoft.PowerShell.Management\Test-Path -LiteralPath $LiteralPath -PathType $PathType
 }
 
 try {
