@@ -68,6 +68,9 @@ export function sampleAt(samples: readonly (number[] | null)[], frame: ReplayFra
 
   const interpolate = (field: number) => previous[field] + (next[field] - previous[field]) * fraction;
   const position = [interpolate(0), interpolate(1), previous[2], previous[3]];
-  if (Number.isFinite(previous[4]) && Number.isFinite(next[4])) position.push(interpolate(4));
+  if (Number.isFinite(previous[4]) && Number.isFinite(next[4])) {
+    position.push(interpolate(4));
+    if (Number.isFinite(previous[5]) && Number.isFinite(next[5])) position.push(interpolate(5));
+  }
   return position;
 }

@@ -166,11 +166,20 @@ def _measurement_summary(rows):
     return summary
 
 
-def summarize(dataset, index, reviews, *, require_complete=False):
-    by_id = _indexed_cases(_cases(dataset), index)
+def summarize(dataset, index, reviews, *, require_complete=False, require_comparable_reviews=False):
+    cases = _cases(dataset)
+    by_id = _indexed_cases(cases, index)
     votes = _review_votes(by_id, reviews)
     if require_complete and len(votes) != len(by_id):
         raise ReviewInputError("Review coverage is incomplete.")
+    if require_comparable_reviews:
+        languages_by_model = defaultdict(set)
+        for case in cases.values():
+            languages_by_model[case["model"]].add(case["language"])
+        if any(languages != _LANGUAGES for languages in languages_by_model.values()):
+            raise ReviewInputError("Comparable reviews require all supported languages for each model.")
+        if any(len(votes.get(opaque_id, ())) < 2 for opaque_id in by_id):
+            raise ReviewInputError("Comparable reviews require judgments from two reviewers for every case.")
     grouped = defaultdict(list)
     for opaque_id, (_, case) in by_id.items():
         grouped[case["language"], case["model"]].append((case, votes.get(opaque_id, [])))
@@ -213,6 +222,8 @@ def main():
         command.add_argument("--index", type=Path, required=True)
     join.add_argument("reviews", type=Path, nargs="*")
     join.add_argument("--require-complete", action="store_true")
+    join.add_argument("--require-comparable-reviews", action="store_true",
+                      help="Require all supported languages per model and two reviewers per case.")
     args = parser.parse_args()
 
     try:
@@ -224,6 +235,7 @@ def main():
             output = summarize(
                 dataset, _read_json(args.index), [_read_json(path) for path in args.reviews],
                 require_complete=args.require_complete,
+                require_comparable_reviews=args.require_comparable_reviews,
             )
         print(json.dumps(output, indent=2, allow_nan=False))
     except (OSError, ValueError, RecursionError) as error:

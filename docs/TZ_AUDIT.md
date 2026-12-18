@@ -86,7 +86,7 @@ Quyidagi raqamlar ZIP dagi tartib bo‘yicha berildi. Qavsdagi raqam [ochiq ishl
 | № | TZ talabi | Holat | Dalil va qolgan ish |
 |---|---|---|---|
 | 34 | Taktik 2D replay | Asos bor | [2D ko‘rinish](../apps/web/components/Replay2D.tsx) va [vaqt chizig‘i testlari](../apps/web/scripts/replayTimeline.test.cjs) mavjud. Real Mirage pozitsiyalari mahalliy sinovdan o‘tgan. |
-| 35 | 3D replay tajribasi va rivojlantirish (12) | Qisman | [3D ko‘rinish](../apps/web/components/Replay3D.tsx) va [kamera testi](../apps/web/scripts/replayCamera.test.cjs) bor. Ruxsatli xarita geometriyasi, vertikal qarash burchagi va real POV bilan taqqoslash kerak. |
+| 35 | 3D replay tajribasi va rivojlantirish (12) | Qisman | [3D ko‘rinishda](../apps/web/components/Replay3D.tsx) kuzatuv kamerasi vertikal qarash burchagini silliq uzatadi. Haqiqiy Mirage demo ma’lumoti va 1 215 oraliq nuqta bilan [sinovdan o‘tdi](DELIVERY_UZ.md). Ruxsatli xarita geometriyasi va CS2 POV bilan kadrma-kadr taqqoslash kerak. |
 | 36 | Video yaratish ishchilari | Asos bor | [Agent](../services/render-agent/agent.py) vazifani oladi, muddatini uzaytiradi va natijani jo‘natadi. 7-bandda mahalliy yozuv sinaldi. Operator navbatida boshidan oxirigacha sinov kerak. |
 | 37 | MP4 eksporti va tomonlar nisbati | Asos bor | [Windows NVENC testi](../services/render-agent/tests/test_windows_nvenc.py) besh formatni sintetik materialda tekshiradi. Bu sinov o‘yin ichidagi ovoz sinxronligini o‘lchamaydi. |
 | 38 | Shaxsiy montaj shablonlari | Asos bor | [Saqlanadigan sozlamalar](../apps/web/components/MontagePresets.tsx) va [montaj testlari](../services/render-agent/tests/test_studio.py) mavjud. |
@@ -100,7 +100,7 @@ Quyidagi raqamlar ZIP dagi tartib bo‘yicha berildi. Qavsdagi raqam [ochiq ishl
 | 41 | Dalilga tayangan hisobotlar | Asos bor | [Raund dalillari](../services/core-api/matches/round_coach.py) va [javob tekshiruvi](../services/core-api/aigw/grounding.py) mavjud. |
 | 42 | Xulosa sababi va ishonch darajasi | Asos bor | [Murabbiy qoidalari](../services/core-api/matches/coach.py) xulosaga tegishli raundlar, mezonlar va ma’lumot hajmiga qarab ishonch darajasini beradi. Empirik baholash 44-bandga bog‘liq. |
 | 43 | Bir nechta AI provayderi | Asos bor | [Sozlamalar](../services/core-api/aigw/README.md) orqali Anthropic yoki [OpenAI bilan mos adapter](../services/core-api/aigw/test_openai_compatible.py) tanlanadi. Tanlov operatorga tegishli. |
-| 44 | Sifatni baholash va regressiya testlari (14) | Qisman | [Ko‘p tilli testlar](../services/core-api/aigw/test_multilingual_evaluation.py) va [yashirin baholash](../services/core-api/aigw/blind_review.py) mavjud. Sakkiz tilda mustaqil ekspert baholari va kelishmovchilik hisoboti kerak. |
+| 44 | Sifatni baholash va regressiya testlari (14) | Qisman | [Yashirin baholash](../services/core-api/aigw/README.md#independent-blind-review) sakkiz til va har javob uchun ikki taqrizchilik qamrovini tekshira oladi. Sonli dalillar haqiqiy raund ma’lumoti bilan [oflayn sinaldi](DELIVERY_UZ.md). Jonli model javoblari, mustaqil ekspert baholari va kelishmovchilik hisoboti kerak. |
 | 45 | AI chat va mashq rejasi | Asos bor | [Chat](../services/core-api/aigw/test_chat_stream.py) va [murabbiy oynasi](../apps/web/components/CoachPanel.tsx) mavjud. Haqiqiy provayder va proksi bilan uzilishni tekshirish kerak. |
 
 ## 6 · Mobil, hamjamiyat va dasturchilar

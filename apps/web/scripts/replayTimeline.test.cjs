@@ -59,6 +59,15 @@ test("sampling preserves recorded values and avoids filling in missing positions
   assert.equal(sampleAt(samples, replayFrame([], 0)), null);
 });
 
+test("3D sampling interpolates recorded pitch and preserves older optional fields", () => {
+  const ticks = [100, 120, 160, 180];
+  const samples = [[4, 10, 20, 100, 50, -25], [8, 20, 30, 90, 70, 15], [12, 24, 50, 60, 90], [16, 28, 70, 50]];
+  assert.deepEqual(sampleAt(samples, replayFrame(ticks, 10)), [6, 15, 20, 100, 60, -5]);
+  assert.equal(sampleAt(samples, replayFrame(ticks, 20)), samples[1]);
+  assert.deepEqual(sampleAt(samples, replayFrame(ticks, 40)), [10, 22, 30, 90, 80]);
+  assert.deepEqual(sampleAt(samples, replayFrame(ticks, 70)), [14, 26, 50, 60]);
+});
+
 test("events before the first sample and after the last sample remain seekable", () => {
   const plant = event("plant", 7);
   const defuse = event("defuse", 30);

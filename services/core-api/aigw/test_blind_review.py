@@ -80,6 +80,26 @@ class BlindReviewTests(TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "Stale case"):
                 summarize([{**self.dataset[0], key: value}, self.dataset[1]], self.index, [])
 
+    def test_comparable_reviews_require_every_language_and_two_votes(self):
+        dataset = [dict(self.dataset[0], id=language, language=language)
+                   for language in ("en", "uz", "ru", "tr", "es", "pt", "de", "fr")]
+        packet, index = make_packet(dataset)
+        judgments = [dict(self.vote, id=item["id"], digest=item["digest"]) for item in packet]
+        first = {"reviewer": "reviewer-a", "judgments": judgments}
+        second = {"reviewer": "reviewer-b", "judgments": judgments[:-1]}
+        with self.assertRaisesRegex(ValueError, "two reviewers"):
+            summarize(dataset, index, [first, second], require_comparable_reviews=True)
+        second["judgments"] = judgments
+        summary = summarize(dataset, index, [first, second], require_comparable_reviews=True)
+        self.assertEqual(len(summary["groups"]), 8)
+        self.assertTrue(all(group["synthetic/a"]["cases_with_multiple_reviewers"] == 1
+                            for group in summary["groups"].values()))
+
+        mixed_models = [*dataset[:-1], {**dataset[-1], "model": "synthetic/b"}]
+        _, mixed_index = make_packet(mixed_models)
+        with self.assertRaisesRegex(ValueError, "all supported languages for each model"):
+            summarize(mixed_models, mixed_index, [], require_comparable_reviews=True)
+
     def test_rejects_missing_or_duplicated_cases(self):
         with self.assertRaisesRegex(ValueError, "Missing case"):
             summarize(self.dataset, self.index[:1], [])
