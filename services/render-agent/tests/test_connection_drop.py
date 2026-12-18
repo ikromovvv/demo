@@ -15,6 +15,7 @@ class ConnectionDropTests(unittest.TestCase):
             api.claim.side_effect = error
             with self.subTest(type(error).__name__), mock.patch.object(sys, "argv", ["agent.py", "--once"]), \
                     mock.patch.object(agent, "Api", return_value=api), mock.patch.object(agent, "single_instance", return_value=object()), \
+                    mock.patch.object(agent, "capture_blocker", return_value=None), \
                     mock.patch.object(agent, "import_downloads"), mock.patch.object(agent, "log"):
                 agent.main()  # must return instead of raising
                 api.claim.assert_called_once()

@@ -5,6 +5,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
+import agent
+import agent_locale
 import record_clip
 
 
@@ -45,6 +47,7 @@ class CaptureLifecycleTests(unittest.TestCase):
                 self.assertTrue(Path(command[0]).is_absolute())
             self.assertTrue(call.kwargs["check"])
             self.assertEqual(call.kwargs["timeout"], 5)
+            self.assertEqual(call.kwargs["creationflags"], getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.launch.return_value.kill.assert_not_called()
         self.launch.return_value.terminate.assert_not_called()
 
@@ -61,6 +64,12 @@ class CaptureLifecycleTests(unittest.TestCase):
             self.render()
         self.launch.assert_not_called()
         self.assert_only_process_checks()
+
+    def test_process_probe_suppresses_windows_console(self):
+        self.run_command.return_value = listing(OTHER)
+        with patch.object(record_clip.subprocess, "CREATE_NO_WINDOW", 0x08000000, create=True):
+            self.assertFalse(record_clip.cs2_running())
+            self.assert_only_process_checks()
 
     def test_probe_failures_block_launch(self):
         for failure in (
@@ -130,6 +139,116 @@ class CaptureLifecycleTests(unittest.TestCase):
             self.assertEqual(self.render(), 1.0)
             compositor.assert_called_once()
         self.assert_only_process_checks()
+
+
+class ClaimCaptureSafetyTests(unittest.TestCase):
+    def mock_main(self, *args):
+        self.enterContext(patch.object(sys, "argv", ["agent.py", "--lang", "en", *args]))
+        self.enterContext(patch.object(sys, "platform", "win32"))
+        self.api = Mock(agent="pc", base="http://api", token="")
+        self.enterContext(patch.object(agent, "Api", return_value=self.api))
+        self.enterContext(patch.object(agent, "single_instance", return_value=object()))
+        self.import_downloads = self.enterContext(patch.object(agent, "import_downloads"))
+        self.run_job = self.enterContext(patch.object(agent, "run_job"))
+        self.log = self.enterContext(patch.object(agent, "log"))
+        return self.enterContext(patch.object(agent, "cs2_running"))
+
+    def test_once_leaves_queue_alone_but_imports_downloads_if_game_is_open(self):
+        probe = self.mock_main("--once")
+        probe.return_value = True
+        agent.main()
+        self.api.heartbeat.assert_called_once_with("idle")
+        self.api.claim.assert_not_called()
+        self.run_job.assert_not_called()
+        self.import_downloads.assert_called_once_with(self.api)
+        self.assertIn(agent_locale.message("en", "capture_busy"), [call.args[0] for call in self.log.call_args_list])
+
+    def test_worker_once_skips_claim_if_game_state_is_unknown(self):
+        probe = self.mock_main("--worker", "--once")
+        probe.side_effect = record_clip.RenderError("probe failure")
+        stop = Mock(flag=False)
+        with patch.object(agent.worker, "Stop", return_value=stop):
+            agent.main()
+        stop.install.assert_called_once()
+        self.api.heartbeat.assert_called_once_with("idle")
+        self.api.claim.assert_not_called()
+        self.run_job.assert_not_called()
+        self.import_downloads.assert_not_called()
+        self.assertIn(agent_locale.message("en", "capture_unknown"), [call.args[0] for call in self.log.call_args_list])
+
+    def test_idle_heartbeat_stops_on_relink_even_while_game_is_open(self):
+        probe = self.mock_main("--once")
+        probe.return_value = True
+        self.api.heartbeat.side_effect = agent.DeviceRelinkRequired("Link the agent again")
+        agent.main()
+        self.api.heartbeat.assert_called_once_with("idle")
+        probe.assert_not_called()
+        self.api.claim.assert_not_called()
+        self.run_job.assert_not_called()
+        self.import_downloads.assert_not_called()
+        messages = [call.args[0] for call in self.log.call_args_list]
+        self.assertEqual(messages.count("Link the agent again"), 1)
+
+    def test_worker_waits_with_heartbeats_then_claims_once_after_recovery(self):
+        probe = self.mock_main("--worker")
+        probe.side_effect = [True, True, record_clip.RenderError("probe failure"), False]
+        clock = 100
+        stop = Mock(flag=False)
+        job = {"id": "ready"}
+
+        def sleep(seconds):
+            nonlocal clock
+            clock += seconds * 31
+
+        def claim():
+            self.assertEqual(probe.call_count, 4)
+            return job
+
+        def run_job(_api, _job):
+            stop.flag = True
+
+        self.api.claim.side_effect = claim
+        self.run_job.side_effect = run_job
+        with (
+            patch.object(agent.worker, "Stop", return_value=stop),
+            patch.object(agent.worker, "trim_cache") as trim,
+            patch.object(agent, "POLL_SECONDS", 1),
+            patch.object(agent.time, "time", side_effect=lambda: clock),
+            patch.object(agent.time, "sleep", side_effect=sleep),
+        ):
+            agent.main()
+        stop.install.assert_called_once()
+        self.assertEqual([call.args[0] for call in self.api.heartbeat.call_args_list], ["idle"] * 4 + ["rendering"])
+        self.api.claim.assert_called_once()
+        self.run_job.assert_called_once_with(self.api, job)
+        self.import_downloads.assert_not_called()
+        trim.assert_called_once()
+        messages = [call.args[0] for call in self.log.call_args_list]
+        for key in ("capture_busy", "capture_unknown", "capture_ready"):
+            self.assertEqual(messages.count(agent_locale.message("en", key)), 1)
+
+    def test_preflight_reports_windows_capture_state(self):
+        probe = self.mock_main("--preflight")
+        for result, exit_code, message in (
+            (False, 0, "capture_ready"),
+            (True, 1, "capture_busy"),
+            (record_clip.RenderError("probe failure"), 1, "capture_unknown"),
+        ):
+            with (
+                self.subTest(message=message),
+                patch.object(agent.worker, "preflight", return_value=[]),
+                patch.object(agent, "resolve_tool", return_value=None),
+                patch.dict(agent.os.environ, {"RENDER_UHD_ENABLED": "0"}),
+                patch("builtins.print") as print_line,
+            ):
+                probe.side_effect = [result]
+                with self.assertRaises(SystemExit) as exit_result:
+                    agent.main()
+                self.assertEqual(exit_result.exception.code, exit_code)
+                label = agent_locale.message("en", "capture_check")
+                detail = agent_locale.message("en", message)
+                print_line.assert_called_once_with(f"[{'FAIL' if exit_code else 'ok'}] {label}: {detail}")
+        self.api.claim.assert_not_called()
 
 
 if __name__ == "__main__":

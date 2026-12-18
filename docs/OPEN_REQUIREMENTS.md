@@ -14,7 +14,7 @@ Yangilanish · 15-band uchun Free tarifidagi homiy xabari amalga oshirildi. Shu 
 | 4 | Demo mavjudligi muddati | [Manba bo‘yicha vaqt tamg‘ali kuzatuvlar](../scripts/DEMO_AVAILABILITY.md), oxirgi muvaffaqiyat va birinchi rad javobi. |
 | 5 | Parser aniqligi | [Anonim hisobot](../services/parser-worker/BENCHMARK.md), [oldingi 14 ta FACEIT matchi](PHASE0_REPORT.md), wallbang va no-scope uchun alohida hodisalar hisobi lokal sinaldi. Yangi mustaqil highlight yorliqlari, boshqa manbalar va xato sabablari. |
 | 6 | Desktop OS mosligi | Almashgan papkaga eski oynadan buyruq berish lokal sinovda rad etildi. Xato bilan tugagan vazifani SHA-256 orqali qayta navbatga olish lokal sinaldi. Har bir OS’da papka tanlash, ruxsatni bekor qilish va navbatni tiklashni tekshirish ochiq. |
-| 7 | Replay va video | Agentda jarayon va hajm nazorati, 0.8.5 da bir vaqtda kelgan qurilma so‘rovlari sinaldi. Windows CS2, HLAE va GPU’da haqiqiy demo, sinxron ovoz va FFprobe natijasi. |
+| 7 | Replay va video | Agentda jarayon va hajm nazorati, 0.8.5 da parallel so‘rovlar va 0.8.6 da o‘yin ochiq bo‘lsa navbatdan ish olmaslik lokal sinaldi. Windows CS2, HLAE va GPU’da haqiqiy demo, sinxron ovoz va FFprobe natijasi. |
 | 8 | Mos matchni aniqlash | Brauzer orqali olingan FACEIT demosi uchun match UUID, akkaunt, xesh va qayta urinish lokal tekshirildi. Yangi tugagan mos matchni ruxsatli manbada aniqlash ochiq. |
 | 9 | Avtomatik olish | Ruxsatli manbadan faylni olish, uzilishni tiklash va xesh tekshiruvi. |
 | 10 | Qo‘shimcha CS2 manbasi | Ruxsatli adapter, manba qoidalari va real javob bilan moslik testi. |
@@ -25,7 +25,7 @@ Yangilanish · 15-band uchun Free tarifidagi homiy xabari amalga oshirildi. Shu 
 |---|---|---|
 | 11 | Birinchi desktop OS | [Imzo tekshiruvi va uzilgan paket nusxasini tozalash](../agent/rust-core/README.md) lokal sinaldi. Ishonchli tarqatish, Windows o‘rnatish va yangilashda lokal navbat saqlanishi ochiq. |
 | 12 | 3D replay | Qayd etilgan balandliklar bor. Ruxsatli xarita, kamera ma’lumoti va real demo bilan aniqlik ochiq. |
-| 13 | iOS va Android | JSON eksporti, akkaunt almashishi, highlight sahifalari, bildirishnomalar, tarif limitlari, obuna tarixi, FACEIT importi holatini yangilash, demo yuborishni bekor qilish va kompyuter kodini tasdiqlash lokal tekshirildi. Web bilan qolgan farqlar, SecureStore, login, bildirishnomalar va do‘kon buildlarini haqiqiy qurilmada tekshirish. |
+| 13 | iOS va Android | JSON eksporti, akkaunt almashishi, highlight sahifalari, bildirishnomalar, tarif limitlari, obuna tarixi, FACEIT importi holatini yangilash, demo yuborishni bekor qilish hamda kompyuter kodini tasdiqlash, OAuth huquqlarini ko‘rish va bekor qilish lokal tekshirildi. Web bilan qolgan farqlar, SecureStore, login, bildirishnomalar va do‘kon buildlarini haqiqiy qurilmada tekshirish. |
 
 ## C guruhi · AI, xizmatlar va server
 

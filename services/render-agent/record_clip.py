@@ -149,7 +149,7 @@ def cs2_running() -> bool:
             tasklist = str(Path(system_directory.value) / tasklist)
         listing = subprocess.run(
             [tasklist, "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace",
-            check=True, timeout=5,
+            check=True, timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         rows = list(csv.reader(listing.stdout.splitlines(), strict=True))
         if not rows or any(

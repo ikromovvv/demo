@@ -174,6 +174,13 @@ pub fn parse_one(
     let lock = scratch::lock_file(state).map_err(|_| Failure::Processing)?;
     lock.try_lock().map_err(|_| Failure::Busy)?;
     scratch::recover(state).map_err(|_| Failure::Processing)?;
+    let stamp = now().map_err(|_| Failure::Processing)?;
+    if !queue
+        .has_ready_task(&permission, stamp)
+        .map_err(|_| Failure::Processing)?
+    {
+        return Ok(None);
+    }
     let scratch = scratch::create(state).map_err(|_| Failure::Processing)?;
     // Keep the interpreter path intact for virtual environments. The probe runs before claim.
     invoke(
