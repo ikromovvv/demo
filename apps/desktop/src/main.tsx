@@ -2,7 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { dictionary, languages, selectLocale, type Locale } from "./locale";
-import { canRetryFailed, createQueueActions, queueProgressFields, scansFolder, type Command, type Confirmation, type Snapshot } from "./queue";
+import { canRetryFailed, createQueueActions, queueProgressFields, scansFolder, scheduleWatch, type Command, type Confirmation, type Snapshot } from "./queue";
 import "../../../packages/design-system/tokens.css";
 import "./styles.css";
 
@@ -27,6 +27,9 @@ function App() {
   const [failure, setFailure] = useState(false);
   const [feedback, setFeedback] = useState<{ command: Command; added: number | null } | null>(null);
   const [actions] = useState(() => createQueueActions((command, args) => invoke<Snapshot>(command, args)));
+  const [watchEpoch, setWatchEpoch] = useState<number>();
+  const [watchGrant, setWatchGrant] = useState<string | null>(null);
+  const watch = useRef<{ grant: string; epoch?: number } | null>(null);
   const presentedGrant = useRef<string | null>(null);
   const declaration = useRef<HTMLDialogElement>(null);
   const revokeButton = useRef<HTMLButtonElement>(null);
@@ -34,9 +37,40 @@ function App() {
   const copy = dictionary(locale);
   const format = new Intl.NumberFormat(locale);
 
+  function stopWatch() {
+    if (!watch.current) return;
+    const { epoch } = watch.current;
+    watch.current = null;
+    setWatchGrant(null);
+    setWatchEpoch(undefined);
+    if (epoch !== undefined) void invoke("stop_watch", { epoch }).catch(() => {});
+  }
+
+  function startWatch(grant: string) {
+    const session: { grant: string; epoch?: number } = { grant };
+    watch.current = session;
+    setWatchGrant(grant);
+    void invoke<number>("start_watch", { grant }).then((epoch) => {
+      if (watch.current !== session) {
+        void invoke("stop_watch", { epoch }).catch(() => {});
+        return;
+      }
+      session.epoch = epoch;
+      setWatchEpoch(epoch);
+    }, () => {
+      if (watch.current !== session) return;
+      stopWatch();
+      setFailure(true);
+    });
+  }
+
   function run(command: Command, confirmation?: Confirmation) {
     const displayedGrant = snapshot?.grant ?? null;
     if (!native || (command === "retry_failed" && !canRetryFailed(snapshot))) return;
+    if (command === "pause" || command === "revoke") stopWatch();
+    const watchSession = command === "watch_scan" ? watch.current : null;
+    if (command === "watch_scan" && (!watchSession || watchSession.grant !== displayedGrant)) return;
+    const isCurrent = () => !watchSession || watch.current === watchSession;
     void actions.run(command, {
       start: () => {
         setBusy(command);
@@ -45,10 +79,14 @@ function App() {
         if (scansFolder(command)) setScanning(true);
       },
       success: (result) => {
+        if (!isCurrent()) return;
         setSnapshot(result);
-        if (!result.cancelled) setFeedback({ command, added: result.added });
+        if (watch.current && (result.grant !== watch.current.grant || result.paused)) stopWatch();
+        if (!result.cancelled && (command !== "watch_scan" || result.added)) setFeedback({ command, added: result.added });
       },
       error: (refreshed) => {
+        if (!isCurrent()) return;
+        stopWatch();
         if (refreshed !== undefined) setSnapshot(refreshed);
         setFailure(true);
       },
@@ -60,6 +98,18 @@ function App() {
   useEffect(() => {
     run("status");
   }, []);
+
+  useEffect(() => () => {
+    if (watch.current) {
+      const { epoch } = watch.current;
+      watch.current = null;
+      if (epoch !== undefined) void invoke("stop_watch", { epoch }).catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => scheduleWatch(watchEpoch !== undefined ? watchGrant : null, snapshot, busy !== null || scanning,
+    (grant) => run("watch_scan", { presented: grant, current: snapshot?.grant ?? null, epoch: watchEpoch })),
+    [watchEpoch, watchGrant, snapshot, busy, scanning]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -76,11 +126,11 @@ function App() {
   const interruptible = busy === null || scansFolder(busy);
   const message = !native ? copy.offlineError
     : failure ? copy.operationError
-    : busy === "scan" ? copy.scanning
+    : busy === "scan" || busy === "watch_scan" ? copy.scanning
     : busy === "retry_failed" ? copy.retrying
     : busy === "status" && !snapshot ? copy.checking
     : busy ? copy.applying
-    : feedback?.command === "scan" && feedback.added !== null
+    : (feedback?.command === "scan" || feedback?.command === "watch_scan") && feedback.added !== null
       ? `${copy.added} · ${format.format(feedback.added)}`
       : feedback?.command === "retry_failed" && feedback.added !== null
         ? feedback.added === 0 ? copy.noneRetried : `${copy.requeued} · ${format.format(feedback.added)}`
@@ -141,6 +191,19 @@ function App() {
               <button className="primary" type="button" disabled={!snapshot || busy !== null} onClick={() => run("choose_folder")}>{copy.choose}</button>
             )}
           </div>
+          {snapshot?.granted && !snapshot.paused && (
+            <>
+              <p>{copy.watchHelp}</p>
+              <div className="actions">
+                <button type="button" className="secondary" disabled={!native || (!watchGrant && (busy !== null || scanning || !snapshot.grant))}
+                  onClick={() => {
+                    if (watch.current) stopWatch();
+                    else if (snapshot.grant) startWatch(snapshot.grant);
+                  }}>{watchGrant ? copy.watchStop : copy.watchStart}</button>
+                {watchGrant && <span role="status">{copy.watchActive}</span>}
+              </div>
+            </>
+          )}
         </section>
 
         <p className={failure || !native ? "feedback error" : "feedback"} role="status" aria-live="polite" aria-atomic="true">{message}</p>

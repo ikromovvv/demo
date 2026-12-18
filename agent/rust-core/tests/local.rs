@@ -335,3 +335,148 @@ fn manual_retry_recovers_only_rediscovered_failed_demos() -> Result<()> {
     assert_eq!(run_in(Action::RetryFailed, &state)?.added, Some(0));
     Ok(())
 }
+
+#[test]
+fn folder_watch_tracks_replacements_and_rejects_stopped_or_changed_grants() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let root = root.path().canonicalize()?;
+    let state = root.join("state");
+    private_subdirectory(&state)?;
+    let folder = root.join("approved");
+    fs::create_dir(&folder)?;
+    let original = folder.join("match.dem");
+    let replacement = folder.join("replacement.wait");
+    let old = SystemTime::now() - Duration::from_secs(10);
+    let prepare = |path: &Path, data: &[u8]| -> Result<()> {
+        fs::write(path, data)?;
+        File::options().write(true).open(path)?.set_modified(old)?;
+        Ok(())
+    };
+    prepare(&original, b"PBDEMS2\0a")?;
+    let grant = run_in(Action::Allow(folder.clone()), &state)?
+        .grant
+        .unwrap();
+    let mut watch = demolens_core::local::FolderWatch::default();
+    assert!(watch.scan_in(&grant, &state, || false).is_err());
+    assert_eq!(watch.scan_in(&grant, &state, || true)?.added, Some(1));
+    assert_eq!(watch.scan_in(&grant, &state, || true)?.added, Some(0));
+
+    prepare(&replacement, b"PBDEMS2\0b")?;
+    fs::remove_file(&original)?;
+    fs::rename(replacement, &original)?;
+    assert_eq!(watch.scan_in(&grant, &state, || true)?.added, Some(1));
+    run_in(Action::Pause, &state)?;
+    assert!(watch.scan_in(&grant, &state, || true).is_err());
+    let resumed = run_in(Action::Resume, &state)?.grant.unwrap();
+    assert!(watch.scan_in(&grant, &state, || true).is_err());
+    assert_eq!(watch.scan_in(&resumed, &state, || true)?.added, Some(0));
+    run_in(Action::Revoke, &state)?;
+    assert!(watch.scan_in(&resumed, &state, || true).is_err());
+    Ok(())
+}
+
+#[test]
+fn folder_watch_repairs_a_pending_path_after_a_duplicate_disappears() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let root = root.path().canonicalize()?;
+    let state = root.join("state");
+    private_subdirectory(&state)?;
+    let folder = root.join("approved");
+    fs::create_dir(&folder)?;
+    let a = folder.join("a.dem");
+    let b = folder.join("b.dem");
+    fs::write(&a, b"PBDEMS2\0demo")?;
+    File::options()
+        .write(true)
+        .open(&a)?
+        .set_modified(SystemTime::now() - Duration::from_secs(10))?;
+    let grant = run_in(Action::Allow(folder.clone()), &state)?
+        .grant
+        .unwrap();
+    let mut watch = demolens_core::local::FolderWatch::default();
+    assert_eq!(watch.scan_in(&grant, &state, || true)?.added, Some(1));
+
+    // A manual scan can leave another identical file as the pending path.
+    fs::copy(&a, &b)?;
+    File::options()
+        .write(true)
+        .open(&b)?
+        .set_modified(SystemTime::now() - Duration::from_secs(10))?;
+    let permission = Queue::open(&state.join("queue.sqlite3"))?.permission()?;
+    let mut queue = Queue::open(&state.join("queue.sqlite3"))?;
+    demolens_core::discovery::scan_granted(&folder, &permission.folder_id, |demo| {
+        if demo.path == b {
+            queue.enqueue(&permission, &demo)?;
+        }
+        Ok(())
+    })?;
+    let lease = queue.claim(100)?.unwrap();
+    assert_eq!(lease.path, b);
+    assert!(queue.retry(&lease, 100)?);
+    fs::remove_file(&b)?;
+    assert_eq!(watch.scan_in(&grant, &state, || true)?.added, Some(0));
+    assert_eq!(queue.claim(120)?.unwrap().path, a);
+    Ok(())
+}
+
+#[test]
+fn folder_watch_repairs_a_renamed_lease_after_it_returns_to_pending() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let root = root.path().canonicalize()?;
+    let state = root.join("state");
+    private_subdirectory(&state)?;
+    let folder = root.join("approved");
+    fs::create_dir(&folder)?;
+    let a = folder.join("a.dem");
+    let b = folder.join("b.dem");
+    fs::write(&a, b"PBDEMS2\0demo")?;
+    File::options()
+        .write(true)
+        .open(&a)?
+        .set_modified(SystemTime::now() - Duration::from_secs(10))?;
+    let grant = run_in(Action::Allow(folder), &state)?.grant.unwrap();
+    let mut watch = demolens_core::local::FolderWatch::default();
+    assert_eq!(watch.scan_in(&grant, &state, || true)?.added, Some(1));
+    let mut queue = Queue::open(&state.join("queue.sqlite3"))?;
+    let lease = queue.claim(100)?.unwrap();
+    assert_eq!(lease.path, a);
+    fs::rename(a, &b)?;
+    assert_eq!(watch.scan_in(&grant, &state, || true)?.added, Some(0));
+    assert!(queue.retry(&lease, 100)?);
+
+    // The renamed file was cached while the old lease was active.
+    assert_eq!(watch.scan_in(&grant, &state, || true)?.added, Some(0));
+    assert_eq!(queue.claim(120)?.unwrap().path, b);
+    Ok(())
+}
+
+#[test]
+fn stopping_folder_watch_during_hashing_leaves_no_task_or_completed_hint() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let root = root.path().canonicalize()?;
+    let state = root.join("state");
+    private_subdirectory(&state)?;
+    let folder = root.join("approved");
+    fs::create_dir(&folder)?;
+    let path = folder.join("large.dem");
+    fs::write(&path, b"PBDEMS2\0")?;
+    let file = File::options().write(true).open(&path)?;
+    file.set_len(3 * 1024 * 1024)?;
+    file.set_modified(SystemTime::now() - Duration::from_secs(10))?;
+    drop(file);
+    let grant = run_in(Action::Allow(folder), &state)?.grant.unwrap();
+    let checks = std::cell::Cell::new(0);
+    let mut watch = demolens_core::local::FolderWatch::default();
+    assert!(
+        watch
+            .scan_in(&grant, &state, || {
+                checks.set(checks.get() + 1);
+                checks.get() < 3
+            })
+            .is_err()
+    );
+    assert_eq!(checks.get(), 3);
+    assert_eq!(run_in(Action::Status, &state)?.pending, 0);
+    assert_eq!(watch.scan_in(&grant, &state, || true)?.added, Some(1));
+    Ok(())
+}

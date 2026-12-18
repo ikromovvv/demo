@@ -13,10 +13,10 @@ Yangilanish · 15-band uchun Free tarifidagi homiy xabari amalga oshirildi. Shu 
 | 3 | FACEIT | Metadata va demo olish huquqlarini alohida tasdiqlash. Foydalanuvchi boshlagan parallel importlar PostgreSQL va Redis bilan lokal tekshirildi. |
 | 4 | Demo mavjudligi muddati | [Manba bo‘yicha vaqt tamg‘ali kuzatuvlar](../scripts/DEMO_AVAILABILITY.md), oxirgi muvaffaqiyat va birinchi rad javobi. |
 | 5 | Parser aniqligi | [Anonim hisobot](../services/parser-worker/BENCHMARK.md), [oldingi 14 ta FACEIT matchi](PHASE0_REPORT.md), wallbang va no-scope uchun alohida hodisalar hisobi lokal sinaldi. Yangi mustaqil highlight yorliqlari, boshqa manbalar va xato sabablari. |
-| 6 | Desktop OS mosligi | Almashgan papkaga eski oynadan buyruq berish lokal sinovda rad etildi. Xato bilan tugagan vazifani SHA-256 orqali qayta navbatga olish lokal sinaldi. Har bir OS’da papka tanlash, ruxsatni bekor qilish va navbatni tiklashni tekshirish ochiq. |
+| 6 | Desktop OS mosligi | Almashgan papkaga eski oynadan buyruq berish lokal sinovda rad etildi. Xato bilan tugagan vazifani SHA-256 orqali qayta navbatga olish lokal sinaldi. Ruxsatli papkani sessiya davomida kuzatish qo‘shildi. Har bir OS’da papka tanlash, ruxsatni bekor qilish va navbatni tiklashni tekshirish ochiq. |
 | 7 | Replay va video | Agentda jarayon va hajm nazorati, 0.8.5 da parallel so‘rovlar va 0.8.6 da o‘yin ochiq bo‘lsa navbatdan ish olmaslik lokal sinaldi. Windows CS2, HLAE va GPU’da haqiqiy demo, sinxron ovoz va FFprobe natijasi. |
 | 8 | Mos matchni aniqlash | Brauzer orqali olingan FACEIT demosi uchun match UUID, akkaunt, xesh va qayta urinish lokal tekshirildi. Yangi tugagan mos matchni ruxsatli manbada aniqlash ochiq. |
-| 9 | Avtomatik olish | Faol renderdagi ruxsatli faylni uzilishdan so‘ng davom ettirish va xesh tekshiruvi lokal sinaldi. Yangi manbadan avtomatik olish ochiq. |
+| 9 | Avtomatik olish | Faol renderdagi ruxsatli faylni uzilishdan so‘ng davom ettirish va xesh tekshiruvi lokal sinaldi. Foydalanuvchi boshlagan FACEIT importida CDN manzili va qayta yo‘naltirishlar sun’iy javoblarda sinaldi. Yangi manbadan avtomatik olish ochiq. |
 | 10 | Qo‘shimcha CS2 manbasi | Ruxsatli adapter, manba qoidalari va real javob bilan moslik testi. |
 
 ## B guruhi · Desktop, replay va mobil

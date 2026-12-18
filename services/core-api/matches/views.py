@@ -64,7 +64,15 @@ class DemoViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = DemoSerializer
 
     def get_queryset(self):
-        return Demo.objects.filter(uploads__user=self.request.user).select_related("match").order_by("-created_at")
+        return (
+            Demo.objects.filter(uploads__user=self.request.user)
+            .select_related("match")
+            .only(
+                "id", "original_name", "size_bytes", "sha256", "source", "status", "parser_version",
+                "created_at", "processed_at", "match__id",
+            )
+            .order_by("-created_at")
+        )
 
     @action(detail=False, methods=["get"])
     def progress(self, request):

@@ -360,6 +360,34 @@ impl Queue {
         Ok(inserted != 0)
     }
 
+    pub(crate) fn retain_discovered_path(
+        &mut self,
+        permission: &Permission,
+        candidates: &[Demo],
+    ) -> Result<bool> {
+        let Some(first) = candidates.first() else {
+            return Ok(false);
+        };
+        let existing = self
+            .connection
+            .query_row(
+                "SELECT path, state FROM tasks WHERE sha256 = ?1",
+                [&first.sha256],
+                |row| Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        if let Some((path, state)) = existing
+            && (state != "pending"
+                || candidates
+                    .iter()
+                    .any(|demo| encode_path(&demo.path) == path))
+        {
+            return Ok(false);
+        }
+        // A verified alternative repairs a pending path after a rename or removal.
+        self.enqueue(permission, first)
+    }
+
     pub(crate) fn failed_sizes(&self) -> Result<HashSet<u64>> {
         let mut query = self
             .connection

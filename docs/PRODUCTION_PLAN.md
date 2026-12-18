@@ -919,3 +919,22 @@ Ikkinchi sinovda 2 500 ta hisob faqat do‘stlarga ochiq, 500 tasi yopiq, 500 ta
 
 - Mustaqil ko‘rik o‘tdi. Lokal PostgreSQL 777 test o‘tdi, 2 ta o‘tkazib yuborildi. Tanlangan SQLite 27 o‘tdi, 1 ta o‘tkazib yuborildi. Agent 162 o‘tdi, 2 ta Windows testi o‘tkazib yuborildi. Mobil 284, TypeScript, 8 til, ikkala Expo eksporti, Go, SDK, PowerShell paket sinovi, HTTP 2 va 40 raund, Redis hamda zaxiradan tiklash o‘tdi. Vaqtinchalik xizmatlar to‘xtatildi.
 - Haqiqiy telefon, Windows diski, GPU, staging va §13.2 ochiq. §14 hisobi 38/56, tashqi qabul bandlarisiz 38/48. Keyingi ishlar ruxsatli FACEIT yuklama manzilini tekshirish, desktopda ruxsatli papkani kuzatish va demo tarixidagi ortiqcha ma’lumotlarni kamaytirish.
+
+## 2026-12-18 · Ruxsatli papka, FACEIT va demo tarixi
+
+- [#73](https://github.com/ikromovvv/demo/pull/73) bebffa4 uchun [PR CI](https://github.com/ikromovvv/demo/actions/runs/50287923088) 11/11 o‘tdi. b6532b3 [main CI](https://github.com/ikromovvv/demo/actions/runs/50288685959) da 10 ish o‘tdi, macOS navbatda.
+- §5.2. Foydalanuvchi boshlagan FACEIT importida manba va imzolangan havola uchun HTTPS, faceit-cdn.net yoki uning subdomeni talab qilinadi. Boshqa port, manzildagi login va qayta yo‘naltirish rad etiladi. Ishtirokchi, tugagan match va yuklash huquqi tekshiruvlari saqlanadi. Transport sinovi sun’iy javoblar bilan bajarildi. Haqiqiy imzolangan manzil va ruxsat ochiq. Mos kelmasa foydalanuvchi faylni qo‘lda yuklay oladi. Yangi domen yoki avtomatik yuklash yoqilmadi.
+- Demo tarixi endi bog‘langan matchdan faqat ID oladi. 1 va 20 qatorli ro‘yxat uchun ikkitadan, bitta demo va progress uchun bittadan SELECT. API o‘zgarishi mustaqil qaytariladi. Migratsiya yo‘q. Foydalanuvchi yuklamalari doirasi, tahlil xatosini yashirish va qayta tahlildan keyingi ID tekshirildi.
+- Lokal PostgreSQL 18, 20 sintetik demo, har birida 200 hodisa va 8 KiB qo‘shimcha JSON. b6532b3 bilan yangi kod navbatma-navbat alohida jarayonlarda 3 × 30 DRF so‘rovida solishtirildi. Qizdirish hisobga olinmadi. Har safar tartiblangan JSON xeshlari teng. Quyida uch o‘lchov medianasi. Python jarayoniga baza CPU va tashqi tarmoq kirmaydi.
+
+| So‘rov | Python CPU, ms | Maksimal RSS, MiB | p95, ms | So‘rov/s |
+|---|---:|---:|---:|---:|
+| 20 ta demo | 4,31 → 1,01 | 145,34 → 86,64 | 7,28 → 1,75 | 164,01 → 773,37 |
+| Bitta demo | 1,12 → 0,59 | 91,91 → 88,33 | 1,55 → 1,12 | 711,27 → 1 305,53 |
+
+- Lokal PostgreSQL sinovlaridan 784 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. Yakuniy tanlangan 34 test o‘tdi. SQLite’da 29 test o‘tdi. Django tekshiruvlari, migratsiyalar, HTTP 2 va 40 raund, Redis tiklanishi, PostgreSQL va media zaxirasidan tiklash, Go heatmap test, vet va build hamda 25 yordamchi test o‘tdi. Vaqtinchalik xizmatlar to‘xtatildi.
+- Desktopda papkani kuzatish sukut bo‘yicha o‘chiq. Faqat tanlangan papka va joriy sessiya uchun yoqiladi. O‘zgarmagan fayl qayta xeshlanmaydi. Qo‘lda tekshirish to‘liq skanerlaydi. Parser yoki serverga uzatish avtomatik boshlanmaydi. Ortga qaytishda kuzatuvni o‘chirib oldingi versiyaga qaytish mumkin. SQLite sxemasi saqlandi.
+- Ko‘rikda nusxa o‘chirilganda navbatda eskirgan yo‘l qolishi aniqlandi. Kuzatuv tasdiqlangan SHA-256 orqali mavjud nusxani topib, faqat kutayotgan vazifa yo‘lini tiklaydi.
+- macOS ARM64 Rust debug, 8 × 4 MiB sintetik fayl. Har ikki usul avval 8 faylni topdi. 3 × 20 takrorning har birida navbatda 8 ta, yangi 0 ta. Uch seriya medianasi bo‘yicha qo‘lda to‘liq skan va kuzatuv solishtirildi. Har tekshiruvda CPU 191,604 → 0,732 ms, p95 215,256 → 1,031 ms, maksimal RSS 8,172 → 8,250 MiB. Uzluksiz o‘lchovda 5,130 → 1 344,481 skan/s. Ilova keyingi tekshiruv oldidan 10 soniya kutadi. Windows fayl tizimida bu raqamlarni qayta o‘lchash kerak.
+- Tuzatishdan keyingi mustaqil ko‘rik o‘tdi. macOS’da Rust 93, Tauri 5, Node 24 test, fmt, Clippy, TypeScript, Vite va Tauri build o‘tdi. Nusxani o‘chirish, band faylni qayta nomlash, xeshlash vaqtida to‘xtatish, eski seans va ruxsat almashtirish tekshirildi.
+- PR va main CI natijalari alohida kuzatiladi. Windows, jonli FACEIT, staging va §13.2 ochiq. §14 bo‘yicha 38/56, tashqi qabul bandlarisiz 38/48. Keyingi ishlar SQLite navbatini yangilashda saqlash, mobil import tarixi va match sahifasida tayyor kliplar sonini SQL orqali olish.

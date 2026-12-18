@@ -18,6 +18,7 @@ const keys = [
   "revokeTitle", "revokeHelp", "cancel", "added", "revoked", "granted", "applying",
   "retryFailed", "retrying", "requeued", "noneRetried",
   "queue_ready", "queue_delayed", "queue_active", "queue_expired", "queue_done",
+  "watchHelp", "watchStart", "watchStop", "watchActive",
 ] as const;
 
 type Copy = Record<(typeof keys)[number], string>;
@@ -37,6 +38,7 @@ const messages = {
     "Cancel", "Added to the queue", "Folder access removed.", "Folder access granted.", "Updating queue…",
     "Retry failed demos", "Checking for failed demos…", "Returned to the queue", "No failed demos matched files in this folder.",
     "Ready in queue", "Waiting to retry", "Processing", "Awaiting recovery", "Completed",
+    "Find new demos in this folder while this window is open.", "Watch folder", "Stop watching", "Folder watch is on",
   ],
   uz: [
     "Til", "Yangilash", "Demolar navbati", "CS2 demolarini topib, lokal navbatga qo‘shish uchun papkani tanlang.",
@@ -49,6 +51,7 @@ const messages = {
     "Bekor qilish", "Navbatga qo‘shildi", "Papka ruxsati bekor qilindi.", "Papka ruxsati berildi.", "Navbat yangilanmoqda…",
     "Xato bergan demolarni qayta navbatga qo‘yish", "Xato bergan demolar qidirilmoqda…", "Navbatga qaytarildi", "Bu papkada xato bergan demolarga mos fayl topilmadi.",
     "Navbatda tayyor", "Qayta urinishni kutmoqda", "Tahlil qilinmoqda", "Tiklanishni kutmoqda", "Tugallangan",
+    "Oyna ochiq turganida shu papkadan yangi demolarni qidiring.", "Papkani kuzatish", "Kuzatishni to‘xtatish", "Papka kuzatilmoqda",
   ],
   ru: [
     "Язык", "Обновить", "Очередь демо", "Выберите папку, чтобы найти демо CS2 и добавить их в локальную очередь.",
@@ -61,6 +64,7 @@ const messages = {
     "Отмена", "Добавлено в очередь", "Доступ к папке отозван.", "Доступ к папке предоставлен.", "Обновление очереди…",
     "Повторить обработку демо с ошибками", "Поиск демо с ошибками…", "Возвращено в очередь", "В этой папке нет файлов, соответствующих демо с ошибками.",
     "Готовы в очереди", "Ожидают повтора", "Обрабатываются", "Ожидают восстановления", "Завершены",
+    "Ищите новые демо в этой папке, пока окно открыто.", "Следить за папкой", "Прекратить наблюдение", "Наблюдение включено",
   ],
   tr: [
     "Dil", "Yenile", "Demo kuyruğu", "CS2 demolarını bulup yerel kuyruğa eklemek için bir klasör seçin.",
@@ -73,6 +77,7 @@ const messages = {
     "İptal", "Kuyruğa eklendi", "Klasör erişimi kaldırıldı.", "Klasör erişimi verildi.", "Kuyruk güncelleniyor…",
     "Başarısız demoları yeniden dene", "Başarısız demolar aranıyor…", "Kuyruğa geri alındı", "Bu klasörde başarısız demolarla eşleşen dosya yok.",
     "Kuyrukta hazır", "Tekrar denemeyi bekliyor", "İşleniyor", "Kurtarma bekliyor", "Tamamlandı",
+    "Pencere açıkken bu klasörde yeni demoları ara.", "Klasörü izle", "İzlemeyi durdur", "Klasör izleniyor",
   ],
   es: [
     "Idioma", "Actualizar", "Cola de demos", "Elige una carpeta para localizar tus demos de CS2 y añadirlas a la cola local.",
@@ -85,6 +90,7 @@ const messages = {
     "Cancelar", "Añadidas a la cola", "Acceso a la carpeta retirado.", "Acceso a la carpeta concedido.", "Actualizando la cola…",
     "Reintentar demos con errores", "Buscando demos con errores…", "Devueltas a la cola", "No se encontraron archivos que coincidan con las demos con errores en esta carpeta.",
     "Listas en la cola", "En espera de reintento", "En proceso", "En espera de recuperación", "Completadas",
+    "Busca demos nuevas en esta carpeta mientras la ventana esté abierta.", "Vigilar carpeta", "Dejar de vigilar", "Vigilancia activa",
   ],
   pt: [
     "Idioma", "Atualizar", "Fila de demos", "Escolha uma pasta para localizar suas demos de CS2 e adicioná-las à fila local.",
@@ -97,6 +103,7 @@ const messages = {
     "Cancelar", "Adicionadas à fila", "Acesso à pasta removido.", "Acesso à pasta concedido.", "Atualizando a fila…",
     "Tentar novamente as demos com falha", "Procurando demos com falha…", "Recolocadas na fila", "Nenhum arquivo desta pasta corresponde às demos com falha.",
     "Prontas na fila", "Aguardando nova tentativa", "Em processamento", "Aguardando recuperação", "Concluídas",
+    "Procure novas demos nesta pasta enquanto esta janela estiver aberta.", "Monitorar pasta", "Parar de monitorar", "Monitoramento ativo",
   ],
   de: [
     "Sprache", "Aktualisieren", "Demo-Warteschlange", "Wählen Sie einen Ordner, um Ihre CS2-Demos zur lokalen Warteschlange hinzuzufügen.",
@@ -109,6 +116,7 @@ const messages = {
     "Abbrechen", "Zur Warteschlange hinzugefügt", "Ordnerzugriff entzogen.", "Ordnerzugriff erteilt.", "Warteschlange wird aktualisiert…",
     "Fehlgeschlagene Demos erneut versuchen", "Fehlgeschlagene Demos werden gesucht…", "Wieder in die Warteschlange aufgenommen", "In diesem Ordner wurden keine passenden Dateien für fehlgeschlagene Demos gefunden.",
     "Bereit in der Warteschlange", "Warten auf neuen Versuch", "In Verarbeitung", "Warten auf Wiederherstellung", "Abgeschlossen",
+    "Suche in diesem Ordner nach neuen Demos, solange das Fenster geöffnet ist.", "Ordner überwachen", "Überwachung beenden", "Überwachung aktiv",
   ],
   fr: [
     "Langue", "Actualiser", "File des démos", "Choisissez un dossier pour rechercher vos démos CS2 et les ajouter à la file locale.",
@@ -121,6 +129,7 @@ const messages = {
     "Annuler", "Ajoutées à la file", "Accès au dossier retiré.", "Accès au dossier accordé.", "Mise à jour de la file…",
     "Relancer les démos en échec", "Recherche des démos en échec…", "Remises dans la file", "Aucun fichier de ce dossier ne correspond aux démos en échec.",
     "Prêtes dans la file", "En attente d’une nouvelle tentative", "En cours de traitement", "En attente de récupération", "Terminées",
+    "Recherchez de nouvelles démos dans ce dossier tant que la fenêtre est ouverte.", "Surveiller le dossier", "Arrêter la surveillance", "Surveillance active",
   ],
 } satisfies Messages;
 
