@@ -5,9 +5,9 @@
 //! trusted key and installed version independently of the candidate package.
 
 use std::cmp::Ordering;
-use std::fs;
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use ring::signature::{ED25519, UnparsedPublicKey};
@@ -185,6 +185,10 @@ impl VerifiedRelease {
         }
         let destination = std::path::absolute(destination)?;
         let directory = destination.parent().context("Missing staging directory")?;
+        ensure!(
+            !has_reserved_stage_component(&destination),
+            "Reserved staging workspace path"
+        );
         for ancestor in directory.ancestors() {
             let metadata = fs::symlink_metadata(ancestor)?;
             ensure!(
@@ -192,18 +196,20 @@ impl VerifiedRelease {
                 "Expected a staging directory without links"
             );
         }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            let info = fs::symlink_metadata(directory)?;
-            ensure!(
-                info.mode() & 0o077 == 0 && info.uid() == unsafe { libc::geteuid() },
-                "Expected an owner-only staging directory"
-            );
-        }
-        let mut staged = tempfile::Builder::new()
-            .prefix(".demolens-stage-")
-            .tempfile_in(directory)?;
+        ensure!(
+            private_stage_directory(directory)?,
+            "Expected an owner-only staging directory"
+        );
+        ensure!(
+            !has_reserved_stage_component(&directory.canonicalize()?),
+            "Reserved staging workspace path"
+        );
+        recover_stages(directory)?;
+        let stage = StageWorkspace::create(directory)?;
+        let partial = stage.path.join(STAGE_PAYLOAD);
+        let file = create_stage_file(&partial)?;
+        let mut staged =
+            tempfile::NamedTempFile::from_parts(file, tempfile::TempPath::try_from_path(partial)?);
         self.verify_and_copy(artifact, &mut staged)?;
         staged.flush()?;
         staged.as_file().sync_all()?;
@@ -239,6 +245,168 @@ impl VerifiedRelease {
         );
         Ok(())
     }
+}
+
+const STAGE_PREFIX: &str = ".demolens-stage-";
+const STAGE_MARKER: &str = ".demolens-owner";
+const STAGE_PAYLOAD: &str = "partial";
+const STAGE_ID_LEN: usize = 16;
+
+/// Reserve the workspaces for the verifier, including when spelling differs by case.
+pub fn has_reserved_stage_component(path: &Path) -> bool {
+    path.components().any(|component| {
+        let Component::Normal(name) = component else {
+            return false;
+        };
+        name.to_str().is_some_and(|name| {
+            name.get(..STAGE_PREFIX.len())
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(STAGE_PREFIX))
+        })
+    })
+}
+
+fn stage_marker(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    let suffix = name.strip_prefix(STAGE_PREFIX)?;
+    (suffix.len() == STAGE_ID_LEN && suffix.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+        .then(|| format!("DemoLens update workspace v1 {name}\n"))
+}
+
+fn private_stage_directory(path: &Path) -> io::Result<bool> {
+    let info = fs::symlink_metadata(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if info.mode() & 0o077 != 0 || info.uid() != unsafe { libc::geteuid() } {
+            return Ok(false);
+        }
+    }
+    Ok(info.is_dir() && !is_link_or_reparse(&info))
+}
+
+fn create_stage_file(path: &Path) -> io::Result<File> {
+    let mut options = File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+struct StageWorkspace {
+    path: PathBuf,
+    marker: Option<File>,
+}
+
+impl StageWorkspace {
+    fn create(parent: &Path) -> Result<Self> {
+        let mut builder = tempfile::Builder::new();
+        builder.prefix(STAGE_PREFIX).rand_bytes(STAGE_ID_LEN);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(fs::Permissions::from_mode(0o700));
+        }
+        let path = builder.tempdir_in(parent)?.keep();
+        let mut marker = create_stage_file(&path.join(STAGE_MARKER))?;
+        marker.try_lock()?;
+        let contents = stage_marker(&path).context("Unexpected staging workspace name")?;
+        // A recovery process recognizes the marker only after the writer holds the lock.
+        marker.write_all(contents.as_bytes())?;
+        marker.sync_all()?;
+        #[cfg(unix)]
+        File::open(&path)?.sync_all()?;
+        Ok(Self {
+            path,
+            marker: Some(marker),
+        })
+    }
+}
+
+impl Drop for StageWorkspace {
+    fn drop(&mut self) {
+        if let Some(marker) = self.marker.take() {
+            let _ = remove_stage(&self.path, marker);
+        }
+    }
+}
+
+fn recover_stages(parent: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(parent)? {
+        let path = entry?.path();
+        if stage_marker(&path).is_some() {
+            // An inaccessible or invalid candidate is left for manual inspection.
+            let _ = recover_stage(&path);
+        }
+    }
+    Ok(())
+}
+
+fn recover_stage(path: &Path) -> io::Result<()> {
+    let Some(contents) = stage_marker(path) else {
+        return Ok(());
+    };
+    if !private_stage_directory(path)? {
+        return Ok(());
+    }
+    let marker_path = path.join(STAGE_MARKER);
+    let info = fs::symlink_metadata(&marker_path)?;
+    if !info.is_file() || is_link_or_reparse(&info) || info.len() != contents.len() as u64 {
+        return Ok(());
+    }
+    let mut options = OpenOptions::new();
+    options.read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let mut marker = options.open(marker_path)?;
+    let opened = marker.metadata()?;
+    if !opened.is_file() || is_link_or_reparse(&opened) || marker.try_lock().is_err() {
+        return Ok(());
+    }
+    let mut found = Vec::new();
+    (&mut marker)
+        .take(contents.len() as u64 + 1)
+        .read_to_end(&mut found)?;
+    if found == contents.as_bytes() {
+        remove_stage(path, marker)?;
+    }
+    Ok(())
+}
+
+fn remove_stage(path: &Path, marker: File) -> io::Result<()> {
+    // Check the complete list before touching anything. Never recurse into the workspace.
+    let mut payload = None;
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let info = fs::symlink_metadata(entry.path())?;
+        if !info.is_file() || is_link_or_reparse(&info) {
+            return Ok(());
+        }
+        if name == STAGE_PAYLOAD {
+            payload = Some(entry.path());
+        } else if name != STAGE_MARKER {
+            return Ok(());
+        }
+    }
+    if let Some(payload) = payload {
+        fs::remove_file(payload)?;
+    }
+    // Windows can defer removing a file until open handles close.
+    drop(marker);
+    fs::remove_file(path.join(STAGE_MARKER))?;
+    fs::remove_dir(path)
 }
 
 /// Reject Unix symlinks and Windows filesystem reparse points such as junctions.

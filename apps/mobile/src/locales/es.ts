@@ -425,6 +425,7 @@ export const es = {
   "noData": "Aún no tienes partidas analizadas.",
   "noAlerts": "No hay notificaciones.",
   "readAll": "Marcar todo como leído",
+  "alerts.unread": "Sin leer", "alerts.markRead": "Marcar como leída", "alerts.readFailed": "No se pudieron marcar las notificaciones como leídas.",
   "all": "Todos",
   "other": "Otro",
   "noneHere": "No hay partidas aquí.",

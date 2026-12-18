@@ -21,6 +21,11 @@ export function subscribeLive(api: Api, kind: LiveTopic, refresh: Listener): () 
   };
 }
 
+export function refreshNotifications(api: Api, token: string | null) {
+  if (!api.isCurrentToken(token)) return;
+  for (const refresh of subscriptions.get(api)?.get("notifications") ?? []) refresh();
+}
+
 /** Api.base has already passed serverAddress. The relay shares its API prefix. */
 export function liveSocketUrl(base: string): string {
   return base.replace(/^http/, "ws") + "/live/ws";

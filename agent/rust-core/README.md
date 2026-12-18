@@ -123,7 +123,13 @@ must restrict and check this ACL before use.
 The command writes a temporary file as it hashes the same stream. It checks
 length and digest, syncs the file and publishes it without replacing any
 existing destination. Success adds `"staged":true` to the verification result.
-Normal failures discard the temporary file. A process crash can leave an
-unpublished temporary file. Never use that file as a verified package.
+The verifier holds a lock on its private workspace until staging ends. After a
+process crash, the next authenticated staging run in the same directory
+removes abandoned workspaces whose ownership marker matches their name and
+whose contents match the staging layout. Active workspaces, unknown files,
+and unmarked temporary files from earlier versions are preserved. A crash
+before the ownership marker is complete can leave an empty workspace for
+manual cleanup. Staging inputs and destinations must be outside the
+reserved workspace paths. Never use an unpublished file as a verified package.
 Before installation, verify the bytes again under a trusted installer.
 To roll back, omit the flag and remove only staging files you own.

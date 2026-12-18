@@ -23,9 +23,9 @@ Yangilanish · 15-band uchun Free tarifidagi homiy xabari amalga oshirildi. Shu 
 
 | № | Band | Yakunlash uchun dalil |
 |---|---|---|
-| 11 | Birinchi desktop OS | [Imzo tekshiruvi](../agent/rust-core/README.md), ishonchli tarqatish, Windows o‘rnatish va yangilashda lokal navbat saqlanishi. |
+| 11 | Birinchi desktop OS | [Imzo tekshiruvi va uzilgan paket nusxasini tozalash](../agent/rust-core/README.md) lokal sinaldi. Ishonchli tarqatish, Windows o‘rnatish va yangilashda lokal navbat saqlanishi ochiq. |
 | 12 | 3D replay | Qayd etilgan balandliklar bor. Ruxsatli xarita, kamera ma’lumoti va real demo bilan aniqlik ochiq. |
-| 13 | iOS va Android | JSON eksporti, akkaunt almashishi va highlight sahifalash lokal tekshirildi. Web bilan qolgan farqlar, SecureStore, login, bildirishnomalar va do‘kon buildlarini haqiqiy qurilmada tekshirish. |
+| 13 | iOS va Android | JSON eksporti, akkaunt almashishi, highlight sahifalari va alohida bildirishnomani o‘qilgan deb belgilash lokal tekshirildi. Web bilan qolgan farqlar, SecureStore, login, bildirishnomalar va do‘kon buildlarini haqiqiy qurilmada tekshirish. |
 
 ## C guruhi · AI, xizmatlar va server
 

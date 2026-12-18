@@ -9,7 +9,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail, ensure};
 use demolens_core::update::{
-    Channel, Product, Target, UpdatePolicy, is_link_or_reparse, verify_manifest,
+    Channel, Product, Target, UpdatePolicy, has_reserved_stage_component, is_link_or_reparse,
+    verify_manifest,
 };
 use semver::Version;
 use serde_json::json;
@@ -95,6 +96,16 @@ fn check() -> Result<()> {
         installed_version: &installed,
         now: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
     };
+    if destination.is_some() {
+        for input in [manifest, signature, artifact] {
+            let path = Path::new(input);
+            ensure!(
+                !has_reserved_stage_component(path)
+                    && !has_reserved_stage_component(&path.canonicalize()?),
+                "Reserved staging workspace input"
+            );
+        }
+    }
     let mut sig = Vec::new();
     regular(signature)?.take(65).read_to_end(&mut sig)?;
     let release = verify_manifest(&policy, regular(manifest)?, &sig)?;

@@ -425,6 +425,7 @@ export const fr = {
   "noData": "Vous n’avez encore aucune partie analysée.",
   "noAlerts": "Aucune notification.",
   "readAll": "Tout marquer comme lu",
+  "alerts.unread": "Non lue", "alerts.markRead": "Marquer comme lue", "alerts.readFailed": "Impossible de marquer les notifications comme lues.",
   "all": "Tous",
   "other": "Autre",
   "noneHere": "Aucune partie ici.",
