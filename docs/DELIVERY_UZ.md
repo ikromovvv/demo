@@ -98,3 +98,7 @@
 
 
 Ikkinchi UI qabulida TypeScript va 240 web testi, alohida 78 parser testi (2 skip) va 13 API testi o‘tdi. API sinovida real Mirage demosi izolyatsiyalangan bazada yuklandi, parse qilindi va egasiga replay qaytdi. Dust2 jihoz va pitch probe alohida o‘qildi. Hisob 11/20 UI ssenariysi (55%). Production dalili 0/9.
+
+## 2026-12-19 · D38 · Mobil, mintaqa va yuklama qabuli
+
+TZ §14 #46, #50, #52, #53, #55 va #56 ketma-ket ko‘rib chiqildi. Yangi Steam matchi kutilmadi. Uch platformada Expo eksporti o‘tdi. Haqiqiy MP4’da 4 ta to‘g‘ri range va 1 ta chegaradan tashqari so‘rov tekshirildi. UZ, KZ va KG vaqt ko‘rinishlari real klip vaqtida tasdiqlandi. Ochiq Mirage demosidan tahlil qilingan replay bilan izolyatsiyalangan Windows API jarayoniga 768 ta lokal TCP so‘rovi yuborildi. Transport xatosi, kutilmagan status yoki xesh tafovuti kuzatilmadi. Alohida API jarayonining CPU va xotirasi o‘lchandi. [Ish rejasida](PRODUCTION_PLAN.md#2026-12-19--tz-14-qolgan-qabul-ishlari) tekshiruvlar, Linux CI yuklama natijasi va qolgan shartlar qayd etildi. §14 42/56, UI 12/20, reliz dalili 0/9.
