@@ -4,6 +4,7 @@ import json
 import pytest
 
 from demolens_parser import pipeline
+from demolens_parser.benchmark import compare
 from demolens_parser.benchmark_summary import run_summary
 from demolens_parser.cli import main
 
@@ -55,6 +56,8 @@ def test_summary_pools_counts_and_preserves_legacy_command(tmp_path, monkeypatch
     assert (result["demos"], result["metric_checks"], result["metric_matches"], result["metric_accuracy"]) == (2, 5, 4, .8)
     assert result["utility_accuracy"] is None
     assert "highlight_event_by_type" not in result
+    assert "highlight_scoped_demos" not in result
+    assert "highlight_scoped_player_rounds" not in result
     assert result["highlight_micro"] == {"tp": 1, "fp": 1, "fn": 0, "precision": .5, "recall": 1.0}
     assert result["by_source"]["premier"]["metric_accuracy"] == .75
     assert result["by_source"]["faceit"]["highlight_micro"]["recall"] is None
@@ -66,6 +69,99 @@ def test_summary_pools_counts_and_preserves_legacy_command(tmp_path, monkeypatch
     assert PLAYER in json.dumps(legacy)
     assert legacy["reports"]
     assert all("highlight_event_by_type" not in row for row in legacy["reports"])
+    assert "highlight_scoped_demos" not in legacy
+
+
+def test_round_scope_reports_only_the_reviewed_player_round_pairs(tmp_path, monkeypatch, capsys):
+    teammate = "76561198000000002"
+    other = "76561198000000003"
+    scoped, _ = fixture(
+        tmp_path, SECRET_LABEL, reviewed_highlight_types=["ace"],
+        highlight_scope={"players": [SECRET_LABEL.upper(), teammate], "rounds": [1, 3]},
+        highlights=[{"type": "ace", "round": 1, "player": sid} for sid in (PLAYER, teammate)],
+        reviewed_highlight_event_types=["wallbang"],
+        highlight_events=[{"type": "wallbang", "round": 2, "player": other, "tick": 12345}],
+    )
+    fixture(tmp_path, "other", source="premier", reviewed_highlight_types=["ace"])
+
+    def highlights(path):
+        result = parsed(path)
+        if path == scoped:
+            result["players"] += [{"steamid": teammate, "name": "teammate"}, {"steamid": other, "name": "other"}]
+            result["highlights"] += [
+                {"type": "ace", "round": 3, "player": teammate},
+                {"type": "ace", "round": 2, "player": PLAYER},
+                {"type": "ace", "round": 3, "player": other},
+                {"type": "wallbang", "round": 2, "player": other, "evidence_ticks": [12345]},
+            ]
+        return result
+
+    monkeypatch.setattr(pipeline, "run", highlights)
+    assert main(["benchmark", str(tmp_path), "--summary"]) == 0
+    output = capsys.readouterr()
+    assert not output.err
+    assert all(value not in output.out for value in (SECRET_LABEL, PLAYER, teammate, other, str(tmp_path), "12345"))
+    summary = json.loads(output.out)
+    assert summary["highlight_scoped_demos"] == 1
+    assert summary["highlight_scoped_player_rounds"] == 4
+    assert summary["highlight_micro"] == {"tp": 1, "fp": 2, "fn": 1, "precision": .3333, "recall": .5}
+    assert summary["by_source"]["faceit"]["highlight_scoped_player_rounds"] == 4
+    assert "highlight_scoped_demos" not in summary["by_source"]["premier"]
+    assert summary["highlight_event_by_type"]["wallbang"]["tp"] == 1
+
+    assert main(["benchmark", str(tmp_path)]) == 0
+    legacy = json.loads(capsys.readouterr().out)
+    report = next(r for r in legacy["reports"] if r["demo"] == scoped.name)
+    assert legacy["highlight_scoped_demos"] == 1
+    assert report["highlight_scoped_player_rounds"] == 4
+    assert report["missed_highlights"] == [["ace", 1, teammate]]
+    assert report["extra_highlights"] == [["ace", 3, teammate]]
+
+
+@pytest.mark.parametrize("scope", [
+    None, [], {}, {"players": [PLAYER]}, {"players": [PLAYER], "rounds": [1], "unknown": True},
+    {"players": [], "rounds": [1]}, {"players": PLAYER, "rounds": [1]},
+    {"players": [" "], "rounds": [1]}, {"players": [1], "rounds": [1]},
+    {"players": [PLAYER, PLAYER], "rounds": [1]},
+    {"players": [PLAYER], "rounds": []}, {"players": [PLAYER], "rounds": 1},
+    {"players": [PLAYER], "rounds": [0]}, {"players": [PLAYER], "rounds": [True]},
+    {"players": [PLAYER], "rounds": [1.0]}, {"players": [PLAYER], "rounds": [1, 1]},
+])
+def test_summary_rejects_malformed_scope_before_parsing(tmp_path, monkeypatch, scope):
+    fixture(tmp_path, "review", highlight_scope=scope, reviewed_highlight_types=["ace"])
+    monkeypatch.setattr(pipeline, "run", lambda _: pytest.fail("Invalid scope reached parser"))
+    with pytest.raises(ValueError, match="highlight scope"):
+        run_summary(tmp_path)
+
+
+@pytest.mark.parametrize("identities,message", [
+    (["unknown"], "Unknown or ambiguous highlight scope player"),
+    ([SECRET_LABEL], "Unknown or ambiguous highlight scope player"),
+    ([PLAYER, "unique"], "Duplicate highlight scope player"),
+])
+def test_comparator_rejects_unknown_ambiguous_and_aliased_scope_players(identities, message):
+    result = {
+        "players": [
+            {"steamid": PLAYER, "name": "unique"},
+            {"steamid": "second", "name": SECRET_LABEL},
+            {"steamid": "third", "name": SECRET_LABEL.upper()},
+        ],
+        "highlights": [],
+    }
+    with pytest.raises(ValueError, match=message):
+        compare(result, {"highlight_scope": {"players": identities, "rounds": [1]}})
+
+
+@pytest.mark.parametrize("identity,round_number", [(PLAYER, 2), (PLAYER, True), ("second", 1)])
+def test_comparator_rejects_round_labels_outside_scope(identity, round_number):
+    result = {"players": [{"steamid": PLAYER, "name": "first"}, {"steamid": "second", "name": "second"}],
+              "highlights": []}
+    truth = {
+        "highlight_scope": {"players": [PLAYER], "rounds": [1]},
+        "highlights": [{"type": "ace", "round": round_number, "player": identity}],
+    }
+    with pytest.raises(ValueError, match="Highlight label is outside"):
+        compare(result, truth)
 
 
 @pytest.mark.parametrize("invalid", [

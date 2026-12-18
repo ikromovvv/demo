@@ -7,7 +7,7 @@ import re
 import stat
 from pathlib import Path
 
-from .benchmark import _event_labels, _highlight_scores, _ratio, compare
+from .benchmark import _event_labels, _highlight_scope, _highlight_scope_counts, _highlight_scores, _ratio, compare
 from .metrics import PlayerStats
 
 SOURCES = ("faceit", "premier", "competitive", "other")
@@ -86,6 +86,7 @@ def _load_truth(path, directory):
         raise ValueError("Invalid highlight label.")
     if len({(label["type"], label["round"], label["player"]) for label in highlights}) != len(highlights):
         raise ValueError("Duplicate highlight label.")
+    _highlight_scope(truth)
     reviewed_events, _ = _event_labels(truth)
     if not (reviewed or reviewed_events
             or any(truth.get("players", {}).values()) or any(truth.get("utility", {}).values())):
@@ -113,6 +114,7 @@ def _summarize(reports):
         "utility_accuracy": _ratio(utility_matches, utility),
         "highlight_micro": _highlight_scores(*(sum(score[key] for score in scores) for key in ("tp", "fp", "fn"))),
         "highlight_reviewed_demos": sum(bool(row["highlight_by_type"]) for row in reports),
+        **_highlight_scope_counts(reports),
     }
     if event_scores:
         summary["highlight_event_by_type"] = {
