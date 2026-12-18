@@ -1,5 +1,6 @@
 import array
 import hashlib
+import http.client
 import io
 import json
 import shutil
@@ -8,7 +9,9 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 from email.message import Message
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
@@ -18,6 +21,15 @@ from record_clip import RenderError, join_clips
 
 
 class MultiMatchTests(unittest.TestCase):
+    @staticmethod
+    def download_response(body, status=200, **headers):
+        response = io.BytesIO(body)
+        response.status = status
+        response.headers = Message()
+        for key, value in headers.items():
+            response.headers[key.replace("_", "-")] = value
+        return response
+
     def test_invalid_demo_size_is_rejected_before_cache_or_network_io(self):
         api = Mock()
         with tempfile.TemporaryDirectory() as folder, patch.object(agent, "DEMO_CACHE", Path(folder) / "cache"):
@@ -76,8 +88,8 @@ class MultiMatchTests(unittest.TestCase):
             ):
                 with self.subTest(response=response):
                     response.read = Mock(side_effect=response.read)
-                    api._open.return_value = response
-                    with self.assertRaisesRegex(RenderError, error):
+                    api._open.side_effect = [response, io.BytesIO(b""), io.BytesIO(b"")]
+                    with patch.object(agent.time, "sleep"), self.assertRaisesRegex(RenderError, error):
                         agent.Api.download_demo(api, job)
                     self.assertEqual(response.read.call_args_list, reads)
                     self.assertTrue(response.closed)
@@ -100,6 +112,129 @@ class MultiMatchTests(unittest.TestCase):
             self.assertEqual(dest.read_bytes(), data)
             self.assertEqual(agent.Api.download_demo(api, job, source_index=1), dest)
             self.assertEqual(api._open.call_args_list, [call("/render/jobs/14/demo?source=1", timeout=600)] * 2)
+
+    def test_demo_resumes_from_written_bytes_or_restarts_on_legacy_200(self):
+        data = b"one complete demo"
+        sha = hashlib.sha256(data).hexdigest()
+        job = {"id": 14, "demo_sha256": sha, "demo_size": len(data)}
+        for ranged in (True, False):
+            with (self.subTest(ranged=ranged), tempfile.TemporaryDirectory() as folder,
+                  patch.object(agent, "DEMO_CACHE", Path(folder)), patch.object(agent.time, "sleep") as wait,
+                  patch.object(agent, "NamedTemporaryFile", wraps=agent.NamedTemporaryFile) as staging):
+                first = self.download_response(b"")
+                first.read = Mock(side_effect=[b"one", http.client.IncompleteRead(b" ")])
+                if ranged:
+                    second = self.download_response(
+                        data[4:], 206, ETag=f'"{sha}"', Content_Length=str(len(data) - 4),
+                        Content_Range=f"bytes 4-{len(data) - 1}/{len(data)}",
+                    )
+                else:
+                    second = self.download_response(data, Content_Length=str(len(data)))
+                api = Mock()
+                api._open.side_effect = [first, second]
+                dest = agent.Api.download_demo(api, job, source_index=2)
+                self.assertEqual(dest.read_bytes(), data)
+                self.assertEqual(list(Path(folder).iterdir()), [dest])
+                self.assertTrue(first.closed and second.closed)
+                self.assertEqual(api._open.call_args_list, [
+                    call("/render/jobs/14/demo?source=2", timeout=600),
+                    call("/render/jobs/14/demo?source=2", timeout=600,
+                         headers={"Range": "bytes=4-", "If-Range": f'"{sha}"'}),
+                ])
+                wait.assert_called_once_with(1)
+                staging.assert_called_once()
+
+    def test_demo_resumes_real_loopback_transfer_after_short_response(self):
+        data = b"demo fixture" * 32_768
+        sha = hashlib.sha256(data).hexdigest()
+        offset = 1 << 17
+        etag = f'"{sha}"'
+        requests = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append((self.path, self.headers.get("Authorization"),
+                                 self.headers.get("Range"), self.headers.get("If-Range")))
+                if len(requests) == 1:
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(data)))
+                    body = data[:offset]
+                else:
+                    self.send_response(206)
+                    self.send_header("Content-Length", str(len(data) - offset))
+                    self.send_header("Content-Range", f"bytes {offset}-{len(data) - 1}/{len(data)}")
+                    body = data[offset:]
+                self.send_header("ETag", etag)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        direct = agent.urllib.request.build_opener(agent.urllib.request.ProxyHandler({}))
+        with (ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server,
+              tempfile.TemporaryDirectory() as folder, patch.object(agent, "DEMO_CACHE", Path(folder)),
+              patch.object(agent.urllib.request, "urlopen", direct.open), patch.object(agent.time, "sleep")):
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
+            thread.start()
+            try:
+                api = agent.Api(f"http://127.0.0.1:{server.server_port}", "fixture", "worker")
+                dest = api.download_demo({"id": 14, "demo_sha256": sha, "demo_size": len(data)})
+            finally:
+                server.shutdown()
+                thread.join()
+            self.assertEqual(dest.read_bytes(), data)
+            self.assertEqual(list(Path(folder).iterdir()), [dest])
+        self.assertEqual(requests, [
+            ("/render/jobs/14/demo", "Agent fixture", None, None),
+            ("/render/jobs/14/demo", "Agent fixture", f"bytes={offset}-", etag),
+        ])
+
+    def test_demo_rejects_malformed_partial_response_and_bad_digest(self):
+        data = b"demo"
+        sha = hashlib.sha256(data).hexdigest()
+        job = {"id": 14, "demo_sha256": sha, "demo_size": len(data)}
+        cases = [
+            ("invalid partial", b"mo", {"ETag": '"other"'}),
+            ("invalid partial", b"mo", {"Content_Range": "bytes 1-3/4"}),
+            ("invalid partial", b"mo", {"Content_Range": "bytes 2-3/6"}),
+            ("Content-Length", b"mo", {"Content_Length": "3"}),
+            ("expected size and SHA-256", b"xx", {}),
+        ]
+        with (tempfile.TemporaryDirectory() as folder, patch.object(agent, "DEMO_CACHE", Path(folder)),
+              patch.object(agent.time, "sleep")):
+            for expected, body, changes in cases:
+                with self.subTest(changes=changes):
+                    headers = {"ETag": f'"{sha}"', "Content_Range": "bytes 2-3/4", "Content_Length": "2"}
+                    api = Mock()
+                    api._open.side_effect = [self.download_response(b"de"),
+                                             self.download_response(body, 206, **(headers | changes))]
+                    with self.assertRaisesRegex(RenderError, expected):
+                        agent.Api.download_demo(api, job)
+                    self.assertEqual(api._open.call_count, 2)
+                    self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def test_demo_retries_are_bounded_and_http_errors_are_terminal(self):
+        data = b"demo"
+        sha = hashlib.sha256(data).hexdigest()
+        job = {"id": 14, "demo_sha256": sha, "demo_size": len(data)}
+        with (tempfile.TemporaryDirectory() as folder, patch.object(agent, "DEMO_CACHE", Path(folder)),
+              patch.object(agent.time, "sleep") as wait):
+            api = Mock()
+            api._open.side_effect = [self.download_response(b"de"), ConnectionResetError(), TimeoutError()]
+            with self.assertRaises(TimeoutError):
+                agent.Api.download_demo(api, job)
+            self.assertEqual(wait.call_args_list, [call(1), call(2)])
+            self.assertEqual(api._open.call_count, 3)
+            for code in (401, 403, 410, 416):
+                with self.subTest(status=code):
+                    api = Mock()
+                    api._open.side_effect = [self.download_response(b"de"),
+                                             urllib.error.HTTPError("", code, "terminal", None, None)]
+                    with self.assertRaises(urllib.error.HTTPError):
+                        agent.Api.download_demo(api, job)
+                    self.assertEqual(api._open.call_count, 2)
+                    self.assertEqual(list(Path(folder).iterdir()), [])
 
     def test_locked_capture_directory_preserves_interruption_and_original_failure(self):
         job = {"id": 14, "player_name": "player", "segments": [[0, 64]]}

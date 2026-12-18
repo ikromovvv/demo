@@ -1,6 +1,11 @@
 import type { Key } from "../i18n";
 
 export const de = {
+  "matches.loaded": "Geladene Matches für diesen Filter · {n}",
+  "matches.loadMore": "Ältere Matches laden",
+  "matches.loadingMore": "Ältere Matches werden geladen…",
+  "matches.moreFailed": "Ältere Matches konnten nicht geladen werden.",
+  "matches.emptyLoaded": "Unter den geladenen Matches passt keines zu diesem Filter.",
   "replayStorage.full": "Für das Replay fehlt Speicherplatz. Prüfe den Speicher in den Einstellungen und lade dieselbe Demo erneut hoch. Die Matchstatistik bleibt verfügbar.",
   "replayStorage.unknown": "Einige Replay-Größen sind unbekannt. Wende dich zur Speicherprüfung an den Support und lade dieselbe Demo erneut hoch. Die Matchstatistik bleibt verfügbar.",
   "storage.title": "Speicherbelegung",

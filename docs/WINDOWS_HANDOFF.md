@@ -22,13 +22,20 @@ Web va mobil tarif sahifasida shaxsiy tarif va operator render navbati alohida. 
 
 ### Parser navbati · server uchun
 
-[#68](https://github.com/ikromovvv/demo/pull/68) main 8eedc93 ga qo‘shildi. [PR CI](https://github.com/ikromovvv/demo/actions/runs/50276831557) 11/11 o‘tdi. [Main CI](https://github.com/ikromovvv/demo/actions/runs/50277810292) natijasini alohida tekshiring. [Go opscheck](../tools/opscheck/README.md) va himoyalangan API ko‘rsatkichlari birga tekshiriladi. Eski API bilan yangi parser parametrini yoqmang. Mahalliy Windows profilida `METRICS_TOKEN` o‘chiq va tahlil so‘rov ichida bajariladi. Shu sababli bu profilga monitoring kaliti qo‘shmang. Kichik serverda haqiqiy ishchi jarayonlar va tiklanish vaqtini alohida tekshirish kerak.
+[#68](https://github.com/ikromovvv/demo/pull/68) main 8eedc93 ga qo‘shildi. [PR CI](https://github.com/ikromovvv/demo/actions/runs/50276831557) 11/11 o‘tdi. [Main CI](https://github.com/ikromovvv/demo/actions/runs/50277810292) o‘tdi. [Go opscheck](../tools/opscheck/README.md) va himoyalangan API ko‘rsatkichlari birga tekshiriladi. Eski API bilan yangi parser parametrini yoqmang. Mahalliy Windows profilida `METRICS_TOKEN` o‘chiq va tahlil so‘rov ichida bajariladi. Shu sababli bu profilga monitoring kaliti qo‘shmang. Kichik serverda haqiqiy ishchi jarayonlar va tiklanish vaqtini alohida tekshirish kerak.
 
 ### Windows agenti 0.8.7 va MP4 ulashish
 
-- `codex/recover-install-share-export` uchun o‘rnatish sinovlarini alohida vaqtinchalik papkada bajaring. Avval agentni yoping. [Windows paket qo‘llanmasi](../services/render-agent/README.md) bo‘yicha arxivni boshqa papkaga oching. O‘rnatish uzilsa `.demolens-install-recovery`ni saqlang va ishonchli arxivdagi ayni o‘rnatuvchini qayta ishlating. Tiklash rad etilsa zaxiralarni o‘chirmang. Avvalgi versiyaga faqat tiklash tugagach qayting.
+- [#69](https://github.com/ikromovvv/demo/pull/69) main ef94299 ga qo‘shildi. [PR CI](https://github.com/ikromovvv/demo/actions/runs/50278655976) 11/11 va [main CI](https://github.com/ikromovvv/demo/actions/runs/50279630246) o‘tdi. Windows PowerShell va pwsh paket sinovlari muvaffaqiyatli. O‘rnatish sinovlarini alohida vaqtinchalik papkada bajaring. Avval agentni yoping. [Windows paket qo‘llanmasi](../services/render-agent/README.md) bo‘yicha arxivni boshqa papkaga oching. O‘rnatish uzilsa `.demolens-install-recovery`ni saqlang va ishonchli arxivdagi ayni o‘rnatuvchini qayta ishlating. Tiklash rad etilsa zaxiralarni o‘chirmang. Avvalgi versiyaga faqat tiklash tugagach qayting.
 - Mobil ilovani yangi native modul bilan qayta yig‘ing. O‘z klipingizda yuklashni bekor qilish, oynani yopish va tizim orqali MP4 ulashishni sinang. Ulashishda galereya ruxsati so‘ralmasin. Yuboriladigan obyekt mahalliy fayl bo‘lsin. Haqiqiy qurilma sinovi ochiq.
 - Matchlar ro‘yxatida o‘z statistikangizni, tayyor videolar sonini va lavha turlarini tekshiring. Batafsil sahifada barcha o‘yinchilar va voqealar saqlansin.
+
+### Windows agenti 0.8.8 · render uchun uzilgan demo yuklamasi
+
+- [#70](https://github.com/ikromovvv/demo/pull/70) uchun avval API, keyin agentni yangilang. Lokal diskdagi o‘z sinov demongizni render qilish paytida aloqani vaqtincha uzib tiklang. Bir xil ish va manba uchun 206 javobi qolgan baytlarni qaytarishi kerak. Eski server yoki masofaviy saqlash 200 qaytarsa fayl boshidan yuklanadi. Yakuniy xesh to‘g‘ri kelmasa yozuv boshlanmasin.
+- Bu tekshiruv bitta faol render ishi doirasida. Agent jarayoni qayta ochilganda yuklashni davom ettirish yoki yangi manbadan demo olish sinalmaydi. Orqaga qaytishda agentni to‘xtating, avval eski agentni, zarur bo‘lsa eski API’ni tiklang.
+- Mobil qurilmada 20 tadan ko‘p match bilan tarixni oching. Keyingi sahifani yuklash, bo‘sh FACEIT filtri, uzilish va akkaunt almashishini tekshiring. Boshqa akkaunt tarixi ko‘rinmasin. 41 matchdan 40 tasini ochib, o‘rtaga eski match bog‘lang. Oxirgi sahifani ochib tarixni yangilang. Eski sahifalarni qayta ochganda jami 42 ta match chiqishi kerak.
+- Lokal sinovda oqimni ikki marta yopish va eski matchni ko‘rsatmaslik tuzatildi. PostgreSQL 768, agent 158, mobil 260 test o‘tdi. PostgreSQL va agentda ikkitadan sinov o‘tkazib yuborildi. [O‘lchovlar va cheklovlar](PRODUCTION_PLAN.md) qayd etildi. Haqiqiy Windows GPU sinovi ochiq.
 
 ### Alohida hisob · tashqi qabuldan oldingi ishlar
 

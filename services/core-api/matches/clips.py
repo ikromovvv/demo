@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import logging
+import re
 import time
 from datetime import timedelta
 from threading import Lock
@@ -12,9 +13,10 @@ from config.media import clip_url
 from config.realtime import redis_client
 from django.conf import settings
 from django.core.cache import cache
+from django.core.files.storage import FileSystemStorage
 from django.db import transaction
 from django.db.models import F, Max, Min, Q
-from django.http import FileResponse
+from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers, status
@@ -781,7 +783,49 @@ class JobDemoView(AgentView):
             demo = clip.match.demo
         if not demo.file:
             return Response({"detail": "The raw demo was removed after its retention period."}, status=410)
-        return FileResponse(demo.file.open("rb"), as_attachment=True, filename=f"{demo.sha256}.dem")
+        return _job_demo_response(request, demo)
+
+
+def _job_demo_response(request, demo):
+    def full_response():
+        stream = demo.file.storage.open(demo.file.name, "rb")
+        response = FileResponse(stream, as_attachment=True, filename=f"{demo.sha256}.dem")
+        response["Cache-Control"] = "private, no-store, no-transform"
+        if re.fullmatch(r"[a-f0-9]{64}", demo.sha256):
+            response["ETag"] = f'"{demo.sha256}"'
+        return response
+
+    response = full_response()
+    size = demo.size_bytes
+    # Other storage adapters can stage an entire remote object before they can seek.
+    if (not isinstance(demo.file.storage, FileSystemStorage)
+            or size <= 0 or response.get("Content-Length") != str(size)
+            or "ETag" not in response or not response.file_to_stream.seekable()):
+        return response
+
+    response["Accept-Ranges"] = "bytes"
+    wanted = re.fullmatch(r"bytes=([0-9]+)-", request.headers.get("Range", ""))
+    if_range = request.headers.get("If-Range")
+    if not wanted or (if_range is not None and if_range != response["ETag"]):
+        return response
+
+    digits = wanted[1].lstrip("0") or "0"
+    # Bound conversion even if the client sends an unusually long offset.
+    if len(digits) > len(str(size)) or int(digits) >= size:
+        headers = {key: response[key] for key in ("ETag", "Accept-Ranges", "Cache-Control")}
+        response.file_to_stream.close()
+        return HttpResponse(status=416, headers={**headers, "Content-Range": f"bytes */{size}"})
+    start = int(digits)
+    try:
+        response.file_to_stream.seek(start)
+    except OSError:
+        response.file_to_stream.close()
+        return full_response()
+
+    response.status_code = 206
+    response["Content-Length"] = str(size - start)
+    response["Content-Range"] = f"bytes {start}-{size - 1}/{size}"
+    return response
 
 
 class JobCompleteView(AgentView):

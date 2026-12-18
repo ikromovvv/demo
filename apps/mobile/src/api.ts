@@ -78,7 +78,8 @@ export class Api {
   logout = () => this.call<null>("/auth/logout", {});
   me = () => this.call<Me>("/auth/me");
   matches = (signal?: AbortSignal) => this.call<{ results: MatchListItem[] }>("/matches", undefined, "GET", signal);
-  matchesPage = (page: number) => this.call<{ results: MatchListItem[]; next: string | null }>(`/matches?page=${page}`);
+  matchesPage = (page: number, signal?: AbortSignal) =>
+    this.call<{ results: MatchListItem[]; next: string | null; count?: number }>(`/matches?page=${page}`, undefined, "GET", signal);
   match = (id: number, signal?: AbortSignal) => this.call<MatchDetail>(`/matches/${id}`, undefined, "GET", signal);
   renderCapabilities = (signal: AbortSignal) => this.call<unknown>("/render/capabilities", undefined, "GET", signal);
   clips = (id: number, signal?: AbortSignal) => this.call<Clip[]>(`/matches/${id}/clips`, undefined, undefined, signal);

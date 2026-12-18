@@ -1,6 +1,11 @@
 import type { Key } from "../i18n";
 
 export const tr = {
+  "matches.loaded": "Bu filtre için yüklenen maçlar · {n}",
+  "matches.loadMore": "Eski maçları yükle",
+  "matches.loadingMore": "Eski maçlar yükleniyor…",
+  "matches.moreFailed": "Eski maçlar yüklenemedi.",
+  "matches.emptyLoaded": "Yüklenen geçmişte bu filtreye uygun maç yok.",
   "replayStorage.full": "Tekrar için yeterli depolama alanı yok. Ayarlar’da depolama kullanımını kontrol et, ardından aynı demoyu yeniden yükle. Maç istatistikleri hâlâ kullanılabilir.",
   "replayStorage.unknown": "Bazı tekrarların boyutu bilinmiyor. Depolama kullanımını kontrol etmek için destek ekibiyle iletişime geç, ardından aynı demoyu yeniden yükle. Maç istatistikleri hâlâ kullanılabilir.",
   "storage.title": "Depolama kullanımı",

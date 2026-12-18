@@ -150,3 +150,7 @@ Parserning tiklanishga tayyor vazifalari, muddati tugagan bandliklari va qayta u
 ## 2026-12-18 · 15, 21, 31, 32 va 33-bandlar
 
 Mobil pleyer tayyor MP4’ni galereyaga saqlash yoki tizim orqali ulashish imkonini beradi. Yuklash jarayoni ko‘rinadi. Fayl tizimga topshirilguncha bekor qilish mumkin. Akkaunt almashganda kechikkan javoblar ishlatilmaydi. Matchlar tarixida katta JSON maydonlari yuklanmaydi. Agent o‘rnatilishi uzilganda zaxira va jurnal tekshiriladi. Haqiqiy telefon hamda Windows kompyuterida qabul sinovi ochiq.
+
+## 2026-12-18 · 5, 15, 21, 31, 32 va 33-bandlar
+
+Agent 0.8.8 bitta faol render ishida uzilgan demo yuklamasini ikki martagacha qayta urinadi. Server har so‘rovda ishga va tanlangan matchga kirishni tekshiradi. Mobil tarixda foydalanuvchi keyingi 20 ta matchni tugma bilan ochadi. Sakkiz tildagi filtr soni faqat yuklangan matchlarga tegishli. Yangi manbadan avtomatik yuklash, Windows CS2 va telefonda qabul sinovlari ochiq.
