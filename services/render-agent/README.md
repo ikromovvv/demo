@@ -15,8 +15,10 @@ agent       -> POST /api/v1/render/claim         (status: rendering)
 ## Requirements (Windows)
 - CS2 installed through Steam, Steam running.
 - HLAE (https://github.com/advancedfx/advancedfx/releases) unzipped to `HLAE_DIR`
-  (default `C:\Users\<you>\demolens-tools\hlae`), with `ffmpeg\ffmpeg.ini` pointing at ffmpeg.
-- ffmpeg (`winget install Gyan.FFmpeg`). An NVIDIA GPU (NVENC) is used for encoding.
+  (default `C:\Users\<you>\demolens-tools\hlae`). For capture, put `ffmpeg.exe` in HLAE's `ffmpeg\bin` folder
+  or create `ffmpeg\ffmpeg.ini` with `[Ffmpeg]` and `Path=C:\path\to\ffmpeg.exe` on separate lines.
+- For export, the agent looks for `ffmpeg.exe` and `ffprobe.exe` on `PATH`, then in the Gyan.FFmpeg WinGet package,
+  then in HLAE's `ffmpeg\bin` folder. An NVIDIA GPU (NVENC) is used for encoding.
 - `RENDER_WORK_DIR` (default `C:\Users\<you>\demolens-tools\work`) must not contain spaces.
 
 Use a dedicated PC for offline demo playback. The agent launches CS2 with `-insecure` and asks it to quit at the end of the recording. Close your game before starting a render.
@@ -58,6 +60,12 @@ Without `RENDER_AGENT_TOKEN` the agent links itself to a DemoLens account (OAuth
 A linked agent only ever receives the clip jobs *you* requested and can only hand over FACEIT demos of matches you played.
 Remove it in Settings to cut it off; a replayed refresh token revokes the device. `RENDER_AGENT_TOKEN` remains for an operator's
 own render farm.
+
+## Offline recording in 0.8.12
+
+Each capture gets its own `USRLOCALCSGO` profile under the job directory. The HLAE Custom Loader passes `-insecure`, `+sv_lan 1` and `-afxDisableSteamStorage` to CS2. The game can still write its console log. Keep diagnostic files private.
+
+HLAE 2.193.2 reported AfxHookSource2 errors on CS2 1.41.3.5 during local testing. If this happens, stop the recording attempt and check for a compatible [official HLAE release](https://github.com/advancedfx/advancedfx/releases). A successful preflight does not test the in-game hook. Keep the operator queue paused until a short offline demo records successfully.
 
 ## Windows video checks in 0.8.11
 
@@ -108,7 +116,8 @@ Choose the HUD language separately for each export. Saved styles keep the curren
 - `python agent.py --status` shows version, whether it is linked, how the token is protected and whether auto-start is on.
 - `python agent.py --preflight` (or `DemoLensAgent.exe --preflight`) checks that FFmpeg can encode a synthetic frame with
   `h264_nvenc` and preset `p5`. It also runs `ffprobe -version`. Each tool command times out after 20 seconds. The frame is
-  discarded locally. The check does not start CS2 or upload footage. A pass confirms basic encoder startup. Use a real demo to
+  discarded locally. The separate HLAE FFmpeg check reads the capture configuration and checks whether the configured file
+  exists. The check does not start CS2 or upload footage. A pass confirms basic encoder startup. Use a real demo to
   verify capture, full-resolution encoding and audio sync.
 - Tests: `python -m unittest discover -s tests` (no network, no registry changes).
 

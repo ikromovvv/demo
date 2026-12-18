@@ -123,10 +123,16 @@ def find_tool(name: str = "ffmpeg") -> str:
     found = shutil.which(name)
     if found:
         return found
-    pkgs = Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "WinGet" / "Packages"
-    for p in pkgs.glob(f"Gyan.FFmpeg*/**/bin/{name}.exe"):
-        return str(p)
-    raise RenderError(f"{name} not found (winget install Gyan.FFmpeg)")
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        pkgs = Path(local_app_data) / "Microsoft" / "WinGet" / "Packages"
+        for path in pkgs.glob(f"Gyan.FFmpeg*/**/bin/{name}.exe"):
+            if path.is_file():
+                return str(path)
+    bundled = HLAE_DIR / "ffmpeg" / "bin" / f"{name}.exe"
+    if sys.platform == "win32" and bundled.is_file():
+        return str(bundled.absolute())
+    raise RenderError(f"{name} not found (install Gyan.FFmpeg or use the HLAE ffmpeg/bin folder)")
 
 
 def find_ffmpeg() -> str:
@@ -699,25 +705,30 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
     script = job / "clip.js"
     script.write_text(SCRIPT.replace("__CFG__", json.dumps(cfg)), encoding="utf-8")
 
+    # Custom Loader passes game flags only through -cmdLine. Keep capture cvars
+    # and Steam Cloud writes away from the player's normal CS2 configuration.
+    profile = (job / "profile").absolute()
+    (profile / "cfg").mkdir(parents=True)
     cmdline = (
-        f"-insecure -novid -condebug -sw -width {width} -height {height} "
+        f"-steam -insecure -afxDisableSteamStorage +sv_lan 1 -novid -condebug -sw -width {width} -height {height} "
         f"+mirv_script_load {fwd(script)} +playdemo {fwd(demo)}"
     )
     hlae = [
         str(HLAE_DIR / "HLAE.exe"),
-        "-noGui", "-autoStart", "-noConfig", "-afxDisableSteamStorage", "-customLoader",
+        "-noGui", "-autoStart", "-noConfig", "-customLoader",
+        "-addEnv", f"USRLOCALCSGO={profile}",
         "-hookDllPath", str(HLAE_DIR / "x64" / "AfxHookSource2.dll"),
         "-programPath", str(CS2_EXE),
         "-cmdLine", cmdline,
     ]
-    log(f"job {job.name}: {player}, {len(segs)} segment(s), {seconds:.1f}s")
+    log(f"job {job.name}: {len(segs)} segment(s), {seconds:.1f}s")
     t0 = time.monotonic()
     cleanup = "If the recording session is still open, close it in CS2 before retrying."
     try:
         subprocess.Popen(hlae)
         # HLAE returns a launcher handle. An image-name match cannot establish who launched CS2.
         wait_for_cs2(True, t0 + min(120, timeout), 2, "CS2 did not start before the render deadline")
-        wait_for_cs2(False, t0 + timeout, 3, f"timed out after {timeout}s (see {job} and game/csgo/console.log)")
+        wait_for_cs2(False, t0 + timeout, 3, f"timed out after {timeout}s (check the local CS2 console log)")
     except RenderError as error:
         raise RenderError(f"{error} {cleanup}") from error
     except KeyboardInterrupt:
@@ -732,7 +743,9 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
         if videos:
             takes.append((videos[0], wavs[0] if wavs else None))
     if len(takes) != len(segs):
-        raise RenderError(f"expected {len(segs)} recordings, got {len(takes)} in {rec_dir}")
+        hint = (" Check HLAE compatibility with the installed CS2 build, demo playback and HLAE FFmpeg settings."
+                if not takes else "")
+        raise RenderError(f"expected {len(segs)} recordings, got {len(takes)}.{hint}")
 
     if o["quality"] == "2160p":
         for index, (video, _) in enumerate(takes, 1):
@@ -751,7 +764,7 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
                           hud_lang=o["hud_lang"], hud_palette=o["hud_palette"],
                           **({"branding": branding} if branding else {}))
     shutil.rmtree(job, ignore_errors=True)
-    log(f"done: {out} ({out.stat().st_size / 1e6:.1f} MB, {total:.1f}s) in {time.monotonic() - t0:.0f}s")
+    log(f"done: {out.stat().st_size / 1e6:.1f} MB, {total:.1f}s in {time.monotonic() - t0:.0f}s")
     return total
 
 

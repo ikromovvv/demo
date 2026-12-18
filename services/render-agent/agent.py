@@ -186,7 +186,7 @@ def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-VERSION = "0.8.11"
+VERSION = "0.8.12"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
 
 

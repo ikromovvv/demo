@@ -2,7 +2,9 @@
 cost per clip), demo-cache trimming and a graceful stop flag. No network or game code here: everything is injectable and unit-tested."""
 from __future__ import annotations
 
+from configparser import ConfigParser, Error as ConfigError
 import json
+import os
 import shutil
 import signal
 import statistics
@@ -13,6 +15,7 @@ from typing import Callable
 
 MIN_FREE_GB = 20
 MIN_FREE_BYTES = MIN_FREE_GB * 1024 ** 3
+MAX_FFMPEG_INI_BYTES = 16 * 1024
 Check = tuple[str, bool, str]  # name, passed, detail
 
 
@@ -29,7 +32,7 @@ def _check_nvenc(ffmpeg: str | None, run: Callable[[list[str]], tuple[int, str]]
                  width: int = 1280, height: int = 720, fps: int = 30) -> Check:
     name = "ffmpeg with NVENC"
     if not ffmpeg:
-        return name, False, "ffmpeg not found (winget install Gyan.FFmpeg)"
+        return name, False, "ffmpeg not found (install Gyan.FFmpeg or use the HLAE ffmpeg/bin folder)"
     code, _ = run([
         ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-xerror",
         "-f", "lavfi", "-i", f"color=c=black:s={width}x{height}:r={fps}",
@@ -62,6 +65,37 @@ def uhd_disk_available(work_dir: Path) -> bool:
         return False
 
 
+def _hlae_ffmpeg_configured(hlae_dir: Path) -> bool:
+    ffmpeg_dir = hlae_dir / "ffmpeg"
+    ini = ffmpeg_dir / "ffmpeg.ini"
+    try:
+        try:
+            ini.lstat()
+        except FileNotFoundError:
+            return (ffmpeg_dir / "bin" / "ffmpeg.exe").is_file()
+        if not ini.is_file():
+            return False
+        with ini.open("rb") as config:
+            data = config.read(MAX_FFMPEG_INI_BYTES + 1)
+        if len(data) > MAX_FFMPEG_INI_BYTES:
+            return False
+        encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+        parser = ConfigParser(interpolation=None)
+        parser.read_string(data.decode(encoding))
+        sections = [section for section in parser.sections() if section.casefold() == "ffmpeg"]
+        if len(sections) != 1 or parser.defaults():
+            return False
+        value = parser.get(sections[0], "Path", fallback="").strip()
+        if not value or any(ord(char) < 32 for char in value):
+            return False
+        path = Path(value)
+        if os.name == "nt" and (len(path.drive) != 2 or not path.drive[0].isascii() or not path.drive[0].isalpha()):
+            return False
+        return path.is_absolute() and path.suffix.casefold() == ".exe" and path.is_file()
+    except (OSError, ValueError, ConfigError):
+        return False
+
+
 def preflight(*, cs2_exe: Path, hlae_dir: Path, work_dir: Path, ffmpeg: str | None, ffprobe: str | None = None,
               api_ready_url: str | None = None,
               run: Callable[[list[str]], tuple[int, str]] = _run, http_get: Callable[[str], int] | None = None) -> list[Check]:
@@ -75,12 +109,15 @@ def preflight(*, cs2_exe: Path, hlae_dir: Path, work_dir: Path, ffmpeg: str | No
         code, _ = run([ffprobe, "-version"])
         out.append(("ffprobe", code == 0, "Version check passed" if code == 0 else "Could not run ffprobe"))
     else:
-        out.append(("ffprobe", False, "ffprobe not found (winget install Gyan.FFmpeg)"))
+        out.append(("ffprobe", False, "ffprobe not found (install Gyan.FFmpeg or use the HLAE ffmpeg/bin folder)"))
     cs2 = cs2_exe.is_file()
     out.append(("CS2 installed", cs2, "Executable found" if cs2 else "Check the configured CS2 executable"))
     hook = hlae_dir / "x64" / "AfxHookSource2.dll"
     hlae = (hlae_dir / "HLAE.exe").is_file() and hook.is_file()
     out.append(("HLAE", hlae, "Executable and hook found" if hlae else "Check HLAE.exe and x64/AfxHookSource2.dll"))
+    capture_ffmpeg = _hlae_ffmpeg_configured(hlae_dir)
+    out.append(("HLAE FFmpeg", capture_ffmpeg, "Capture FFmpeg configured" if capture_ffmpeg else
+                "Add ffmpeg/bin/ffmpeg.exe under HLAE or set its absolute path in ffmpeg/ffmpeg.ini"))
     no_spaces = " " not in str(work_dir)
     out.append(("Work dir has no spaces", no_spaces, "Work directory accepted" if no_spaces else "Choose a work directory without spaces"))
     work_exists = work_dir.exists()

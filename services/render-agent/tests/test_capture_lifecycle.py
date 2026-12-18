@@ -103,8 +103,9 @@ class CaptureLifecycleTests(unittest.TestCase):
             listing(OTHER), listing(OTHER, CS2), listing(OTHER, CS2),
             listing(OTHER, replacement), listing(OTHER, replacement), listing(OTHER, replacement),
         ]
-        with self.assertRaisesRegex(record_clip.RenderError, "timed out after 7s.*close it in CS2"):
+        with self.assertRaisesRegex(record_clip.RenderError, "timed out after 7s.*close it in CS2") as error:
             self.render()
+        self.assertNotIn(str(self.root), str(error.exception))
         self.assertEqual(self.clock, 7)
         self.assert_only_process_checks()
 
@@ -121,10 +122,27 @@ class CaptureLifecycleTests(unittest.TestCase):
             self.render()
         self.assert_only_process_checks()
 
+    def test_game_exit_without_takes_reports_capture_dependencies(self):
+        self.run_command.side_effect = [listing(OTHER), listing(OTHER, CS2), listing(OTHER)]
+        with patch.object(record_clip, "compose_takes") as compositor:
+            with self.assertRaisesRegex(record_clip.RenderError, "got 0.*HLAE compatibility.*CS2.*FFmpeg") as error:
+                self.render()
+            self.assertNotIn(str(self.root), str(error.exception))
+            compositor.assert_not_called()
+        self.assert_only_process_checks()
+
     def test_normal_exit_composes_recorded_take(self):
         self.run_command.side_effect = [listing(OTHER), listing(OTHER, CS2), listing(OTHER)]
 
         def produce_recording(_command):
+            flags = _command[_command.index("-cmdLine") + 1].split()
+            self.assertIn("-insecure", flags)
+            self.assertIn("-afxDisableSteamStorage", flags)
+            self.assertNotIn("-afxDisableSteamStorage", _command)
+            self.assertEqual(flags[flags.index("+sv_lan") + 1], "1")
+            profile = next(self.root.glob("job-*")) / "profile"
+            self.assertEqual(_command[_command.index("-addEnv") + 1], f"USRLOCALCSGO={profile.absolute()}")
+            self.assertTrue((profile / "cfg").is_dir())
             take = next(self.root.glob("job-*")) / "rec" / "take0000"
             take.mkdir()
             (take / "video.mp4").touch()
@@ -137,6 +155,8 @@ class CaptureLifecycleTests(unittest.TestCase):
         self.launch.side_effect = produce_recording
         with patch.object(record_clip, "compose_takes", side_effect=compose) as compositor:
             self.assertEqual(self.render(), 1.0)
+            self.assertNotIn("Player", str(self.log.call_args_list))
+            self.assertNotIn(str(self.root), str(self.log.call_args_list))
             compositor.assert_called_once()
         self.assert_only_process_checks()
 

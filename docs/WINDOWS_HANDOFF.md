@@ -1,5 +1,11 @@
 # DemoLens · Windows agenti uchun ish jurnali
 
+## 2026-12-18 · 0.8.12 va real demo
+
+Windows build 26300, RTX 5080, drayver 610.88, HLAE 2.193.2, FFmpeg 9.1 va CS2 1.41.3.5. Agentda 11/11 preflight o‘tdi. Oflayn CS2 ishga tushgach AfxHookSource2 xato berdi. Video yozilmadi. [Natijalar va qaytarish](PRODUCTION_PLAN.md). Yangi HLAE relizini tekshirmasdan real navbatni yoqmang.
+
+Real demo testini `services/core-api` papkasidan `python manage.py test matches.test_real_demo` bilan bajaring. `DEMOLENS_TEST_DEMO` muhit o‘zgaruvchisiga rejada ko‘rsatilgan test demosining lokal yo‘lini bering. O‘zgaruvchi bo‘lmasa test o‘tkazib yuboriladi. Xesh mos bo‘lmasa test to‘xtaydi. Mavjud foydalanuvchi bazasini ishlatmang.
+
 ## 2026-12-18 · Windows 11, RTX 5080, agent 0.8.11
 
 `codex/windows-acceptance` tarmog‘i, asos `73061d5`. Windows build 26300, NVIDIA 610.88, Python 3.12.16, FFmpeg 9.1, Node 24.13.1. [Yakuniy lokal sinovlar va cheklovlar](PRODUCTION_PLAN.md). CI va staging bu tarmoqda bajarilmadi.

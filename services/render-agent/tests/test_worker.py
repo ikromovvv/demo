@@ -8,10 +8,11 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import worker  # noqa: E402
+import record_clip  # noqa: E402
 
 
 def fake_run(gpu=True, nvenc=True, ffprobe=True):
@@ -34,6 +35,9 @@ class Preflight(unittest.TestCase):
         (self.tmp / "hlae" / "x64").mkdir(parents=True)
         (self.tmp / "hlae" / "HLAE.exe").write_text("x")
         (self.tmp / "hlae" / "x64" / "AfxHookSource2.dll").write_text("x")
+        self.capture_tools = self.tmp / "hlae" / "ffmpeg" / "bin"
+        self.capture_tools.mkdir(parents=True)
+        (self.capture_tools / "ffmpeg.exe").touch()
         (self.tmp / "cs2.exe").write_text("x")
 
     def checks(self, *, free_gb=20, **kw):
@@ -56,8 +60,34 @@ class Preflight(unittest.TestCase):
     def test_each_missing_piece_is_reported_by_name(self):
         c = self.checks(run=fake_run(gpu=False), ffmpeg=None, ffprobe=None,
                         cs2_exe=self.tmp / "nope.exe", hlae_dir=self.tmp / "none")
-        for name in ("NVIDIA GPU", "ffmpeg with NVENC", "ffprobe", "CS2 installed", "HLAE"):
+        for name in ("NVIDIA GPU", "ffmpeg with NVENC", "ffprobe", "CS2 installed", "HLAE", "HLAE FFmpeg"):
             self.assertFalse(c[name][0], name)
+
+    def test_hlae_ini_is_inspected_without_running_configured_executable(self):
+        (self.capture_tools / "ffmpeg.exe").unlink()
+        self.assertFalse(self.checks()["HLAE FFmpeg"][0])
+        configured = self.tmp / "private 100% кадры.exe"
+        configured.touch()
+        ini = self.capture_tools.parent / "ffmpeg.ini"
+        for encoding in ("utf-8-sig", "utf-16"):
+            with self.subTest(encoding=encoding):
+                ini.write_text(f"; capture config\n[Ffmpeg]\nPath={configured}\n", encoding=encoding)
+                run = Mock(side_effect=fake_run())
+                checks = self.checks(run=run)
+                self.assertTrue(checks["HLAE FFmpeg"][0])
+                self.assertEqual([call.args[0][0] for call in run.call_args_list], ["nvidia-smi", "ffmpeg", "ffprobe"])
+                self.assertNotIn(str(configured), repr(checks))
+
+    def test_broken_hlae_ini_override_is_reported_even_with_bundle(self):
+        ini = self.capture_tools.parent / "ffmpeg.ini"
+        for payload in (
+            "malformed config", "[Ffmpeg]\nPath=bin/ffmpeg.exe\n",
+            f"[Ffmpeg]\nPath={self.tmp / 'missing.exe'}\n",
+            ";" * (worker.MAX_FFMPEG_INI_BYTES + 1),
+        ):
+            with self.subTest(payload=payload[:64]):
+                ini.write_text(payload, encoding="utf-8")
+                self.assertFalse(self.checks()["HLAE FFmpeg"][0])
 
     def test_directories_cannot_stand_in_for_binaries_or_files_for_work_directory(self):
         cs2 = self.tmp / "cs2.exe"
@@ -125,6 +155,35 @@ class Preflight(unittest.TestCase):
         self.assertNotIn("example-secret", repr(c))
 
 
+class ToolDiscovery(unittest.TestCase):
+    def test_windows_path_and_winget_precede_hlae_bundle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            hlae = root / "hlae"
+            bundled = hlae / "ffmpeg" / "bin"
+            winget = root / "Microsoft" / "WinGet" / "Packages" / "Gyan.FFmpeg-test" / "bin"
+            bundled.mkdir(parents=True)
+            winget.mkdir(parents=True)
+            with (patch.object(record_clip.sys, "platform", "win32"),
+                  patch.object(record_clip, "HLAE_DIR", hlae), patch.dict(os.environ, {"LOCALAPPDATA": str(root)}),
+                  patch.object(record_clip.shutil, "which") as which):
+                for tool in ("ffmpeg", "ffprobe"):
+                    with self.subTest(tool=tool):
+                        bundle_exe, winget_exe = (folder / f"{tool}.exe" for folder in (bundled, winget))
+                        bundle_exe.touch()
+                        winget_exe.touch()
+                        which.return_value = f"on-path-{tool}"
+                        self.assertEqual(record_clip.find_tool(tool), f"on-path-{tool}")
+                        which.return_value = None
+                        self.assertEqual(record_clip.find_tool(tool), str(winget_exe))
+                        winget_exe.unlink()
+                        self.assertEqual(record_clip.find_tool(tool), str(bundle_exe))
+                        bundle_exe.unlink()
+                        bundle_exe.mkdir()
+                        with self.assertRaisesRegex(record_clip.RenderError, f"{tool} not found"):
+                            record_clip.find_tool(tool)
+
+
 class PreflightCli(unittest.TestCase):
     def test_dotenv_paths_load_before_renderer_and_environment_overrides_them(self):
         source = Path(worker.__file__).parent
@@ -136,6 +195,8 @@ class PreflightCli(unittest.TestCase):
             (hlae / "x64").mkdir(parents=True)
             (hlae / "HLAE.exe").touch()
             (hlae / "x64" / "AfxHookSource2.dll").touch()
+            (hlae / "ffmpeg" / "bin").mkdir(parents=True)
+            (hlae / "ffmpeg" / "bin" / "ffmpeg.exe").touch()
             cs2 = root / "custom-cs2.exe"
             cs2.touch()
             work = root / "custom-work"
@@ -166,14 +227,14 @@ with patch.object(worker, 'preflight', preflight), patch.object(
 """
             command = [sys.executable, "-c", harness, str(script)]
             ready = subprocess.run(command, env=env, capture_output=True, text=True, timeout=20)
-            for check in ("CS2 installed", "HLAE", "Work dir path"):
+            for check in ("CS2 installed", "HLAE", "HLAE FFmpeg", "Work dir path"):
                 self.assertIn(f"[ok] {check}:", ready.stdout, ready.stderr)
 
             override_env = dict(env, CS2_EXE=str(root / "missing.exe"), HLAE_DIR=str(root / "missing"),
                                 RENDER_WORK_DIR=str(cs2))
             overridden = subprocess.run(command, env=override_env, capture_output=True, text=True, timeout=20)
             self.assertEqual(overridden.returncode, 1, overridden.stderr)
-            for check in ("CS2 installed", "HLAE", "Work dir path"):
+            for check in ("CS2 installed", "HLAE", "HLAE FFmpeg", "Work dir path"):
                 self.assertIn(f"[FAIL] {check}:", overridden.stdout)
 
             import_check = """

@@ -4,6 +4,16 @@
 
 **Qaror — ishlab chiqishni davom ettirish, ommaviy relizni kutish.** Upload → parser → statistika → replay zanjiri bor. [ROADMAP](ROADMAP.md) tarixiy qaydlarida ayrim tayyor funksiyalar ham navbatda turibdi. Foizlar reliz mezoni sifatida ishlatilmaydi. Quyidagi jadval ustuvor ishlarni ko‘rsatadi. Har bir relizda TZ va funksiyalar ro‘yxati bo‘yicha qamrovni qayta tekshiramiz.
 
+## 2026-12-18 · Haqiqiy Mirage demo va HLAE sinovi
+
+Asos `3761fbc`, lokal `codex/windows-acceptance`. Foydalanuvchi disklarida yaroqli shaxsiy match topilmadi. [demoparser ochiq test demosi](https://github.com/LaihoE/demoparser/blob/2e83bd2b0308d7e04e45067b476441b2026ad3c4/src/parser/test_demo.dem) Git obyekt xeshi bilan tekshirildi. Demo va render fayllari Gitga kiritilmadi.
+
+- 60 601 900 bayt, de_mirage, 64 tick/s. Parser 10 o‘yinchi, 9 raund, 64 ta kill va 28 ta highlight topdi. Lokal HTTP orqali birinchi import 201 va 2,992 s, restartdan keyin takrori 200 va 0,261 s. Bitta match saqlandi. Ikkinchi raund pozitsiyalari, heatmap, iqtisod va granata so‘rovlari ikkala ishga tushirishda ham HTTP 200 qaytardi.
+- [Takroriy test](../services/core-api/matches/test_real_demo.py) SQLite va alohida PostgreSQL 18 klasterida o‘tdi. Ikki egaga bitta tahlil, begona foydalanuvchi uchun 404, 9 raund bo‘yicha vaqt ketma-ketligi, kill va heatmap yig‘indilari tekshirildi. Statistikalar shu namunadagi regressiya uchun. Mustaqil ekspert yorliqlari bilan aniqlik o‘lchanmadi.
+- Ikkinchi raunddagi haqiqiy pozitsiyalardan lokal 4× tezlikda ovozsiz 2D ko‘rinish olindi. RTX 5080, H.264, 1280×720, 30 FPS, 529 kadr, 17,633 s. FFmpeg dekodlashdan o‘tdi. Bu alohida sinov artefakti. CS2 ichida POV yozish ochiq.
+- [HLAE 2.193.2](https://github.com/advancedfx/advancedfx/releases/tag/v2.193.2) ZIP SHA-256 tekshirildi. CS2 1.41.3.5 oflayn ishga tushdi. AfxHookSource2 xatolari chiqdi, 160 soniyada yozuv olinmadi. O‘yin yopildi. Agent 0.8.12 da profil alohida, Steam Cloud yozuvi o‘chiriladi. FFmpeg konfiguratsiyasi tekshiriladi. O‘yin ichidagi moslik alohida tekshirilishi kerak. 171 render testidan 168 tasi o‘tdi, 3 tasi o‘tkazib yuborildi. Maxfiylik bo‘yicha ko‘rikdan so‘ng yo‘llar xatolardan olib tashlandi va 16 ta jarayon testi qayta o‘tdi.
+- Operator navbatini ishga tushirmang. Mos HLAE relizida oflayn yozuv, POV va audio sinxronligini qayta tekshiring. Qaytishda agentni to‘xtating, sozlamalarni saqlang. 0.8.11 da profil ajratilmaydi, shuning uchun eski paketda yozuvni o‘chiq qoldiring. CI, staging, Steam/GC va FACEIT jonli tekshirilmadi. §14 hisobidagi 18 ochiq band saqlandi.
+
 ## 2026-12-18 · Windows sinovi, FACEIT va tarif limitlari
 
 Asos `73061d5`, lokal tarmoq `codex/windows-acceptance`. [Windows jurnali](WINDOWS_HANDOFF.md) va [ochiq bandlar](OPEN_REQUIREMENTS.md). TZ §14 bo‘yicha 38/56 hisobi o‘zgarmadi.

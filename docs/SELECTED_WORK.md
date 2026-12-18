@@ -1,5 +1,9 @@
 # Tanlangan 25 band
 
+## 2026-12-18 · Replay sinovi
+
+Ochiq Mirage demosi bilan 9 raund pozitsiyalari, heatmap, takroriy import va kirish huquqi SQLite va PostgreSQL bazalarida tekshirildi. [0.8.12 sinovlari](PRODUCTION_PLAN.md) va [HLAE muammosi](WINDOWS_HANDOFF.md) qayd etildi. CS2 ichida POV yozuvi ochiq.
+
 ## 2026-12-18 · 4, 5, 15 va 32–34-bandlar
 
 Web va mobil mijozlarda tarif limitidan tashqaridagi API kalitlari va webhooklar sakkiz tilda belgilandi. FACEIT tarixi noma’lum qiymatlarni saqlaydi. To‘liq bo‘lmagan yozuvlar yangi mijozga alohida parametr bilan beriladi. Windows agenti 0.8.11 da apparat tekshiruvi va HUD fayl manzillari tuzatildi. [Windows dalillari](WINDOWS_HANDOFF.md) va [sinov cheklovlari](PRODUCTION_PLAN.md) qayd etildi. Jonli provayder, telefon va CS2 qabul sinovlari ochiq.
