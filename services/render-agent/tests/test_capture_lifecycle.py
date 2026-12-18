@@ -151,6 +151,7 @@ class ClaimCaptureSafetyTests(unittest.TestCase):
         self.import_downloads = self.enterContext(patch.object(agent, "import_downloads"))
         self.run_job = self.enterContext(patch.object(agent, "run_job"))
         self.log = self.enterContext(patch.object(agent, "log"))
+        self.disk = self.enterContext(patch.object(agent.worker, "free_disk_bytes", return_value=agent.worker.MIN_FREE_BYTES))
         return self.enterContext(patch.object(agent, "cs2_running"))
 
     def test_once_leaves_queue_alone_but_imports_downloads_if_game_is_open(self):
@@ -159,6 +160,7 @@ class ClaimCaptureSafetyTests(unittest.TestCase):
         agent.main()
         self.api.heartbeat.assert_called_once_with("idle")
         self.api.claim.assert_not_called()
+        self.disk.assert_not_called()
         self.run_job.assert_not_called()
         self.import_downloads.assert_called_once_with(self.api)
         self.assertIn(agent_locale.message("en", "capture_busy"), [call.args[0] for call in self.log.call_args_list])
@@ -226,6 +228,58 @@ class ClaimCaptureSafetyTests(unittest.TestCase):
         messages = [call.args[0] for call in self.log.call_args_list]
         for key in ("capture_busy", "capture_unknown", "capture_ready"):
             self.assertEqual(messages.count(agent_locale.message("en", key)), 1)
+
+    def test_once_skips_claim_below_disk_threshold_and_still_imports(self):
+        probe = self.mock_main("--once")
+        probe.return_value = False
+        self.disk.return_value = agent.worker.MIN_FREE_BYTES - 1
+        agent.main()
+        self.disk.assert_called_once_with(agent.WORK_ROOT)
+        self.api.heartbeat.assert_called_once_with("idle")
+        self.api.claim.assert_not_called()
+        self.run_job.assert_not_called()
+        self.import_downloads.assert_called_once_with(self.api)
+        messages = [call.args[0] for call in self.log.call_args_list]
+        self.assertIn(agent_locale.message("en", "disk_low", minimum=str(agent.worker.MIN_FREE_GB)), messages)
+
+    def test_worker_resumes_claiming_at_disk_threshold_after_low_and_unreadable_space(self):
+        probe = self.mock_main("--worker")
+        probe.return_value = False
+        minimum = agent.worker.MIN_FREE_BYTES
+        self.disk.side_effect = [minimum - 1, minimum - 1, OSError("disk probe failed"), minimum]
+        stop = Mock(flag=False)
+        clock = 100
+        job = {"id": "ready"}
+
+        def sleep(_seconds):
+            nonlocal clock
+            clock += 31
+
+        def claim():
+            self.assertEqual(self.disk.call_count, 4)
+            return job
+
+        def run_job(_api, _job):
+            stop.flag = True
+
+        self.api.claim.side_effect = claim
+        self.run_job.side_effect = run_job
+        with (
+            patch.object(agent.worker, "Stop", return_value=stop),
+            patch.object(agent.worker, "trim_cache") as trim,
+            patch.object(agent, "POLL_SECONDS", 1),
+            patch.object(agent.time, "time", side_effect=lambda: clock),
+            patch.object(agent.time, "sleep", side_effect=sleep),
+        ):
+            agent.main()
+        self.assertEqual([call.args[0] for call in self.api.heartbeat.call_args_list], ["idle"] * 4 + ["rendering"])
+        self.api.claim.assert_called_once()
+        self.run_job.assert_called_once_with(self.api, job)
+        self.import_downloads.assert_not_called()
+        trim.assert_called_once()
+        messages = [call.args[0] for call in self.log.call_args_list]
+        for key in ("disk_low", "disk_unknown", "disk_ready"):
+            self.assertEqual(messages.count(agent_locale.message("en", key, minimum=str(agent.worker.MIN_FREE_GB))), 1)
 
     def test_preflight_reports_windows_capture_state(self):
         probe = self.mock_main("--preflight")

@@ -54,6 +54,13 @@ Web va mobil tarif sahifasida shaxsiy tarif va operator render navbati alohida. 
 - Telefonda kill tanlang, vaqt uch soniya oldinga qaytsin va raund boshidan o‘tmasin. Fondan qaytganda ijro to‘xtab tursin. Internet uzilganda qayta urinish, akkaunt almashganda eski javob tashlanishi va ekran o‘quvchi matnlarini tekshiring. Granata statistikasida noma’lum team flash qiymati nolga aylanmasin.
 - Lokal FFmpeg ikki sintetik manbadan besh formatni muvaffaqiyatli yaratdi. [O‘lchovlar](PRODUCTION_PLAN.md) haqiqiy CS2, GPU va telefon sinovlaridan alohida.
 
+### Agent 0.8.10 va reyting
+
+- [#71 main](https://github.com/ikromovvv/demo/actions/runs/50284296688) da 10 ta ish o‘tdi, macOS navbatda bekor qilindi. [#72](https://github.com/ikromovvv/demo/pull/72) fc0b76d bilan main’da. [PR CI](https://github.com/ikromovvv/demo/actions/runs/50285548235) va [main CI](https://github.com/ikromovvv/demo/actions/runs/50286507626) 11/11 o‘tdi.
+- `codex/leaderboard-and-disk-check` uchun [agent qo‘llanmasi](../services/render-agent/README.md) bo‘yicha `--preflight` bilan ish diskini tekshiring. Windows testida `python -m unittest discover -s tests -p test_capture_lifecycle.py` ni services/render-agent ichida bajaring. Sinovlar bo‘sh joyni sun’iy almashtiradi. Diskni ataylab to‘ldirmang.
+- Joy 20 GiB dan kam yoki o‘lchash xatosida agent ish olmasin. Takroriy bir xil ogohlantirish chiqmasin. Joy yetarli bo‘lgach, CS2 yopiq bo‘lsa navbat davom etsin. Ochiq CS2 majburiy yopilmasin. Natijaga ish diski bo‘sh joyi, agent versiyasi va xabarlarni maxfiy ma’lumotsiz yozing.
+- Telefonda reytingdan tashqarida qolgan matchlar izohlarini web bilan taqqoslang. Boshqa foydalanuvchining sabablari ko‘rinmasin. O‘z o‘rningizga o‘tish, internet uzilganda qayta urinish hamda akkaunt almashishini tekshiring. [Server o‘lchovlari](PRODUCTION_PLAN.md) lokal sintetik ma’lumotlardan olindi.
+
 ### Alohida hisob · tashqi qabuldan oldingi ishlar
 
 Foydalanuvchi so‘ragan alohida hisobda [ochiq bandlar](OPEN_REQUIREMENTS.md) raqamlari ishlatiladi. 3, 4, 5, 6, 7, 14, 16 va 18-bandlar jonli manba, qurilma, mustaqil baho yoki tashqi qarorga bog‘liq bo‘lgani uchun maxrajdan chiqarildi. Ushbu 8 band ochiqligicha qoladi. Qolgan 48 banddan 38 tasida asosiy yechim bor (79,2%). Yana 10 band (20,8%) qisman bajarilgan yoki ochiq. Bu teng vaznli hisob. Ish soatlari ulushi va reliz tayyorligi alohida baholanadi.

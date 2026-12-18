@@ -162,3 +162,7 @@ Desktop navbatida tayyor, qayta urinishni kutayotgan, band, tiklanishni kutayotg
 ## 2026-12-18 · 1, 15, 21, 24, 31, 32 va 33-bandlar
 
 Mobil replayda kill tanlanganda uch soniya oldingi holat ochiladi. Raund boshidan oldinga o‘tilmaydi. Yuklash xatosida qayta urinish mumkin. Granata statistikasi uchun server barcha raundlarning koordinatalarini Python xotirasiga ko‘chirmaydi. Agent 0.8.9 har bir klip va yakuniy montajni yuborishdan oldin hajm, o‘lcham, davomiylik, tasvir va ovoz yo‘li bo‘yicha tekshiradi. Haqiqiy CS2/GPU va telefon sinovlari ochiq.
+
+## 2026-12-18 · 15, 21, 31, 32, 33 va 34-bandlar
+
+Windows agenti ish diskida 20 GiB bo‘sh joy bo‘lmasa yoki bo‘sh joyni aniqlay olmasa yangi render olmaydi. Mobil reytingda hisobga kirmagan matchlar sabablari va shaxsiy ko‘rinish sozlamasi sakkiz tilda ko‘rsatiladi. Reyting sahifasida so‘rovchining o‘rni va umumiy son saqlanadi. Server barcha ko‘rinadigan natijalarni sanaydi, xotirada esa so‘ralgan sahifa oxirigacha eng yaxshi natijalarni saqlaydi. [Sinov natijalari](PRODUCTION_PLAN.md) va [Windows sinovi](WINDOWS_HANDOFF.md) alohida.

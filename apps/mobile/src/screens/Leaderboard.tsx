@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { AccessibilityInfo, ActivityIndicator, AppState, RefreshControl, ScrollView, Text, View } from "react-native";
 import type { Leaderboard as BoardData } from "../api";
-import { leaderboardPage, LeaderboardReader, offsetForRank } from "../leaderboardData";
+import { leaderboardExclusions, leaderboardPage, LeaderboardReader, offsetForRank } from "../leaderboardData";
 import { show } from "../logic";
 import { p } from "../parts";
 import { Button, c, F, Glow, s, Tag, useApp } from "../ui";
@@ -80,7 +80,10 @@ export function Leaderboard() {
 function LeaderboardSession() {
   const { api, t, lang, regional } = useApp();
   const labels = copy[lang];
-  const [state, setState] = useState<State>({ status: "loading" });
+  const token = api.token;
+  const scope = useMemo(() => ({ api, token }), [api, token]);
+  const [result, setResult] = useState<{ scope: typeof scope; state: State } | null>(null);
+  const state: State = result?.scope === scope && api.isCurrentToken(token) ? result.state : { status: "loading" };
   const [reader] = useState(() => new LeaderboardReader());
   const offset = useRef(0);
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -88,16 +91,17 @@ function LeaderboardSession() {
   const jumpPending = useRef(false);
 
   const load = useCallback((next: number, scroll = false, jump = false) => {
+    if (!api.isCurrentToken(token)) return;
     offset.current = next;
     myRowY.current = null;
     jumpPending.current = jump;
     if (scroll) list.current?.scrollTo({ y: 0, animated: false });
-    setState({ status: "loading" });
+    setResult({ scope, state: { status: "loading" } });
     void reader.read(api, next, (data, actualOffset) => {
       offset.current = actualOffset;
-      setState({ status: "ready", data, offset: actualOffset });
-    }, () => setState({ status: "error" }));
-  }, [api, reader]);
+      setResult({ scope, state: { status: "ready", data, offset: actualOffset } });
+    }, () => setResult({ scope, state: { status: "error" } }));
+  }, [api, reader, scope, token]);
 
   useEffect(() => {
     load(0);
@@ -114,6 +118,15 @@ function LeaderboardSession() {
   const page = state.status === "ready" ? leaderboardPage(state.offset, state.data.total, state.data.results.length) : null;
   const jumpOffset = offsetForRank(data?.me?.rank);
   const number = regional.number;
+  const excluded = leaderboardExclusions(data?.me ?? null);
+  const exclusionText = excluded && excluded.total > 0
+    ? [
+      t("lb.left", { n: number(excluded.total) }),
+      ...(["unverified", "risk", "flagged"] as const)
+        .filter((reason) => excluded[reason] > 0)
+        .map((reason) => t(`lb.${reason}`, { n: number(excluded[reason]) })),
+    ].join(" · ")
+    : null;
   const revealMyRow = (y: number, rank: number) => {
     list.current?.scrollTo({ y, animated: true });
     AccessibilityInfo.announceForAccessibility(labels.place(number(rank)));
@@ -154,6 +167,8 @@ function LeaderboardSession() {
             <Text style={s.bold} accessibilityRole="header">{data.me.rank != null ? labels.place(number(data.me.rank)) : labels.unranked}</Text>
             <Text style={s.muted}>{t("lbCounted", { n: data.me.matches })}</Text>
             {data.me.needs > 0 && <Text style={[s.muted, { color: c.warning }]}>{t("lbNeeds", { n: data.me.needs })}</Text>}
+            {exclusionText && <Text style={s.muted}>{exclusionText}</Text>}
+            {data.me.public === false && <Text style={s.muted}>{t("lb.private")}</Text>}
             {jumpOffset !== null && <Button quiet title={labels.jump} onPress={jumpToRank} />}
           </Glow>
         )}

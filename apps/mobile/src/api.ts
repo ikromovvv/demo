@@ -28,7 +28,18 @@ export interface WeaponMatch { match_id: number; map: string; at: string; score:
   rounds: { round: number; kills: number; headshots: number; video: Video | null }[] }
 export interface WeaponKills { weapons: Record<string, number>; steamid: string; matches: WeaponMatch[] }
 export interface BoardRow { rank: number; user: string; matches: number; kd: number | null; adr: number | null; rating: number | null; me: boolean }
-export interface Leaderboard { min_matches: number; total: number; results: BoardRow[]; me: (Omit<BoardRow, "rank"> & { rank: number | null; needs: number }) | null }
+export interface LeaderboardExclusions { unverified: number; risk: number; flagged: number }
+export interface Leaderboard {
+  min_matches: number;
+  total: number;
+  results: BoardRow[];
+  me: (Omit<BoardRow, "rank"> & {
+    rank: number | null;
+    needs: number;
+    excluded?: LeaderboardExclusions;
+    public?: boolean;
+  }) | null;
+}
 export interface MatchAppeal {
   id: number;
   status: "open" | "accepted" | "rejected";
