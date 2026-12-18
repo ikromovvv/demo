@@ -72,8 +72,15 @@ fn invoke(
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     #[cfg(windows)]
-    if let Some(root) = std::env::var_os("SystemRoot") {
-        command.env("SystemRoot", root);
+    for name in [
+        "SystemRoot",
+        "PROCESSOR_ARCHITECTURE",
+        "PROCESSOR_ARCHITEW6432",
+    ] {
+        // Windows Python can need these machine variables to perform CPU feature checks.
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
     }
     ensure!(!INTERRUPTED.load(Ordering::Relaxed), "interrupted");
     check()?;
