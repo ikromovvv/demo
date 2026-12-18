@@ -100,3 +100,7 @@ Mobil reliz identifikatorlari hamda Rust yordamida imzolangan paketni alohida sa
 ## 2026-12-18 · 31 va 32-bandlar
 
 Mobilda highlight ro‘yxati har sahifada 12 ta karta ko‘rsatadi. API qaytargan 300 tagacha natija orasida sahifani almashtirish yangi so‘rov yubormaydi. Desktop oynasida eski papka ruxsati bilan skanerlash, to‘xtatish va davom ettirish rad etiladi. Telefon va Windows’da interfeysni sinash ochiq.
+
+## 2026-12-18 · 10, 32 va 33-bandlar
+
+Jamoa taklifini qabul qilishda taklif yuborgan odamning amaldagi vakolati qayta tekshiriladi. PostgreSQL’da ikkita parallel so‘rov oxirgi a’zolik o‘rnini bir vaqtda egallay olmadi. Besh jamoa ro‘yxati uchun SQL so‘rovlari 6 tadan 1 taga tushdi. 1 280 ta lokal HTTP so‘rovida javob xeshlari saqlandi. Sessiyadan chiqqanda eski token rad etildi. Kichik serverdagi yuklama va staging sinovi ochiq.

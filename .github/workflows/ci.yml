@@ -85,6 +85,11 @@ jobs:
       - name: Migrations are complete
         run: python manage.py makemigrations --check --dry-run
       - run: python manage.py test
+      - name: Verify loopback HTTP sessions and recovery using the disposable runner cache
+        env:
+          DEMOLENS_MIXED_HTTP_REDIS_URL: redis://127.0.0.1:56379/0
+          DEMOLENS_MIXED_LOAD_ROUNDS: "2"
+        run: python manage.py test matches.test_mixed_http
 
   web:
     name: Web app
