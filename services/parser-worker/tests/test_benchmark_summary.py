@@ -54,6 +54,7 @@ def test_summary_pools_counts_and_preserves_legacy_command(tmp_path, monkeypatch
     result = json.loads(public.out)
     assert (result["demos"], result["metric_checks"], result["metric_matches"], result["metric_accuracy"]) == (2, 5, 4, .8)
     assert result["utility_accuracy"] is None
+    assert "highlight_event_by_type" not in result
     assert result["highlight_micro"] == {"tp": 1, "fp": 1, "fn": 0, "precision": .5, "recall": 1.0}
     assert result["by_source"]["premier"]["metric_accuracy"] == .75
     assert result["by_source"]["faceit"]["highlight_micro"]["recall"] is None
@@ -64,6 +65,7 @@ def test_summary_pools_counts_and_preserves_legacy_command(tmp_path, monkeypatch
     assert legacy["mean_metric_accuracy"] == .875
     assert PLAYER in json.dumps(legacy)
     assert legacy["reports"]
+    assert all("highlight_event_by_type" not in row for row in legacy["reports"])
 
 
 @pytest.mark.parametrize("invalid", [
@@ -209,3 +211,124 @@ def test_private_exception_details_do_not_reach_cli_output(tmp_path, monkeypatch
     output = capsys.readouterr()
     assert output.out == ""
     assert output.err == "Benchmark summary failed. Check the truth files and local demos.\n"
+
+
+FIRST_TICK = 518042
+SECOND_TICK = 518077
+NOSCOPE_TICK = 621837
+
+
+def event_label(tick=FIRST_TICK, **overrides):
+    return {"type": "wallbang", "round": 1, "player": PLAYER, "tick": tick, **overrides}
+
+
+def detection(*ticks, kind="wallbang"):
+    return {"type": kind, "round": 1, "player": PLAYER, "evidence_ticks": list(ticks)}
+
+
+def test_event_summary_pools_reviewed_types_by_source(tmp_path, monkeypatch, capsys):
+    first, _ = fixture(
+        tmp_path, SECRET_LABEL, players={},
+        reviewed_highlight_event_types=["wallbang"], highlight_events=[event_label(), event_label(SECOND_TICK)],
+        reviewed_highlight_types=["wallbang"],
+        highlights=[{"type": "wallbang", "round": 1, "player": PLAYER}],
+    )
+    zero, _ = fixture(tmp_path, "zero", players={}, reviewed_highlight_event_types=["wallbang"])
+    premier, _ = fixture(
+        tmp_path, "premier", source="premier", reviewed_highlight_event_types=["noscope", "wallbang"],
+        highlight_events=[event_label(NOSCOPE_TICK, type="noscope", player=SECRET_LABEL)],
+    )
+    fixture(tmp_path, "unreviewed")
+
+    def with_events(path):
+        result = parsed(path)
+        result["highlights"] = {
+            first: [detection(FIRST_TICK), detection(SECOND_TICK + 1)],
+            zero: [detection(FIRST_TICK)],
+            premier: [detection(NOSCOPE_TICK, kind="noscope")],
+        }.get(path, [detection(FIRST_TICK), detection(FIRST_TICK, kind="noscope")])
+        return result
+
+    monkeypatch.setattr(pipeline, "run", with_events)
+    assert main(["benchmark", str(tmp_path), "--summary"]) == 0
+    output = capsys.readouterr()
+    assert not output.err
+    for value in (SECRET_LABEL, PLAYER, str(tmp_path), ".dem", str(FIRST_TICK), str(SECOND_TICK), str(NOSCOPE_TICK)):
+        assert value not in output.out
+    summary = json.loads(output.out)
+    assert summary["highlight_event_by_type"] == {
+        "wallbang": {"tp": 1, "fp": 2, "fn": 1, "precision": .3333, "recall": .5, "reviewed_demos": 3},
+        "noscope": {"tp": 1, "fp": 0, "fn": 0, "precision": 1.0, "recall": 1.0, "reviewed_demos": 1},
+    }
+    assert summary["by_source"]["faceit"]["highlight_event_by_type"]["wallbang"]["reviewed_demos"] == 2
+    assert summary["by_source"]["premier"]["highlight_event_by_type"]["wallbang"] == {
+        "tp": 0, "fp": 0, "fn": 0, "precision": None, "recall": None, "reviewed_demos": 1,
+    }
+    assert summary["highlight_micro"] == {"tp": 1, "fp": 0, "fn": 0, "precision": 1.0, "recall": 1.0}
+    assert main(["benchmark", str(tmp_path)]) == 0
+    private = next(row for row in json.loads(capsys.readouterr().out)["reports"] if row["demo"] == first.name)
+    assert private["missed_highlight_events"] == {"wallbang": [[1, PLAYER, SECOND_TICK, 1]]}
+    assert private["extra_highlight_events"] == {"wallbang": [[1, PLAYER, SECOND_TICK + 1, 1]]}
+
+
+def test_event_matching_counts_same_tick_and_unverifiable_predictions(tmp_path, monkeypatch):
+    fixture(tmp_path, "demo", reviewed_highlight_event_types=["wallbang"],
+            highlight_events=[event_label(count=2), event_label(SECOND_TICK)])
+
+    def with_events(path):
+        result = parsed(path)
+        missing = detection()
+        del missing["evidence_ticks"]
+        result["highlights"] = [
+            detection(FIRST_TICK), detection(FIRST_TICK),
+            detection(SECOND_TICK, SECOND_TICK), detection(True), detection(), missing,
+        ]
+        return result
+
+    monkeypatch.setattr(pipeline, "run", with_events)
+    assert run_summary(tmp_path)["highlight_event_by_type"]["wallbang"] == {
+        "tp": 2, "fp": 4, "fn": 1, "precision": .3333, "recall": .6667, "reviewed_demos": 1,
+    }
+
+
+def test_event_matching_preserves_distinct_kills_and_counts_duplicate_detections(tmp_path, monkeypatch):
+    fixture(tmp_path, "demo", reviewed_highlight_event_types=["wallbang"],
+            highlight_events=[event_label(), event_label(SECOND_TICK)])
+
+    def with_events(path):
+        result = parsed(path)
+        result["highlights"] = [detection(FIRST_TICK), detection(FIRST_TICK), detection(SECOND_TICK)]
+        return result
+
+    monkeypatch.setattr(pipeline, "run", with_events)
+    assert run_summary(tmp_path)["highlight_event_by_type"]["wallbang"] == {
+        "tp": 2, "fp": 1, "fn": 0, "precision": .6667, "recall": 1.0, "reviewed_demos": 1,
+    }
+
+
+@pytest.mark.parametrize("overrides", [
+    {"reviewed_highlight_event_types": ["ace"]},
+    {"reviewed_highlight_event_types": ["wallbang", "wallbang"]},
+    {"reviewed_highlight_event_types": []},
+    {"highlight_events": [event_label(tick=-1)]},
+    {"highlight_events": [event_label(tick=True)]},
+    {"highlight_events": [event_label(count=0)]},
+    {"highlight_events": [event_label(count=1.0)]},
+    {"highlight_events": [event_label(), event_label()]},
+])
+def test_invalid_event_truth_never_reaches_parser(tmp_path, monkeypatch, overrides):
+    truth = {"reviewed_highlight_event_types": ["wallbang"], "highlight_events": [event_label()]}
+    fixture(tmp_path, "demo", **(truth | overrides))
+    monkeypatch.setattr(pipeline, "run", lambda _: pytest.fail("Invalid event truth reached parser"))
+    with pytest.raises(ValueError, match="highlight event"):
+        run_summary(tmp_path)
+
+
+def test_summary_rejects_duplicate_event_labels_across_aliases(tmp_path, monkeypatch):
+    fixture(
+        tmp_path, "demo", reviewed_highlight_event_types=["wallbang"],
+        highlight_events=[event_label(), event_label(player=SECRET_LABEL.upper(), count=2)],
+    )
+    monkeypatch.setattr(pipeline, "run", parsed)
+    with pytest.raises(ValueError, match="Duplicate highlight event label"):
+        run_summary(tmp_path)
