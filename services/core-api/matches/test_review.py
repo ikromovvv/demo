@@ -1,4 +1,8 @@
-from django.test import TestCase
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
+from django.db import connection, transaction
+from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from rest_framework.test import APIClient
 
 from accounts.models import Notification, User
@@ -106,3 +110,38 @@ class ReviewFlow(TestCase):
         for c in (self.cp, client()):
             self.assertIn(c.get("/api/v1/staff/review").status_code, (401, 403))
         self.assertEqual(self.cp.post("/api/v1/staff/appeals/1/decide", {"decision": "accept", "note": "xxxxxx"}, format="json").status_code, 403)
+
+
+class ConcurrentAppealTests(TransactionTestCase):
+    @skipUnlessDBFeature("has_select_for_update")
+    def test_clearance_committed_while_waiting_prevents_stale_appeal(self):
+        player = User.objects.create_user("player", steam_id=STEAM, email="player@example.test")
+        match = make_match(player, "appeal-race.dem", (13, 5, 1))
+        Match.objects.filter(pk=match.pk).update(verification="verified", risk_score=55, review_status="none")
+        locking = Event()
+
+        def submit():
+            def observe(execute, sql, params, many, context):
+                if "FOR UPDATE" in sql and Match._meta.db_table in sql:
+                    locking.set()
+                return execute(sql, params, many, context)
+
+            try:
+                with connection.execute_wrapper(observe):
+                    return client(player).post(
+                        f"/api/v1/matches/{match.pk}/appeal",
+                        {"message": "Please review this result."}, format="json",
+                    )
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                Match.objects.filter(pk=match.pk).update(review_status="cleared")
+                pending = pool.submit(submit)
+                self.assertTrue(locking.wait(10))
+            response = pending.result(timeout=10)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["code"], "nothing_to_appeal")
+        self.assertFalse(Appeal.objects.filter(match=match).exists())
+        self.assertFalse(AuditLog.objects.filter(match=match, action="appeal:opened").exists())

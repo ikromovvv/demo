@@ -1,6 +1,23 @@
 import type { Key } from "../i18n";
 
 export const pt = {
+  "ib.held": "Esta partida está fora do ranking",
+  "ib.flagged": "Um revisor sinalizou esta partida",
+  "ib.cleared": "Seu histórico de recursos",
+  "ib.explain": "Uma verificação automática encontrou dados incomuns. Isso não é uma acusação. A partida fica fora do ranking até uma pessoa decidir. Se achar que houve um erro, peça uma revisão.",
+  "ib.appeal": "Pedir revisão",
+  "ib.why": "Por que esta partida deve ser revisada? (10 a 1000 caracteres)",
+  "ib.send": "Enviar",
+  "ib.cancel": "Cancelar",
+  "ib.note": "Observação do revisor",
+  "ib.ap.open": "Seu recurso aguarda revisão.",
+  "ib.ap.accepted": "Seu recurso foi aceito.",
+  "ib.ap.rejected": "Seu recurso foi revisado e rejeitado.",
+  "ib.title": "Revisão da partida",
+  "ib.refresh": "Consultar o status da revisão",
+  "ib.error.load": "Não foi possível carregar o status da revisão.",
+  "ib.error.send": "Nenhum recurso novo foi encontrado. Você pode tentar enviá-lo novamente.",
+  "ib.error.unknown": "Não foi possível confirmar o envio do recurso. Consulte o status da revisão antes de tentar novamente.",
   "matches.loaded": "Partidas carregadas com este filtro · {n}",
   "matches.loadMore": "Carregar partidas anteriores",
   "matches.loadingMore": "Carregando partidas anteriores…",

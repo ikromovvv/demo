@@ -2,7 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { dictionary, languages, selectLocale, type Locale } from "./locale";
-import { canRetryFailed, createQueueActions, scansFolder, type Command, type Confirmation, type Snapshot } from "./queue";
+import { canRetryFailed, createQueueActions, queueProgressFields, scansFolder, type Command, type Confirmation, type Snapshot } from "./queue";
 import "../../../packages/design-system/tokens.css";
 import "./styles.css";
 
@@ -149,7 +149,9 @@ function App() {
           <section className="panel" aria-labelledby="queue-title">
             <h2 id="queue-title">{copy.queue}</h2>
             <dl className="stats">
-              <div><dt>{copy.pending}</dt><dd>{snapshot ? format.format(snapshot.pending) : "—"}</dd></div>
+              {queueProgressFields.map((field) => (
+                <div key={field}><dt>{copy[`queue_${field}`]}</dt><dd>{snapshot ? format.format(snapshot.progress[field]) : "—"}</dd></div>
+              ))}
               <div><dt>{copy.failed}</dt><dd className={snapshot?.failed ? "failed-count" : ""}>{snapshot ? format.format(snapshot.failed) : "—"}</dd></div>
             </dl>
           </section>

@@ -1,11 +1,14 @@
 export type Command = "status" | "choose_folder" | "scan" | "retry_failed" | "pause" | "resume" | "revoke";
 
+export const queueProgressFields = ["ready", "delayed", "active", "expired", "done"] as const;
+
 export interface Snapshot {
   granted: boolean;
   grant: string | null;
   paused: boolean;
   pending: number;
   failed: number;
+  progress: Record<(typeof queueProgressFields)[number], number>;
   latest: { rounds: number; highlights: number } | null;
   added: number | null;
   cancelled: boolean;

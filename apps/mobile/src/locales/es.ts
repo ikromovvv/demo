@@ -1,6 +1,23 @@
 import type { Key } from "../i18n";
 
 export const es = {
+  "ib.held": "Esta partida está excluida de la clasificación",
+  "ib.flagged": "Una persona del equipo de revisión marcó esta partida",
+  "ib.cleared": "Tu historial de apelaciones",
+  "ib.explain": "Una comprobación automática detectó algo inusual en los datos. Esto no supone una acusación. Una persona revisará el caso y, hasta entonces, la partida quedará fuera de la clasificación. Si crees que hay un error, puedes solicitar una revisión.",
+  "ib.appeal": "Solicitar revisión",
+  "ib.why": "¿Por qué deberíamos revisar esta partida? (10-1000 caracteres)",
+  "ib.send": "Enviar",
+  "ib.cancel": "Cancelar",
+  "ib.note": "Nota de revisión",
+  "ib.ap.open": "Tu apelación está pendiente de revisión.",
+  "ib.ap.accepted": "Se aceptó tu apelación.",
+  "ib.ap.rejected": "Se revisó y rechazó tu apelación.",
+  "ib.title": "Revisión de la partida",
+  "ib.refresh": "Consultar el estado de la revisión",
+  "ib.error.load": "No se pudo cargar el estado de la revisión.",
+  "ib.error.send": "No se encontró una apelación nueva. Puedes intentar enviarla de nuevo.",
+  "ib.error.unknown": "No se pudo confirmar el envío de la apelación. Consulta el estado de la revisión antes de volver a intentarlo.",
   "matches.loaded": "Partidas cargadas con este filtro · {n}",
   "matches.loadMore": "Cargar partidas anteriores",
   "matches.loadingMore": "Cargando partidas anteriores…",

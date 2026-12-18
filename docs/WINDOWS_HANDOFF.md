@@ -37,6 +37,15 @@ Web va mobil tarif sahifasida shaxsiy tarif va operator render navbati alohida. 
 - Mobil qurilmada 20 tadan ko‘p match bilan tarixni oching. Keyingi sahifani yuklash, bo‘sh FACEIT filtri, uzilish va akkaunt almashishini tekshiring. Boshqa akkaunt tarixi ko‘rinmasin. 41 matchdan 40 tasini ochib, o‘rtaga eski match bog‘lang. Oxirgi sahifani ochib tarixni yangilang. Eski sahifalarni qayta ochganda jami 42 ta match chiqishi kerak.
 - Lokal sinovda oqimni ikki marta yopish va eski matchni ko‘rsatmaslik tuzatildi. PostgreSQL 768, agent 158, mobil 260 test o‘tdi. PostgreSQL va agentda ikkitadan sinov o‘tkazib yuborildi. [O‘lchovlar va cheklovlar](PRODUCTION_PLAN.md) qayd etildi. Haqiqiy Windows GPU sinovi ochiq.
 
+### Desktop navbati, statistika va apellyatsiya
+
+- [#70](https://github.com/ikromovvv/demo/pull/70) 6d51d18 bilan main’da. [PR CI](https://github.com/ikromovvv/demo/actions/runs/50281111807) 11/11 o‘tdi. [Main CI](https://github.com/ikromovvv/demo/actions/runs/50281978023) da 11/11 o‘tdi.
+- `codex/queue-analytics-appeals` uchun [Tauri ilovasida](../apps/desktop/README.md) ruxsat berilgan alohida sinov papkasini tanlang. Pauza va qayta ochishdan so‘ng navbatni yangilang. Tayyor, kutayotgan, band va tiklanishni kutayotgan ishlar yig‘indisi umumiy pending ga teng bo‘lsin. Muddati tugagan bandlikni ekranni yangilash o‘zgartirmasin. CLI navbatdan ish olganda tiklanishini tekshiring. Ruxsatni bekor qilishni faqat shu sinov papkasida sinang. Eski paketga qaytsangiz SQLite bazasini saqlang.
+- Ayni hisobda statistika, highlight va qurol tarixini taqqoslang. Oxirgi tayyor shaxsiy klip va noma’lum ko‘rsatkichlar saqlansin. [Mahalliy o‘lchovlar](PRODUCTION_PLAN.md) server yoki GPU natijasi sifatida ishlatilmaydi.
+- Alohida sinov muhitida telefonda match bo‘yicha ariza yuborayotganda tarmoqni uzing. Ariza takroran avtomatik yuborilmasin. Holat va qaror tarixini yangilang. Akkaunt almashganda matn va tarix ko‘rinmasin. Reviewer matchni oldin tasdiqlagan bo‘lsa eskirgan ariza qabul qilinmasin.
+
+- Lokal macOS da Rust 89, Tauri 4, desktop 19, mobil 273, PostgreSQL 772 test o‘tdi. PostgreSQL da 2 ta sinov o‘tkazib yuborildi. Uzilgan 201 javobi va parallel qarorda eskirgan ariza tuzatildi. Mustaqil qayta ko‘rik o‘tdi. Windows GPU va telefon sinovlari ochiq.
+
 ### Alohida hisob · tashqi qabuldan oldingi ishlar
 
 Foydalanuvchi so‘ragan alohida hisobda [ochiq bandlar](OPEN_REQUIREMENTS.md) raqamlari ishlatiladi. 3, 4, 5, 6, 7, 14, 16 va 18-bandlar jonli manba, qurilma, mustaqil baho yoki tashqi qarorga bog‘liq bo‘lgani uchun maxrajdan chiqarildi. Ushbu 8 band ochiqligicha qoladi. Qolgan 48 banddan 38 tasida asosiy yechim bor (79,2%). Yana 10 band (20,8%) qisman bajarilgan yoki ochiq. Bu teng vaznli hisob. Ish soatlari ulushi va reliz tayyorligi alohida baholanadi.

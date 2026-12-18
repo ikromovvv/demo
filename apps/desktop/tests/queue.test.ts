@@ -3,7 +3,7 @@ import test from "node:test";
 import { canRetryFailed, createQueueActions, type Command, type Snapshot } from "../src/queue.ts";
 
 function state(changes: Partial<Snapshot> = {}): Snapshot {
-  return { granted: true, grant: "first", paused: false, pending: 1, failed: 0, latest: null, added: null, cancelled: false, ...changes };
+  return { granted: true, grant: "first", paused: false, pending: 1, failed: 0, progress: { ready: 1, delayed: 0, active: 0, expired: 0, done: 0 }, latest: null, added: null, cancelled: false, ...changes };
 }
 
 function deferred<T>() {

@@ -154,3 +154,7 @@ Mobil pleyer tayyor MP4’ni galereyaga saqlash yoki tizim orqali ulashish imkon
 ## 2026-12-18 · 5, 15, 21, 31, 32 va 33-bandlar
 
 Agent 0.8.8 bitta faol render ishida uzilgan demo yuklamasini ikki martagacha qayta urinadi. Server har so‘rovda ishga va tanlangan matchga kirishni tekshiradi. Mobil tarixda foydalanuvchi keyingi 20 ta matchni tugma bilan ochadi. Sakkiz tildagi filtr soni faqat yuklangan matchlarga tegishli. Yangi manbadan avtomatik yuklash, Windows CS2 va telefonda qabul sinovlari ochiq.
+
+## 2026-12-18 · 15, 21, 31, 32, 33 va 34-bandlar
+
+Desktop navbatida tayyor, qayta urinishni kutayotgan, band, tiklanishni kutayotgan, tugagan va xatoli ishlar ajratildi. Mobil ilovada o‘yinchi match bo‘yicha ariza yuborishi va javobni o‘qishi mumkin. Har ikkala interfeys sakkiz tilda. Statistikada keraksiz JSON maydonlari olib tashlandi. [Lokal o‘lchovlar](PRODUCTION_PLAN.md) va [qurilma tekshiruvlari](WINDOWS_HANDOFF.md) alohida qayd etildi.

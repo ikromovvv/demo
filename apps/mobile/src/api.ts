@@ -29,6 +29,19 @@ export interface WeaponMatch { match_id: number; map: string; at: string; score:
 export interface WeaponKills { weapons: Record<string, number>; steamid: string; matches: WeaponMatch[] }
 export interface BoardRow { rank: number; user: string; matches: number; kd: number | null; adr: number | null; rating: number | null; me: boolean }
 export interface Leaderboard { min_matches: number; total: number; results: BoardRow[]; me: (Omit<BoardRow, "rank"> & { rank: number | null; needs: number }) | null }
+export interface MatchAppeal {
+  id: number;
+  status: "open" | "accepted" | "rejected";
+  message: string;
+  decision_note: string;
+  created_at: string;
+  decided_at: string | null;
+}
+export interface MatchIntegrity {
+  status: "ok" | "held" | "flagged";
+  can_appeal: boolean;
+  appeals: MatchAppeal[];
+}
 export interface Notif { id: number; kind: string; url: string; data: Record<string, string | number>; read: boolean; created_at: string }
 
 /** A 404 here means "nothing was recorded for this match": show our own empty text, not an error. */
@@ -81,6 +94,9 @@ export class Api {
   matchesPage = (page: number, signal?: AbortSignal) =>
     this.call<{ results: MatchListItem[]; next: string | null; count?: number }>(`/matches?page=${page}`, undefined, "GET", signal);
   match = (id: number, signal?: AbortSignal) => this.call<MatchDetail>(`/matches/${id}`, undefined, "GET", signal);
+  matchIntegrity = (id: number, signal: AbortSignal) => this.call<MatchIntegrity>(`/matches/${id}/integrity`, undefined, "GET", signal);
+  openMatchAppeal = (id: number, message: string, signal: AbortSignal) =>
+    this.call<MatchAppeal>(`/matches/${id}/appeal`, { message }, "POST", signal);
   renderCapabilities = (signal: AbortSignal) => this.call<unknown>("/render/capabilities", undefined, "GET", signal);
   clips = (id: number, signal?: AbortSignal) => this.call<Clip[]>(`/matches/${id}/clips`, undefined, undefined, signal);
   createMontage = (id: number, request: MontageRequest) => this.call<Clip>(`/matches/${id}/clips`, request);

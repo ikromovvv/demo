@@ -9,7 +9,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import User
 
-from .models import Match
+from .models import Clip, DemoUpload, Highlight, Match, PlayerMatchStat
 from .test_crosscheck import STEAM, make_match
 
 
@@ -62,8 +62,6 @@ class AnalyticsTests(TestCase):
 
 class HighlightLibraryTests(TestCase):
     def test_lists_only_my_highlights_with_filter(self):
-        from .models import Highlight
-
         u = User.objects.create_user("h", email="h@example.com", password="x" * 12, steam_id=STEAM)
         m = make_match(u, "1-h.dem", (10, 10, 1))
         for typ, steam in (("ace", STEAM), ("3k", STEAM), ("ace", "76561190000000009")):
@@ -75,6 +73,109 @@ class HighlightLibraryTests(TestCase):
         self.assertEqual(r["counts"], {"ace": 1, "3k": 1})  # the other player's ace is not mine
         self.assertEqual([h["type"] for h in c.get("/api/v1/highlight-library?type=ace").json()["results"]], ["ace"])
         self.assertIsNone(r["results"][0]["clip_url"])
+
+
+class AnalyticsProjectionTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("owner", email="owner@example.test", steam_id=STEAM)
+        self.other = User.objects.create_user("other", email="other@example.test")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def make_clip(self, match, *, owner=None, weapon="", status="ready", kind="moment"):
+        return Clip.objects.create(match=match, requested_by=owner or self.user, kind=kind, status=status,
+                                   round_number=0 if kind == "montage" else 2, steamid=STEAM,
+                                   options={"weapon": weapon}, start_tick=1, end_tick=2,
+                                   file="clips/test.mp4" if status == "ready" else "", duration_s=3.25)
+
+    def get_with_queries(self, path):
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(path)
+        self.assertEqual(response.status_code, 200)
+        return response.json(), [q["sql"] for q in queries if "SELECT" in q["sql"].upper()]
+
+    def test_career_omits_large_json_preserves_null_metrics_and_upload_scope(self):
+        own = make_match(self.user, "career-own.dem", (8, 4, 2), score=(2, 2))
+        hidden = make_match(self.other, "career-hidden.dem", (99, 1, 0))
+        PlayerMatchStat.objects.filter(match=hidden).update(user=self.user)
+        PlayerMatchStat.objects.filter(match=own).update(rating=None, kast_pct=None)
+        DemoUpload.objects.create(demo=own.demo, user=self.other)
+        result, queries = self.get_with_queries("/api/v1/analytics")
+        self.assertEqual(len(queries), 1)
+        for field in ("kills", "provenance", "warnings", "side_round_wins", "risk_flags"):
+            self.assertNotIn(f'"matches_match"."{field}"', queries[0])
+        self.assertNotIn('"multi_kills"', queries[0])
+        self.assertEqual([(row["match_id"], row["result"]) for row in result["series"]], [(own.id, "draw")])
+        self.assertEqual(result["career"]["kd"], 2.0)
+        self.assertIsNone(result["career"]["rating"])
+        self.assertIsNone(result["career"]["kast_pct"])
+
+    def test_highlights_omit_match_payload_and_keep_newest_personal_ready_clip(self):
+        own = make_match(self.user, "highlight-own.dem", (8, 4, 2))
+        hidden = make_match(self.other, "highlight-hidden.dem", (99, 1, 0))
+        DemoUpload.objects.create(demo=own.demo, user=self.other)
+        for match in (own, own, own, hidden):
+            Highlight.objects.create(match=match, steamid=STEAM, type="ace", label="ACE", round_number=2,
+                                     start_tick=1, end_tick=2, evidence_ticks=[1, 2], feedback="correct")
+        self.make_clip(own)
+        latest = self.make_clip(own)
+        self.make_clip(own, weapon="awp")
+        self.make_clip(own, status="queued")
+        self.make_clip(own, owner=self.other)
+        result, queries = self.get_with_queries("/api/v1/highlight-library?type=ace")
+        self.assertEqual(len(queries), 2)
+        self.assertNotIn('"matches_match"."kills"', queries[0])
+        self.assertNotIn('"sources"', queries[1])
+        self.assertEqual(result["counts"], {"ace": 3})
+        for row in result["results"]:
+            self.assertEqual(row["match_id"], own.id)
+            self.assertEqual(row["clip_id"], latest.id)
+            self.assertEqual(row["clip_options"], {"weapon": ""})
+            self.assertEqual(row["clip_seconds"], 3.25)
+            self.assertEqual(row["score"], [13, 9])
+            self.assertEqual(row["kills"], 2)
+            self.assertEqual(row["feedback"], "correct")
+
+    def test_weapon_history_batches_without_loading_unrelated_fields_or_rows(self):
+        hit = {"attacker": STEAM, "attacker_team": "T", "victim_team": "CT", "weapon": "awp", "round": 2}
+        for i in range(17):  # Cross the iterator batch boundary.
+            match = make_match(self.user, f"weapon-{i}.dem", (8, 4, 2))
+            Match.objects.filter(pk=match.pk).update(kills=[hit])
+        hidden = make_match(self.other, "weapon-hidden.dem", (99, 1, 0))
+        Match.objects.filter(pk=hidden.pk).update(kills=[{**hit, "weapon": "deagle"}])
+        Match.objects.filter(pk=match.pk).update(
+            kills=[{**hit, "headshot": True}, {**hit, "round": 1},
+                   {**hit, "weapon": "usp_silencer_off"}, {**hit, "weapon": "bayonet"},
+                   {**hit, "victim_team": "T"}, {**hit, "attacker": "other"},
+                   {**hit, "weapon": "world"}, {**hit, "weapon": "planted_c4"}],
+        )
+        self.make_clip(match, weapon="awp")
+        latest = self.make_clip(match, weapon="awp")
+        self.make_clip(match, weapon="awp", status="queued")
+        self.make_clip(match, weapon="awp", owner=self.other)
+        montage = self.make_clip(match, weapon="awp", kind="montage", status="queued")
+        totals, queries = self.get_with_queries("/api/v1/weapon-kills")
+        self.assertEqual(totals, {"weapons": {"awp": 18, "usp_silencer": 1, "knife": 1}, "steamid": STEAM, "matches": []})
+        self.assertEqual(len(queries), 1)
+        self.assertNotIn('"matches_match"."teams"', queries[0])
+        self.assertNotIn('"matches_demo".', queries[0].split(" FROM ", 1)[0])
+        result, queries = self.get_with_queries("/api/v1/weapon-kills?weapon=awp")
+        self.assertEqual(len(queries), 2)
+        self.assertNotIn('"matches_match"."provenance"', queries[0])
+        self.assertNotIn('"matches_demo"."sha256"', queries[0])
+        self.assertNotIn('"segments"', queries[1])
+        self.assertEqual(result["weapons"], totals["weapons"])
+        self.assertEqual(len(result["matches"]), 17)
+        top = result["matches"][0]
+        self.assertEqual(top["match_id"], match.id)
+        self.assertFalse(top["can_record"])
+        self.assertEqual(top["score"], [13, 9])
+        self.assertEqual(top["kills"], 2)
+        self.assertEqual(top["video"]["id"], montage.id)
+        self.assertIsNone(top["video"]["url"])
+        one, two = top["rounds"]
+        self.assertEqual(one, {"round": 1, "kills": 1, "headshots": 0, "video": None})
+        self.assertEqual((two["round"], two["kills"], two["headshots"], two["video"]["id"]), (2, 1, 1, latest.id))
 
 
 class PublicProfileTests(TestCase):
