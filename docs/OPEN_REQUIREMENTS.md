@@ -1,20 +1,20 @@
-# TZ bo‘yicha 19 ta ishning holati
+# TZ bo‘yicha dastlabki 19 ta ishning holati
 
-[§14](PROJECT_REQUIREMENTS.md) vazifalari 09117db holatida teng vazn bilan hisoblangan. 37 ta bandda asosiy yechim mavjud. Qolgan 19 bandning ayrimlarida kod bor, ayrimlari uchun mustaqil sinov yoki tashqi qaror kerak. [Ish rejasi](PRODUCTION_PLAN.md) sinovlar va reliz dalillarini alohida yuritadi.
+**2026-12-18 · [§14 dagi 56 banddan](TZ_AUDIT.md) 39 tasida asosiy yechim bor (69,6%).** Qolgan 17 bandning 14 tasi qisman bajarilgan, 3 tasi ochiq. [Ish rejasi](PRODUCTION_PLAN.md) sinovlar va reliz dalillarini alohida yuritadi.
 
-Yangilanish · 15-band uchun Free tarifidagi homiy xabari amalga oshirildi. Shu bilan 38/56 bandda asosiy yechim bor, 18/56 band qisman yoki ochiq. Jonli reklamaga ruxsat va §13.2 reliz tekshiruvlari alohida. Dastlabki raqamlar saqlandi.
+`09117db` holatida 37 ta bandda asosiy yechim bor edi. Quyidagi 19 banddan avval 15-banddagi homiy xabari qo‘shildi, keyin 7-banddagi minimal video sinovi o‘tdi. Solishtirish uchun dastlabki raqamlar saqlandi. Har bir band bir xil vaznga ega.
 
 ## A guruhi · Manbalar va haqiqiy sinovlar
 
 | № | Band | Yakunlash uchun dalil |
 |---|---|---|
-| 1 | Steam kirishi va match tarixi | Ruxsatli kirish va takrorlanadigan match aniqlash sinovi. Parol yoki sessiya cookie fayli olinmaydi. |
+| 1 | Steam kirishi va match tarixi | Foydalanuvchi [OpenID](../services/core-api/accounts/steam.py) orqali kirish paytida o‘z akkauntini ko‘rdi. Match tarixiga alohida ruxsat va yangi matchni takroran topish sinovi kerak. Steam paroli yoki sessiya cookie fayli olinmaydi. |
 | 2 | GC orqali demo olish | Ruxsatli usul, protokol chegaralari va takroriy sinov. |
 | 3 | FACEIT | Metadata va demo olish huquqlarini alohida tasdiqlash. Foydalanuvchi boshlagan parallel importlar PostgreSQL va Redis bilan lokal tekshirildi. |
 | 4 | Demo mavjudligi muddati | [Manba bo‘yicha vaqt tamg‘ali kuzatuvlar](../scripts/DEMO_AVAILABILITY.md), oxirgi muvaffaqiyat va birinchi rad javobi. |
 | 5 | Parser aniqligi | [Anonim hisobot](../services/parser-worker/BENCHMARK.md), [oldingi 14 ta FACEIT matchi](PHASE0_REPORT.md), wallbang va no-scope uchun alohida hodisalar hisobi lokal sinaldi. Yangi mustaqil highlight yorliqlari, boshqa manbalar va xato sabablari. |
 | 6 | Desktop OS mosligi | Almashgan papkaga eski oynadan buyruq berish lokal sinovda rad etildi. Xato bilan tugagan vazifani SHA-256 orqali qayta navbatga olish lokal sinaldi. Ruxsatli papkani sessiya davomida kuzatish qo‘shildi. Har bir OS’da papka tanlash, ruxsatni bekor qilish va navbatni tiklashni tekshirish ochiq. |
-| 7 | Replay va video | RTX 5080 da besh formatda sintetik MP4 va audio hamda real Mirage demosi pozitsiyalaridan 2D video sinaldi. 0.8.12 preflight o‘tdi. CS2 1.41.3.5 va HLAE 2.193.2 da AfxHookSource2 xatolari kuzatildi. POV yozish va ovoz sinxronligi ochiq. |
+| 7 | Replay va video | Asosiy yechim bor. [Windows sinovida](WINDOWS_HANDOFF.md) CS2 1.41.3.5 va HLAE 2.189.4 bilan Mirage xaritasida botlar qatnashgan oflayn demo yozildi. NVENC orqali 720p, 60 kadr/s tezlikda 358 kadrli POV video olindi. Video 5,967 soniya, AAC ovozi 5,956 soniya. O‘q ovozi tekshirildi. Onlayn match va operator navbati sinalmadi. |
 | 8 | Mos matchni aniqlash | Brauzer orqali olingan FACEIT demosi uchun match UUID, akkaunt, xesh va qayta urinish lokal tekshirildi. Yangi tugagan mos matchni ruxsatli manbada aniqlash ochiq. |
 | 9 | Avtomatik olish | Faol renderdagi ruxsatli faylni uzilishdan so‘ng davom ettirish va xesh tekshiruvi lokal sinaldi. Foydalanuvchi boshlagan FACEIT importida CDN manzili va qayta yo‘naltirishlar sun’iy javoblarda sinaldi. Yangi manbadan avtomatik olish ochiq. |
 | 10 | Qo‘shimcha CS2 manbasi | Ruxsatli adapter, manba qoidalari va real javob bilan moslik testi. |

@@ -1,5 +1,15 @@
 # DemoLens — prodgacha ish rejasi
 
+## 2026-12-18 · Lokal sinovlar
+
+[ZIP bo‘yicha hisob](TZ_AUDIT.md) 39/56 (69,6%). 14 ta qisman va 3 ta ochiq band bor. §13.2 bo‘yicha relizga ruxsat berilmagan.
+
+- [Windows jurnalida](WINDOWS_HANDOFF.md) HLAE orqali haqiqiy oflayn POV ikki marta yozilgani qayd etildi. Agent testlaridan 171 tasi o‘tdi, 3 tasi o‘tkazib yuborildi.
+- PostgreSQL 18 da AI, tarif va heatmap bo‘yicha 102 test o‘tdi. AI so‘rovi boshlanishida akkauntning amaldagi roli va faolligi qayta tekshiriladi. Tashqi modelga so‘rov qilinmadi.
+- Real demo asosida kattalashtirilgan 15,17 MB pozitsiyalar uchun 3 o‘lchov medianasi Python bilan 441 ms, avvalgi Go bilan 287 ms, yangi Go bilan 214 ms. Alohida Go jarayoni cho‘qqi xotirasi 58,76 dan 26,52 MiB ga tushdi. Natijalar bir xil. Bazaga so‘rov va HTTP hisobga olinmadi. Kichik demo va lokal SQLite Python yo‘lida qoladi. PostgreSQL ishchilarida qaytarish uchun HEATMAP_GO_BINARY sozlamasini olib tashlab qayta ishga tushiring.
+- Steam kirishi akkauntni tasdiqladi. [Tarix sinovi](../scripts/steam_history.py) ruxsatli lokal terminal uchun, faqat natija holatini qaytaradi. Haqiqiy tarix, GC va avtomatik demo olish tasdiqlanmagan. Sakkiz tilda qo‘lda import yo‘li ko‘rsatiladi. 188 web testi, TypeScript va tarjima tekshiruvlari o‘tdi.
+- Windows FACEIT profilida rasmiy Data API orqali CS2 ma’lumoti olindi (HTTP 200). OAuth boshlanishi, PKCE S256 va HTTPS orqali bekor qilish javobi tekshirildi. Terminaldan kirish sahifasiga murojaat Cloudflare brauzer tekshiruviga tushdi. Haqiqiy foydalanuvchi roziligi, token almashinuvi, match tarixi va Downloads huquqi hali tekshirilmagan. Alohida PostgreSQL bazasida 42 ta FACEIT testi va 18 ta lokal sozlash hamda Steam testi o‘tdi.
+
 2026-12-16 · Asos `c14b021` · [TZ](PROJECT_REQUIREMENTS.md) §§12–16 · [Funksiyalar ro‘yxati](STATUS_AND_NEXT.md)
 
 **Qaror — ishlab chiqishni davom ettirish, ommaviy relizni kutish.** Upload → parser → statistika → replay zanjiri bor. [ROADMAP](ROADMAP.md) tarixiy qaydlarida ayrim tayyor funksiyalar ham navbatda turibdi. Foizlar reliz mezoni sifatida ishlatilmaydi. Quyidagi jadval ustuvor ishlarni ko‘rsatadi. Har bir relizda TZ va funksiyalar ro‘yxati bo‘yicha qamrovni qayta tekshiramiz.

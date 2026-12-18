@@ -1,5 +1,15 @@
 # DemoLens · Windows agenti uchun ish jurnali
 
+## 2026-12-18 · 0.8.13 va ikkita CS2 POV yozuvi
+
+CS2 1.41.3.5 (ClientVersion 2000728) bilan HLAE 2.189.4 va AfxHookSource2 0.38.4 ishladi. 2.193.2 va 2.189.5 shu kompyuterda ishga tushishda xato ko‘rsatdi. 0.8.13 ZIP SHA-256 tekshirildi, alohida o‘rnatilgan agentda barcha 12 tekshiruv o‘tdi. Boshqa CS2 buildlari bilan qayta sinang.
+
+Oflayn Mirage SourceTV demosida botning 1644-tikdagi fragidan oldin 4 va keyin 2 soniya yozildi. H.264 NVENC 1280×720 60 FPS va stereo AAC. Birinchi yozuv 358 kadr (5,967 s), ovoz 5,956 s. Bot o‘rni o‘zgarmasligini tekshirish qo‘shilgach 357 kadr (5,950 s), ovoz 5,944 s. FFmpeg ikkala faylni xatosiz o‘qidi. Bu foydalanuvchining onlayn o‘yini emas. Ishchi navbat va avtomatik ishga tushirish yoqilmadi.
+
+Lokal FACEIT profilida `scripts/native.py up-faceit` faqat Windows uchun. Asosiy sayt http://127.0.0.1:13000 da qoladi. HTTPS faqat https://localhost:3000/api/v1/auth/faceit/callback uchun. Joriy foydalanuvchining 7 kunlik localhost sertifikati 25-dekabrda tugaydi. Maxfiy sozlamalar va TLS fayllari out/native ichida, Gitga kirmaydi. Kalitlarni almashtirish uchun `scripts/configure-faceit.ps1` oynasidan foydalaning va profilni qayta boshlang. Oddiy `scripts/native.py up` provayderlarni o‘chiradi.
+
+Yangi profil uchun native muhitini tayyorlagach uning Python interpretatori bilan `scripts/localhost_cert.py` ni ishga tushiring. Skript sertifikat yaratadi, ishonch sozlamasini o‘zgartirmaydi. Faqat egasi tasdiqlagach `out/native/localhost.cer` faylini Windows Current User → Trusted Root Certification Authorities bo‘limiga import qiling. Thumbprint, localhost va muddatni solishtiring. Yangilashda avval shu sertifikatni thumbprint bo‘yicha olib tashlang va to‘rtta localhost faylini alohida saqlang. Shundan keyin sertifikat yaratishni takrorlang.
+
 ## 2026-12-18 · 0.8.12 va real demo
 
 Windows build 26300, RTX 5080, drayver 610.88, HLAE 2.193.2, FFmpeg 9.1 va CS2 1.41.3.5. Agentda 11/11 preflight o‘tdi. Oflayn CS2 ishga tushgach AfxHookSource2 xato berdi. Video yozilmadi. [Natijalar va qaytarish](PRODUCTION_PLAN.md). Yangi HLAE relizini tekshirmasdan real navbatni yoqmang.

@@ -17,6 +17,8 @@ from django.conf import settings
 from django.db.models import Sum
 from django.utils import timezone
 
+from accounts.models import User
+
 from .models import AiUsage
 
 # USD per million tokens: (input, output, cache read). Cache writes are billed at 1.25x input. Source: Anthropic pricing.
@@ -183,6 +185,11 @@ def complete(user, kind: str, system: str, messages: list[dict], *, max_tokens: 
 def _checked_provider(user, provider):
     if not settings.AI_ENABLED:
         raise AiUnavailable("AI features are switched off on this server.")
+    # A streaming response can open its provider after the request has authenticated.
+    try:
+        user.refresh_from_db(fields=("role",), from_queryset=User.objects.filter(is_active=True))
+    except User.DoesNotExist as exc:
+        raise AiUnavailable("AI features are unavailable for this account.") from exc
     if month_spend(user) >= budget(user):
         raise BudgetExceeded("Your monthly AI allowance is used up.")
     return provider or make_provider()

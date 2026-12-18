@@ -126,7 +126,9 @@ def ensure_running(processes):
             raise RuntimeError(f"{name} exited with status {status}. See the logs above.")
 
 
-def up(*, smoke=False):
+def up(*, smoke=False, faceit=False):
+    if faceit and (smoke or not WINDOWS):
+        raise RuntimeError("The local FACEIT profile requires Windows and cannot run during smoke tests.")
     for port in (API_PORT, WEB_PORT):
         with socket.socket() as listener:
             if WINDOWS:
@@ -151,8 +153,10 @@ def up(*, smoke=False):
     subprocess.run([*manage, "migrate", "--noinput"], cwd=API, env=api_env, check=True)
     processes = {}
     try:
-        processes["API"] = spawn([*manage, "runserver", f"{HOST}:{API_PORT}", "--noreload"],
-                                 cwd=API, env=api_env)
+        command = [*manage, "runserver", f"{HOST}:{API_PORT}", "--noreload"]
+        if faceit:
+            command = [str(PYTHON), str(ROOT / "scripts/native_faceit.py")]
+        processes["API"] = spawn(command, cwd=API, env=api_env)
         processes["Web"] = spawn([node, str(NEXT), "dev", "--hostname", HOST, "--port", str(WEB_PORT)],
                                  cwd=WEB, env=web_env)
         deadline = time.monotonic() + 120
@@ -183,10 +187,12 @@ def up(*, smoke=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("up", "setup", "check", "smoke"), nargs="?", default="up")
+    parser.add_argument("action", choices=("up", "up-faceit", "setup", "check", "smoke"), nargs="?", default="up")
     action = parser.parse_args().action
     try:
-        if action == "smoke":
+        if action == "up-faceit":
+            up(faceit=True)
+        elif action == "smoke":
             up(smoke=True)
         else:
             {"up": up, "setup": setup, "check": check}[action]()

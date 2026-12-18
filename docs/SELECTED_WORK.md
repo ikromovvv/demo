@@ -1,5 +1,9 @@
 # Tanlangan 25 band
 
+## 2026-12-18 · Takroriy POV sinovi
+
+0.8.13 bilan oflayn CS2 POV va ovoz tasdiqlandi. [Windows jurnali](WINDOWS_HANDOFF.md) va [56 band bo‘yicha hisob](TZ_AUDIT.md) yangilandi. Steam va FACEIT tarixidan haqiqiy matchni avtomatik topish hamda yuklash alohida tekshiruv talab qiladi.
+
 ## 2026-12-18 · Replay sinovi
 
 Ochiq Mirage demosi bilan 9 raund pozitsiyalari, heatmap, takroriy import va kirish huquqi SQLite va PostgreSQL bazalarida tekshirildi. [0.8.12 sinovlari](PRODUCTION_PLAN.md) va [HLAE muammosi](WINDOWS_HANDOFF.md) qayd etildi. CS2 ichida POV yozuvi ochiq.

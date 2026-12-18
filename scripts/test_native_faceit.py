@@ -1,0 +1,41 @@
+import json
+import os
+import unittest
+from unittest.mock import Mock, patch
+
+from scripts import native_faceit as faceit
+
+
+class LocalProfileTests(unittest.TestCase):
+    def test_direct_launch_rebuilds_isolated_environment(self):
+        with (patch.dict(os.environ, DATABASE_URL="postgres://external", DJANGO_SETTINGS_MODULE="external"),
+              patch("scripts.native.load_secret", return_value="example"),
+              patch.object(faceit, "decrypt", return_value=json.dumps(dict.fromkeys(faceit.FIELDS, "test")))):
+            api = faceit.isolated_env()
+        self.assertTrue(api["DATABASE_URL"].startswith("sqlite:///"))
+        self.assertEqual(api["DJANGO_SETTINGS_MODULE"], "config.settings")
+        self.assertEqual(api["DJANGO_LOAD_DOTENV"], "0")
+        self.assertEqual(api["REDIS_URL"], "")
+
+    def test_only_permitted_values_and_fixed_local_url(self):
+        data = dict.fromkeys(faceit.FIELDS, "dummy")
+        with patch.object(faceit, "decrypt", return_value=json.dumps(data)):
+            profile = faceit.api_config()
+        self.assertEqual(profile["FACEIT_REDIRECT_URI"], "https://localhost:3000/api/v1/auth/faceit/callback")
+        self.assertEqual(profile["DJANGO_DEBUG"], "0")
+        for invalid in ({}, dict(data, DATABASE_URL="other"), dict(data, FACEIT_CLIENT_SECRET="")):
+            with patch.object(faceit, "decrypt", return_value=json.dumps(invalid)), self.assertRaises(ValueError):
+                faceit.api_config()
+
+    def test_https_only_exposes_callback(self):
+        app, response = Mock(), Mock()
+        handle = faceit.callback_only(app)
+        valid = dict(HTTP_HOST="localhost:3000", REQUEST_METHOD="GET", PATH_INFO=faceit.CALLBACK)
+        for invalid in (dict(valid, HTTP_HOST="example.org"), dict(valid, REQUEST_METHOD="POST"),
+                        dict(valid, PATH_INFO="/admin/")):
+            self.assertEqual(handle(invalid, response), [b""])
+            self.assertEqual(response.call_args.args[0], "404 Not Found")
+        app.assert_not_called()
+        handle(valid, response)
+        app.assert_called_once()
+        self.assertEqual(app.call_args.args[0]["wsgi.url_scheme"], "https")

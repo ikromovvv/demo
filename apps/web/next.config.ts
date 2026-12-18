@@ -17,6 +17,8 @@ export default function config(phase: string): NextConfig {
     // the HTTPS development server to receive the FACEIT OAuth callback.
     ...(development && {
       devIndicators: false,
+      // Provider callbacks contain one-time login codes in the request URL.
+      logging: { incomingRequests: false },
       async rewrites() {
         const api = process.env.API_PROXY_TARGET ?? "http://localhost:8000";
         return [

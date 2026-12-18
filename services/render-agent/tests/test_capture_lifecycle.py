@@ -1,3 +1,5 @@
+import json
+import shutil
 import subprocess
 import sys
 import unittest
@@ -16,6 +18,57 @@ CS2 = '"CS2.EXE","1234","Console","1","110 K"\n'
 
 def listing(*rows):
     return subprocess.CompletedProcess(["tasklist"], 0, stdout="".join(rows), stderr="")
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is required to execute the HLAE script")
+class FrameCallbackTests(unittest.TestCase):
+    def test_legacy_and_current_frame_callbacks_record_the_same_ticks(self):
+        config = {"rate": 64, "completion": "fresh-marker",
+                  "segments": [{"player": "Example", "setup": 100, "start": 228, "end": 548}],
+                  "setupCmds": ["spec_mode 1"], "slow": []}
+        expression = 'Object.assign({botSlot: mode === "name" ? null : 3}, ' + json.dumps(config) + ')'
+        script = record_clip.SCRIPT.replace("__CFG__", expression)
+        harness = """
+const assert = require("node:assert/strict");
+for (const legacy of [true, false]) for (const mode of ["name", "bot", "human", "spectator", "before", "during"]) {
+  let tick, handler;
+  const calls = [], messages = [];
+  const mirv = {
+    events: legacy ? undefined : {clientFrameStageNotify: {on: (_, fn) => {handler = fn;}}},
+    isPlayingDemo: () => true, getDemoTick: () => tick,
+    getEntityFromIndex: i => i === 3 ? {
+      isPlayerController: () => true, getSanitizedPlayerName: () => "Example",
+      getSteamId: () => mode === "human" || (mode === "before" && tick >= 150) ||
+        (mode === "during" && tick >= 300) ? 123n : 0n, getTeam: () => mode === "spectator" ? 1 : 3
+    } : null,
+    message: msg => messages.push(msg), exec: cmd => calls.push(cmd)
+  };
+  __SCRIPT__
+  if (legacy) handler = mirv.onClientFrameStageNotify;
+  for (tick of [undefined, NaN, -1, 0, 63]) handler({isBefore: false});
+  tick = 64;
+  handler({isBefore: true});
+  assert.deepEqual(calls, []);
+  for (tick of [64, 100, 227, 228, 228, 547, 548, 611, 612, 613]) handler({isBefore: false});
+  assert.equal(messages.some(msg => msg.includes("fresh-marker")), mode === "bot");
+  if (mode === "during") {
+    assert.deepEqual(calls.slice(-2), ["mirv_streams record end", "quit"]);
+    continue;
+  }
+  if (mode === "human" || mode === "spectator" || mode === "before") {
+    assert.deepEqual(calls, ["demo_gototick 100", "spec_mode 1",
+      ...(mode === "before" ? ["spec_player 3"] : []), "quit"]);
+    continue;
+  }
+  assert.ok(calls.includes("spec_player 3"));
+  assert.deepEqual(calls.filter(cmd => !cmd.startsWith("spec_player ")), [
+    "demo_gototick 100", "spec_mode 1", "mirv_streams record start",
+    "mirv_streams record end", "cl_demo_predict 1", "quit"
+  ]);
+}
+"""
+        subprocess.run(["node", "-"], input=harness.replace("__SCRIPT__", script),
+                       text=True, check=True, timeout=15)
 
 
 class CaptureLifecycleTests(unittest.TestCase):
@@ -130,6 +183,14 @@ class CaptureLifecycleTests(unittest.TestCase):
             self.assertNotIn(str(self.root), str(error.exception))
             compositor.assert_not_called()
         self.assert_only_process_checks()
+
+    def test_only_a_fresh_bot_completion_marker_allows_partial_files_to_be_used(self):
+        log = self.root / "console.log"
+        self.assertFalse(record_clip._bot_completed(log, "new"))
+        log.write_bytes(b"[demolens] old\n")
+        self.assertFalse(record_clip._bot_completed(log, "new"))
+        log.write_bytes(b"[demolens] new\r\n")
+        self.assertTrue(record_clip._bot_completed(log, "new"))
 
     def test_normal_exit_composes_recorded_take(self):
         self.run_command.side_effect = [listing(OTHER), listing(OTHER, CS2), listing(OTHER)]

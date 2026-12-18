@@ -135,6 +135,7 @@ export function MatchesClient() {
   const [authed, setAuthed] = useState(false);
   const [demos, setDemos] = useState<DemoDto[]>([]);
   const [matches, setMatches] = useState<MatchListDto[]>([]);
+  const [matchesLoaded, setMatchesLoaded] = useState(false);
   const [faceit, setFaceit] = useState<FaceitMatchDto[]>([]);
   const [msg, setMsg] = useState<{ tone: "error" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -152,7 +153,12 @@ export function MatchesClient() {
     if (!token || document.hidden) return;
     const current = () => getToken() === token;
     listDemos().then((r) => { if (current()) setDemos((prev) => mergeDemos(prev, r.results)); }).catch(() => {});
-    listMatches().then((r) => { if (current()) setMatches(r.results); }).catch(() => {});
+    listMatches().then((r) => {
+      if (current()) {
+        setMatches(r.results);
+        setMatchesLoaded(true);
+      }
+    }).catch(() => {});
     listFaceitMatches().then((r) => { if (current()) setFaceit((prev) => mergeHistory(prev, r)); }).catch(() => {});
   }, []);
 
@@ -307,6 +313,8 @@ export function MatchesClient() {
     if (g && g.day === day) g.items.push(c); else groups.push({ day, items: [c] });
   }
   const processing = demos.filter((d) => !d.match_id);
+  const showSteamHelp = authed && matchesLoaded && source !== "faceit" && mapSel === "all"
+    && processing.length === 0 && !cards.some((c) => c.source !== "faceit");
 
   return (
     <div className="space-y-8">
@@ -395,7 +403,15 @@ export function MatchesClient() {
             <span>{t("ml.colMap")}</span><span className="text-center">{t("ml.colKda")}</span><span className="text-center">{t("ml.colRating")}</span>
             <span className="text-center">{t("ml.colMoments")}</span><span className="text-center">{t("ml.colClips")}</span><span />
           </div>
-          {groups.length === 0 && <p className="p-6 text-center text-sm text-muted">{t("ml.empty")}</p>}
+          {groups.length === 0 && (
+            <div className="mx-auto max-w-xl space-y-2 p-6 text-center text-sm text-muted">
+              <p>{t("ml.empty")}</p>
+              {showSteamHelp && <>
+                <p>{t("ml.steamEmpty")}</p>
+                <p>{t("ml.steamImportHelp")}</p>
+              </>}
+            </div>
+          )}
           {groups.map((g) => (
             <div key={g.day}>
               <button type="button" onClick={() => setClosed((p) => { const n = new Set(p); if (!n.delete(g.day)) n.add(g.day); return n; })}

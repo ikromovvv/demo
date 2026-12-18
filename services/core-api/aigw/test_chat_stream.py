@@ -119,6 +119,41 @@ class ChatStreamTests(TransactionTestCase):
             self.assert_stream_error("budget")
         provider.stream.assert_called_once()
 
+    def test_budget_uses_committed_plan_when_stream_starts_after_downgrade(self):
+        self.user.role = User.Role.PRO
+        self.user.save(update_fields=["role"])
+        usage = AiUsage.objects.create(user=self.user, kind="chat", provider="fake", model="fake", cost_usd=2)
+        provider = self.fake_provider()
+        with patch("aigw.gateway.make_provider", return_value=provider) as make_provider:
+            response = self.request_stream()
+            stream = iter(response.streaming_content)
+            self.assertEqual(json.loads(next(stream)), {"type": "start"})
+            User.objects.filter(pk=self.user.pk).update(role=User.Role.USER)
+            events = list(map(json.loads, stream))
+            response.close()
+            self.assertEqual([(event["type"], event.get("code")) for event in events], [("error", "budget")])
+            make_provider.assert_not_called()
+            self.assertEqual(list(AiUsage.objects.values_list("pk", "cost_usd")), [(usage.pk, usage.cost_usd)])
+
+            User.objects.filter(pk=self.user.pk).update(role=User.Role.PRO)
+            response = self.request_stream()
+            events = list(map(json.loads, response.streaming_content))
+            response.close()
+        self.assertEqual((events[-1]["type"], events[-1]["budget_usd"]), ("done", 5.0))
+        provider.stream.assert_called_once()
+
+    def test_suspended_after_stream_start_never_calls_provider(self):
+        with patch("aigw.gateway.make_provider") as make_provider:
+            response = self.request_stream()
+            stream = iter(response.streaming_content)
+            self.assertEqual(json.loads(next(stream)), {"type": "start"})
+            User.objects.filter(pk=self.user.pk).update(is_active=False)
+            events = list(map(json.loads, stream))
+            response.close()
+        self.assertEqual([(event["type"], event.get("code")) for event in events], [("error", "unavailable")])
+        make_provider.assert_not_called()
+        self.assertFalse(AiUsage.objects.filter(user=self.user).exists())
+
     def assert_stream_error(self, code):
         response = self.request_stream()
         events = list(map(json.loads, response.streaming_content))

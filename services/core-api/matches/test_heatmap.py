@@ -40,13 +40,13 @@ class HeatmapTests(SimpleTestCase):
         if not binary:
             self.skipTest("Set HEATMAP_TEST_GO_BINARY to the compiled helper path")
         rounds = {
-            "1": {"p": {"a": [[-200, 5, 0, 100], [2, 3, 0, 0], None], "b": [[4, 5, 0, 90]]}},
+            "1": {"t": [1, 33, 65, 97], "p": {"a": [[-200, 5, 0, 100], [2, 3, 0, 0], [], None], "b": [[4, 5, 0, 90, 30]]}},
             "2": {"p": {"a": [[24, 10, 0, 100]], "b": [[-12, 20, 0, 40]]}},
             "3": {"p": {"a": [[200, -5, 0, 100]]}},
         }
         rosters = [(1, ["a"], ["b"]), (2, ["b"], ["a"])]
         teams = {n: set(t) for n, t, _ in rosters}
-        raw = json.dumps({"rounds": rounds})
+        raw = json.dumps({"economy": [{"round": 1, "cash": 800}], "rounds": rounds, "events": {"1": []}})
         for player in ("", "a", "b", "missing"):
             for side in ("T", "CT", "all"):
                 with self.subTest(player=player, side=side):

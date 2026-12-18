@@ -1,5 +1,7 @@
 # Render agent
 
+Local acceptance on CS2 1.41.3.5 (client 2000728) used HLAE 2.189.4 and AfxHookSource2 0.38.4. Verify compatibility again after game updates. For a locally recorded offline demo, the standalone record_clip.py CLI accepts `--bot-slot N` in place of `--player NAME`. Use the controller entity index (1–64). The script checks team and zero Steam ID throughout capture and rejects an incomplete take. This option is unavailable to remote jobs. Set HLAE_DIR, CS2_EXE and RENDER_WORK_DIR in the CLI environment before launch.
+
 Upgrade the API and agent together. The agent advertises `format_4_3` for native 4:3, `stretched_v1` for 4:3 capture exported at 16:9, and `victim_pov_v1` for opponent replays. Square exports require `square_v1` (agent v0.4.0+). Multi-match edits also require `multi_match_v1` and Studio effects require `studio_v1`. Stop legacy agents before migrating. Verify the output display aspect ratio with FFprobe.
 
 Turns clip requests from the site ("Klip yaratish", "Raundni yozib olish") into real in-game POV videos.

@@ -5,6 +5,7 @@ from __future__ import annotations
 from configparser import ConfigParser, Error as ConfigError
 import json
 import os
+import re
 import shutil
 import signal
 import statistics
@@ -12,10 +13,13 @@ import subprocess
 import time
 from pathlib import Path
 from typing import Callable
+from xml.etree import ElementTree
 
 MIN_FREE_GB = 20
 MIN_FREE_BYTES = MIN_FREE_GB * 1024 ** 3
 MAX_FFMPEG_INI_BYTES = 16 * 1024
+MAX_STEAM_INFO_BYTES = 16 * 1024
+MAX_HLAE_CHANGELOG_BYTES = 256 * 1024
 Check = tuple[str, bool, str]  # name, passed, detail
 
 
@@ -96,6 +100,62 @@ def _hlae_ffmpeg_configured(hlae_dir: Path) -> bool:
         return False
 
 
+def _read_version_metadata(path: Path, limit: int) -> str:
+    try:
+        if path.is_file():
+            with path.open("rb") as file:
+                data = file.read(limit + 1)
+            if len(data) <= limit:
+                return data.decode("utf-8-sig")
+    except (OSError, UnicodeError):
+        pass
+    return ""
+
+
+def _cs2_patch_version(cs2_exe: Path) -> str | None:
+    if tuple(part.casefold() for part in cs2_exe.parts[-4:]) != ("game", "bin", "win64", "cs2.exe"):
+        return None
+    steam_info = _read_version_metadata(cs2_exe.parents[2] / "csgo" / "steam.inf", MAX_STEAM_INFO_BYTES)
+    fields = (line.partition("=") for line in steam_info.splitlines())
+    versions = [value.strip() for key, _, value in fields if key.strip().casefold() == "patchversion"]
+    return versions[0] if len(versions) == 1 and re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", versions[0]) else None
+
+
+def _latest_hlae_release(path: Path, component: str) -> ElementTree.Element | None:
+    text = _read_version_metadata(path, MAX_HLAE_CHANGELOG_BYTES)
+    if not text or "<!DOCTYPE" in text:
+        return None
+    try:
+        root = ElementTree.fromstring(text)
+    except ElementTree.ParseError:
+        return None
+    release = root.find("release") if root.tag == "changelog" else None
+    if release is not None and release.findtext("name") == component:
+        return release
+    return None
+
+
+def _hlae_cs2_version_check(cs2_exe: Path, hlae_dir: Path) -> Check:
+    name = "HLAE / CS2 version check"
+    unverified = name, True, "Compatibility unverified. Check the HLAE release notes for the installed CS2 build."
+    cs2_version = _cs2_patch_version(cs2_exe)
+    if cs2_version != "1.41.3.5":
+        return unverified
+    hlae = _latest_hlae_release(hlae_dir / "changelog.xml", "HLAE")
+    hook = _latest_hlae_release(hlae_dir / "AfxHookSource2_changelog.xml", "AfxHookSource2")
+    if hlae is None or hook is None:
+        return unverified
+    hlae_version = hlae.findtext("version")
+    hook_version = hook.findtext("version")
+    if (hlae_version, hook_version) in {("2.193.2", "0.42.2"), ("2.189.5", "0.38.5")}:
+        return name, False, (f"HLAE {hlae_version} with AfxHookSource2 {hook_version} showed startup errors "
+                             "on the tested CS2 1.41.3.5 build. Set HLAE_DIR to the tested 2.189.4 folder "
+                             "and verify with a compatible offline demo.")
+    if (hlae_version, hook_version) == ("2.189.4", "0.38.4"):
+        return name, True, "CS2 1.41.3.5 and HLAE 2.189.4 recorded an offline bot POV in local testing."
+    return unverified
+
+
 def preflight(*, cs2_exe: Path, hlae_dir: Path, work_dir: Path, ffmpeg: str | None, ffprobe: str | None = None,
               api_ready_url: str | None = None,
               run: Callable[[list[str]], tuple[int, str]] = _run, http_get: Callable[[str], int] | None = None) -> list[Check]:
@@ -115,6 +175,8 @@ def preflight(*, cs2_exe: Path, hlae_dir: Path, work_dir: Path, ffmpeg: str | No
     hook = hlae_dir / "x64" / "AfxHookSource2.dll"
     hlae = (hlae_dir / "HLAE.exe").is_file() and hook.is_file()
     out.append(("HLAE", hlae, "Executable and hook found" if hlae else "Check HLAE.exe and x64/AfxHookSource2.dll"))
+    if cs2 and hlae:
+        out.append(_hlae_cs2_version_check(cs2_exe, hlae_dir))
     capture_ffmpeg = _hlae_ffmpeg_configured(hlae_dir)
     out.append(("HLAE FFmpeg", capture_ffmpeg, "Capture FFmpeg configured" if capture_ffmpeg else
                 "Add ffmpeg/bin/ffmpeg.exe under HLAE or set its absolute path in ffmpeg/ffmpeg.ini"))

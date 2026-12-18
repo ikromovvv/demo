@@ -27,6 +27,7 @@ import json
 from math import ceil, isfinite
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -59,6 +60,11 @@ SCRIPT = r"""
   }
   const log = (m) => mirv.message(`[demolens] ${m}\n`);
   function findSlot(name) {
+    if (CFG.botSlot != null) {
+      const bot = mirv.getEntityFromIndex(CFG.botSlot);
+      return bot && bot.isPlayerController() && bot.getSteamId() === 0n &&
+        (bot.getTeam() === 2 || bot.getTeam() === 3) ? CFG.botSlot : null;
+    }
     for (let k = 0; k < 64; k++) {
       const e = mirv.getEntityFromIndex(k + 1);
       if (e !== null && e.isPlayerController() && e.getSanitizedPlayerName() === name) return k + 1;
@@ -71,9 +77,10 @@ SCRIPT = r"""
     log(`segment ${i + 1}/${CFG.segments.length}: jumping to ${s.setup}`);
     mirv.exec(`demo_gototick ${s.setup}`);
   }
-  mirv.events.clientFrameStageNotify.on(id, (e) => {
+  function onFrame(e) {
     if (e.isBefore || !mirv.isPlayingDemo()) return;
     const t = mirv.getDemoTick();
+    if (!Number.isFinite(t) || t < 0) return;
     if (phase === 'load') {
       if (t < CFG.rate) return;
       log(`demo loaded at tick ${t}`);
@@ -88,13 +95,21 @@ SCRIPT = r"""
         configured = true;
       }
       slot = findSlot(s.player);
-      log(`player ${s.player} -> slot ${slot}`);
+      log(`spectator slot ${slot}`);
       phase = 'armed';
     }
-    if (phase === 'armed' && slot === null) slot = findSlot(s.player);
+    if (CFG.botSlot != null && (phase === 'armed' || phase === 'rec')) {
+      slot = findSlot(s.player);
+      if (slot === null && phase === 'rec') {
+        phase = 'quit';
+        mirv.exec('mirv_streams record end');
+        mirv.exec('quit');
+        return;
+      }
+    } else if (phase === 'armed' && slot === null) slot = findSlot(s.player);
     if (phase === 'armed' && t >= s.start && slot === null) {
       phase = 'quit';
-      log(`no spectator slot for ${s.player} at tick ${t}`);
+      log(`no spectator slot at tick ${t}`);
       mirv.exec('quit');
       return;
     }
@@ -106,10 +121,17 @@ SCRIPT = r"""
       log(`record end at ${t}`);
       mirv.exec('mirv_streams record end');
       i += 1;
-      if (i < CFG.segments.length) seek(); else { phase = 'done'; doneAt = t; }
+      if (i < CFG.segments.length) seek(); else {
+        if (CFG.botSlot != null) log(CFG.completion);
+        phase = 'done'; doneAt = t;
+      }
     }
     else if (phase === 'done' && t >= doneAt + CFG.rate) { phase = 'quit'; log('quit'); mirv.exec('cl_demo_predict 1'); mirv.exec('quit'); }
-  });
+  }
+  // AfxHookSource2 0.38 handles the callback as a property.
+  const frames = mirv.events && mirv.events.clientFrameStageNotify;
+  if (frames && typeof frames.on === 'function') frames.on(id, onFrame);
+  else mirv.onClientFrameStageNotify = onFrame;
   log('script loaded');
 }
 """
@@ -623,10 +645,21 @@ def plan_takes(player: str, segments: list[list[int]], victim_views: list[dict] 
     return out
 
 
+def _bot_completed(console: Path, marker: str) -> bool:
+    # Old mirv-script builds have no file API. Only accept a fresh per-job
+    # completion marker, never a partial take left by a lost spectator slot.
+    try:
+        with console.open("rb") as log:
+            log.seek(max(0, log.seek(0, 2) - (1 << 20)))
+            return b"[demolens] " + marker.encode("ascii") in log.read()
+    except OSError:
+        return False
+
+
 def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *, tickrate: float = TICKRATE,
                 options: dict | None = None, kill_ticks: list[int] | None = None,
                 hud_timeline: list[dict] | None = None, victim_views: list[dict] | None = None,
-                timeout: int | None = None, log=print,
+                timeout: int | None = None, log=print, bot_slot: int | None = None,
                 capture_root: Path = WORK_ROOT) -> float:
     """Record each [start, end] tick span from `player`'s eyes, in one game session, into one MP4.
     Returns seconds of video. The job can include studio template options and HUD snapshots."""
@@ -659,6 +692,8 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
     fps = int(o["fps"])
     if " " in str(capture_root):
         raise RenderError("RENDER_WORK_DIR must not contain spaces (it goes through the game's command line)")
+    if bot_slot is not None and (type(bot_slot) is not int or not 1 <= bot_slot <= 64 or victim_views):
+        raise RenderError("Offline bot capture requires one slot from 1 to 64 and no victim views")
     if not segments:
         raise RenderError("nothing to record")
     if cs2_running():
@@ -679,6 +714,8 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
     timeout = timeout or int(240 + seconds * 4 * (fps / 60) + 30 * len(segs))
     cfg = {
         "rate": rate,
+        "botSlot": bot_slot,
+        "completion": secrets.token_hex(16) if bot_slot is not None else None,
         "segments": segs,
         "slow": [],
         "setupCmds": [
@@ -735,6 +772,8 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
         log(f"Recording interrupted. {cleanup}")
         raise
     log(f"game exited after {time.monotonic() - t0:.0f}s")
+    if bot_slot is not None and not _bot_completed(CS2_EXE.parents[2] / "csgo" / "console.log", cfg["completion"]):
+        raise RenderError("Bot capture did not finish with the requested spectator slot. Discarding partial footage.")
 
     takes = []
     for take in sorted(p for p in rec_dir.iterdir() if p.is_dir()):
@@ -771,7 +810,9 @@ def render_clip(demo: Path, player: str, segments: list[list[int]], out: Path, *
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--demo", required=True, type=Path)
-    ap.add_argument("--player", required=True, help="player name as it appears in the demo")
+    pov = ap.add_mutually_exclusive_group(required=True)
+    pov.add_argument("--player", help="player name as it appears in the demo")
+    pov.add_argument("--bot-slot", type=int, help="offline bot controller index (1 to 64)")
     ap.add_argument("--start-tick", required=True, type=int)
     ap.add_argument("--end-tick", required=True, type=int)
     ap.add_argument("--pre", type=float, default=3.0, help="seconds before start tick")
@@ -797,9 +838,9 @@ def main() -> None:
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     try:
-        render_clip(args.demo, args.player,
+        render_clip(args.demo.resolve(), args.player or f"BOT {args.bot_slot}",
                     [[args.start_tick - int(args.pre * TICKRATE), args.end_tick + int(args.post * TICKRATE)]],
-                    args.out, options={"fps": args.fps, "quality": args.quality, "format": args.format,
+                    args.out, bot_slot=args.bot_slot, options={"fps": args.fps, "quality": args.quality, "format": args.format,
                                        "hud": not args.no_hud, "slowmo": args.slowmo, "xray": args.xray,
                                        "template": args.template, "broadcast_hud": args.broadcast_hud,
                                        "hud_lang": args.hud_lang, "hud_palette": args.hud_palette, "beat": args.beat,

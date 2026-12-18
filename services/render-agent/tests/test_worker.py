@@ -89,6 +89,72 @@ class Preflight(unittest.TestCase):
                 ini.write_text(payload, encoding="utf-8")
                 self.assertFalse(self.checks()["HLAE FFmpeg"][0])
 
+    def test_hlae_version_check_fails_only_the_observed_mismatch(self):
+        game = self.tmp / "CS2 install" / "game"
+        cs2 = game / "bin" / "win64" / "cs2.exe"
+        cs2.parent.mkdir(parents=True)
+        cs2.touch()
+        steam_info = game / "csgo" / "steam.inf"
+        steam_info.parent.mkdir()
+        hlae = self.tmp / "hlae"
+        hlae_notes = hlae / "changelog.xml"
+        hook_notes = hlae / "AfxHookSource2_changelog.xml"
+
+        def release(component, version):
+            return f"<release><name>{component}</name><version>{version}</version><changes/></release>"
+
+        def notes(path, *releases):
+            xml = '<?xml version="1.0" encoding="UTF-8"?>\n<?xml-stylesheet type="text/xsl" href="changelog.xsl"?>'
+            path.write_text(xml + f"<changelog>{''.join(releases)}</changelog>", encoding="utf-8")
+
+        latest_hlae = release("HLAE", "2.193.2")
+        latest_hook = release("AfxHookSource2", "0.42.2")
+        notes(hlae_notes, latest_hlae)
+        notes(hook_notes, latest_hook)
+        steam_info.write_text("ClientVersion=2000628\nPatchVersion = 1.41.3.5\n", encoding="utf-8-sig")
+        check = "HLAE / CS2 version check"
+        passed, detail = self.checks(cs2_exe=cs2)[check]
+        self.assertFalse(passed)
+        self.assertIn("2.193.2", detail)
+        self.assertIn("1.41.3.5", detail)
+        self.assertIn("HLAE_DIR", detail)
+        self.assertIn("2.189.4", detail)
+        self.assertNotIn(str(self.tmp), detail)
+
+        for content in ("PatchVersion=1.42.0.0\n", "PatchVersion=1.41.3.5\nPatchVersion=1.42.0.0\n",
+                        "PatchVersion=1.41.3.5\n" + "#" * worker.MAX_STEAM_INFO_BYTES):
+            with self.subTest(steam_info=content[:64]):
+                steam_info.write_text(content, encoding="utf-8")
+                passed, detail = self.checks(cs2_exe=cs2)[check]
+                self.assertTrue(passed)
+                self.assertIn("unverified", detail)
+        steam_info.write_text("PatchVersion=1.41.3.5\n", encoding="utf-8")
+
+        for content in ("<changelog>", f"<!DOCTYPE changelog><changelog>{latest_hook}</changelog>",
+                        f"<changelog>{latest_hook}</changelog>" + " " * worker.MAX_HLAE_CHANGELOG_BYTES):
+            with self.subTest(changelog=content[:64]):
+                hook_notes.write_text(content, encoding="utf-8")
+                passed, detail = self.checks(cs2_exe=cs2)[check]
+                self.assertTrue(passed)
+                self.assertIn("unverified", detail)
+
+        notes(hlae_notes, release("HLAE", "2.194.0"), latest_hlae)
+        notes(hook_notes, release("AfxHookSource2", "0.43.0"), latest_hook)
+        passed, detail = self.checks(cs2_exe=cs2)[check]
+        self.assertTrue(passed)
+        self.assertIn("unverified", detail)
+
+        notes(hlae_notes, release("HLAE", "2.189.5"))
+        notes(hook_notes, release("AfxHookSource2", "0.38.5"))
+        passed, detail = self.checks(cs2_exe=cs2)[check]
+        self.assertFalse(passed)
+        self.assertIn("2.189.5", detail)
+        notes(hlae_notes, release("HLAE", "2.189.4"))
+        notes(hook_notes, release("AfxHookSource2", "0.38.4"))
+        passed, detail = self.checks(cs2_exe=cs2)[check]
+        self.assertTrue(passed)
+        self.assertIn("offline bot POV", detail)
+
     def test_directories_cannot_stand_in_for_binaries_or_files_for_work_directory(self):
         cs2 = self.tmp / "cs2.exe"
         cs2.unlink()
