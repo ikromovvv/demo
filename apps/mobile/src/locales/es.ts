@@ -1,6 +1,11 @@
 import type { Key } from "../i18n";
 
 export const es = {
+  "matches.loaded": "Partidas cargadas con este filtro · {n}",
+  "matches.loadMore": "Cargar partidas anteriores",
+  "matches.loadingMore": "Cargando partidas anteriores…",
+  "matches.moreFailed": "No se pudieron cargar las partidas anteriores.",
+  "matches.emptyLoaded": "No hay partidas que coincidan con el filtro en el historial cargado.",
   "replayStorage.full": "No hay espacio suficiente para la repetición. Revisa el almacenamiento en Ajustes y vuelve a subir la misma demo. Las estadísticas de la partida siguen disponibles.",
   "replayStorage.unknown": "Se desconoce el tamaño de algunas repeticiones. Contacta con soporte para revisar el almacenamiento y vuelve a subir la misma demo. Las estadísticas de la partida siguen disponibles.",
   "storage.title": "Uso del almacenamiento",

@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from collections.abc import Iterable
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from functools import cache
 from importlib.util import find_spec
 from pathlib import Path
@@ -186,7 +186,7 @@ def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-VERSION = "0.8.7"
+VERSION = "0.8.8"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
 
 
@@ -406,26 +406,81 @@ class Api:
         path = f"/render/jobs/{job['id']}/demo"
         if source_index is not None:
             path += f"?source={source_index}"
+        etag = f'"{sha}"'
         digest = hashlib.sha256()
+        received = 0
         tmp = None
         try:
-            with self._open(path, timeout=600) as response:
-                headers = getattr(response, "headers", None)
-                lengths = headers.get_all("Content-Length") if headers is not None else None
-                if lengths and (len(lengths) != 1 or not re.fullmatch(r"[0-9]+", lengths[0].strip())
-                                or lengths[0].strip().lstrip("0") != str(size)):
-                    raise RenderError(f"demo {sha[:10]} Content-Length did not match the expected size")
-                with NamedTemporaryFile(dir=DEMO_CACHE, suffix=".part", delete=False) as f:
-                    tmp = Path(f.name)
-                    remaining = size
-                    while chunk := response.read(min(1 << 20, remaining + 1)):
-                        if len(chunk) > remaining:
-                            raise RenderError(f"demo {sha[:10]} exceeded the expected size")
-                        remaining -= len(chunk)
-                        digest.update(chunk)
-                        f.write(chunk)
-                    if remaining or digest.hexdigest() != sha:
-                        raise RenderError(f"demo {sha[:10]} did not match the expected size and SHA-256")
+            with ExitStack() as staging:
+                output = None
+                for attempt in range(3):
+                    if attempt:
+                        time.sleep(attempt)
+                    offset = received if 0 < received < size else 0
+                    options = {"headers": {"Range": f"bytes={offset}-", "If-Range": etag}} if offset else {}
+                    try:
+                        response = self._open(path, timeout=600, **options)
+                    except urllib.error.HTTPError as error:
+                        error.close()
+                        raise
+                    except DeviceRelinkRequired:
+                        raise
+                    except (OSError, http.client.HTTPException):
+                        if attempt == 2:
+                            raise
+                        continue
+
+                    with response:
+                        status = getattr(response, "status", 200)
+                        headers = getattr(response, "headers", None)
+                        lengths = headers.get_all("Content-Length") if headers is not None else None
+                        if status == 206:
+                            if (not offset or headers is None or headers.get_all("ETag") != [etag]
+                                    or headers.get_all("Content-Range") != [f"bytes {offset}-{size - 1}/{size}"]):
+                                raise RenderError(f"demo {sha[:10]} received an invalid partial response")
+                        elif status == 200:
+                            offset = 0
+                            received = 0
+                            digest = hashlib.sha256()
+                        else:
+                            raise RenderError(f"demo {sha[:10]} received an unexpected HTTP status")
+                        if (lengths is not None or status == 206) and (
+                                not lengths or len(lengths) != 1 or not re.fullmatch(r"[0-9]+", lengths[0].strip())
+                                or lengths[0].strip().lstrip("0") != str(size - offset)):
+                            raise RenderError(f"demo {sha[:10]} Content-Length did not match the expected size")
+                        if output is None:
+                            output = staging.enter_context(NamedTemporaryFile(dir=DEMO_CACHE, suffix=".part", delete=False))
+                            tmp = Path(output.name)
+                        elif not offset:
+                            output.seek(0)
+                            output.truncate()
+                        while True:
+                            try:
+                                chunk = response.read(min(1 << 20, size - received + 1))
+                            except http.client.IncompleteRead as error:
+                                chunk = error.partial
+                                interrupted = True
+                            except (OSError, http.client.HTTPException):
+                                if attempt == 2:
+                                    raise
+                                interrupted = True
+                                break
+                            else:
+                                interrupted = False
+                            if len(chunk) > size - received:
+                                raise RenderError(f"demo {sha[:10]} exceeded the expected size")
+                            if chunk:
+                                output.write(chunk)
+                                digest.update(chunk)
+                                received += len(chunk)
+                            if interrupted or not chunk:
+                                break
+                        if received == size and not interrupted:
+                            if digest.hexdigest() != sha:
+                                raise RenderError(f"demo {sha[:10]} did not match the expected size and SHA-256")
+                            break
+                else:
+                    raise RenderError(f"demo {sha[:10]} did not match the expected size and SHA-256")
             tmp.replace(dest)
             tmp = None
             return dest

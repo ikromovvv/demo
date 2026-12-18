@@ -8,6 +8,11 @@ import { tr } from "./locales/tr.ts";
 import { more_en, more_uz } from "./more.ts";
 
 const uz = {
+  "matches.loaded": "Bu filtr bo‘yicha yuklangan matchlar · {n}",
+  "matches.loadMore": "Eski matchlarni yuklash",
+  "matches.loadingMore": "Eski matchlar yuklanmoqda…",
+  "matches.moreFailed": "Eski matchlarni yuklab bo‘lmadi.",
+  "matches.emptyLoaded": "Yuklangan tarixda bu filtrga mos match yo‘q.",
   "billing.history": "Toʻlovlar tarixi",
   "billing.noHistory": "Toʻlovlar tarixida yozuv yoʻq.",
   "billing.promo": "Promo orqali berildi",
@@ -212,6 +217,11 @@ const uz = {
   "n.ticket_reply": "Yordam xizmati javob berdi", "n.new_login": "Yangi qurilmadan kirildi", "n.other": "Yangi xabar",
 };
 const en: typeof uz = {
+  "matches.loaded": "Matches loaded for this filter · {n}",
+  "matches.loadMore": "Load older matches",
+  "matches.loadingMore": "Loading older matches…",
+  "matches.moreFailed": "Could not load older matches.",
+  "matches.emptyLoaded": "No matches in the loaded history for this filter.",
   "billing.history": "Billing history",
   "billing.noHistory": "No billing activity.",
   "billing.promo": "Promo grant",

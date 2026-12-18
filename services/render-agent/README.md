@@ -59,6 +59,12 @@ A linked agent only ever receives the clip jobs *you* requested and can only han
 Remove it in Settings to cut it off; a replayed refresh token revokes the device. `RENDER_AGENT_TOKEN` remains for an operator's
 own render farm.
 
+## Interrupted demo downloads in 0.8.8
+
+During a single render download, the agent retries transport interruptions up to twice after one and two seconds. A matching local filesystem response can resume at the last written byte. The agent verifies the range, strong ETag and length before appending. A full response restarts the download from zero. Only a file of the expected length and SHA-256 replaces the cache entry. A restart of the agent starts a new transfer.
+
+Update the API first. Older APIs and remote storage can still return the full file. Every request checks job access again, including the selected source for a multi-match export. To roll back, stop the agent and return to the prior client first.
+
 ## Windows game check in 0.8.6
 
 Before claiming a render job, the agent checks the Windows process list. If CS2 is open or the list cannot be verified, the job stays in the queue. The agent continues sending heartbeats and resumes polling automatically. In this situation `--once` exits without claiming a job. The normal Downloads import policy still applies. Run `--preflight` to see the game check. A second check before capture protects an existing game if it starts after the claim. That race can still cost a render attempt.
