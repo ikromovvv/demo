@@ -7,7 +7,7 @@ import re
 import stat
 from pathlib import Path
 
-from .benchmark import _highlight_scores, _ratio, compare
+from .benchmark import _event_labels, _highlight_scores, _ratio, compare
 from .metrics import PlayerStats
 
 SOURCES = ("faceit", "premier", "competitive", "other")
@@ -86,7 +86,9 @@ def _load_truth(path, directory):
         raise ValueError("Invalid highlight label.")
     if len({(label["type"], label["round"], label["player"]) for label in highlights}) != len(highlights):
         raise ValueError("Duplicate highlight label.")
-    if not (reviewed or any(truth.get("players", {}).values()) or any(truth.get("utility", {}).values())):
+    reviewed_events, _ = _event_labels(truth)
+    if not (reviewed or reviewed_events
+            or any(truth.get("players", {}).values()) or any(truth.get("utility", {}).values())):
         raise ValueError("A truth file has no reviewed metrics or highlight types.")
     return demo, expected.lower(), truth, identity
 
@@ -97,7 +99,11 @@ def _summarize(reports):
     metric_matches = metrics - sum(len(row["mismatches"]) for row in reports)
     utility_matches = utility - sum(len(row["utility_mismatches"]) for row in reports)
     scores = [score for row in reports for score in row["highlight_by_type"].values()]
-    return {
+    event_scores = {}
+    for row in reports:
+        for kind, score in row.get("highlight_event_by_type", {}).items():
+            event_scores.setdefault(kind, []).append(score)
+    summary = {
         "demos": len(reports),
         "metric_checks": metrics,
         "metric_matches": metric_matches,
@@ -108,6 +114,15 @@ def _summarize(reports):
         "highlight_micro": _highlight_scores(*(sum(score[key] for score in scores) for key in ("tp", "fp", "fn"))),
         "highlight_reviewed_demos": sum(bool(row["highlight_by_type"]) for row in reports),
     }
+    if event_scores:
+        summary["highlight_event_by_type"] = {
+            kind: {
+                **_highlight_scores(*(sum(score[key] for score in rows) for key in ("tp", "fp", "fn"))),
+                "reviewed_demos": len(rows),
+            }
+            for kind, rows in sorted(event_scores.items())
+        }
+    return summary
 
 
 def run_summary(directory: str | Path) -> dict:

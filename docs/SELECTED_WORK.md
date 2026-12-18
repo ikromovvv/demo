@@ -112,3 +112,7 @@ Mobil ilovada har bir bildirishnomani alohida o‘qilgan deb belgilash, hisoblag
 ## 2026-12-18 · 4, 15, 31 va 32-bandlar
 
 Web va mobil obuna tarixida hodisa turi sakkiz tilda ko‘rsatiladi. Mobil ilova Free va Pro limitlarini mavjud API javobidan oladi. Akkaunt eksporti faqat egasining obunasi va to‘liq tarixini oladi. Promo-kod, administrator izohi va operator identifikatorlari eksportga kirmaydi. Jonli to‘lov operatori ulanmagan.
+
+## 2026-12-18 · 5, 14, 22, 23 va 31-bandlar
+
+Mobil ilova FACEIT importi davomida holatni har 10 soniyada tekshiradi. Faqat foydalanuvchi importni boshlaydi. Yuklash tugashi tahlil natijasi tayyorligini bildirmaydi. [Parser sinovi](../services/parser-worker/BENCHMARK.md) endi bir raunddagi bir o‘yinchining bir nechta wallbang yoki no-scope hodisasini aniq tick bo‘yicha alohida hisoblaydi. Haqiqiy demolar uchun mustaqil yorliqlar, jonli FACEIT va qurilma sinovi ochiq.

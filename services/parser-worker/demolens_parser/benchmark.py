@@ -12,9 +12,11 @@ Ground-truth file format (one per demo, human-reviewed, e.g. from the in-game sc
 from __future__ import annotations
 
 import json
+from collections import Counter
 from pathlib import Path
 
 FLOAT_METRICS = {"adr": 2.0, "hs_pct": 1.0, "kast_pct": 2.0}  # tolerance
+EVENT_TYPES = {"wallbang", "noscope"}
 
 
 def _ratio(numerator, denominator):
@@ -24,6 +26,85 @@ def _ratio(numerator, denominator):
 def _highlight_scores(tp, fp, fn):
     return {"tp": tp, "fp": fp, "fn": fn,
             "precision": _ratio(tp, tp + fp), "recall": _ratio(tp, tp + fn)}
+
+
+def _valid_tick(tick):
+    return type(tick) is int and tick >= 0
+
+
+def _event_labels(truth):
+    reviewed = truth.get("reviewed_highlight_event_types", [])
+    if not isinstance(reviewed, list) or any(
+        type(kind) is not str or kind not in EVENT_TYPES for kind in reviewed
+    ):
+        raise ValueError("Invalid reviewed highlight event types.")
+    if len(set(reviewed)) != len(reviewed):
+        raise ValueError("Duplicate reviewed highlight event type.")
+    events = truth.get("highlight_events", [])
+    if not isinstance(events, list):
+        raise ValueError("Invalid highlight events.")
+    seen = set()
+    for label in events:
+        if not isinstance(label, dict) or set(label) - {"count"} != {"type", "round", "player", "tick"}:
+            raise ValueError("Invalid highlight event label.")
+        kind, rnd, identity, tick = (label[k] for k in ("type", "round", "player", "tick"))
+        count = label.get("count", 1)
+        if (kind not in reviewed or type(rnd) is not int or rnd < 1
+                or type(identity) is not str or not identity.strip()
+                or not _valid_tick(tick) or type(count) is not int or not 1 <= count <= 2**53 - 1):
+            raise ValueError("Invalid highlight event label.")
+        key = (kind, rnd, identity, tick)
+        if key in seen:
+            raise ValueError("Duplicate highlight event label. Use count for events sharing one tick.")
+        seen.add(key)
+    return reviewed, events
+
+
+def _compare_events(highlights, truth, lookup):
+    reviewed, events = _event_labels(truth)
+    if not reviewed:
+        return {}
+    expected = {kind: Counter() for kind in reviewed}
+    detected = {kind: Counter() for kind in reviewed}
+    unverifiable = Counter()
+    for label in events:
+        player = lookup(label["player"])
+        if player is None:
+            raise ValueError("Unknown or ambiguous highlight event player. Supply a roster Steam ID.")
+        labels = expected[label["type"]]
+        key = (label["round"], player["steamid"], label["tick"])
+        if key in labels:
+            raise ValueError("Duplicate highlight event label for the same player, round, type and tick.")
+        labels[key] = label.get("count", 1)
+    for event in highlights:
+        kind = event["type"]
+        if kind not in detected:
+            continue
+        evidence = event.get("evidence_ticks")
+        if not isinstance(evidence, list) or len(evidence) != 1 or not _valid_tick(evidence[0]):
+            unverifiable[kind] += 1
+            continue
+        detected[kind][(event["round"], event["player"], evidence[0])] += 1
+
+    scores = {}
+    missed = {}
+    extra = {}
+    for kind in sorted(reviewed):
+        want, got = expected[kind], detected[kind]
+        absent, unexpected = want - got, got - want
+        scores[kind] = _highlight_scores(
+            sum((got & want).values()),
+            sum(unexpected.values()) + unverifiable[kind],
+            sum(absent.values()),
+        )
+        missed[kind] = [(*key, count) for key, count in sorted(absent.items())]
+        extra[kind] = [(*key, count) for key, count in sorted(unexpected.items())]
+    return {
+        "highlight_event_by_type": scores,
+        "missed_highlight_events": missed,
+        "extra_highlight_events": extra,
+        "unverifiable_highlight_events": dict(unverifiable),
+    }
 
 
 def compare(result: dict, truth: dict, *, reject_duplicate_labels: bool = False) -> dict:
@@ -113,6 +194,7 @@ def compare(result: dict, truth: dict, *, reject_duplicate_labels: bool = False)
         "highlight_by_type": by_type,
         "missed_highlights": sorted(false_neg),
         "extra_highlights": sorted(false_pos),
+        **_compare_events(result["highlights"], truth, lookup),
     }
 
 

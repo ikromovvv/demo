@@ -1,14 +1,18 @@
-import { useEffect, useState } from "react";
-import { AppState, Linking, Text, View } from "react-native";
-import { ApiError } from "./api";
-import { history, importMatch, telegramStatus, telegramUnlink, telegramURL } from "./integrations";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, AppState, Linking, Text, View } from "react-native";
+import { createFaceitImports, hasPendingImports, telegramStatus, telegramUnlink, telegramURL, type FaceitSnapshot } from "./integrations";
 import { confirm, useAction } from "./kit";
-import { Button, Page, s, useApp } from "./ui";
+import { Button, c, Page, s, useApp, useScreenRefresh } from "./ui";
 
-// FACEIT gives the download link only to keys it has granted the Downloads API; without it the demo comes from the PC.
 const MANUAL: Record<string, string> = {
-  en: "FACEIT has not enabled automatic downloads for this server yet. On your computer, open the match on FACEIT and download its demo: the DemoLens agent sends it from the Downloads folder by itself.",
-  uz: "FACEIT bu server uchun avtomatik yuklashni hali yoqmagan. Kompyuteringizda FACEIT'dagi oʻyin sahifasidan demoni yuklab oling: DemoLens agenti uni Downloads papkasidan oʻzi yuboradi.",
+  en: "Automatic downloads from FACEIT are unavailable. On your computer, download the demo from the FACEIT match page, then upload it to the DemoLens website.",
+  uz: "FACEIT’dan avtomatik yuklab bo‘lmayapti. Kompyuteringizda FACEIT’dagi match sahifasidan demoni yuklab oling, keyin faylni DemoLens saytiga yuklang.",
+  es: "La descarga automática desde FACEIT no está disponible. Descarga la demo desde la página de la partida en tu ordenador y súbela al sitio web de DemoLens.",
+  tr: "FACEIT’ten otomatik indirme kullanılamıyor. Bilgisayarınızda FACEIT maç sayfasından demoyu indirin ve DemoLens web sitesine yükleyin.",
+  ru: "Автоматическая загрузка с FACEIT недоступна. Скачайте демо со страницы матча FACEIT на компьютере и загрузите файл на сайт DemoLens.",
+  pt: "O download automático do FACEIT está indisponível. No computador, baixe a demo na página da partida do FACEIT e envie o arquivo pelo site da DemoLens.",
+  de: "Automatische Downloads von FACEIT sind nicht verfügbar. Lade die Demo am Computer von der FACEIT-Matchseite herunter und lade die Datei auf der DemoLens-Website hoch.",
+  fr: "Le téléchargement automatique depuis FACEIT est indisponible. Téléchargez la démo depuis la page du match FACEIT sur votre ordinateur, puis téléversez-la sur le site de DemoLens.",
 };
 
 const strings = {
@@ -25,7 +29,7 @@ const strings = {
     failed: "Import failed. Please retry.",
     importing: "Importing…",
     importMatch: "Import",
-    started: "Import started. Refresh shortly.",
+    started: "Import started. This list updates automatically.",
     existing: "Demo already imported.",
     refresh: "Refresh",
   },
@@ -42,7 +46,7 @@ const strings = {
     failed: "Import amalga oshmadi. Qayta urining.",
     importing: "Yuklanmoqda…",
     importMatch: "Import",
-    started: "Import boshlandi. Birozdan keyin yangilang.",
+    started: "Import boshlandi. Ro‘yxat avtomatik yangilanadi.",
     existing: "Demo avval yuklangan.",
     refresh: "Yangilash",
   },
@@ -59,7 +63,7 @@ const strings = {
     failed: "No se pudo importar. Vuelve a intentarlo.",
     importing: "Importando…",
     importMatch: "Importar",
-    started: "La importación empezó. Actualiza en unos instantes.",
+    started: "La importación empezó. La lista se actualiza automáticamente.",
     existing: "La demo ya se importó.",
     refresh: "Actualizar",
   },
@@ -76,7 +80,7 @@ const strings = {
     failed: "İçe aktarma başarısız oldu. Tekrar deneyin.",
     importing: "İçe aktarılıyor…",
     importMatch: "İçe aktar",
-    started: "İçe aktarma başladı. Birazdan yenileyin.",
+    started: "İçe aktarma başladı. Liste otomatik olarak güncellenir.",
     existing: "Demo zaten içe aktarılmış.",
     refresh: "Yenile",
   },
@@ -93,7 +97,7 @@ const strings = {
     failed: "Не удалось импортировать матч. Повторите попытку.",
     importing: "Импорт…",
     importMatch: "Импортировать",
-    started: "Импорт запущен. Обновите страницу через несколько секунд.",
+    started: "Импорт запущен. Список обновляется автоматически.",
     existing: "Это демо уже импортировано.",
     refresh: "Обновить",
   },
@@ -105,7 +109,7 @@ const strings = {
     linkFirst: "Primeiro, vincule sua conta do FACEIT no site.",
     unavailable: "O FACEIT está indisponível. Você pode enviar a demo manualmente.",
     noMatches: "Nenhuma partida nova para importar.", failed: "Não foi possível importar. Tente novamente.",
-    importing: "Importando…", importMatch: "Importar", started: "Importação iniciada. Atualize em instantes.",
+    importing: "Importando…", importMatch: "Importar", started: "Importação iniciada. A lista é atualizada automaticamente.",
     existing: "A demo já foi importada.", refresh: "Atualizar",
   },
   de: {
@@ -116,7 +120,7 @@ const strings = {
     linkFirst: "Verknüpfe zuerst dein FACEIT-Konto auf der Website.",
     unavailable: "FACEIT ist nicht verfügbar. Du kannst die Demo manuell hochladen.",
     noMatches: "Keine neuen Matches zum Importieren.", failed: "Import fehlgeschlagen. Versuch es erneut.",
-    importing: "Wird importiert…", importMatch: "Importieren", started: "Import gestartet. Aktualisiere gleich die Ansicht.",
+    importing: "Wird importiert…", importMatch: "Importieren", started: "Import gestartet. Die Liste aktualisiert sich automatisch.",
     existing: "Die Demo wurde bereits importiert.", refresh: "Aktualisieren",
   },
   fr: {
@@ -127,7 +131,7 @@ const strings = {
     linkFirst: "Associez d’abord votre compte FACEIT sur le site.",
     unavailable: "FACEIT est indisponible. Vous pouvez importer la démo manuellement.",
     noMatches: "Aucune nouvelle partie à importer.", failed: "Impossible d’importer la partie. Réessayez.",
-    importing: "Import en cours…", importMatch: "Importer", started: "Import lancé. Actualisez la liste dans un instant.",
+    importing: "Import en cours…", importMatch: "Importer", started: "Import lancé. La liste s’actualise automatiquement.",
     existing: "La démo a déjà été importée.", refresh: "Actualiser",
   },
 };
@@ -159,48 +163,64 @@ export function TelegramPanel() {
   </View>;
 }
 
+const FACEIT_EVENTS = [] as const;
+const FACEIT_POLL_MS = 10_000;
+
 export function FaceitImports({ onRefresh }: { onRefresh: () => void }) {
   const { api, lang, t, regional } = useApp();
-  const act = useAction();
+  const token = api.token;
+  const scope = useMemo(() => ({ api, token }), [api, token]);
   const copy = strings[lang];
-  const [revision, refresh] = useState(0);
+  const parentRefresh = useRef(onRefresh);
+  useEffect(() => { parentRefresh.current = onRefresh; }, [onRefresh]);
+
   const [all, setAll] = useState(false);
-  const [notice, setNotice] = useState<"started" | "existing" | "manual" | null>(null);
-  const reload = () => { refresh(n => n + 1); onRefresh(); };
+  const [data, setData] = useState<{
+    scope: typeof scope;
+    panel: ReturnType<typeof createFaceitImports>;
+    snapshot: FaceitSnapshot | null;
+  } | null>(null);
+  const current = data?.scope === scope && api.isCurrentToken(token) ? data : null;
+  const { panel, snapshot } = current ?? {};
+  const poll = useCallback(() => panel?.poll(), [panel]);
+  useScreenRefresh(api, FACEIT_EVENTS, poll, hasPendingImports(snapshot?.data) ? FACEIT_POLL_MS : 0);
+  useEffect(() => {
+    if (!api.isCurrentToken(scope.token)) return;
+    const panel = createFaceitImports(api, snapshot => setData({ scope, panel, snapshot }), () => parentRefresh.current());
+    const foreground = (state: typeof AppState.currentState) => {
+      if (state === "active" || state === null) panel.resume();
+      else panel.pause();
+    };
+    const sub = AppState.addEventListener("change", foreground);
+    setData({ scope, panel, snapshot: null });
+    setAll(false);
+    foreground(AppState.currentState);
+    return () => { sub.remove(); panel.close(); };
+  }, [api, scope]);
+
+  const matches = snapshot?.data;
+  const pending = matches?.results.filter(m => m.match_id === null) ?? [];
+  const notice = snapshot?.notice;
   return <View style={s.card}>
-    <Text style={s.bold}>{copy.heading}</Text>
-    <Page key={revision} inline deps={[api]} get={() => history(api)}>
-      {({ linked, results, error }) => {
-        const pending = results.filter(m => !m.match_id);
-        return <>
-          {!linked ? <Text style={s.muted}>{copy.linkFirst}</Text>
-            : error ? <Text accessibilityRole="alert" style={s.error}>{copy.unavailable}</Text>
-            : pending.length === 0 ? <Text style={s.muted}>{copy.noMatches}</Text>
-            : (all ? pending : pending.slice(0, 4)).map(m => <View key={m.faceit_match_id} style={[s.row, { paddingVertical: 4 }]}>
-              <View style={{flex:1}}>
-                <Text style={s.bold}>{[m.map, m.score?.join(" – ")].filter(Boolean).join(" · ")}</Text>
-                {!!m.finished_at && <Text style={s.muted}>{regional.date(m.finished_at * 1000)}</Text>}
-                {m.import_state === "failed" && <Text style={s.error}>{copy.failed}</Text>}
-              </View>
-              <Button quiet compact disabled={act.busy || m.import_state === "importing"} title={m.import_state === "importing"
-                ? copy.importing : m.import_state === "failed" ? t("retry") : copy.importMatch}
-                onPress={() => act.run(async () => {
-                  setNotice(null);
-                  try {
-                    const result = await importMatch(api, m.faceit_match_id);
-                    setNotice(result.state === "importing" ? "started" : "existing");
-                  } catch (e) {
-                    if (!(e instanceof ApiError && e.code === "downloads_scope")) throw e;
-                    setNotice("manual");
-                  }
-                }, reload)} />
-            </View>)}
-          {pending.length > 4 && <Button quiet compact title={all ? "▲" : `▼ ${pending.length - 4}`} onPress={() => setAll(v => !v)} />}
-          {linked && <Button quiet compact disabled={act.busy} title={copy.refresh} onPress={reload} />}
-        </>;
-      }}
-    </Page>
-    {notice === "manual" ? <Text style={s.muted}>{MANUAL[lang] ?? MANUAL.en}</Text> : !!notice && <Text style={s.muted}>{copy[notice]}</Text>}
-    {act.note}
+    <Text accessibilityRole="header" style={s.bold}>{copy.heading}</Text>
+    {snapshot?.unavailable ? <Text accessibilityRole="alert" style={s.error}>{copy.unavailable}</Text>
+      : !matches ? <ActivityIndicator color={c.primary} />
+      : !matches.linked ? <Text style={s.muted}>{copy.linkFirst}</Text>
+      : pending.length === 0 ? <Text style={s.muted}>{copy.noMatches}</Text>
+      : (all ? pending : pending.slice(0, 4)).map(m => <View key={m.faceit_match_id} style={[s.row, { paddingVertical: 4 }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.bold}>{[m.map, m.score?.join(" – ")].filter(Boolean).join(" · ")}</Text>
+          {!!m.finished_at && <Text style={s.muted}>{regional.date(m.finished_at * 1000)}</Text>}
+          {m.import_state === "failed" && <Text style={s.error}>{copy.failed}</Text>}
+        </View>
+        <Button quiet compact disabled={snapshot?.busy || m.import_state === "importing"} title={m.import_state === "importing"
+          ? copy.importing : m.import_state === "failed" ? t("retry") : copy.importMatch}
+          onPress={() => { void panel?.start(m.faceit_match_id); }} />
+      </View>)}
+    {!snapshot?.unavailable && pending.length > 4 && <Button quiet compact title={all ? "▲" : `▼ ${pending.length - 4}`} onPress={() => setAll(v => !v)} />}
+    {(matches?.linked || snapshot?.unavailable) && <Button quiet compact disabled={snapshot?.busy} title={copy.refresh} onPress={() => panel?.refresh()} />}
+    {notice === "failed" ? <Text accessibilityRole="alert" style={s.error}>{copy.failed}</Text>
+      : notice === "manual" ? <Text style={s.muted}>{MANUAL[lang] ?? MANUAL.en}</Text>
+      : notice && <Text accessibilityLiveRegion="polite" style={s.muted}>{copy[notice]}</Text>}
   </View>;
 }
