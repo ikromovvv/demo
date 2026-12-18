@@ -59,6 +59,14 @@ A linked agent only ever receives the clip jobs *you* requested and can only han
 Remove it in Settings to cut it off; a replayed refresh token revokes the device. `RENDER_AGENT_TOKEN` remains for an operator's
 own render farm.
 
+## Device refresh and recovery in 0.8.5
+
+A linked agent shares one token refresh between concurrent heartbeat and transfer requests. Normal uploads do not hold the refresh lock. After an authorization rejection the agent can retry once with the current access token. A FACEIT upload still has to match its original account and server.
+
+The agent validates device credentials and writes a temporary file in the same directory before replacing `device.json`. Windows encrypts the payload with DPAPI before writing. On POSIX use a private work directory. The credential file is plaintext with owner-only permissions. Credential files larger than 1 MiB are rejected.
+
+If a refresh may already have reached the server and the result is unknown, the agent stops for relinking. If a new token could not be saved, the running process can still use it until it exits. Fix disk space and permissions, then restart in an interactive console to link again. If the agent reports that it could not clear a spent credential, stop the agent and remove only that device file before relinking. Never restore an old device file after token rotation. A reused refresh token revokes the device. Review linked devices in Settings and remove obsolete entries.
+
 ## Console and broadcast languages (v0.5.0)
 
 Run `python agent.py --status --lang uz` or `python agent.py --help --lang ru`. The explicit choice takes precedence over `DEMOLENS_LANG`, then the system language. Unsupported languages fall back to English. The supported codes are `en`, `uz`, `ru`, `tr`, `es`, `pt`, `de` and `fr`. The version string and JSON statistics stay machine-readable.

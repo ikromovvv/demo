@@ -186,6 +186,12 @@ jobs:
           python-version: "3.12"
       - name: Test import history and account changes on Windows
         run: python -m unittest discover -s tests -p 'test_import_*.py'
+      - name: Test Windows DPAPI round trip and legacy device credentials
+        run: python -m unittest discover -s tests -p 'test_agent_local.py' -k SecureStoreTests
+      - name: Test atomic credential writes on Windows
+        run: python -m unittest discover -s tests -p 'test_secure_store.py'
+      - name: Test concurrent device token rotation on Windows
+        run: python -m unittest discover -s tests -p 'test_device_refresh.py'
       - name: Check process detection on the Windows runner without launching a game
         run: python -c "from record_clip import cs2_running; cs2_running()"
       - name: Test interrupted capture and process checks

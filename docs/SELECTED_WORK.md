@@ -124,3 +124,7 @@ Jamoaga yangi qo‘shilganda statistikani ulash o‘chiq. Web va mobil ilova sak
 ## 2026-12-18 · 15, 21, 31 va 32-bandlar
 
 Windows render agenti o‘yin jarayonlarini nomi bo‘yicha yopmaydi. Bir nechta matchdan montaj qilishda ham har demo hajmi oldindan tekshiriladi. Mobil ilova demo sarlavhasini tekshiradi, sakkiz tilda yuklash jarayonini ko‘rsatadi va bekor qilishga imkon beradi. Haqiqiy Windows yozuvi va telefon sinovi ochiq.
+
+## 2026-12-18 · 4, 5, 15 va 32-bandlar
+
+Render agenti parallel so‘rovlar uchun qurilma tokenini bir marta yangilaydi. Qayta ulash ko‘rsatmasi sakkiz tilda chiqadi. FACEIT uchun bitta akkaunt va bitta matchga bir vaqtda kelgan ikki so‘rov lokal sinovda bitta limit ulushi va bitta ishchi ishlatdi. Provayder sinov javoblari bilan almashtirildi. Jonli ruxsat va Windows PC sinovi ochiq.

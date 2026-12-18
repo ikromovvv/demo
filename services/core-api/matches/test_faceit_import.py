@@ -1,14 +1,21 @@
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import Event
 from unittest import mock
 
 from django.core.cache import cache
-from django.test import TestCase, override_settings
+from django.db import connections
+from django.test import TestCase, TransactionTestCase, override_settings
 from rest_framework.test import APIClient
 
 from accounts.models import User
 
+from .faceit_history import history
 from .models import Demo, DemoUpload
 
 MID = "1-0c204c29-ad13-43ae-bb5f-4e8fe81b96cb"
+MALFORMED_IDS = ("invalid", "1-" + "-" * 36, "1-" + "f" * 36)
 
 
 @override_settings(FACEIT_API_KEY="k")
@@ -19,7 +26,7 @@ class FaceitImportGuards(TestCase):
         self.c = APIClient()
         self.c.force_authenticate(self.u)
         p = mock.patch("matches.faceit_history.history", return_value=[{"faceit_match_id": MID}])
-        p.start()
+        self.history = p.start()
         self.addCleanup(p.stop)
 
     def post(self):
@@ -50,6 +57,53 @@ class FaceitImportGuards(TestCase):
         self.assertEqual((r.status_code, r.json()["state"]), (200, "done"))
         url.assert_not_called()
 
+    def test_previous_version_import_blocks_duplicate_request(self):
+        from .faceit_history import _state_key
+
+        cache.set(_state_key(self.u.pk, MID), "importing", 60)
+        with mock.patch("matches.faceit_history._demo_url") as sign:
+            response = self.post()
+        self.assertEqual((response.status_code, response.json()), (202, {"state": "importing"}))
+        sign.assert_not_called()
+
+    def test_malformed_match_id_is_rejected_before_reserving(self):
+        with mock.patch("matches.faceit_history._state_key") as key, \
+                mock.patch("matches.faceit_history.history") as history:
+            for mid in MALFORMED_IDS:
+                with self.subTest(mid=mid):
+                    response = self.c.post(f"/api/v1/faceit/matches/{mid}/import")
+                    self.assertEqual(response.status_code, 404)
+        key.assert_not_called()
+        history.assert_not_called()
+
+    def test_uppercase_match_id_uses_canonical_reservation(self):
+        from .faceit_history import _state_key
+
+        cache.set(_state_key(self.u.pk, MID), "importing", 60)
+        response = self.c.post(f"/api/v1/faceit/matches/{MID.upper()}/import")
+        self.assertEqual((response.status_code, response.json()), (202, {"state": "importing"}))
+
+    def test_uppercase_provider_and_cached_history_share_import_state(self):
+        from .faceit_history import _state_key
+
+        self.history.side_effect = history
+        history_key = f"faceit-history:{self.u.faceit_id}"
+        with mock.patch("matches.faceit_history._stats", return_value=[{
+            "stats": {"Match Id": MID.upper(), "Score": "13/8"}
+        }]) as stats, mock.patch("matches.faceit_history._demo_url", return_value="https://x") as sign, \
+                mock.patch("matches.faceit_history.threading.Thread"):
+            self.assertEqual(self.post().status_code, 202)
+            rows = cache.get(history_key)
+            self.assertEqual(rows[0]["faceit_match_id"], MID)
+            rows[0]["faceit_match_id"] = MID.upper()
+            cache.set(history_key, rows, 60)
+            response = self.c.get("/api/v1/faceit/matches")
+        row = response.json()["results"][0]
+        self.assertEqual((row["faceit_match_id"], row["import_state"]), (MID, "importing"))
+        self.assertEqual(_state_key(self.u.id, MID.upper()), _state_key(self.u.id, MID))
+        stats.assert_called_once_with(self.u.faceit_id)
+        sign.assert_called_once_with(self.u.faceit_id, MID)
+
     @mock.patch("matches.faceit_history._download")
     @mock.patch("matches.faceit_history.threading.Thread")
     @mock.patch("matches.faceit_history._demo_url", return_value="https://x")
@@ -59,12 +113,69 @@ class FaceitImportGuards(TestCase):
         self.assertEqual(self.post().status_code, 202)
         args = thread.call_args.kwargs
         url.assert_called_once_with("fid-1", MID)
-        self.assertEqual(args["args"], (self.u.pk, "fid-1", MID, "https://x"))
+        self.assertEqual(args["args"][:4], (self.u.pk, "fid-1", MID, "https://x"))
+        self.assertEqual(cache.get(_state_key(self.u.pk, MID)), args["args"][4])
         User.objects.filter(pk=self.u.pk).update(faceit_id="replacement")
-        with mock.patch("matches.faceit_history.close_old_connections"):
+        with mock.patch("matches.faceit_history.connections.close_all") as close:
             args["target"](*args["args"])
+        close.assert_called_once_with()
         download.assert_not_called()
         self.assertEqual(cache.get(_state_key(self.u.pk, MID)), "faceit_link_changed")
+
+    def test_signing_failure_releases_reservation_and_allows_retry(self):
+        from rest_framework.exceptions import ValidationError
+        from .faceit_history import _state_key
+
+        key = _state_key(self.u.pk, MID)
+        cache.set(key, "failed", 60)
+        with mock.patch("matches.faceit_history._demo_url", side_effect=ValidationError({
+            "code": "downloads_scope", "detail": "Use manual upload.",
+        })):
+            response = self.post()
+        self.assertEqual((response.status_code, response.json()["code"]), (400, "downloads_scope"))
+        self.assertEqual(cache.get(key), "failed")
+        with mock.patch("matches.faceit_history._demo_url", return_value="https://x"), \
+                mock.patch("matches.faceit_history.threading.Thread") as thread:
+            self.assertEqual(self.post().status_code, 202)
+        thread.return_value.start.assert_called_once()
+
+    def test_launch_failure_releases_reservation_without_leaking_exception(self):
+        from .faceit_history import _state_key
+
+        with mock.patch("matches.faceit_history._demo_url", return_value="https://x"), \
+                mock.patch("matches.faceit_history.threading.Thread") as thread:
+            thread.return_value.start.side_effect = [RuntimeError("internal details"), None]
+            response = self.post()
+            self.assertEqual(response.status_code, 503)
+            self.assertNotIn(b"internal details", response.content)
+            self.assertIsNone(cache.get(_state_key(self.u.pk, MID)))
+            self.assertEqual(self.post().status_code, 202)
+
+    def test_expired_worker_cannot_ingest_or_overwrite_new_reservation(self):
+        from .faceit_history import _finish_import, _import, _state_key
+
+        key = _state_key(self.u.pk, MID)
+        old = ("importing", "old-owner")
+        new = ("importing", "new-owner")
+        cache.set(key, old, 60)
+        tmp = NamedTemporaryFile(delete=False)
+        path = Path(tmp.name)
+        self.addCleanup(path.unlink, missing_ok=True)
+
+        def replace_reservation(_url):
+            cache.set(key, new, 60)
+            return tmp, "a" * 64, 1
+
+        with mock.patch("matches.faceit_history.connections.close_all"), \
+                mock.patch("matches.faceit_history._download", side_effect=replace_reservation) as download, \
+                mock.patch("matches.faceit_history._ingest") as ingest:
+            _import(self.u.pk, "fid-1", MID, "https://x", old)
+            _import(self.u.pk, "fid-1", MID, "https://x", old)
+        download.assert_called_once_with("https://x")
+        ingest.assert_not_called()
+        self.assertFalse(path.exists())
+        _finish_import(self.u.pk, key, old, "failed")
+        self.assertEqual(cache.get(key), new)
 
     @override_settings(FACEIT_IMPORTS_PER_HOUR_USER=1)
     def test_cap_returns_429_with_code(self):
@@ -81,6 +192,53 @@ class FaceitImportGuards(TestCase):
         other = User.objects.create_user("fo", email="fo@example.com", password="x" * 12)
         self.assertTrue(_take_import_slot(other.id))
         self.assertFalse(_take_import_slot(self.u.id))
+
+
+@override_settings(FACEIT_API_KEY="fixture")
+class FaceitImportConcurrencyTests(TransactionTestCase):
+    def test_overlapping_requests_use_one_slot_and_one_worker(self):
+        from . import faceit_history
+
+        user = User.objects.create_user("parallel", email="parallel@example.test", faceit_id="parallel-faceit")
+        key = faceit_history._state_key(user.pk, MID)
+        keys = [key, f"faceit-imports:u{user.pk}", "faceit-imports:all"]
+        cache.delete_many(keys)
+        self.addCleanup(cache.delete_many, keys)
+        signing = Event()
+        unblock = Event()
+
+        def sign(*_args):
+            signing.set()
+            if not unblock.wait(10):
+                raise TimeoutError("test did not release the signing request")
+            return "https://example.test/signed"
+
+        def post():
+            try:
+                client = APIClient()
+                client.force_authenticate(user)
+                response = client.post(f"/api/v1/faceit/matches/{MID}/import")
+                return response.status_code, response.json()
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool, \
+                mock.patch.object(faceit_history, "history", return_value=[{"faceit_match_id": MID}]) as history, \
+                mock.patch.object(faceit_history, "_demo_url", side_effect=sign) as signed, \
+                mock.patch.object(faceit_history, "threading") as thread:
+            first = pool.submit(post)
+            try:
+                self.assertTrue(signing.wait(5))
+                second = pool.submit(post)
+                self.assertEqual(second.result(timeout=5), (202, {"state": "importing"}))
+            finally:
+                unblock.set()
+            self.assertEqual(first.result(timeout=5), (202, {"state": "importing"}))
+        history.assert_called_once()
+        signed.assert_called_once_with("parallel-faceit", MID)
+        thread.Thread.return_value.start.assert_called_once()
+        self.assertEqual(cache.get(f"faceit-imports:u{user.pk}"), 1)
+        self.assertEqual(cache.get("faceit-imports:all"), 1)
 
 
 @override_settings(RENDER_AGENT_TOKEN="test-operator")
@@ -103,14 +261,22 @@ class FaceitAgentStorageTests(TestCase):
         }))
         self.dispatch = self.enterContext(mock.patch("matches.ingest.dispatch_demo"))
 
-    def post(self, auth):
+    def post(self, auth, mid=MID):
         from django.core.files.uploadedfile import SimpleUploadedFile
         from .faceit_history import CS2_MAGIC
 
         client = APIClient()
         client.credentials(HTTP_AUTHORIZATION=auth)
-        return client.post("/api/v1/render/demos", {"faceit_match_id": MID,
+        return client.post("/api/v1/render/demos", {"faceit_match_id": mid,
                            "file": SimpleUploadedFile("test.dem", CS2_MAGIC + b"demo")}, format="multipart")
+
+    def test_malformed_match_id_is_rejected_before_provider_lookup(self):
+        with mock.patch("matches.faceit_history._api_json") as provider:
+            for mid in MALFORMED_IDS:
+                with self.subTest(mid=mid):
+                    self.assertEqual(self.post("Agent test-operator", mid).status_code, 400)
+        provider.assert_not_called()
+        self.dispatch.assert_not_called()
 
     def test_unavailable_provider_emits_retry_code_and_does_not_ingest(self):
         with mock.patch("matches.faceit_history._api_json", side_effect=OSError("private upstream error")):

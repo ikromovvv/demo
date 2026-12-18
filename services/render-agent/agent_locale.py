@@ -226,14 +226,14 @@ _TEXT = {
         "Le délai d’association a expiré. Relancez l’agent pour obtenir un nouveau code.",
     ),
     "relink": (
-        "This device was removed from your account. Linking again.",
-        "Bu qurilma hisobingizdan o‘chirilgan. Qurilma qayta ulanmoqda.",
-        "Устройство удалено из вашего аккаунта. Выполняется повторная привязка.",
-        "Bu cihaz hesabından kaldırıldı. Yeniden bağlanıyor.",
-        "Este dispositivo se eliminó de tu cuenta. Se está vinculando de nuevo.",
-        "Este dispositivo foi removido da sua conta. Vinculando novamente.",
-        "Dieses Gerät wurde aus Ihrem Konto entfernt. Es wird erneut verknüpft.",
-        "Cet appareil a été supprimé de votre compte. Nouvelle association en cours.",
+        "The device session could not be refreshed. Restart the agent to link it again.",
+        "Qurilma sessiyasini yangilab bo‘lmadi. Qayta ulash uchun agentni qayta ishga tushiring.",
+        "Не удалось обновить сеанс устройства. Перезапустите агент, чтобы привязать устройство заново.",
+        "Cihaz oturumu yenilenemedi. Yeniden bağlamak için ajanı yeniden başlatın.",
+        "No se pudo renovar la sesión del dispositivo. Reinicia el agente para volver a vincularlo.",
+        "Não foi possível renovar a sessão do dispositivo. Reinicie o agente para vinculá-lo novamente.",
+        "Die Gerätesitzung konnte nicht erneuert werden. Starte den Agenten neu, um das Gerät erneut zu verknüpfen.",
+        "La session de l’appareil n’a pas pu être renouvelée. Redémarrez l’agent pour associer l’appareil de nouveau.",
     ),
 }
 

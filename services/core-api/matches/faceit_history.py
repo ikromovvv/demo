@@ -3,19 +3,22 @@ whose demo has not been imported yet. One cached call per user: the stats endpoi
 score and K/D/A, so no per-match requests are needed."""
 
 import hashlib
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 import logging
+import re
 import tempfile
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+from uuid import uuid4
 
 import zstandard
 from django.conf import settings
 from django.core.cache import cache
-from django.db import close_old_connections, transaction
+from django.db import connection, connections, transaction
 from rest_framework import status
 from rest_framework.parsers import MultiPartParser
 from rest_framework.exceptions import NotFound, ValidationError
@@ -30,10 +33,13 @@ from .models import Demo, DemoUpload, Match, PlayerMatchStat
 
 log = logging.getLogger(__name__)
 MATCH_API = "https://open.faceit.com/data/v4/matches/"
+FACEIT_MATCH_ID = re.compile(r"1-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I | re.ASCII)
 CS2_MAGIC = b"PBDEMS2\x00"
 
 BASE = "https://open.faceit.com/data/v4/players/"
 TTL = 300
+IMPORT_TTL = 3600
+_local_import_lock = threading.Lock()
 
 
 def _stats(faceit_id: str, limit: int = 100) -> list[dict]:
@@ -51,11 +57,17 @@ def _num(v, cast=int, default=0):
         return default
 
 
+def _canonical_match_id(match_id):
+    if isinstance(match_id, str) and FACEIT_MATCH_ID.fullmatch(match_id):
+        return match_id.lower()
+    return match_id
+
+
 def history(faceit_id: str) -> list[dict]:
     key = f"faceit-history:{faceit_id}"
     hit = cache.get(key)
     if hit is not None:
-        return hit
+        return [dict(row, faceit_match_id=_canonical_match_id(row["faceit_match_id"])) for row in hit]
     out = []
     for it in _stats(faceit_id):
         s = it.get("stats", {})
@@ -66,7 +78,7 @@ def history(faceit_id: str) -> list[dict]:
         # FACEIT's "Score" is faction1 / faction2, not mine / theirs: orient it by the result.
         score = sorted(score, reverse=won)
         out.append({
-            "faceit_match_id": s["Match Id"], "map": s.get("Map", ""), "score": score,  # my team first
+            "faceit_match_id": _canonical_match_id(s["Match Id"]), "map": s.get("Map", ""), "score": score,  # my team first
             "won": won, "kills": _num(s.get("Kills")), "deaths": _num(s.get("Deaths")),
             "assists": _num(s.get("Assists")), "adr": _num(s.get("ADR"), float, None),
             "finished_at": _num(s.get("Match Finished At")) // 1000,
@@ -76,7 +88,41 @@ def history(faceit_id: str) -> list[dict]:
 
 
 def _state_key(user_id: int, match_id: str) -> str:
-    return f"faceit-import:{user_id}:{match_id}"
+    return f"faceit-import:{user_id}:{_canonical_match_id(match_id)}"
+
+
+@contextmanager
+def _import_state_lock(user_id: int):
+    """Serialize short cache changes across PostgreSQL workers and local dev threads."""
+    if connection.vendor == "postgresql":
+        with transaction.atomic():
+            # Reserve a separate advisory lock namespace from the demo digest lock.
+            user_key = int.from_bytes(hashlib.sha256(str(user_id).encode()).digest()[:4], "big", signed=True)
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", [0x46434954, user_key])
+            yield
+    else:
+        with _local_import_lock:
+            yield
+
+
+def _import_status(state):
+    # The bare string is used by previous versions.
+    return "importing" if isinstance(state, tuple) else state
+
+
+def _finish_import(user_id: int, key: str, reservation: tuple, result: str | None) -> None:
+    with _import_state_lock(user_id):
+        if cache.get(key) == reservation:
+            if result is None:
+                cache.delete(key)
+            else:
+                cache.set(key, result, IMPORT_TTL)
+
+
+def _renew_import(user_id: int, key: str, reservation: tuple) -> bool:
+    with _import_state_lock(user_id):
+        return cache.get(key) == reservation and cache.touch(key, IMPORT_TTL)
 
 
 def _api_json(url: str) -> dict:
@@ -147,30 +193,33 @@ def _download(url: str):
         raise
 
 
-def _import(user_id: int, expected_faceit_id: str, faceit_match_id: str, url: str):
+def _import(user_id: int, expected_faceit_id: str, faceit_match_id: str, url: str, reservation: tuple):
     key = _state_key(user_id, faceit_match_id)
     try:
-        close_old_connections()
+        if not _renew_import(user_id, key, reservation):
+            return
         if not User.objects.filter(pk=user_id, is_active=True, faceit_id=expected_faceit_id).exists():
             raise FaceitLinkChanged
         tmp, digest, size = _download(url)
         try:
+            if not _renew_import(user_id, key, reservation):
+                return
             _ingest(tmp, digest, size, f"{faceit_match_id}.dem", {user_id: expected_faceit_id},
                     required_user_id=user_id)
         finally:
             import os
             tmp.close()
             os.unlink(tmp.name)
-        cache.delete(key)
+        _finish_import(user_id, key, reservation, None)
     except FaceitLinkChanged:
-        cache.set(key, "faceit_link_changed", 3600)
+        _finish_import(user_id, key, reservation, "faceit_link_changed")
     except StorageQuota:
-        cache.set(key, "storage_quota", 3600)
+        _finish_import(user_id, key, reservation, "storage_quota")
     except Exception as exc:
         log.warning("FACEIT import failed (%s)", type(exc).__name__)
-        cache.set(key, "failed", 3600)
+        _finish_import(user_id, key, reservation, "failed")
     finally:
-        close_old_connections()
+        connections.close_all()
 
 
 def _ingest(tmp, digest: str, size: int, name: str, faceit_ids: dict[int, str], *, required_user_id=None):
@@ -190,11 +239,11 @@ class AgentDemoView(AgentView):
 
     def post(self, request):
         import os
-        import re
         f = request.FILES.get("file")
         mid = str(request.data.get("faceit_match_id", ""))
-        if f is None or not re.fullmatch(r"1-[0-9a-f-]{36}", mid):
+        if f is None or not FACEIT_MATCH_ID.fullmatch(mid):
             raise ValidationError({"detail": "file and a valid faceit_match_id are required."})
+        mid = mid.lower()
         try:
             m = _api_json(MATCH_API + urllib.parse.quote(mid))
         except Exception:
@@ -258,25 +307,51 @@ class FaceitImportView(APIView):
         expected_faceit_id = u.faceit_id
         if not expected_faceit_id or not settings.FACEIT_API_KEY:
             raise ValidationError({"detail": "Link your FACEIT account first."})
-        if not any(r["faceit_match_id"] == faceit_match_id for r in history(expected_faceit_id)):
+        if not FACEIT_MATCH_ID.fullmatch(faceit_match_id):
             raise NotFound()
+        faceit_match_id = faceit_match_id.lower()
         key = _state_key(u.id, faceit_match_id)
-        if cache.get(key) == "importing":
-            return Response({"state": "importing"}, status=status.HTTP_202_ACCEPTED)
-        if DemoUpload.objects.filter(user=u, demo__original_name=f"{faceit_match_id}.dem").exists():
-            return Response({"state": "done"})  # never download the same match twice
-        if not _take_import_slot(u.id):
-            return Response({"detail": "Too many imports right now. Try again later.", "code": "import_rate_limit"},
-                            status=status.HTTP_429_TOO_MANY_REQUESTS)
+        reservation = ("importing", uuid4().hex)
+        with _import_state_lock(u.id):
+            previous = cache.get(key)
+            if _import_status(previous) == "importing":
+                return Response({"state": "importing"}, status=status.HTTP_202_ACCEPTED)
+            cache.set(key, reservation, IMPORT_TTL)
+        launched = False
         try:
-            url = _demo_url(expected_faceit_id, faceit_match_id)
-        except ValidationError:
-            raise
-        except Exception:
-            raise ValidationError({"detail": "FACEIT is unavailable right now."})
-        cache.set(key, "importing", 3600)
-        threading.Thread(target=_import, args=(u.id, expected_faceit_id, faceit_match_id, url), daemon=True).start()
-        return Response({"state": "importing"}, status=status.HTTP_202_ACCEPTED)
+            try:
+                rows = history(expected_faceit_id)
+            except Exception:
+                raise ValidationError({"detail": "FACEIT is unavailable right now."}) from None
+            if not any(r["faceit_match_id"] == faceit_match_id for r in rows):
+                raise NotFound()
+            uploads = DemoUpload.objects.filter(user=u, demo__original_name=f"{faceit_match_id}.dem")
+            if uploads.exists():
+                previous = None
+                return Response({"state": "done"})
+            if not _take_import_slot(u.id):
+                return Response({"detail": "Too many imports right now. Try again later.", "code": "import_rate_limit"},
+                                status=status.HTTP_429_TOO_MANY_REQUESTS)
+            try:
+                url = _demo_url(expected_faceit_id, faceit_match_id)
+            except ValidationError:
+                raise
+            except Exception:
+                raise ValidationError({"detail": "FACEIT is unavailable right now."}) from None
+            if not _renew_import(u.id, key, reservation):
+                raise ValidationError({"detail": "Import status expired. Please try again."})
+            try:
+                threading.Thread(target=_import, args=(u.id, expected_faceit_id, faceit_match_id, url, reservation),
+                                 daemon=True).start()
+            except RuntimeError:
+                log.warning("Could not start FACEIT import worker")
+                return Response({"detail": "Could not start the import. Please try again."},
+                                status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            launched = True
+            return Response({"state": "importing"}, status=status.HTTP_202_ACCEPTED)
+        finally:
+            if not launched:
+                _finish_import(u.id, key, reservation, previous)
 
 
 def pair_rows(u, rows: list[dict]) -> None:
@@ -294,6 +369,7 @@ def pair_rows(u, rows: list[dict]) -> None:
         return [t.get("score", -1) for t in ordered] if len(ordered) == 2 else None
 
     for r in rows:
+        r["faceit_match_id"] = _canonical_match_id(r["faceit_match_id"])
         r["match_id"] = by_name.get(f"{r['faceit_match_id']}.dem")  # agent-fetched demos are named after the match
         if r["match_id"] is None:
             # Hand-uploaded demos carry no id: same map, same result from my side, and about the same kills.
@@ -370,7 +446,7 @@ class FaceitMatchesView(APIView):
             if r["match_id"] and r["finished_at"]:  # remember when it was really played
                 Match.objects.filter(pk=r["match_id"], played_at__isnull=True).update(
                     played_at=datetime.fromtimestamp(r["finished_at"], tz=timezone.utc))
-            st = cache.get(_state_key(u.id, r["faceit_match_id"]))
+            st = _import_status(cache.get(_state_key(u.id, r["faceit_match_id"])))
             r["import_state"] = None if r["match_id"] else ("importing" if st == "importing" else "failed" if st else None)
             messages = {"storage_quota": "This demo could not be stored within storage limits.",
                         "faceit_link_changed": "The FACEIT link changed during import. Check your linked account and retry."}
