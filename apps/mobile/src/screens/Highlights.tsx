@@ -88,7 +88,7 @@ export function Highlights() {
     api.rate(h.id, next).catch(() => setMarks((m) => ({ ...m, [h.id]: before })));
   };
   return (
-    <Page scrollRef={scrollRef} key={weapon} get={(signal) => Promise.all([api.highlights(signal), api.weaponKills(weapon, signal)])} deps={[api, weapon]} live={LIVE} every={() => 10_000}>
+    <Page scrollRef={scrollRef} key={weapon} get={(signal) => Promise.all([api.highlights(signal), api.weaponKills(weapon, signal)])} deps={[api, weapon]} live={LIVE} every={() => 60_000}>
       {([{ results, counts }, guns], reload) => {
         const notable = results.filter((h) => !ROUTINE.includes(h.type));
         const videos = groupHighlightVideos(results);

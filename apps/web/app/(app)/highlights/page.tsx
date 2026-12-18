@@ -27,7 +27,8 @@ export default function HighlightsPage() {
     if (!getToken()) return setErr(true);
     const load = () => getHighlightLibrary().then((r) => { setRows(r.results); setCounts(r.counts); });
     load().catch(() => setErr(true));
-    const timer = window.setInterval(() => { load().catch(() => {}); }, 10_000); // a video recorded meanwhile appears by itself
+    // A video recorded meanwhile appears by itself. Once a minute and only while the tab is seen: the API allows 600 requests an hour.
+    const timer = window.setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 60_000);
     return () => window.clearInterval(timer);
   }, []);
   const list = useMemo(() => (rows ?? []).filter((h) => (type === "all" ? !ROUTINE.includes(h.type) : h.type === type) && (!onlyClips || h.clip_id != null)), [rows, type, onlyClips]);

@@ -27,7 +27,7 @@ export function WeaponKills({ children, onlyClips }: { children: React.ReactNode
       if (active) setResult({ weapon, data });
     }).catch(() => {});
     load();
-    const timer = window.setInterval(load, 10_000);
+    const timer = window.setInterval(() => { if (!document.hidden) load(); }, 60_000); // the API allows 600 requests an hour
     return () => {
       active = false;
       window.clearInterval(timer);
