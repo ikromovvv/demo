@@ -145,7 +145,7 @@ function TeamSession({ id, foregroundRevision, isCurrent }: { id: string; foregr
             </li>
           ))}
         </ul>
-        {myId && team.my_role !== "owner" && (
+        {myId && (
           <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm">
             <input type="checkbox" checked={team.my_share_stats} className="h-4 w-4 accent-primary" disabled={busy} onChange={(e) => { const checked = e.target.checked; void act(() => setShareStats(team.id, myId, checked)); }} />
             {t("tm.share")}

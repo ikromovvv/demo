@@ -1,8 +1,8 @@
 """Teams, invitations and the coach dashboard (spec §3.3, §5.9).
 
-Roles are memberships, not account roles: owner / member / coach, per team. Only the owner invites, changes roles and
-removes people. A team's owner and coaches see each member's stats; a member can switch that off for themselves
-(`share_stats`), and then shows up in the roster without numbers. Teams are invisible to non-members (404)."""
+Each team membership has its own role. Only the owner invites, changes roles and removes people. Members can
+enable or revoke access to their stats for the owner and coaches with `share_stats`. New memberships begin
+with stats sharing disabled. Teams are invisible to non-members (404)."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -88,7 +88,7 @@ class TeamDetailView(APIView):
         if me.role == R.OWNER:
             out["invites"] = [{"id": i.id, "username": i.user.username, "role": i.role}
                               for i in me.team.invites.exclude(user_id__in=blocked_ids(me.user)).select_related("user")]
-        return Response(out)
+        return Response(out, headers=PRIVATE_RESPONSE)
 
     def delete(self, request, team_id):
         _owner(request, team_id).team.delete()
@@ -122,7 +122,7 @@ class TeamInviteView(APIView):
                 raise ValidationError({"username": "Already invited."})
             notify(target, "team_invite", url="/teams", dedupe_key=f"team_invite:{inv.id}",
                    defer_delivery=True, team=me.team.name, role=role)
-        return Response({"id": inv.id}, status=status.HTTP_201_CREATED)
+        return Response({"id": inv.id}, status=status.HTTP_201_CREATED, headers=PRIVATE_RESPONSE)
 
 
 class MyInvitesView(APIView):
@@ -170,7 +170,7 @@ class TeamMemberView(APIView):
                 raise PermissionDenied("Only you can change whether your stats are shared.")
             me.share_stats = request.data["share_stats"] is True
             me.save(update_fields=["share_stats"])
-            return Response({"share_stats": me.share_stats})
+            return Response({"share_stats": me.share_stats}, headers=PRIVATE_RESPONSE)
         if me.role != R.OWNER:
             raise PermissionDenied("Only the team owner can do this.")
         target = get_object_or_404(TeamMembership, team_id=team_id, user_id=user_id)

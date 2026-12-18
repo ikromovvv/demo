@@ -734,10 +734,10 @@ Bu katta bazada yozuvlarni qulflaydi va WAL yukini oshiradi. Texnik xizmat vaqti
 | Python CPU, ms/so‘rov | 5,89 | 2,74 |
 | Python eng yuqori RSS, MiB | 84,56 | 84,00 |
 
-19-band uchun [HTTP sinovi](../services/core-api/matches/test_mixed_http.py) to‘rtta sun’iy akkaunt bilan har bir rejimda 640 ta GET bajardi. Vaqtinchalik lokal PostgreSQL 18 va alohida Redis 8.4 ishlatildi. Faqat sinov uchun ajratilgan Redis bilan core-api papkasidan ishga tushiring. Portni o‘zingizdagi vaqtinchalik xizmatga moslang.
+19-band uchun [HTTP sinovi](../services/core-api/matches/test_mixed_http.py) to‘rtta sun’iy akkaunt bilan har bir rejimda 640 ta GET bajardi. Vaqtinchalik lokal PostgreSQL 18 va alohida Redis 8.4 ishlatildi. Quyidagi buyruqni core-api papkasidan vaqtinchalik PostgreSQL bilan ishga tushiring. redis-server dasturi PATH ichida bo‘lishi kerak. Sinov o‘z Redis jarayonini ishga tushiradi. Eski parametr qiymati faqat sinovni yoqadi, undagi manzilga ulanilmaydi.
 
 ```sh
-DEMOLENS_MIXED_HTTP_REDIS_URL=redis://127.0.0.1:56358/0 DEMOLENS_MIXED_LOAD_ROUNDS=40 python manage.py test matches.test_mixed_http
+DEMOLENS_MIXED_HTTP_REDIS_URL=1 DEMOLENS_MIXED_LOAD_ROUNDS=40 python manage.py test matches.test_mixed_http
 ```
 
 | Oqim | So‘rov/s | CPU ms/so‘rov | RSS MiB | Demo p95 ms | Tarif p95 ms | Heatmap p95 ms | Replay p95 ms |
@@ -775,3 +775,22 @@ DEMOLENS_MIXED_HTTP_REDIS_URL=redis://127.0.0.1:56358/0 DEMOLENS_MIXED_LOAD_ROUN
 - Ortga qaytishda mobil ilovani qo‘lda yangilash versiyasiga qaytarish mumkin. Parser sinovining eski versiyasi yangi hodisalarni baholamaydi. Shaxsiy yorliqlarni saqlang. Server API, detektor va ma’lumotlar sxemasi o‘zgarmadi.
 - Haqiqiy demolarni mustaqil belgilash, jonli FACEIT, telefon, Windows CS2/GPU, staging va §13.2 ochiq. §14 hisobi 38/56. Keyingi ishlar jamoada statistikani ulashga rozilik va alohida Redis jarayoni uzilganda tiklanishni tekshirish.
 - Mustaqil ko‘rikda sekin javobdan keyin ortiqcha so‘rov ketishi aniqlandi. Tuzatishdan so‘ng qayta ko‘rik, 222 mobil test, TypeScript, til kataloglari va Android hamda iOS Expo eksportlari o‘tdi. Noma’lum import javobi yoki vaqt tugashidan keyin qayta urinishdan oldin tarix tekshiriladi.
+
+## 2026-12-18 · §§1, 10.2 va 11.2 · Jamoa maxfiyligi va Redis uzilishi
+
+- [#61 PR](https://github.com/ikromovvv/demo/actions/runs/50259273146) 10/10 tekshiruvdan o‘tdi. 03462c8 bilan main’ga kirdi. [Main CI](https://github.com/ikromovvv/demo/actions/runs/50260055989) ham o‘tdi.
+- 17-bandda jamoani yaratish, taklifni qabul qilish va qayta qo‘shilishda statistika egaga va murabbiylarga avtomatik ochilmaydi. Har bir a’zo shu jamoa uchun ruxsatni o‘zi beradi yoki bekor qiladi. Profil ko‘rinishi alohida. Eski a’zoliklarning qiymatlari saqlandi. Eski yoqilgan qiymatning o‘zi tarixiy rozilikni tasdiqlamaydi.
+- Zaxiradan keyin eski a’zolik yozuvchilarini to‘xtating. [0029 migratsiyasi](../services/core-api/accounts/migrations/0029_teammembership_private_default.py) ORM standartini o‘zgartiradi. Yangi API’ni avval, web va mobil mijozlarni keyin chiqaring. Eski API qaytsa, unda ham yangi yozuvlar uchun share_stats=False ni saqlang. Teskari migratsiya mavjud qiymatlarni saqladi. Rollback paytida eski yozuvchilarni tuzatmasdan yoqmang.
+- Lokal PostgreSQL 18 va Redis bilan 745 API testidan 743 tasi o‘tdi, 2 tasi o‘tkazib yuborildi. SQLite’da 711 tasi o‘tdi, 34 tasi o‘tkazib yuborildi. Django va migratsiya tekshiruvlari, Go test, vet va build, 20 yordamchi test hamda PostgreSQL va media tiklash o‘tdi.
+- 19-band uchun [HTTP sinovi](../services/core-api/matches/test_mixed_http.py) faqat o‘zi ochgan mahalliy Redis jarayonini uzadi. Uzilish vaqtida health 200, ready 503, baza faol bo‘ldi. Bo‘sh kesh bilan ayni portda API’ni qayta ishga tushirmasdan ready 200 qaytdi. Bekor qilingan token 401 oldi. Boshqa akkaunt ma’lumoti yopiq qoldi. 2 va 40 raundda to‘rtta yo‘nalishning javob xeshlari saqlandi. Sinovni bekor qilish uchun CI’dagi tegishli qadam va sinov faylini birga qaytaring.
+- Mustaqil ko‘rikdan keyin web’da egaga ham statistikani ulash va bekor qilish tugmasi ochildi. Mobil ilovada ruxsat bor, ammo hali match yo‘q bo‘lsa, qiymatlar o‘rnida chiziqcha ko‘rinadi. Qayta ko‘rik, 180 web va 223 mobil test, TypeScript, sakkiz til kataloglari, web build hamda ikkala Expo eksporti o‘tdi.
+- Uch juft lokal sinov medianasi quyida. Har biri 40 raund, har rejimda 640 GET. CPU va RSS bitta Python jarayonidagi HTTP mijozlar va serverga tegishli. Redis uzilganidan tayyorlik qaytguncha mediana 42,65 ms, yangi jarayonni boshlashdan tayyorlikkacha 40,27 ms. Uzilish yuklama o‘lchovidan keyin sinovdan o‘tkazildi.
+
+| Versiya | Oqim | So‘rov/s | CPU ms/so‘rov | RSS MiB | Demo p95 ms | Tarif p95 ms | Heatmap p95 ms | Replay p95 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 03462c8 | 1 | 544,31 | 1,231 | 116,59 | 1,585 | 1,829 | 2,215 | 2,473 |
+| O‘zgarishdan keyin | 1 | 543,76 | 1,205 | 116,61 | 1,676 | 1,823 | 2,165 | 2,581 |
+| 03462c8 | 4 | 735,40 | 1,538 | 117,48 | 5,953 | 5,980 | 7,422 | 8,081 |
+| O‘zgarishdan keyin | 4 | 761,53 | 1,523 | 117,56 | 5,433 | 5,983 | 7,277 | 7,613 |
+
+Sinovda kesh konfiguratsiyasi ham o‘zgardi. Natijadan server tezlashdi degan xulosa chiqarilmaydi. Resurslari cheklangan server, haqiqiy tarmoq, telefon, Windows CS2/GPU, staging va §13.2 ochiq. §14 hisobi 38/56. Keyingi ishlar Windows’da CS2 jarayonini asrash, demo hajmini yuklash paytida tekshirish va mobil yuklashni bekor qilish.

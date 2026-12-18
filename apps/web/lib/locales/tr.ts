@@ -709,7 +709,7 @@ export const tr = {
   "tm.inviteText": "{from} sizi {team} takımına {role} olarak davet etti.",
   "tm.accept": "Kabul et",
   "tm.decline": "Reddet",
-  "tm.shareNote": "Takıma katıldığınızda takım sahibi ve koçlar istatistiklerinizi görebilir. Takım sayfasından bu paylaşımı kapatabilirsiniz.",
+  "tm.shareNote": "Takıma katıldığınızda istatistikleriniz takımla paylaşılmaz. Takım sahibi ve koçlarla paylaşımı takım sayfasından açabilir veya kapatabilirsiniz.",
   "tm.role.owner": "Sahip",
   "tm.role.member": "Üye",
   "tm.role.coach": "Koç",

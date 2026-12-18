@@ -31,16 +31,16 @@ export default function TeamsPage() {
       {invites.length > 0 && (
         <section aria-labelledby="inv" className="card-glow p-5">
           <h2 id="inv" className="font-semibold">{t("tm.invites")}</h2>
+          <p id="team-invite-privacy" className="mt-2 text-xs text-muted">{t("tm.shareNote")}</p>
           <ul className="mt-2 divide-y divide-line">
             {invites.map((i) => (
               <li key={i.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
                 <span className="flex-1">{t("tm.inviteText", { from: i.from, team: i.team, role: t(`tm.role.${i.role}` as never) })}</span>
-                <button onClick={() => answerInvite(i.id, true).then(load).catch((e) => setErr(e.message))} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white">{t("tm.accept")}</button>
+                <button aria-describedby="team-invite-privacy" onClick={() => answerInvite(i.id, true).then(load).catch((e) => setErr(e.message))} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white">{t("tm.accept")}</button>
                 <button onClick={() => answerInvite(i.id, false).then(load)} className="rounded-lg border border-line px-3 py-1.5 text-xs hover:border-error hover:text-error">{t("tm.decline")}</button>
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-muted">{t("tm.shareNote")}</p>
         </section>
       )}
 
