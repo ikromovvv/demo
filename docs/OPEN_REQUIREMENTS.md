@@ -15,7 +15,7 @@ Yangilanish · 15-band uchun Free tarifidagi homiy xabari amalga oshirildi. Shu 
 | 5 | Parser aniqligi | [Anonim hisobot](../services/parser-worker/BENCHMARK.md), [oldingi 14 ta FACEIT matchi](PHASE0_REPORT.md), yangi mustaqil highlight yorliqlari, boshqa manbalar va xato sabablari. |
 | 6 | Desktop OS mosligi | Har qo‘llanadigan OS’da papkaga ruxsat, navbatni tiklash va bekor qilish. |
 | 7 | Replay va video | Windows CS2, HLAE va GPU’da haqiqiy demo, sinxron ovoz va FFprobe natijasi. |
-| 8 | Mos matchni aniqlash | Barqaror manba ID, takroriy yuklash va qayta urinish sinovlari. |
+| 8 | Mos matchni aniqlash | Brauzer orqali olingan FACEIT demosi uchun match UUID, akkaunt, xesh va qayta urinish lokal tekshirildi. Yangi tugagan mos matchni ruxsatli manbada aniqlash ochiq. |
 | 9 | Avtomatik olish | Ruxsatli manbadan faylni olish, uzilishni tiklash va xesh tekshiruvi. |
 | 10 | Qo‘shimcha CS2 manbasi | Ruxsatli adapter, manba qoidalari va real javob bilan moslik testi. |
 

@@ -103,22 +103,37 @@ class DownloadImportTests(unittest.TestCase):
         self.enterContext(patch.object(agent, "log"))
         self.clock = self.enterContext(patch.object(agent.time, "time", return_value=1010))
 
+    def new_api(self, scope="a" * 64):
+        api = Mock()
+        api.import_scope.return_value = scope
+        return api
+
+    def demo_digest(self):
+        return agent.hashlib.sha256(self.demo.read_bytes()).hexdigest()
+
+    def history(self):
+        return json.loads(self.seen.read_text())["entries"]
+
+    def entry(self):
+        return self.history()[f"{self.match_id}:{self.demo_digest()}"]
+
     @staticmethod
-    def quota_error(*_):
+    def quota_error(*_, **__):
         raise HTTPError(
             "https://example.test", 403, "Forbidden", {},
             io.BytesIO(b'{"code":"storage_quota","detail":"Storage full"}'),
         )
 
     def test_storage_quota_cooldown_survives_restart_then_import_succeeds(self):
-        initial = Mock()
+        initial = self.new_api()
         initial.send_demo.side_effect = self.quota_error
         agent.import_downloads(initial)
-        initial.send_demo.assert_called_once_with(self.demo, self.match_id)
-        self.assertFalse(self.seen.exists())
+        initial.send_demo.assert_called_once_with(self.demo, self.match_id, expected_scope="a" * 64, expected_sha256=self.demo_digest(),
+                                                     expected_signature=tuple(agent._watch_signature(self.demo)))
+        self.assertFalse(self.entry()["done"])
 
         # A new API instance reloads the persisted cooldown on its first scan.
-        restarted = Mock()
+        restarted = self.new_api()
         restarted.send_demo.return_value = {"status": "downloaded", "users": 1}
         self.clock.return_value += 5
         agent.import_downloads(restarted)
@@ -128,19 +143,19 @@ class DownloadImportTests(unittest.TestCase):
 
         self.clock.return_value += 1
         agent.import_downloads(restarted)
-        restarted.send_demo.assert_called_once_with(self.demo, self.match_id)
-        self.assertEqual(json.loads(self.seen.read_text()), [self.demo.name])
+        restarted.send_demo.assert_called_once_with(self.demo, self.match_id, expected_scope="a" * 64, expected_sha256=self.demo_digest(),
+                                                     expected_signature=tuple(agent._watch_signature(self.demo)))
+        self.assertTrue(self.entry()["done"])
         agent.import_downloads(restarted)
         restarted.send_demo.assert_called_once()
 
     def test_repeated_quota_backoff_caps_and_resets_on_file_change(self):
-        api = Mock()
+        api = self.new_api()
         api.send_demo.side_effect = self.quota_error
-        retry_path = self.seen.with_suffix(".quota-retry.json")
         delay = agent.QUOTA_RETRY_SECONDS
         agent.import_downloads(api)
         for _ in range(11):
-            self.assertEqual(json.loads(retry_path.read_text())[self.demo.name]["delay"], delay)
+            self.assertEqual(self.entry()["delay"], delay)
             attempts = api.send_demo.call_count
             self.clock.return_value += delay - 1
             agent.import_downloads(api)
@@ -158,20 +173,21 @@ class DownloadImportTests(unittest.TestCase):
         agent.import_downloads(api)
         self.assertEqual(api.send_demo.call_count, attempts + 1)
         self.assertEqual(
-            json.loads(retry_path.read_text())[self.demo.name]["delay"], agent.QUOTA_RETRY_SECONDS
+            self.entry()["delay"], agent.QUOTA_RETRY_SECONDS
         )
 
     def test_other_403_errors_keep_the_permanent_rejection_behavior(self):
-        api = Mock()
+        api = self.new_api()
         api.send_demo.side_effect = HTTPError(
             "https://example.test", 403, "Forbidden", {},
             io.BytesIO(b'{"code":"permission_denied","detail":"Device is not allowed"}'),
         )
         agent.import_downloads(api)
-        self.assertEqual(json.loads(self.seen.read_text()), [self.demo.name])
+        self.assertTrue(self.entry()["done"])
         self.clock.return_value += agent.QUOTA_RETRY_SECONDS
         agent.import_downloads(api)
-        api.send_demo.assert_called_once_with(self.demo, self.match_id)
+        api.send_demo.assert_called_once_with(self.demo, self.match_id, expected_scope="a" * 64, expected_sha256=self.demo_digest(),
+                                                     expected_signature=tuple(agent._watch_signature(self.demo)))
 
 
 if __name__ == "__main__":
