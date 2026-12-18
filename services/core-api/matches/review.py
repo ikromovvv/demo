@@ -18,6 +18,7 @@ from .models import Appeal, AuditLog, Match
 
 MAX_APPEALS_PER_MATCH = 3
 MIN_NOTE = 5
+_STATUS_FIELDS = ("verification", "review_status", "risk_score")
 
 
 def status_of(match: Match) -> str:
@@ -39,7 +40,7 @@ class IntegrityView(APIView):
     (they would teach evasion), just the status and whether they can appeal."""
 
     def get(self, request, match_id):
-        match = _visible(request, match_id)
+        match = _visible(request, match_id, fields=_STATUS_FIELDS)
         if not _mine(request.user).filter(match=match).exists():
             raise PermissionDenied("Only players in this match can see this.")
         st = status_of(match)
@@ -56,8 +57,9 @@ class AppealView(APIView):
         if not 10 <= len(message) <= 1000:
             raise ValidationError({"message": "Explain in 10 to 1000 characters why this match should be reviewed."})
         with transaction.atomic():
-            match = _visible(request, match_id)
-            Match.objects.select_for_update().get(pk=match.pk)
+            _visible(request, match_id, fields=("id",))
+            # A reviewer can clear the match while this request waits for the lock.
+            match = get_object_or_404(Match.objects.select_for_update().only(*_STATUS_FIELDS), pk=match_id)
             if not _mine(request.user).filter(match=match).exists():
                 raise PermissionDenied("Only players in this match can appeal.")
             if status_of(match) == "ok":

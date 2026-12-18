@@ -2,6 +2,7 @@ import { ArrowLeft, Clapperboard, Play } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { adr, board, show } from "../logic";
+import { IntegrityPanel } from "../match/IntegrityPanel";
 import { Replay } from "../match/Replay";
 import { CoachTab, EconomyTab, UtilityTab, VideoTab } from "../match/Tabs";
 import { Hero, teamName } from "../parts";
@@ -20,6 +21,7 @@ export function Match({ id, back }: { id: number; back: () => void }) {
           <>
             <Button quiet title={t("back")} onPress={back} icon={<ArrowLeft size={16} color={c.ink} />} />
             <Hero m={m} />
+            {mine && <IntegrityPanel matchId={id} />}
             <Pills value={tab} onChange={(next) => { setOpenMontage(false); setTab(next); }} items={(["board", "replay", "coach", "economy", "utility", "video"] as const).map((k) => ({ id: k, label: t(`t.${k}`) }))} />
             {tab === "replay" && <Replay matchId={id} rounds={m.rounds_played} me={mine} />}
             {tab === "coach" && <CoachTab id={id} />}

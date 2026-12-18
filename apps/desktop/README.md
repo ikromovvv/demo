@@ -4,6 +4,8 @@ This development build shares the local SQLite queue with [demolens-local](../..
 
 When tasks have exhausted their retries, fix the underlying problem and choose **Retry failed demos** with the folder active. This only queues matching files again. Missing or changed files remain failed. Pause or revoke to interrupt the search.
 
+The queue panel shows tasks ready to process, waiting for their next retry, processing, awaiting recovery after an interrupted lease, completed and failed. Refresh to see a new snapshot. Reading these counts does not start parsing or requeue an expired lease. The CLI parser recovers expired work when it next checks for a task. A paused queue can still contain ready tasks.
+
 ## Run locally
 
 Use Node 24, stable Rust and your platform's Tauri 2 build prerequisites. On Windows use the MSVC Rust toolchain, Visual Studio C++ build tools and WebView2. On macOS install Xcode build tools. Linux requires WebKitGTK 4.1 and GTK development packages.

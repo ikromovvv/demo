@@ -3,11 +3,11 @@
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::discovery::{Demo, folder_id};
 
@@ -25,6 +25,16 @@ pub struct Status {
     pub paused: bool,
     pub pending: u64,
     pub failed: u64,
+    pub progress: TaskProgress,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct TaskProgress {
+    pub ready: u64,
+    pub delayed: u64,
+    pub active: u64,
+    pub expired: u64,
+    pub done: u64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -224,19 +234,36 @@ impl Queue {
     }
 
     pub fn status(&self) -> Result<Status> {
-        let (folder, paused, pending, failed) = self.connection.query_row(
+        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        self.status_at(i64::try_from(now)?)
+    }
+
+    fn status_at(&self, now: i64) -> Result<Status> {
+        let (folder, paused, pending, failed, progress) = self.connection.query_row(
             "SELECT
                 (SELECT folder FROM consent WHERE id = 1),
                 coalesce((SELECT paused FROM consent WHERE id = 1), 0),
                 (SELECT count(*) FROM tasks WHERE state IN ('pending', 'leased')),
-                (SELECT count(*) FROM tasks WHERE state = 'failed')",
-            [],
+                (SELECT count(*) FROM tasks WHERE state = 'failed'),
+                (SELECT count(*) FROM tasks WHERE state = 'pending' AND ready_at <= ?1),
+                (SELECT count(*) FROM tasks WHERE state = 'pending' AND ready_at > ?1),
+                (SELECT count(*) FROM tasks WHERE state = 'leased' AND lease_until > ?1),
+                (SELECT count(*) FROM tasks WHERE state = 'leased' AND lease_until <= ?1),
+                (SELECT count(*) FROM tasks WHERE state = 'done')",
+            [now],
             |row| {
                 Ok((
                     row.get::<_, Option<Vec<u8>>>(0)?,
                     row.get(1)?,
                     row.get(2)?,
                     row.get(3)?,
+                    TaskProgress {
+                        ready: row.get(4)?,
+                        delayed: row.get(5)?,
+                        active: row.get(6)?,
+                        expired: row.get(7)?,
+                        done: row.get(8)?,
+                    },
                 ))
             },
         )?;
@@ -245,6 +272,7 @@ impl Queue {
             paused,
             pending,
             failed,
+            progress,
         })
     }
 
@@ -666,4 +694,91 @@ fn decode_path(bytes: Vec<u8>) -> Result<PathBuf> {
     ensure!(remainder.is_empty(), "invalid UTF-16 path data");
     let wide: Vec<_> = words.iter().copied().map(u16::from_le_bytes).collect();
     Ok(OsString::from_wide(&wide).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn progress_classifies_persisted_tasks_without_recovering_leases() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let folder = directory.path().canonicalize()?;
+        let path = folder.join("queue.sqlite3");
+        let mut queue = Queue::open(&path)?;
+        queue.allow(&folder)?;
+        let grant = queue.permission()?;
+
+        for key in ['a', 'b', 'c', 'd'] {
+            assert!(queue.enqueue(
+                &grant,
+                &Demo {
+                    path: folder.join(format!("{key}.dem")),
+                    sha256: key.to_string().repeat(64),
+                    size: 10,
+                },
+            )?);
+        }
+
+        let done = queue.claim(100)?.unwrap();
+        assert!(queue.complete(&done, 100)?);
+        queue.claim(100)?.unwrap();
+        let delayed = queue.claim(205)?.unwrap();
+        assert!(queue.retry(&delayed, 205)?);
+        drop(queue);
+
+        let mut queue = Queue::open(&path)?;
+        let before = queue.status_at(219)?;
+        assert_eq!(before.pending, 3);
+        assert_eq!(before.failed, 0);
+        assert_eq!(
+            before.progress,
+            TaskProgress {
+                ready: 1,
+                delayed: 1,
+                active: 1,
+                expired: 0,
+                done: 1,
+            }
+        );
+
+        // The retry and lease are due exactly at 220. Status only reads them.
+        let due = queue.status_at(220)?;
+        assert_eq!(due.pending, 3);
+        assert_eq!(
+            due.progress,
+            TaskProgress {
+                ready: 2,
+                delayed: 0,
+                active: 0,
+                expired: 1,
+                done: 1,
+            }
+        );
+        assert_eq!(queue.status_at(220)?.progress, due.progress);
+
+        queue.pause()?;
+        let paused = queue.status_at(220)?;
+        assert!(paused.paused);
+        assert_eq!(paused.progress.ready, 3);
+        assert_eq!(paused.progress.expired, 0);
+        assert_eq!(paused.progress.done, 1);
+        assert!(queue.claim(220)?.is_none());
+
+        queue.revoke()?;
+        let revoked = queue.status_at(220)?;
+        assert!(revoked.folder.is_none());
+        assert_eq!(revoked.pending, 0);
+        assert_eq!(
+            revoked.progress,
+            TaskProgress {
+                ready: 0,
+                delayed: 0,
+                active: 0,
+                expired: 0,
+                done: 0,
+            }
+        );
+        Ok(())
+    }
 }

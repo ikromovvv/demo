@@ -1,6 +1,23 @@
 import type { Key } from "../i18n";
 
 export const tr = {
+  "ib.held": "Bu maç sıralamaya alınmadı",
+  "ib.flagged": "Bu maç incelemeyi yapan kişi tarafından işaretlendi",
+  "ib.cleared": "İtiraz geçmişiniz",
+  "ib.explain": "Otomatik kontrol, verilerde olağan dışı bir durum buldu. Bu bir suçlama değildir. Kararı bir incelemeci verir ve o zamana kadar maç sıralamaya alınmaz. Bir hata olduğunu düşünüyorsanız inceleme isteyebilirsiniz.",
+  "ib.appeal": "İnceleme iste",
+  "ib.why": "Bu maç neden incelenmeli? (10–1000 karakter)",
+  "ib.send": "Gönder",
+  "ib.cancel": "İptal",
+  "ib.note": "İnceleme notu",
+  "ib.ap.open": "İtirazınız inceleme bekliyor.",
+  "ib.ap.accepted": "İtirazınız kabul edildi.",
+  "ib.ap.rejected": "İtirazınız incelendi ve reddedildi.",
+  "ib.title": "Maç incelemesi",
+  "ib.refresh": "İnceleme durumunu kontrol et",
+  "ib.error.load": "İnceleme durumu yüklenemedi.",
+  "ib.error.send": "Yeni bir itiraz bulunamadı. Yeniden göndermeyi deneyebilirsiniz.",
+  "ib.error.unknown": "İtirazın gönderildiği doğrulanamadı. Tekrar denemeden önce inceleme durumunu kontrol edin.",
   "matches.loaded": "Bu filtre için yüklenen maçlar · {n}",
   "matches.loadMore": "Eski maçları yükle",
   "matches.loadingMore": "Eski maçlar yükleniyor…",

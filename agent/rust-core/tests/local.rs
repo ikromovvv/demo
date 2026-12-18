@@ -48,6 +48,7 @@ fn local_snapshot_shares_the_cli_queue_and_exposes_only_counts() -> Result<()> {
         serde_json::to_value(status)?,
         serde_json::json!({
             "granted": true, "grant": grant, "paused": false, "pending": 0, "failed": 0,
+            "progress": {"ready": 0, "delayed": 0, "active": 0, "expired": 0, "done": 1},
             "latest": {"rounds": 24, "highlights": 4},
             "added": null, "cancelled": false,
         }),

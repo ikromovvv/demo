@@ -1,6 +1,23 @@
 import type { Key } from "../i18n";
 
 export const de = {
+  "ib.held": "Dieses Match zählt vorerst nicht zur Rangliste",
+  "ib.flagged": "Dieses Match wurde bei der Prüfung markiert",
+  "ib.cleared": "Deine bisherigen Einsprüche",
+  "ib.explain": "Eine automatische Prüfung hat Auffälligkeiten in den Daten gefunden. Das ist keine Anschuldigung. Bis ein Mensch entscheidet, zählt das Match nicht zur Rangliste. Wenn du einen Fehler vermutest, kannst du eine Prüfung beantragen.",
+  "ib.appeal": "Prüfung beantragen",
+  "ib.why": "Warum sollte dieses Match geprüft werden? (10–1000 Zeichen)",
+  "ib.send": "Senden",
+  "ib.cancel": "Abbrechen",
+  "ib.note": "Notiz zur Prüfung",
+  "ib.ap.open": "Dein Einspruch wartet auf eine Prüfung.",
+  "ib.ap.accepted": "Dein Einspruch wurde angenommen.",
+  "ib.ap.rejected": "Nach der Prüfung wurde dein Einspruch abgelehnt.",
+  "ib.title": "Matchprüfung",
+  "ib.refresh": "Prüfstatus abrufen",
+  "ib.error.load": "Der Prüfstatus konnte nicht geladen werden.",
+  "ib.error.send": "Es wurde kein neuer Einspruch gefunden. Du kannst ihn erneut senden.",
+  "ib.error.unknown": "Ob dein Einspruch gesendet wurde, konnte nicht bestätigt werden. Prüfe vor einem erneuten Versuch den Status.",
   "matches.loaded": "Geladene Matches für diesen Filter · {n}",
   "matches.loadMore": "Ältere Matches laden",
   "matches.loadingMore": "Ältere Matches werden geladen…",

@@ -20,6 +20,7 @@ from .posters import poster_url
 _ANALYTICS_JSON_FIELDS = (
     "match__kills", "match__provenance", "match__warnings", "match__side_round_wins", "match__risk_flags", "multi_kills",
 )
+_CLIP_RESPONSE_FIELDS = ("file", "duration_s", "finished_at", "options")
 
 
 def _mine(user: User):
@@ -65,7 +66,7 @@ class AnalyticsView(APIView):
     """GET → trend per match, per-map breakdown, last-5 form vs the 5 before, and career totals."""
 
     def get(self, request):
-        rows = list(_mine(request.user))
+        rows = list(_mine(request.user).defer(*_ANALYTICS_JSON_FIELDS))
         if not rows:
             return Response({"available": False, "reason": "No analyzed matches of yours yet."})
         series = []
@@ -113,7 +114,11 @@ class HighlightLibraryView(APIView):
         from .models import Clip, Highlight
 
         u = request.user
-        qs = Highlight.objects.filter(match__demo__uploads__user=u).select_related("match").distinct()
+        # The unique (user, demo) upload makes this join one-to-one for the viewer.
+        qs = (Highlight.objects.filter(match__demo__uploads__user=u)
+              .select_related("match")
+              .only("match__map_name", "match__played_at", "match__created_at", "match__teams", "type", "label",
+                    "round_number", "steamid", "evidence_ticks", "feedback"))
         me = Q(steamid=u.steam_id) if u.steam_id else Q(pk__in=[])
         qs = qs.filter(me)
         types = [t for t in request.query_params.get("type", "").split(",") if t]
@@ -122,7 +127,10 @@ class HighlightLibraryView(APIView):
         qs = qs.order_by("-match__played_at", "-match__created_at", "round_number")[:300]
         rows = list(qs)
         ready = {}
-        for c in Clip.objects.filter(match_id__in={h.match_id for h in rows}, kind="moment", status="ready", requested_by=u).exclude(file=""):
+        clips = (Clip.objects.filter(match_id__in={h.match_id for h in rows}, kind="moment", status="ready",
+                                     requested_by=u, steamid=u.steam_id).exclude(file="")
+                 .only("match_id", "round_number", "steamid", *_CLIP_RESPONSE_FIELDS))
+        for c in clips.iterator():
             if c.options.get("weapon"):
                 continue
             ready[(c.match_id, c.round_number, c.steamid)] = c  # later clips overwrite earlier ones: newest wins
@@ -162,12 +170,23 @@ class WeaponKillsView(APIView):
         weapon = request.query_params.get("weapon", "")
         totals: dict[str, int] = {}
         found = []
-        matches = Match.objects.filter(demo__uploads__user=u).select_related("demo").distinct().order_by("-played_at", "-created_at") if u.steam_id else []
-        for m in matches:
+        if not u.steam_id:
+            return Response({"weapons": {}, "steamid": "", "matches": []})
+        # The upload join is unique per viewer. Small chunks keep the heavy event stream out of the
+        # queryset cache, and matched rows retain only the fields sent in the response.
+        matches = Match.objects.filter(demo__uploads__user=u).order_by("-played_at", "-created_at")
+        if weapon:
+            matches = matches.select_related("demo").only("kills", "map_name", "played_at", "created_at",
+                                                          "teams", "demo__file")
+        else:
+            matches = matches.only("kills")
+        for m in matches.iterator(chunk_size=16):
             rounds: dict[int, dict] = {}
             for k in m.kills or []:
+                if k.get("attacker") != u.steam_id or k.get("attacker_team") == k.get("victim_team"):
+                    continue
                 w = weapon_of(k)
-                if k.get("attacker") != u.steam_id or k.get("attacker_team") == k.get("victim_team") or not w or w in ("world", "planted_c4"):
+                if not w or w in ("world", "planted_c4"):
                     continue
                 totals[w] = totals.get(w, 0) + 1
                 if w == weapon:
@@ -175,22 +194,27 @@ class WeaponKillsView(APIView):
                     r["kills"] += 1
                     r["headshots"] += bool(k.get("headshot"))
             if rounds:
-                found.append((m, [rounds[n] for n in sorted(rounds)]))
-        out = []
+                found.append({"match_id": m.id, "map": m.map_name, "at": m.played_at or m.created_at,
+                              "score": _score(m.teams, u.steam_id), "kills": sum(r["kills"] for r in rounds.values()),
+                              "can_record": bool(m.demo.file), "video": None,
+                              "rounds": [rounds[n] for n in sorted(rounds)]})
         if found:
             videos: dict = {}  # newest of each wins; a ready one beats one still in the queue
-            clips = Clip.objects.filter(match__in=[m for m, _ in found], requested_by=u, steamid=u.steam_id).exclude(status="failed").order_by("id")
-            for c in clips:
+            clips = (Clip.objects.filter(match_id__in=[row["match_id"] for row in found],
+                                         requested_by=u, steamid=u.steam_id).exclude(status="failed")
+                     .only("match_id", "kind", "round_number", "status", *_CLIP_RESPONSE_FIELDS).order_by("id"))
+            for c in clips.iterator():
                 if c.options.get("weapon") != weapon:
                     continue
                 k = (c.match_id, 0 if c.kind == "montage" else c.round_number)
                 if c.status == "ready" or k not in videos or videos[k].status != "ready":
                     videos[k] = c
-            for m, rows in found:
-                out.append({"match_id": m.id, "map": m.map_name, "at": m.played_at or m.created_at, "score": _score(m.teams, u.steam_id),
-                            "kills": sum(r["kills"] for r in rows), "can_record": bool(m.demo.file), "video": _video(videos.get((m.id, 0))),
-                            "rounds": [{**r, "video": _video(videos.get((m.id, r["round"])))} for r in rows]})
-        return Response({"weapons": dict(sorted(totals.items(), key=lambda x: -x[1])), "steamid": u.steam_id or "", "matches": out})
+            for row in found:
+                match_id = row["match_id"]
+                row["video"] = _video(videos.get((match_id, 0)))
+                for r in row["rounds"]:
+                    r["video"] = _video(videos.get((match_id, r["round"])))
+        return Response({"weapons": dict(sorted(totals.items(), key=lambda x: -x[1])), "steamid": u.steam_id, "matches": found})
 
 
 class PublicProfileView(APIView):

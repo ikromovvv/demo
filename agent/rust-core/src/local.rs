@@ -129,6 +129,7 @@ pub struct Snapshot {
     pub paused: bool,
     pub pending: u64,
     pub failed: u64,
+    pub progress: crate::queue::TaskProgress,
     pub latest: Option<Counts>,
     pub added: Option<u64>,
     pub cancelled: bool,
@@ -220,6 +221,7 @@ pub fn run_in(action: Action, state: &Path) -> Result<Snapshot> {
         paused: status.paused,
         pending: status.pending,
         failed: status.failed,
+        progress: status.progress,
         latest: summary.map(|summary| Counts {
             rounds: summary.rounds,
             highlights: summary.highlights,

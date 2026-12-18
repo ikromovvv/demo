@@ -1,6 +1,23 @@
 import type { Key } from "../i18n";
 
 export const fr = {
+  "ib.held": "Cette partie est exclue du classement",
+  "ib.flagged": "Cette partie a été signalée par un examinateur",
+  "ib.cleared": "Historique de vos recours",
+  "ib.explain": "Un contrôle automatique a relevé une anomalie dans les données. Il ne s’agit pas d’une accusation. La décision appartient à un examinateur et la partie reste exclue du classement jusque-là. Vous pouvez demander un examen si vous pensez qu’il s’agit d’une erreur.",
+  "ib.appeal": "Demander un examen",
+  "ib.why": "Pourquoi examiner cette partie ? (10 à 1000 caractères)",
+  "ib.send": "Envoyer",
+  "ib.cancel": "Annuler",
+  "ib.note": "Note de l’examinateur",
+  "ib.ap.open": "Votre recours est en attente d’examen.",
+  "ib.ap.accepted": "Votre recours a été accepté.",
+  "ib.ap.rejected": "Votre recours a été examiné et refusé.",
+  "ib.title": "Examen de la partie",
+  "ib.refresh": "Vérifier l’état de l’examen",
+  "ib.error.load": "Impossible de charger l’état de l’examen.",
+  "ib.error.send": "Aucun nouveau recours trouvé. Vous pouvez essayer de le renvoyer.",
+  "ib.error.unknown": "Impossible de confirmer l’envoi du recours. Vérifiez l’état de l’examen avant de réessayer.",
   "matches.loaded": "Matchs chargés pour ce filtre · {n}",
   "matches.loadMore": "Charger les matchs antérieurs",
   "matches.loadingMore": "Chargement des matchs antérieurs…",
