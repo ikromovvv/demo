@@ -1,4 +1,5 @@
 $script:OwnershipFile = '.demolens-package.json'
+$script:RecoveryDirectory = '.demolens-install-recovery'
 $script:AgentFiles = @('DemoLensAgent.exe', 'DemoLensAgentBg.exe')
 $script:PackageFiles = $script:AgentFiles + @('README.md', 'install.ps1', 'uninstall.ps1', 'package-files.ps1')
 $script:WindowsRunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -48,7 +49,11 @@ function Get-OwnedPackageFiles([string]$Root) {
     $manifest = Join-Path $Root $script:OwnershipFile
     Assert-NoPackageLink $manifest
     if (![IO.File]::Exists($manifest)) { return @{} }
-    $record = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+    return Read-PackageManifest $Root $manifest
+}
+
+function Read-PackageManifest([string]$Root, [string]$Manifest) {
+    $record = Get-Content -LiteralPath $Manifest -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($record.version -ne 1 -or $record.root -cne $Root -or !$record.files) {
         throw 'The package manifest does not match this installation.'
     }
@@ -86,6 +91,107 @@ function Get-SourcePackageFiles([string]$Root) {
 
 function Get-FileChecksum([string]$Path) {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+}
+
+function Get-PackageState([string]$Path) {
+    Assert-NoPackageLink $Path
+    if ([IO.Directory]::Exists($Path)) { throw "A directory occupies a package file path: $Path" }
+    if ([IO.File]::Exists($Path)) { return Get-FileChecksum $Path }
+    return $null
+}
+
+function Get-InstallEntries([string]$Root, [string]$Stage) {
+    $record = Get-Content -LiteralPath (Join-Path $Stage 'journal.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($record.version -ne 1 -or $record.root -cne $Root -or $record.present -isnot [array] -or
+        $record.next -isnot [string] -or $record.next -notmatch '^[0-9a-fA-F]{64}$' -or
+        ($null -ne $record.previous -and
+            ($record.previous -isnot [string] -or $record.previous -notmatch '^[0-9a-fA-F]{64}$'))) {
+        throw 'Invalid package recovery journal.'
+    }
+    $previous = Join-Path $Stage 'previous.json'
+    $next = Join-Path $Stage 'next.json'
+    if ((Get-PackageState $previous) -ne $record.previous -or (Get-PackageState $next) -ne $record.next) {
+        throw 'Package recovery manifest copies changed.'
+    }
+    $old = if ($record.previous) { Read-PackageManifest $Root $previous } else { @{} }
+    $new = Read-PackageManifest $Root $next
+    $present = @{}
+    foreach ($name in $record.present) {
+        if ($name -isnot [string] -or !$old.ContainsKey($name) -or $present.ContainsKey($name)) {
+            throw 'Invalid previous file in the package recovery journal.'
+        }
+        $present.Add($name, $true)
+    }
+    $names = @{}
+    foreach ($name in @($old.Keys) + @($new.Keys)) { $names[$name] = $true }
+    $paths = @($names.Keys) + @($script:OwnershipFile)
+    foreach ($name in $paths) {
+        $file = if ($name -eq $script:OwnershipFile) { Join-Path $Root $name } else { Get-PackageFile $Root $name }
+        $before = if ($name -eq $script:OwnershipFile) { $record.previous } elseif ($present.ContainsKey($name)) { $old[$name] }
+        $after = if ($name -eq $script:OwnershipFile) { $record.next } else { $new[$name] }
+        # Key staging names by invariant path to work across shells and locales.
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { $key = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($name.ToUpperInvariant()))).Replace('-', '') }
+        finally { $sha.Dispose() }
+        [pscustomobject]@{
+            Name = $name; File = $file; Before = $before; After = $after
+            Backup = Join-Path $Stage "backup-$key"
+            Incoming = Join-Path $Stage "incoming-$key"
+        }
+    }
+}
+
+function Close-PackageStage([string]$Stage) {
+    # Rename first so interrupted cleanup cannot turn a completed operation into rollback.
+    $retired = $Stage + '.finished-' + [Guid]::NewGuid().ToString('N')
+    [IO.Directory]::Move($Stage, $retired)
+    try { [IO.Directory]::Delete($retired, $true) }
+    catch { Write-Warning "Package files are consistent. Temporary files remain in $retired." }
+}
+
+function Repair-PackageInstallation([string]$Root) {
+    $stage = Join-Path $Root $script:RecoveryDirectory
+    Assert-NoPackageLink $stage
+    if (![IO.Directory]::Exists($stage)) {
+        if ([IO.File]::Exists($stage)) { throw 'A file occupies the package recovery directory path.' }
+        return
+    }
+
+    # Validate the whole transaction before modifying any destination or recovery file.
+    $children = @(Get-ChildItem -LiteralPath $stage -Force)
+    foreach ($child in $children) {
+        if ($child.PSIsContainer -or ($child.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Unexpected directory or link in package recovery files.'
+        }
+    }
+    $entries = @(Get-InstallEntries $Root $stage)
+    $known = @('journal.json', 'previous.json', 'next.json')
+    foreach ($entry in $entries) {
+        $known += [IO.Path]::GetFileName($entry.Backup), [IO.Path]::GetFileName($entry.Incoming)
+        $current = Get-PackageState $entry.File
+        $backup = Get-PackageState $entry.Backup
+        $incoming = Get-PackageState $entry.Incoming
+        if (($backup -and $backup -ne $entry.Before) -or ($incoming -and $incoming -ne $entry.After) -or
+            ($current -and $current -ne $entry.Before -and $current -ne $entry.After) -or
+            ($entry.Before -and $current -ne $entry.Before -and !$backup) -or
+            ($incoming -and $current -and $current -ne $entry.Before)) {
+            throw "Package recovery files changed. Preserve $stage and check $($entry.File)."
+        }
+    }
+    if ($children | Where-Object { $_.Name -notin $known }) { throw 'Unexpected file in package recovery directory.' }
+    foreach ($entry in $entries) {
+        $current = Get-PackageState $entry.File
+        if ($current -eq $entry.Before) { continue }
+        if ($current -and $current -ne $entry.After) { throw "Package destination changed during recovery: $($entry.File)" }
+        if ($entry.Before) {
+            if ((Get-PackageState $entry.Backup) -ne $entry.Before) { throw "Package backup changed: $($entry.Backup)" }
+            if ($current) { [IO.File]::Delete($entry.File) }
+            [IO.File]::Move($entry.Backup, $entry.File)
+        } elseif ($current) {
+            [IO.File]::Delete($entry.File)
+        }
+    }
+    Close-PackageStage $stage
 }
 
 function Assert-AgentStopped([string]$Root) {

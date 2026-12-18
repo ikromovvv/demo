@@ -96,3 +96,5 @@ Expo uses the defaults in `app.json`. Preview the resolved configuration with
 Use public identifiers only. Signing credentials belong in the release
 provider's credential store. The local check verifies syntax. Release acceptance
 still requires store ownership, signing, device testing and push delivery tests.
+
+Native MP4 export requires a build with expo-sharing. Use Save for the gallery or Share for the system share sheet. You can cancel before delivery to the OS. A new ticket is requested once if the previous download reports 401, 403 or 404. Only the local file is handed to the share sheet. Android retains the cached copy for ten minutes so the receiving app has time to open it. After an interrupted cleanup, stale files may remain until the next export.

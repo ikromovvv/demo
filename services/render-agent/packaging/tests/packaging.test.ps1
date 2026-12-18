@@ -27,6 +27,38 @@ function Update-TestInventory([string]$Package) {
     $entries | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Package 'package-inventory.json')
 }
 
+function New-RecoveryFixture([string]$Package, [string]$Target) {
+    $stage = Join-Path $Target $script:RecoveryDirectory
+    [IO.Directory]::CreateDirectory($stage) | Out-Null
+    $installed = Join-Path $Target $script:OwnershipFile
+    $owned = Get-OwnedPackageFiles $Target
+    $previous = Get-PackageState $installed
+    if ($previous) { [IO.File]::Copy($installed, (Join-Path $stage 'previous.json')) }
+    $next = Join-Path $stage 'next.json'
+    @{ version = 1; root = $Target; files = (Get-SourcePackageFiles $Package) } | ConvertTo-Json |
+        Set-Content -LiteralPath $next -Encoding UTF8
+    $journal = Join-Path $stage 'journal.json'
+    @{
+        version = 1; root = $Target; present = @($owned.Keys); previous = $previous; next = (Get-FileChecksum $next)
+    } | ConvertTo-Json | Set-Content -LiteralPath $journal -Encoding UTF8
+    foreach ($entry in (Get-InstallEntries $Target $stage)) {
+        if ($entry.After) {
+            $file = if ($entry.Name -eq $script:OwnershipFile) { $next } else { Get-PackageFile $Package $entry.Name }
+            [IO.File]::Copy($file, $entry.Incoming)
+        }
+        $entry
+    }
+}
+
+function Move-RecoveryFixtureFile($Entry, [bool]$FinishReplacement) {
+    if ($Entry.Before -eq $Entry.After) { return }
+    if ($Entry.Before) { [IO.File]::Move($Entry.File, $Entry.Backup) }
+    if ($Entry.After -and $FinishReplacement) {
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Entry.File)) | Out-Null
+        [IO.File]::Move($Entry.Incoming, $Entry.File)
+    }
+}
+
 # Intercept the registry provider in this test process. No real Run key is read or written.
 . (Join-Path $source 'package-files.ps1')
 $mockRun = @{ DemoLensAgent = $null; OtherApp = 'keep' }
@@ -118,6 +150,67 @@ try {
     Assert-PackageTest ((Get-Content -LiteralPath (Join-Path $target 'DemoLensAgent.exe')) -eq 'v1') 'Rollback failed to restore executable'
     Assert-PackageTest (Test-Path -LiteralPath (Join-Path $target '_internal/old.dll')) 'Rollback failed to restore obsolete file'
     [IO.File]::Delete($blocker)
+
+    $stage = Join-Path $target $script:RecoveryDirectory
+    foreach ($boundary in @('old-file-moved', 'new-file-moved', 'old-manifest-moved', 'new-manifest-moved')) {
+        $entries = @(New-RecoveryFixture $pkg $target)
+        $exe = $entries | Where-Object Name -eq 'DemoLensAgent.exe'
+        if ($boundary -eq 'old-file-moved') {
+            Move-RecoveryFixtureFile $exe $false
+        } else {
+            $entries | Where-Object Name -ne $script:OwnershipFile |
+                ForEach-Object { Move-RecoveryFixtureFile $_ $true }
+            if ($boundary.EndsWith('manifest-moved')) {
+                Move-RecoveryFixtureFile $entries[-1] ($boundary -eq 'new-manifest-moved')
+            }
+        }
+        Use-PackageLock $target { Repair-PackageInstallation $target }
+        Assert-PackageTest (!([IO.Directory]::Exists($stage))) "Recovery retained the stage at $boundary"
+        Use-PackageLock $target { Repair-PackageInstallation $target }
+        foreach ($entry in $entries) {
+            Assert-PackageTest ((Get-PackageState $entry.File) -eq $entry.Before) "Recovery differed at $boundary for $($entry.Name)"
+        }
+    }
+
+    $entries = @(New-RecoveryFixture $pkg $target)
+    $exe = $entries | Where-Object Name -eq 'DemoLensAgent.exe'
+    Move-RecoveryFixtureFile $exe $true
+    Set-Content -LiteralPath $exe.File -Value 'changed locally'
+    Assert-PackageFailure { & $uninstall -InstallDir $target } 'recovery files changed'
+    Assert-PackageTest ((Get-Content -LiteralPath $exe.File) -eq 'changed locally') 'Recovery overwrote modified destination'
+    Assert-PackageTest ([IO.File]::Exists($exe.Backup)) 'Failed recovery removed the backup'
+    Copy-Item -LiteralPath (Join-Path $pkg 'DemoLensAgent.exe') -Destination $exe.File -Force
+
+    $backupBytes = [IO.File]::ReadAllBytes($exe.Backup)
+    Set-Content -LiteralPath $exe.Backup -Value 'broken backup'
+    Assert-PackageFailure { & $uninstall -InstallDir $target } 'recovery files changed'
+    Assert-PackageTest ((Get-Content -LiteralPath $exe.File) -eq 'v2') 'Recovery changed destination with broken backup'
+    [IO.File]::WriteAllBytes($exe.Backup, $backupBytes)
+
+    $journal = Join-Path $stage 'journal.json'
+    $saved = Get-Content -LiteralPath $journal -Raw
+    $record = $saved | ConvertFrom-Json
+    $record.present += '.env'
+    $record | ConvertTo-Json | Set-Content -LiteralPath $journal -Encoding UTF8
+    Assert-PackageFailure { & $install -InstallDir $target -NoAutostart -NoShortcut } 'Invalid previous file'
+    Assert-PackageTest ([IO.File]::Exists($exe.Backup)) 'Forged journal removed the backup'
+    Set-Content -LiteralPath $journal -Value $saved -Encoding UTF8
+    Use-PackageLock $target { Repair-PackageInstallation $target }
+    Assert-PackageTest ((Get-Content -LiteralPath $settings) -eq 'MY_SETTINGS=preserve') 'Recovery edited .env'
+    Assert-PackageTest ((Get-Content -LiteralPath $sentinel) -eq 'keep') 'Recovery edited an unrelated file'
+
+    $fresh = Join-Path $root 'interrupted-first-install'
+    $entries = @(New-RecoveryFixture $pkg $fresh)
+    $linkInStage = Join-Path (Join-Path $fresh $script:RecoveryDirectory) 'untrusted'
+    $type = if ([Environment]::OSVersion.Platform -eq 'Win32NT') { 'Junction' } else { 'SymbolicLink' }
+    $null = New-Item -ItemType $type -Path $linkInStage -Target $runtime
+    Assert-PackageFailure { & $uninstall -InstallDir $fresh } 'directory or link in package recovery'
+    [IO.Directory]::Delete($linkInStage)
+    Move-RecoveryFixtureFile ($entries | Where-Object Name -eq 'DemoLensAgent.exe') $true
+    Assert-PackageFailure { & $uninstall -InstallDir $fresh } 'No package manifest'
+    Assert-PackageTest (!([IO.File]::Exists((Join-Path $fresh 'DemoLensAgent.exe')))) 'First install recovery left an executable'
+    Assert-PackageTest (!([IO.Directory]::Exists((Join-Path $fresh $script:RecoveryDirectory)))) 'First install recovery retained the stage'
+
     & $install -InstallDir $target -NoAutostart -NoShortcut
     Assert-PackageTest ((Get-Content -LiteralPath (Join-Path $target 'DemoLensAgent.exe')) -eq 'v2') 'Upgrade missing'
     Assert-PackageTest (!(Test-Path -LiteralPath (Join-Path $target '_internal/old.dll'))) 'Obsolete runtime file remains'

@@ -60,7 +60,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(list(hud_frames([], 144, 1, 64)), [(0, None, None)])
 
     def test_claim_advertises_studio_only_with_pillow(self):
-        self.assertEqual(VERSION, "0.8.6")
+        self.assertEqual(VERSION, "0.8.7")
         api = Api("https://example.invalid", "test", "local")
         api.post_json = Mock(return_value={"job": None})
         for pillow in (None, object()):

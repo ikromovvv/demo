@@ -1,7 +1,8 @@
 import hashlib
 
 from django.conf import settings
-from django.db.models import Avg, Count, Q, Sum
+from django.db.models import Avg, Count, F, Prefetch, Q, Sum, Window
+from django.db.models.functions import RowNumber
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
@@ -12,8 +13,9 @@ from rest_framework.views import APIView
 
 from adminpanel import flags
 from .ingest import StorageQuota, ingest_demo
-from .models import Demo, DemoUpload, Highlight, Match, PlayerMatchStat
-from .serializers import DemoSerializer, HighlightSerializer, MatchDetailSerializer, MatchListSerializer, public_demo_error
+from .models import Clip, Demo, DemoUpload, Highlight, Match, PlayerMatchStat
+from .serializers import (HEADLINE_HIGHLIGHT_TYPES, DemoSerializer, HighlightSerializer, MatchDetailSerializer,
+                          MatchListSerializer, public_demo_error)
 from .tasks import dispatch_demo
 
 CS2_DEMO_MAGIC = b"PBDEMS2\x00"
@@ -91,12 +93,58 @@ class DemoViewSet(viewsets.ReadOnlyModelViewSet):
 
 class MatchViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
-        qs = Match.objects.filter(demo__uploads__user=self.request.user).select_related("demo").prefetch_related("highlights")
+        user = self.request.user
+        qs = Match.objects.filter(demo__uploads__user=user).select_related("demo")
         if self.action == "retrieve":
-            qs = qs.prefetch_related("players", "rounds")
-        else:
-            qs = qs.defer("kills", "provenance").prefetch_related("players", "clips")
-        return qs
+            return qs.prefetch_related("highlights", "players", "rounds")
+        identity = Q(user_id=user.pk)
+        if user.steam_id:
+            identity |= Q(steamid=user.steam_id)
+        players = PlayerMatchStat.objects.filter(identity).only(
+            "id", "match_id", "user_id", "steamid", "kills", "deaths", "assists", "rating"
+        )
+        return qs.only(
+            "id", "map_name", "rounds_played", "side_round_wins", "teams", "duration_seconds",
+            "verification", "played_at", "created_at", "demo_id", "demo__original_name",
+            "demo__size_bytes", "demo__sha256", "demo__source", "demo__status",
+            "demo__parser_version", "demo__created_at", "demo__processed_at",
+        ).prefetch_related(
+            Prefetch("players", queryset=players, to_attr="list_players")
+        )
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        matches = list(queryset if page is None else page)
+        if matches:
+            by_id = {match.pk: match for match in matches}
+            for match in matches:
+                match.list_clip_count = 0
+                match.list_highlight_counts = {}
+            clip_counts = (
+                Clip.objects.filter(match_id__in=by_id, requested_by=request.user, status=Clip.Status.READY)
+                .order_by().values("match_id").annotate(total=Count("pk")).values_list("match_id", "total")
+            )
+            for match_id, total in clip_counts:
+                by_id[match_id].list_clip_count = total
+
+            # Retain each type's first appearance in the old round and tick order.
+            highlight_partition = [F("match_id"), F("type")]
+            highlight_order = ["round_number", "start_tick", "pk"]
+            highlight_counts = (
+                Highlight.objects.filter(match_id__in=by_id, type__in=HEADLINE_HIGHLIGHT_TYPES)
+                .annotate(
+                    total=Window(Count("pk"), partition_by=highlight_partition),
+                    occurrence=Window(RowNumber(), partition_by=highlight_partition, order_by=highlight_order),
+                )
+                .filter(occurrence=1).order_by(*highlight_order)
+                .values_list("match_id", "type", "total")
+            )
+            for match_id, kind, total in highlight_counts:
+                by_id[match_id].list_highlight_counts[kind] = total
+
+        data = self.get_serializer(matches, many=True).data
+        return self.get_paginated_response(data) if page is not None else Response(data)
 
     def get_serializer_class(self):
         return MatchDetailSerializer if self.action == "retrieve" else MatchListSerializer
