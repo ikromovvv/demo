@@ -1,10 +1,12 @@
 # DemoLens desktop queue
 
-This development build shares the local SQLite queue with [demolens-local](../../agent/rust-core/README.md). It does not start a background watcher. Stop the previous Downloads importer before trying it. The window can grant access to one folder, scan, pause, resume, refresh and revoke. Use the CLI for local parsing and any separately approved account operations.
+This development build shares the local SQLite queue with [demolens-local](../../agent/rust-core/README.md). Folder monitoring is off when the window opens. Stop the previous Downloads importer before trying it. The window can grant access to one folder, scan, pause, resume, refresh and revoke. Use the CLI for local parsing and any separately approved account operations.
 
 When tasks have exhausted their retries, fix the underlying problem and choose **Retry failed demos** with the folder active. This only queues matching files again. Missing or changed files remain failed. Pause or revoke to interrupt the search.
 
 The queue panel shows tasks ready to process, waiting for their next retry, processing, awaiting recovery after an interrupted lease, completed and failed. Refresh to see a new snapshot. Reading these counts does not start parsing or requeue an expired lease. The CLI parser recovers expired work when it next checks for a task. A paused queue can still contain ready tasks.
+
+Choose **Watch folder** to check the approved folder while the window is open, with ten seconds between scans. The first check reads eligible demos. Later checks skip hashing when file identity and change metadata still match the previous scan. If the filesystem cannot provide those details, the app hashes the file again. A manual scan reads the files again. Stop watching, pausing, removing access, or closing the app ends monitoring. Watching only adds demos to the local queue.
 
 ## Run locally
 

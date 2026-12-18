@@ -61,6 +61,13 @@ Web va mobil tarif sahifasida shaxsiy tarif va operator render navbati alohida. 
 - Joy 20 GiB dan kam yoki o‘lchash xatosida agent ish olmasin. Takroriy bir xil ogohlantirish chiqmasin. Joy yetarli bo‘lgach, CS2 yopiq bo‘lsa navbat davom etsin. Ochiq CS2 majburiy yopilmasin. Natijaga ish diski bo‘sh joyi, agent versiyasi va xabarlarni maxfiy ma’lumotsiz yozing.
 - Telefonda reytingdan tashqarida qolgan matchlar izohlarini web bilan taqqoslang. Boshqa foydalanuvchining sabablari ko‘rinmasin. O‘z o‘rningizga o‘tish, internet uzilganda qayta urinish hamda akkaunt almashishini tekshiring. [Server o‘lchovlari](PRODUCTION_PLAN.md) lokal sintetik ma’lumotlardan olindi.
 
+### Ruxsatli papkani kuzatish va demo importi
+
+- [#73](https://github.com/ikromovvv/demo/pull/73) b6532b3 · [PR CI](https://github.com/ikromovvv/demo/actions/runs/50287923088) 11/11. [Main CI](https://github.com/ikromovvv/demo/actions/runs/50288685959) holatini alohida tekshiring.
+- `codex/folder-watch-and-demo-import` · Desktopni ochganda kuzatuv o‘chiq bo‘lsin. Papkani tanlang, kuzatuvni yoqing, barqaror demo qo‘shing. Navbat bir marta oshsin. Nusxa yarating va keyingi tekshiruvdan so‘ng nusxani o‘chiring. Asl fayl navbatdan ochilsin. Faylni shu nom va hajmdagi boshqa demo bilan almashtirib tekshiring.
+- Katta fayl tekshirilayotganda kuzatuvni to‘xtating, pauza va ruxsatni bekor qilishni alohida sinang. Eski oyna boshqa papkadan fayl olmasin. Qayta ochganda kuzatuv o‘zidan yoqilmasin. Ortga qaytish uchun kuzatuvni o‘chirib qo‘lda skanerlang. SQLite navbatini saqlang.
+- FACEIT importini ruxsatli tugagan matchda qo‘lda boshlang. Rad javobida faylni qo‘lda yuklash mumkinligini tekshiring. Demo tarixi, tahlil holati va match havolasini solishtiring. Hisobotga imzolangan havola yoki mahalliy yo‘lni kiritmang. [Mahalliy sinovlar](PRODUCTION_PLAN.md) jonli manba va Windows qabulini ochiq qoldiradi.
+
 ### Alohida hisob · tashqi qabuldan oldingi ishlar
 
 Foydalanuvchi so‘ragan alohida hisobda [ochiq bandlar](OPEN_REQUIREMENTS.md) raqamlari ishlatiladi. 3, 4, 5, 6, 7, 14, 16 va 18-bandlar jonli manba, qurilma, mustaqil baho yoki tashqi qarorga bog‘liq bo‘lgani uchun maxrajdan chiqarildi. Ushbu 8 band ochiqligicha qoladi. Qolgan 48 banddan 38 tasida asosiy yechim bor (79,2%). Yana 10 band (20,8%) qisman bajarilgan yoki ochiq. Bu teng vaznli hisob. Ish soatlari ulushi va reliz tayyorligi alohida baholanadi.

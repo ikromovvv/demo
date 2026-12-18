@@ -1,21 +1,139 @@
 from concurrent.futures import ThreadPoolExecutor
+from email.message import Message
+import hashlib
+from io import BytesIO
+import json
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Event
 from unittest import mock
+import urllib.error
+import urllib.request
+from urllib.response import addinfourl
 
+import zstandard
 from django.core.cache import cache
 from django.db import connections
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
+from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient
 
 from accounts.models import User
 
+from . import faceit_history
 from .faceit_history import history
 from .models import Demo, DemoUpload
 
 MID = "1-0c204c29-ad13-43ae-bb5f-4e8fe81b96cb"
 MALFORMED_IDS = ("invalid", "1-" + "-" * 36, "1-" + "f" * 36)
+RESOURCE_URL = "https://faceit-cdn.net/demo.dem.zst"
+SIGNED_URL = "https://region.demo.faceit-cdn.net:443/demo.dem.zst?signature=fixture%2Fvalue"
+
+
+class _MockHTTPS(urllib.request.HTTPSHandler):
+    def __init__(self, status, payload=b"", location=None):
+        super().__init__()
+        self.requests = []
+        headers = Message()
+        if location:
+            headers["Location"] = location
+        self.response = addinfourl(BytesIO(payload), headers, "https://response.example.test", status)
+        self.response.msg = "Mock response"
+
+    def https_open(self, request):
+        self.requests.append(request)
+        if len(self.requests) != 1:
+            raise AssertionError("Unexpected second request")
+        return self.response
+
+
+@override_settings(FACEIT_API_KEY="test-key")
+class FaceitDownloadTransportTests(SimpleTestCase):
+    def mock_transport(self, code, payload=b"", location=None):
+        transport = _MockHTTPS(code, payload, location)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), faceit_history._NoRedirect, transport)
+        return transport, mock.patch.object(faceit_history, "_faceit_http", opener)
+
+    def test_both_urls_must_use_the_expected_https_authority(self):
+        rejected = (
+            "http://faceit-cdn.net/demo", "https://other-faceit-cdn.net/demo", "https://faceit-cdn.net.example.test/demo",
+            "https://faceit-cdn.net:444/demo", "https://faceit-cdn.net:/demo", "https://user@faceit-cdn.net/demo",
+            "https://faceit-cdn.net./demo", "https://demo..faceit-cdn.net/demo", "https://faceit-cdn%2enet/demo",
+            "https://faceit-cdn.net\\demo", " https://faceit-cdn.net/demo", "https://faceit-cdn.net/demo\n",
+            "https://[invalid/demo", {"url": RESOURCE_URL},
+        )
+        for url in rejected:
+            with self.subTest(url=url), mock.patch.object(faceit_history, "_open_faceit") as transport:
+                with self.assertRaises(ValidationError):
+                    faceit_history._signed(url)
+                with self.assertRaises(ValidationError):
+                    faceit_history._download(url)
+                transport.assert_not_called()
+            with self.subTest(signed=url):
+                payload = json.dumps({"payload": {"download_url": url}}).encode()
+                transport, use_transport = self.mock_transport(200, payload)
+                with use_transport, self.assertRaises(ValidationError):
+                    faceit_history._signed(RESOURCE_URL)
+                self.assertEqual(len(transport.requests), 1)
+
+    def test_finished_participant_can_sign_and_stream(self):
+        details = {"status": "FINISHED", "teams": {"team": {"roster": [{"player_id": "player"}]}},
+                   "demo_url": [RESOURCE_URL]}
+        payload = json.dumps({"payload": {"download_url": SIGNED_URL}}).encode()
+        signing, use_signing = self.mock_transport(200, payload)
+        with mock.patch.object(faceit_history, "_api_json", return_value=details), use_signing:
+            url = faceit_history._demo_url("player", MID)
+        self.assertEqual(url, SIGNED_URL)
+        self.assertEqual(signing.requests[0].get_header("Authorization"), "Bearer test-key")
+        self.assertEqual(json.loads(signing.requests[0].data), {"resource_url": RESOURCE_URL})
+
+        demo = faceit_history.CS2_MAGIC + b"fixture"
+        downloading, use_download = self.mock_transport(200, zstandard.ZstdCompressor().compress(demo))
+        with use_download:
+            tmp, digest, size = faceit_history._download(url)
+        self.addCleanup(Path(tmp.name).unlink)
+        with tmp:
+            self.assertEqual(tmp.read(), demo)
+        self.assertEqual(digest, hashlib.sha256(demo).hexdigest())
+        self.assertEqual(size, len(demo))
+        self.assertEqual(downloading.requests[0].full_url, SIGNED_URL)
+        self.assertIsNone(downloading.requests[0].get_header("Authorization"))
+
+    def test_membership_finished_status_and_download_scope_are_required(self):
+        match = {"status": "ONGOING", "teams": {"team": {"roster": [{"player_id": "player"}]}},
+                 "demo_url": [RESOURCE_URL]}
+        with mock.patch.object(faceit_history, "_api_json", return_value=match), \
+                mock.patch.object(faceit_history, "_open_faceit") as transport:
+            with self.assertRaisesMessage(ValidationError, "You did not play"):
+                faceit_history._demo_url("other", MID)
+            with self.assertRaisesMessage(ValidationError, "FACEIT has no demo"):
+                faceit_history._demo_url("player", MID)
+            transport.assert_not_called()
+        for code in (401, 403):
+            transport, use_transport = self.mock_transport(code)
+            with self.subTest(code=code), use_transport, self.assertRaises(ValidationError) as caught:
+                faceit_history._signed(RESOURCE_URL)
+            self.assertEqual(caught.exception.detail["code"], "downloads_scope")
+            self.assertTrue(transport.response.closed)
+
+    def test_redirects_never_open_a_second_connection_and_clean_up_download(self):
+        destinations = ("https://other.faceit-cdn.net/next?signature=private", "https://outside.example.test/next")
+        for code in (301, 302, 303, 307, 308):
+            for location in destinations:
+                with self.subTest(code=code, location=location), TemporaryDirectory() as folder:
+                    transport, use_transport = self.mock_transport(code, location=location)
+                    with use_transport, mock.patch.object(faceit_history.tempfile, "NamedTemporaryFile",
+                                                          side_effect=lambda **kw: NamedTemporaryFile(dir=folder, **kw)):
+                        with self.assertRaises(urllib.error.HTTPError):
+                            faceit_history._download(SIGNED_URL)
+                    self.assertEqual(list(Path(folder).iterdir()), [])
+                    self.assertEqual(len(transport.requests), 1)
+                    self.assertTrue(transport.response.closed)
+        transport, use_transport = self.mock_transport(302, location=destinations[0])
+        with use_transport, self.assertRaises(ValidationError) as caught:
+            faceit_history._signed(RESOURCE_URL)
+        self.assertNotIn("signature", str(caught.exception))
+        self.assertEqual(len(transport.requests), 1)
 
 
 @override_settings(FACEIT_API_KEY="k")
@@ -138,6 +256,24 @@ class FaceitImportGuards(TestCase):
                 mock.patch("matches.faceit_history.threading.Thread") as thread:
             self.assertEqual(self.post().status_code, 202)
         thread.return_value.start.assert_called_once()
+
+    def test_background_download_rejects_redirect_without_ingesting_or_leaking_link(self):
+        key = faceit_history._state_key(self.u.pk, MID)
+        reservation = ("importing", "fixture")
+        cache.set(key, reservation, 60)
+        transport = _MockHTTPS(302, location="https://outside.example.test/next?signature=private")
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), faceit_history._NoRedirect, transport)
+        with (
+            mock.patch.object(faceit_history, "_faceit_http", opener),
+            mock.patch.object(faceit_history, "_ingest") as ingest,
+            mock.patch.object(faceit_history.connections, "close_all"),
+            self.assertLogs(faceit_history.__name__, level="WARNING") as logs,
+        ):
+            faceit_history._import(self.u.pk, self.u.faceit_id, MID, SIGNED_URL, reservation)
+        ingest.assert_not_called()
+        self.assertEqual(cache.get(key), "failed")
+        self.assertEqual(len(transport.requests), 1)
+        self.assertNotIn("signature", "\n".join(logs.output))
 
     def test_launch_failure_releases_reservation_without_leaking_exception(self):
         from .faceit_history import _state_key

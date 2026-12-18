@@ -1,4 +1,4 @@
-export type Command = "status" | "choose_folder" | "scan" | "retry_failed" | "pause" | "resume" | "revoke";
+export type Command = "status" | "choose_folder" | "scan" | "watch_scan" | "retry_failed" | "pause" | "resume" | "revoke";
 
 export const queueProgressFields = ["ready", "delayed", "active", "expired", "done"] as const;
 
@@ -17,10 +17,11 @@ export interface Snapshot {
 export interface Confirmation {
   presented: string | null;
   current: string | null;
+  epoch?: number;
 }
 
 export function scansFolder(command: Command | null): boolean {
-  return command === "scan" || command === "retry_failed";
+  return command === "scan" || command === "watch_scan" || command === "retry_failed";
 }
 
 export function canRetryFailed(snapshot: Snapshot | null): boolean {
@@ -32,7 +33,7 @@ function needsGrant(command: Command): boolean {
 }
 
 export function createQueueActions(
-  invoke: (command: Command, args?: { grant: string }) => Promise<Snapshot>,
+  invoke: (command: Command, args?: { grant: string; epoch?: number }) => Promise<Snapshot>,
 ) {
   let revision = 0;
   let current: Command | null = null;
@@ -62,7 +63,12 @@ export function createQueueActions(
         if (needsGrant(command) && (!grant || grant !== confirmation?.current)) {
           throw new Error("The requested grant is no longer displayed");
         }
-        const result = await invoke(command, needsGrant(command) && grant ? { grant } : undefined);
+        const epoch = confirmation?.epoch;
+        if (command === "watch_scan" && epoch === undefined) {
+          throw new Error("The folder watch has no active session");
+        }
+        const args = needsGrant(command) && grant ? { grant } : undefined;
+        const result = await invoke(command, command === "watch_scan" && args ? { ...args, epoch } : args);
         if (request === revision) handlers.success(result);
       } catch {
         if (needsGrant(command)) {
@@ -85,4 +91,18 @@ export function createQueueActions(
       }
     },
   };
+}
+
+
+export const WATCH_INTERVAL_MS = 10_000;
+
+export function scheduleWatch(
+  watchGrant: string | null,
+  snapshot: Snapshot | null,
+  busy: boolean,
+  scan: (grant: string) => void,
+) {
+  if (!watchGrant || snapshot?.grant !== watchGrant || snapshot.paused || busy) return;
+  const timer = setTimeout(() => scan(watchGrant), WATCH_INTERVAL_MS);
+  return () => clearTimeout(timer);
 }

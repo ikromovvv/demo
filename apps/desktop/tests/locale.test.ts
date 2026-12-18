@@ -22,7 +22,7 @@ test("every supported locale has distinct copy covering the same labels", () => 
       for (const field of queueProgressFields) {
         assert.notEqual(copy[`queue_${field}`], english[`queue_${field}`]);
       }
-      for (const key of ["revokeHelp", "retryFailed", "retrying", "requeued", "noneRetried"] as const) {
+      for (const key of ["revokeHelp", "retryFailed", "retrying", "requeued", "noneRetried", "watchHelp", "watchStart", "watchStop", "watchActive"] as const) {
         assert.notEqual(copy[key], english[key]);
       }
     }

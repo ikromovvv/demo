@@ -13,10 +13,10 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const displayedGrant = { presented: "first", current: "first" };
+const displayedGrant = { presented: "first", current: "first", epoch: 1 };
 
 for (const [operation, control] of [
-  ["scan", "pause"], ["scan", "revoke"], ["retry_failed", "pause"], ["retry_failed", "revoke"],
+  ["scan", "pause"], ["scan", "revoke"], ["watch_scan", "pause"], ["watch_scan", "revoke"], ["retry_failed", "pause"], ["retry_failed", "revoke"],
 ] as const) {
   test(`${control} ignores a stale ${operation} result and blocks other scans until it finishes`, async () => {
     const scanning = deferred<Snapshot>();
@@ -71,7 +71,7 @@ test("a failed scan releases the running state and can be retried", async () => 
   assert.equal(success, 1);
 });
 
-for (const command of ["scan", "retry_failed", "pause", "resume", "revoke"] as const) {
+for (const command of ["scan", "watch_scan", "retry_failed", "pause", "resume", "revoke"] as const) {
   test(`${command} with an absent or replaced grant only refreshes the visible state`, async () => {
     const calls: Command[] = [];
     const current = state({ grant: "replacement" });
@@ -109,8 +109,9 @@ for (const command of ["scan", "retry_failed", "pause", "resume", "revoke"] as c
       error(next) { refreshed = next; },
       finish() {},
       endScan() {},
-    }, { presented: "first", current: "first" });
-    assert.deepEqual(calls, [[command, { grant: "first" }], ["status", undefined]]);
+    }, displayedGrant);
+    const expectedArgs = command === "watch_scan" ? { grant: "first", epoch: 1 } : { grant: "first" };
+    assert.deepEqual(calls, [[command, expectedArgs], ["status", undefined]]);
     assert.deepEqual(refreshed, replacement);
   });
 }
@@ -147,4 +148,27 @@ test("retry reports the returned count including zero and leaves future retries 
   await app.run("retry_failed", handlers, displayedGrant);
   await app.run("retry_failed", handlers, displayedGrant);
   assert.deepEqual(outcomes.map(({ added, failed, pending }) => [added, failed, pending]), [[0, 3, 1], [2, 1, 3]]);
+});
+
+test("watch polls only for the displayed unpaused grant and cancels its timer", async (context) => {
+  const { scheduleWatch, WATCH_INTERVAL_MS } = await import("../src/queue.ts");
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const scanned: string[] = [];
+  const scan = (grant: string) => scanned.push(grant);
+  for (const disabled of [
+    scheduleWatch(null, state(), false, scan),
+    scheduleWatch("first", state({ grant: "second" }), false, scan),
+    scheduleWatch("first", state({ paused: true }), false, scan),
+    scheduleWatch("first", state(), true, scan),
+  ]) assert.equal(disabled, undefined);
+  context.mock.timers.tick(WATCH_INTERVAL_MS);
+  assert.deepEqual(scanned, []);
+
+  scheduleWatch("first", state(), false, scan)?.();
+  context.mock.timers.tick(WATCH_INTERVAL_MS);
+  assert.deepEqual(scanned, []);
+
+  scheduleWatch("first", state(), false, scan);
+  context.mock.timers.tick(WATCH_INTERVAL_MS * 3);
+  assert.deepEqual(scanned, ["first"]);
 });

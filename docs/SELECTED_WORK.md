@@ -166,3 +166,7 @@ Mobil replayda kill tanlanganda uch soniya oldingi holat ochiladi. Raund boshida
 ## 2026-12-18 · 15, 21, 31, 32, 33 va 34-bandlar
 
 Windows agenti ish diskida 20 GiB bo‘sh joy bo‘lmasa yoki bo‘sh joyni aniqlay olmasa yangi render olmaydi. Mobil reytingda hisobga kirmagan matchlar sabablari va shaxsiy ko‘rinish sozlamasi sakkiz tilda ko‘rsatiladi. Reyting sahifasida so‘rovchining o‘rni va umumiy son saqlanadi. Server barcha ko‘rinadigan natijalarni sanaydi, xotirada esa so‘ralgan sahifa oxirigacha eng yaxshi natijalarni saqlaydi. [Sinov natijalari](PRODUCTION_PLAN.md) va [Windows sinovi](WINDOWS_HANDOFF.md) alohida.
+
+## 2026-12-18 · 5, 15, 32 va 33-bandlar
+
+Desktopda tanlangan papkani joriy sessiya uchun kuzatish mumkin. Pauza yoki ruxsatni bekor qilish kuzatuvni to‘xtatadi. FACEIT importida manba va imzolangan manzil tekshiriladi. Demo tarixida match ID olish uchun katta JSON maydonlari o‘qilmaydi. 20 ta demo uchun lokal sintetik p95 7,28 ms dan 1,75 ms gacha tushdi. [O‘lchov shartlari](PRODUCTION_PLAN.md) va [Windows tekshiruvlari](WINDOWS_HANDOFF.md) qayd etildi. Jonli FACEIT, Windows va kichik serverdagi qabul ochiq.

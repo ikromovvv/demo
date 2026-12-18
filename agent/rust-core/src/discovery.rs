@@ -1,6 +1,7 @@
 //! Permissioned, nonrecursive discovery of completed CS2 demos.
 
-use std::ffi::OsStr;
+use std::collections::HashMap;
+use std::ffi::{OsStr, OsString};
 use std::fs::{File, Metadata};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -54,7 +55,7 @@ fn absolute_folder_path(path: &Path) -> Result<PathBuf> {
 }
 
 pub fn scan(folder: &Path, visit: impl FnMut(Demo) -> Result<()>) -> Result<()> {
-    scan_internal(folder, None, |_| true, visit_only(visit))
+    scan_internal(folder, None, |_| true, visit_only(visit), None)
 }
 
 /// Scan only the specific directory identified when a user granted access.
@@ -63,7 +64,7 @@ pub fn scan_granted(
     expected: &[u8],
     visit: impl FnMut(Demo) -> Result<()>,
 ) -> Result<()> {
-    scan_internal(folder, Some(expected), |_| true, visit_only(visit))
+    scan_internal(folder, Some(expected), |_| true, visit_only(visit), None)
 }
 
 pub enum ScanEvent {
@@ -89,6 +90,26 @@ pub(crate) fn scan_granted_sizes(
         Some(&permission.folder_id),
         accepts_size,
         event,
+        None,
+    )
+}
+
+type FileStamp = (u64, SystemTime, platform::ChangeRecord);
+
+#[derive(Default)]
+pub(crate) struct DiscoveryCache(HashMap<OsString, (FileStamp, String)>);
+
+pub(crate) fn scan_incremental(
+    permission: &Permission,
+    cache: &mut DiscoveryCache,
+    event: impl FnMut(ScanEvent) -> Result<()>,
+) -> Result<()> {
+    scan_internal(
+        &permission.folder,
+        Some(&permission.folder_id),
+        |_| true,
+        event,
+        Some(cache),
     )
 }
 
@@ -113,6 +134,7 @@ fn scan_internal(
     expected: Option<&[u8]>,
     accepts_size: impl Fn(u64) -> bool,
     mut event: impl FnMut(ScanEvent) -> Result<()>,
+    cache: Option<&mut DiscoveryCache>,
 ) -> Result<()> {
     event(ScanEvent::CheckPermission)?;
     let path = absolute_folder_path(folder)?;
@@ -123,6 +145,7 @@ fn scan_internal(
     let mut buffer = vec![0; BUFFER_BYTES];
     // Use one timestamp per scan so eligibility is independent of enumeration order.
     let now = SystemTime::now();
+    let mut observed = HashMap::new();
     folder.for_each_name(|name| {
         let file_path = path.join(name);
         if !is_demo(&file_path) {
@@ -132,27 +155,63 @@ fn scan_internal(
         event(ScanEvent::CheckPermission)?;
         let mut bytes_since_check = 0;
         let mut last_check = std::time::Instant::now();
-        let result = read_demo(&folder, name, now, &mut buffer, &accepts_size, |block| {
-            bytes_since_check += block.len();
-            if bytes_since_check >= 1024 * 1024 || last_check.elapsed() >= Duration::from_millis(50)
-            {
-                event(ScanEvent::CheckPermission).context(ScanInterrupted)?;
-                bytes_since_check = 0;
-                last_check = std::time::Instant::now();
+        let mut stamp = None;
+        let mut cached = None;
+        let result = read_demo(
+            &folder,
+            name,
+            now,
+            &mut buffer,
+            &accepts_size,
+            |file, metadata| {
+                if let Some(cache) = &cache {
+                    stamp = platform::change_record(file, metadata)
+                        .ok()
+                        .and_then(|record| {
+                            Some((metadata.len(), metadata.modified().ok()?, record))
+                        });
+                    if let Some((previous, digest)) = cache.0.get(name)
+                        && stamp.as_ref() == Some(previous)
+                    {
+                        cached = Some((previous.0, digest.clone()));
+                    }
+                }
+                cached.is_some()
+            },
+            |block| {
+                bytes_since_check += block.len();
+                if bytes_since_check >= 1024 * 1024
+                    || last_check.elapsed() >= Duration::from_millis(50)
+                {
+                    event(ScanEvent::CheckPermission).context(ScanInterrupted)?;
+                    bytes_since_check = 0;
+                    last_check = std::time::Instant::now();
+                }
+                Ok(())
+            },
+        );
+        let (size, sha256) = match (result, cached) {
+            (Ok(Some(demo)), _) | (Ok(None), Some(demo)) => demo,
+            (Err(error), _) if error.downcast_ref::<ScanInterrupted>().is_some() => {
+                return Err(error);
             }
-            Ok(())
-        });
-        match result {
-            Ok(Some((size, sha256))) => event(ScanEvent::Demo(Demo {
-                path: file_path,
-                sha256,
-                size,
-            })),
-            Err(error) if error.downcast_ref::<ScanInterrupted>().is_some() => Err(error),
             // An individual file may disappear, be in use, or be inaccessible.
-            _ => Ok(()),
+            _ => return Ok(()),
+        };
+        if let Some(stamp) = stamp {
+            observed.insert(name.to_os_string(), (stamp, sha256.clone()));
         }
-    })
+        event(ScanEvent::Demo(Demo {
+            path: file_path,
+            sha256,
+            size,
+        }))?;
+        Ok(())
+    })?;
+    if let Some(cache) = cache {
+        cache.0 = observed;
+    }
+    Ok(())
 }
 fn is_demo(path: &Path) -> bool {
     path.extension()
@@ -195,6 +254,7 @@ pub fn copy_verified(
         SystemTime::now(),
         &mut buffer,
         |size| size == lease.size,
+        |_, _| false,
         |block| {
             check_cancel()?;
             writer.write_all(block)?;
@@ -212,6 +272,7 @@ fn read_demo(
     now: SystemTime,
     buffer: &mut [u8],
     accepts_size: impl Fn(u64) -> bool,
+    skip_file: impl FnOnce(&File, &Metadata) -> bool,
     mut consume: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<Option<(u64, String)>> {
     let mut file = folder.open_file(name)?;
@@ -221,6 +282,7 @@ fn read_demo(
         || !(MAGIC.len() as u64 + 1..=MAX_DEMO_BYTES).contains(&size)
         || !accepts_size(size)
         || now.duration_since(before.modified()?).unwrap_or_default() < MIN_DEMO_AGE
+        || skip_file(&file, &before)
     {
         return Ok(None);
     }
@@ -313,6 +375,23 @@ mod tests {
         );
         assert!(result.is_err());
         assert_eq!(checks, 3);
+
+        let mut cache = DiscoveryCache::default();
+        let mut demos = 0;
+        scan_incremental(&permission, &mut cache, |event| {
+            demos += usize::from(matches!(event, ScanEvent::Demo(_)));
+            Ok(())
+        })?;
+        assert_eq!(demos, 1);
+        // Filesystems without a usable identity safely fall back to hashing.
+        if cache.0.len() == 1 {
+            let mut checks = 0;
+            scan_incremental(&permission, &mut cache, |event| {
+                checks += usize::from(matches!(event, ScanEvent::CheckPermission));
+                Ok(())
+            })?;
+            assert_eq!(checks, 2, "an unchanged demo requires no hashing");
+        }
         Ok(())
     }
 }
@@ -457,6 +536,17 @@ mod platform {
         }
     }
 
+    pub type ChangeRecord = (u64, u64, i64, i64);
+
+    pub fn change_record(_: &File, metadata: &Metadata) -> io::Result<ChangeRecord> {
+        Ok((
+            metadata.dev(),
+            metadata.ino(),
+            metadata.ctime(),
+            metadata.ctime_nsec(),
+        ))
+    }
+
     pub fn same_change_record(before: &Metadata, after: &Metadata) -> bool {
         before.ctime() == after.ctime() && before.ctime_nsec() == after.ctime_nsec()
     }
@@ -535,21 +625,8 @@ mod platform {
     impl Folder {
         pub fn id(&self) -> io::Result<Vec<u8>> {
             let directory = self.handles.last().ok_or(ErrorKind::InvalidInput)?;
-            let mut info = std::mem::MaybeUninit::<FileIdInfo>::uninit();
-            // FILE_ID_INFO contains a volume serial and 128-bit file ID, including
-            // on volumes where a legacy 64-bit file index is insufficient.
-            let success = unsafe {
-                GetFileInformationByHandleEx(
-                    directory.as_raw_handle(),
-                    FILE_ID_INFO_CLASS,
-                    info.as_mut_ptr().cast(),
-                    std::mem::size_of::<FileIdInfo>() as u32,
-                )
-            };
-            if success == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            let info = unsafe { info.assume_init() };
+            // This Win32 class writes precisely a FILE_ID_INFO.
+            let info: FileIdInfo = unsafe { file_info(directory, FILE_ID_INFO_CLASS)? };
             let mut id = Vec::with_capacity(24);
             id.extend(info.volume_serial_number.to_le_bytes());
             id.extend(info.file_id);
@@ -585,6 +662,45 @@ mod platform {
 
     fn is_reparse_point(metadata: &Metadata) -> bool {
         metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+
+    pub type ChangeRecord = (u64, [u8; 16], i64);
+
+    #[repr(C)]
+    struct FileBasicInfo {
+        creation_time: i64,
+        last_access_time: i64,
+        last_write_time: i64,
+        change_time: i64,
+        file_attributes: u32,
+    }
+
+    // Safety: the caller must pair T with the fixed-layout Win32 type for info_class.
+    unsafe fn file_info<T>(file: &File, info_class: i32) -> io::Result<T> {
+        let mut info = std::mem::MaybeUninit::<T>::uninit();
+        // Only called with the matching fixed-layout Win32 type for each class.
+        if unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                info_class,
+                info.as_mut_ptr().cast(),
+                std::mem::size_of::<T>() as u32,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(unsafe { info.assume_init() })
+    }
+
+    pub fn change_record(file: &File, _: &Metadata) -> io::Result<ChangeRecord> {
+        // These Win32 classes write FILE_ID_INFO and FILE_BASIC_INFO respectively.
+        let id: FileIdInfo = unsafe { file_info(file, FILE_ID_INFO_CLASS)? };
+        let basic: FileBasicInfo = unsafe { file_info(file, 0)? };
+        if basic.change_time <= 0 || id.file_id == [0; 16] {
+            return Err(ErrorKind::Unsupported.into());
+        }
+        Ok((id.volume_serial_number, id.file_id, basic.change_time))
     }
 
     pub fn same_change_record(before: &Metadata, after: &Metadata) -> bool {

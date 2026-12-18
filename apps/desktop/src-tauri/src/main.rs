@@ -22,6 +22,8 @@ struct Operations {
     generation: Mutex<u64>,
     scan_open: AtomicBool,
     picker_open: AtomicBool,
+    watch_session: Mutex<(u64, Option<String>)>,
+    watch: Mutex<(u64, local::FolderWatch)>,
 }
 
 struct BusyGuard<'a>(&'a AtomicBool);
@@ -52,7 +54,35 @@ impl Operations {
             return Err(CHANGED);
         }
         *generation = generation.checked_add(1).ok_or(FAILED)?;
+        self.watch_session.lock().map_err(|_| FAILED)?.1 = None;
         apply()
+    }
+
+    fn start_watch(&self, grant: String) -> Result<u64, &'static str> {
+        let mut session = self.watch_session.lock().map_err(|_| FAILED)?;
+        session.0 = session.0.checked_add(1).ok_or(FAILED)?;
+        session.1 = Some(grant);
+        Ok(session.0)
+    }
+
+    fn watches(&self, epoch: u64, grant: &str) -> bool {
+        self.watch_session
+            .lock()
+            .is_ok_and(|session| session.0 == epoch && session.1.as_deref() == Some(grant))
+    }
+
+    fn stop_watch(&self, epoch: u64) -> Result<(), &'static str> {
+        let mut session = self.watch_session.lock().map_err(|_| FAILED)?;
+        if session.0 == epoch {
+            session.1 = None;
+        }
+        // Use a nonblocking lock here so an in-flight scan can observe the stop.
+        if let Ok(mut watch) = self.watch.try_lock()
+            && watch.0 == epoch
+        {
+            *watch = (0, local::FolderWatch::default());
+        }
+        Ok(())
     }
 
     fn finish_scan(&self, before: u64, snapshot: Snapshot) -> Response {
@@ -95,6 +125,44 @@ async fn status(window: WebviewWindow) -> Response {
 #[tauri::command]
 async fn scan(window: WebviewWindow, grant: String) -> Response {
     queue_action(window, Action::ScanIf(grant)).await
+}
+
+#[tauri::command]
+fn start_watch(operations: State<'_, Operations>, grant: String) -> Result<u64, &'static str> {
+    operations.start_watch(grant)
+}
+
+#[tauri::command]
+async fn watch_scan(window: WebviewWindow, grant: String, epoch: u64) -> Response {
+    tauri::async_runtime::spawn_blocking(move || {
+        let operations = window.state::<Operations>();
+        let _guard = BusyGuard::acquire(&operations.scan_open)?;
+        let before = operations.generation()?;
+        let active = || operations.watches(epoch, &grant);
+        let mut watch = operations.watch.lock().map_err(|_| FAILED)?;
+        if !active() {
+            return Err(CHANGED);
+        }
+        if watch.0 != epoch {
+            *watch = (epoch, local::FolderWatch::default());
+        }
+        let snapshot = match watch.1.scan(&grant, active) {
+            Ok(snapshot) if active() => snapshot,
+            result => {
+                *watch = (0, local::FolderWatch::default());
+                operations.stop_watch(epoch)?;
+                return Err(if result.is_err() { FAILED } else { CHANGED });
+            }
+        };
+        operations.finish_scan(before, snapshot)
+    })
+    .await
+    .map_err(|_| FAILED)?
+}
+
+#[tauri::command]
+fn stop_watch(operations: State<'_, Operations>, epoch: u64) -> Result<(), &'static str> {
+    operations.stop_watch(epoch)
 }
 
 #[tauri::command]
@@ -175,6 +243,9 @@ fn main() {
             status,
             choose_folder,
             scan,
+            start_watch,
+            watch_scan,
+            stop_watch,
             retry_failed,
             pause,
             resume,
@@ -231,6 +302,22 @@ mod tests {
         ));
         drop(guard);
         assert!(BusyGuard::acquire(&operations.scan_open).is_ok());
+    }
+
+    #[test]
+    fn a_late_poll_cannot_reuse_a_stopped_session_or_change_its_grant() {
+        let operations = Operations::default();
+        let old = operations.start_watch("first".into()).unwrap();
+        assert!(operations.watches(old, "first"));
+        assert!(!operations.watches(old, "second"));
+        operations.stop_watch(old).unwrap();
+        assert!(!operations.watches(old, "first"));
+
+        let current = operations.start_watch("second".into()).unwrap();
+        operations.stop_watch(old).unwrap();
+        assert!(operations.watches(current, "second"));
+        operations.mutate(None, || Err(FAILED)).unwrap_err();
+        assert!(!operations.watches(current, "second"));
     }
 
     #[test]

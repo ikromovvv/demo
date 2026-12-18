@@ -1,11 +1,14 @@
 //! Shared local queue operations for the desktop window and command line.
+use std::collections::HashMap;
 use std::fs::{self, DirBuilder};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail, ensure};
 use serde::Serialize;
 
-use crate::discovery::{ScanEvent, approved_folder, scan_granted_sizes};
+use crate::discovery::{
+    DiscoveryCache, ScanEvent, approved_folder, scan_granted_sizes, scan_incremental,
+};
 use crate::queue::{Queue, Status};
 use crate::scratch;
 
@@ -214,7 +217,81 @@ pub fn run_in(action: Action, state: &Path) -> Result<Snapshot> {
     if scan_permission.is_none() {
         scratch::recover_idle(state)?;
     }
-    let (status, summary, grant) = queue.snapshot(scan_permission.as_ref())?;
+    snapshot(&queue, scan_permission.as_ref(), added)
+}
+
+/// Session-local hints tied to the exact active folder grant.
+#[derive(Default)]
+pub struct FolderWatch {
+    grant: String,
+    cache: DiscoveryCache,
+}
+
+impl FolderWatch {
+    pub fn scan(&mut self, grant: &str, active: impl Fn() -> bool) -> Result<Snapshot> {
+        self.scan_in(grant, &default_state_directory()?, active)
+    }
+
+    pub fn scan_in(
+        &mut self,
+        grant: &str,
+        state: &Path,
+        active: impl Fn() -> bool,
+    ) -> Result<Snapshot> {
+        let result = self.scan_once(grant, state, active);
+        if result.is_err() {
+            *self = Self::default();
+        }
+        result
+    }
+
+    fn scan_once(
+        &mut self,
+        grant: &str,
+        state: &Path,
+        active: impl Fn() -> bool,
+    ) -> Result<Snapshot> {
+        let mut queue = open_queue(state)?;
+        let permission = queue.permission_if(grant)?;
+        if self.grant != grant {
+            self.cache = DiscoveryCache::default();
+            self.grant = grant.to_owned();
+        }
+        let mut positions = HashMap::<String, usize>::new();
+        let mut candidates = Vec::<Vec<_>>::new();
+        scan_incremental(&permission, &mut self.cache, |event| {
+            ensure!(active(), "folder watch stopped");
+            match event {
+                ScanEvent::CheckPermission => ensure!(
+                    queue.permission_current(&permission)?,
+                    "scan permission changed"
+                ),
+                ScanEvent::Demo(demo) => {
+                    let position = *positions.entry(demo.sha256.clone()).or_insert_with(|| {
+                        candidates.push(Vec::new());
+                        candidates.len() - 1
+                    });
+                    candidates[position].push(demo);
+                }
+            }
+            Ok(())
+        })?;
+        let mut added = 0;
+        for paths in candidates {
+            ensure!(active(), "folder watch stopped");
+            added += u64::from(queue.retain_discovered_path(&permission, &paths)?);
+        }
+        ensure!(active(), "folder watch stopped");
+        snapshot(&queue, Some(&permission), Some(added))
+    }
+}
+
+fn snapshot(
+    queue: &Queue,
+    permission: Option<&crate::queue::Permission>,
+    added: Option<u64>,
+) -> Result<Snapshot> {
+    let (status, summary, grant) = queue.snapshot(permission)?;
     Ok(Snapshot {
         granted: status.folder.is_some(),
         grant,

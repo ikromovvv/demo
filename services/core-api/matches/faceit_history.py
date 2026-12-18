@@ -34,6 +34,9 @@ from .models import Demo, DemoUpload, Match, PlayerMatchStat
 log = logging.getLogger(__name__)
 MATCH_API = "https://open.faceit.com/data/v4/matches/"
 FACEIT_MATCH_ID = re.compile(r"1-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I | re.ASCII)
+FACEIT_CDN_AUTHORITY = re.compile(
+    r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*faceit-cdn\.net(?::443)?", re.I | re.ASCII,
+)
 CS2_MAGIC = b"PBDEMS2\x00"
 
 BASE = "https://open.faceit.com/data/v4/players/"
@@ -42,11 +45,30 @@ IMPORT_TTL = 3600
 _local_import_lock = threading.Lock()
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def http_error_302(self, req, fp, code, msg, headers):
+        # Leave the response to urllib's default HTTPError handler.
+        return None
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+_faceit_http = urllib.request.build_opener(_NoRedirect)
+
+
+def _open_faceit(request, *, timeout):
+    try:
+        return _faceit_http.open(request, timeout=timeout)
+    except urllib.error.HTTPError as error:
+        error.close()
+        raise
+
+
 def _stats(faceit_id: str, limit: int = 100) -> list[dict]:
     q = urllib.parse.urlencode({"limit": limit})
     req = urllib.request.Request(f"{BASE}{urllib.parse.quote(faceit_id)}/games/cs2/stats?{q}",
                                  headers={"Authorization": f"Bearer {settings.FACEIT_API_KEY}"})
-    with urllib.request.urlopen(req, timeout=15) as r:
+    with _open_faceit(req, timeout=15) as r:
         return json.load(r).get("items", [])
 
 
@@ -127,8 +149,20 @@ def _renew_import(user_id: int, key: str, reservation: tuple) -> bool:
 
 def _api_json(url: str) -> dict:
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {settings.FACEIT_API_KEY}"})
-    with urllib.request.urlopen(req, timeout=15) as r:
+    with _open_faceit(req, timeout=15) as r:
         return json.load(r)
+
+
+def _require_cdn_url(url: str) -> None:
+    if isinstance(url, str) and url.isascii() and not re.search(r"[\x00-\x20\x7f\\]", url):
+        try:
+            parsed = urllib.parse.urlsplit(url)
+        except ValueError:
+            pass
+        else:
+            if parsed.scheme == "https" and FACEIT_CDN_AUTHORITY.fullmatch(parsed.netloc):
+                return
+    raise ValidationError({"detail": "Unexpected demo host. Upload the demo file manually."})
 
 
 def _demo_url(faceit_id: str, faceit_match_id: str) -> str:
@@ -138,41 +172,41 @@ def _demo_url(faceit_id: str, faceit_match_id: str) -> str:
     if not any(p.get("player_id") == faceit_id for p in players):
         raise ValidationError({"detail": "You did not play in this match."})
     urls = m.get("demo_url") or []
-    host = urllib.parse.urlparse(urls[0]).hostname or "" if urls else ""
     if m.get("status") != "FINISHED" or not urls:
         raise ValidationError({"detail": "FACEIT has no demo for this match (yet, or it expired)."})
-    if urllib.parse.urlparse(urls[0]).scheme != "https" or not host.endswith("faceit-cdn.net"):
-        raise ValidationError({"detail": "Unexpected demo host."})
     return _signed(urls[0])
 
 
 def _signed(resource_url: str) -> str:
     """FACEIT's demo_url is not downloadable as is: the Downloads API swaps it for a short-lived signed
     URL, but only for keys granted the downloads scope (FACEIT enables that on request)."""
+    _require_cdn_url(resource_url)
     req = urllib.request.Request(
         "https://open.faceit.com/download/v2/demos/download", data=json.dumps({"resource_url": resource_url}).encode(),
         headers={"Authorization": f"Bearer {settings.FACEIT_API_KEY}", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with _open_faceit(req, timeout=15) as r:
             body = json.load(r)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
             raise ValidationError({"detail": "Automatic download needs FACEIT's Downloads API access for this server's API key. "
-                                             "Upload the demo file manually for now.", "code": "downloads_scope"})
-        raise ValidationError({"detail": f"FACEIT refused the download ({e.code})."})
+                                             "Upload the demo file manually for now.", "code": "downloads_scope"}) from None
+        raise ValidationError({"detail": f"FACEIT refused the download ({e.code}). Upload the demo file manually."}) from None
     url = (body.get("payload") or {}).get("download_url") or body.get("download_url")
     if not url:
         raise ValidationError({"detail": "FACEIT returned no download link."})
+    _require_cdn_url(url)
     return url
 
 
 def _download(url: str):
     """Stream the .dem.zst, decompress on the fly, hash it. Returns (temp file, sha256, size)."""
+    _require_cdn_url(url)
     limit = settings.DEMO_MAX_UPLOAD_BYTES
     tmp = tempfile.NamedTemporaryFile(suffix=".dem", delete=False)
     h, size = hashlib.sha256(), 0
     try:
-        with urllib.request.urlopen(urllib.request.Request(url), timeout=60) as r, \
+        with _open_faceit(urllib.request.Request(url), timeout=60) as r, \
                 zstandard.ZstdDecompressor().stream_reader(r) as z:
             while chunk := z.read(1 << 20):
                 size += len(chunk)
