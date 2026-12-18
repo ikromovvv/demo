@@ -138,3 +138,84 @@ class ProviderFriendsTests(APITestCase):
         peer.stats_visibility = "private"
         peer.save(update_fields=["stats_visibility"])
         self.assertNotIn("compare_username", result())
+
+
+@override_settings(STEAM_WEB_API_KEY=STEAM_KEY, FACEIT_API_KEY=FACEIT_KEY)
+class SteamFriendFaceitTests(APITestCase):
+    url = "/api/v1/auth/friends/providers/steam/faceit"
+
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user("compare-owner", email="owner@example.test", steam_id=STEAM_SELF, faceit_id=FACEIT_SELF)
+        self.client.force_authenticate(self.user)
+        self.lookups = self.enterContext(patch("accounts.provider_friends._get_json"))
+        self.player = self.enterContext(patch("matches.faceit_compare._player", return_value=(FACEIT_SELF, "Owner", 1000, 4)))
+        self.summary = self.enterContext(patch("matches.faceit_compare._summary", side_effect=lambda player: {"name": player[1]}))
+        self.listed = (200, {"friendslist": {"friends": [{"steamid": STEAM_ONE, "relationship": "friend"}]}})
+        self.visible = (200, {"response": {"players": [{"steamid": STEAM_ONE, "personaname": "Steam name"}]}})
+        self.faceit_record = {"player_id": FACEIT_ONE, "nickname": "VerifiedNickname",
+                              "games": {"cs2": {"game_player_id": STEAM_ONE, "faceit_elo": 1500, "skill_level": 6}}}
+
+    def resolve(self):
+        return self.client.post(self.url, {"steam_id": STEAM_ONE}, format="json")
+
+    def test_exact_provider_match_returns_shared_aggregates_by_verified_uuid(self):
+        self.lookups.side_effect = [self.listed, self.visible, (200, self.faceit_record)]
+        with self.assertLogs("demolens.access", level="INFO") as access:
+            response = self.resolve()
+        self.assertTrue(any(self.url in message for message in access.output))
+        self.assertTrue(all(STEAM_ONE not in message and STEAM_SELF not in message for message in access.output))
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertEqual(response.json(), {"state": "ready", "left": {"name": "Owner"}, "right": {"name": "VerifiedNickname"}})
+        self.assertEqual(self.lookups.call_args.args, (
+            "open.faceit.com", f"/data/v4/players?game=cs2&game_player_id={STEAM_ONE}", {"Authorization": f"Bearer {FACEIT_KEY}"},
+        ))
+        self.player.assert_called_once_with(fid=FACEIT_SELF)
+        self.assertEqual(self.summary.call_args.args, ((FACEIT_ONE, "VerifiedNickname", 1500, 6),))
+
+    def test_missing_verified_identity_never_uses_steam_persona_or_nickname_lookup(self):
+        for status, record in (
+            (404, {}),
+            (200, {**self.faceit_record, "games": {"cs2": {"game_player_id": STEAM_BLOCKED}}}),
+            (200, {**self.faceit_record, "games": {"csgo": {"game_player_id": STEAM_ONE}}}),
+            (200, {**self.faceit_record, "player_id": "invalid-id"}),
+            (200, {**self.faceit_record, "nickname": "../unsafe"}),
+        ):
+            with self.subTest(status=status, record=record):
+                self.lookups.side_effect = [self.listed, self.visible, (status, record)]
+                self.assertEqual(self.resolve().json(), {"state": "absent"})
+        self.player.assert_not_called()
+        self.summary.assert_not_called()
+
+    def test_a_private_list_or_nonfriend_or_missing_public_summary_stops_before_faceit(self):
+        self.lookups.side_effect = [(401, {})]
+        self.assertEqual(self.resolve().json(), {"state": "private"})
+        self.assertEqual(self.lookups.call_count, 1)
+        self.lookups.reset_mock(side_effect=True)
+        self.lookups.side_effect = [(200, {"friendslist": {"friends": []}})]
+        self.assertEqual(self.resolve().json(), {"state": "absent"})
+        self.assertEqual(self.lookups.call_count, 1)
+        self.lookups.reset_mock(side_effect=True)
+        self.lookups.side_effect = [self.listed, (200, {"response": {"players": []}})]
+        self.assertEqual(self.resolve().json(), {"state": "absent"})
+        self.assertEqual(self.lookups.call_count, 2)
+        self.player.assert_not_called()
+
+    def test_matches_a_blocked_faceit_id_even_without_a_local_steam_link(self):
+        blocked = User.objects.create_user("blocked-faceit", email="blocked@example.test", faceit_id=FACEIT_ONE)
+        UserBlock.objects.create(blocker=blocked, blocked=self.user)
+        self.lookups.side_effect = [self.listed, self.visible, (200, self.faceit_record)]
+        self.assertEqual(self.resolve().json(), {"state": "absent"})
+        self.player.assert_not_called()
+        self.summary.assert_not_called()
+
+    def test_relink_while_resolving_discards_old_friends(self):
+        def respond(host, path, headers):
+            if host == "open.faceit.com":
+                User.objects.filter(pk=self.user.pk).update(steam_id=STEAM_BLOCKED)
+                return 200, self.faceit_record
+            return self.listed if "GetFriendList" in path else self.visible
+
+        self.lookups.side_effect = respond
+        self.assertEqual(self.resolve().json(), {"state": "unlinked"})
+        self.player.assert_not_called()

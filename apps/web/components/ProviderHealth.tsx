@@ -119,6 +119,9 @@ export function SteamGrant(){
       {value.last_checked_at && <p role="status" className="text-xs text-muted">
         {(uz ? "Topilgan o‘yinlar" : "Matches detected")} · {value.detected ?? 0} · {fmt.date(value.last_checked_at)}
       </p>}
+      {value.discovery_status === "up_to_date" && <p role="status" className="text-xs text-muted">
+        {uz ? "Steam tarixida hozircha yangi match yo‘q." : "No newer match in Steam history yet."}
+      </p>}
       {value.discovery_status && ["denied","check_known_code","rate_limited","unavailable","invalid_input","invalid_grant"].includes(value.discovery_status)
         && <p role="status" className="text-xs text-warning">
           {value.discovery_status === "rate_limited"

@@ -61,6 +61,15 @@ class LocalProfileTests(unittest.TestCase):
             with patch.object(faceit, "decrypt", return_value=json.dumps(invalid)), self.assertRaises(ValueError):
                 faceit.api_config()
 
+    def test_local_steam_loop_checks_the_provider_and_releases_db_connections(self):
+        stop, discover, close_connections = Mock(), Mock(), Mock()
+        stop.is_set.return_value = False
+        stop.wait.return_value = True
+        faceit.steam_history_loop(stop, discover, close_connections, interval=120)
+        discover.assert_called_once_with()
+        stop.wait.assert_called_once_with(120)
+        self.assertEqual(close_connections.call_count, 2)
+
     def test_https_only_exposes_callback(self):
         app, response = Mock(), Mock()
         handle = faceit.callback_only(app)

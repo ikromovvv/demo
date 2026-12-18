@@ -16,21 +16,25 @@ const copy = {
     unlinked: "Link your account in Settings.", private: "The provider’s friends list is private.",
     absent: "The provider returned no profiles for this page.", not_configured: "This provider is unavailable on this server.",
     unavailable: "Could not load friends from this provider.", empty: "No friends are visible.",
+    linkFaceit: "Link FACEIT to compare Steam friends.",
   },
   ru: {
     unlinked: "Привяжите аккаунт в настройках.", private: "Список друзей на платформе скрыт.",
     absent: "Платформа не вернула профили для этой страницы.", not_configured: "Эта платформа недоступна на сервере.",
     unavailable: "Не удалось загрузить друзей с этой платформы.", empty: "Доступных друзей нет.",
+    linkFaceit: "Привяжите FACEIT, чтобы сравнивать друзей из Steam.",
   },
   uz: {
     unlinked: "Hisobingizni sozlamalarda ulang.", private: "Platformadagi doʻstlar roʻyxati yopiq.",
     absent: "Platforma bu sahifa uchun profillarni qaytarmadi.", not_configured: "Bu platforma serverda mavjud emas.",
     unavailable: "Bu platformadan doʻstlarni yuklab boʻlmadi.", empty: "Koʻrinadigan doʻstlar yoʻq.",
+    linkFaceit: "Steam doʻstlarini taqqoslash uchun FACEIT hisobini ulang.",
   },
 } as const;
 
-export function ProviderFriends({ provider, isCurrent, onCompare }: {
+export function ProviderFriends({ provider, isCurrent, onCompare, onFaceitCompare, linkFaceit }: {
   provider: Provider; isCurrent: () => boolean; onCompare?: (target: string) => void;
+  onFaceitCompare?: (steamId: string) => void; linkFaceit?: boolean;
 }) {
   const { lang, t } = useI18n();
   const text = lang === "ru" || lang === "uz" ? copy[lang] : copy.en;
@@ -77,6 +81,7 @@ export function ProviderFriends({ provider, isCurrent, onCompare }: {
         {page && page.state !== "ready" && <p role="status" className="text-sm text-muted">{text[page.state]}</p>}
         {page?.state === "unlinked" && <Link href="/settings" className="text-xs font-semibold text-primary hover:underline">{t("nav.settings")}</Link>}
         {page?.state === "ready" && page.results.length === 0 && <p role="status" className="text-sm text-muted">{text.empty}</p>}
+        {linkFaceit && !!page?.results.length && <Link href="/settings" className="text-xs font-semibold text-primary hover:underline">{text.linkFaceit}</Link>}
         {(error || page?.state === "unavailable") && <div className="space-y-1">
           {error && <p role="alert" className="text-sm text-muted">{text.unavailable}</p>}
           <button type="button" onClick={() => load(offset)} className="min-h-9 text-xs font-semibold text-primary hover:underline">{t("fr.retry")}</button>
@@ -84,12 +89,22 @@ export function ProviderFriends({ provider, isCurrent, onCompare }: {
         {!!page?.results.length && <ul className="max-h-44 space-y-1 overflow-y-auto">
           {page.results.map((friend) => {
             const target = friend.can_compare && (provider === "steam" ? friend.compare_username : friend.name);
-            return <li key={friend.id} className="flex min-w-0 items-center justify-between gap-2 rounded-lg px-1.5 hover:bg-surface">
-              <a href={friend.profile_url} target="_blank" rel="noopener noreferrer" className="flex min-h-10 min-w-0 items-center gap-1 text-sm font-medium hover:underline">
+            const selectable = provider === "steam" && onFaceitCompare;
+            return <li key={friend.id} className="flex min-w-0 items-center gap-1 rounded-lg px-1.5 hover:bg-surface">
+              {selectable ? <>
+                <button type="button" className="flex min-h-10 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg pr-1 text-left text-sm font-medium hover:text-primary"
+                  aria-label={`${t("cmp.run")} · FACEIT · ${friend.name}`} onClick={() => { if (isCurrent()) onFaceitCompare(friend.id); }}>
+                  <span className="truncate">{friend.name}</span><span className="shrink-0 text-[10px] font-semibold text-primary">FACEIT</span>
+                </button>
+                <a href={friend.profile_url} target="_blank" rel="noopener noreferrer" aria-label={`${t("fr.view")} · ${friend.name}`}
+                  className="grid size-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-surface hover:text-primary">
+                  <ArrowUpRight size={15} aria-hidden="true" />
+                </a>
+              </> : <a href={friend.profile_url} target="_blank" rel="noopener noreferrer" className="flex min-h-10 min-w-0 flex-1 items-center gap-1 text-sm font-medium hover:underline">
                 <span className="truncate">{friend.name}</span><ArrowUpRight size={13} className="shrink-0" aria-hidden="true" />
-              </a>
+              </a>}
               {target && onCompare && <button type="button" className="min-h-10 shrink-0 px-2 text-xs font-semibold text-primary hover:underline"
-                onClick={() => { if (isCurrent()) onCompare(target); }}>{t("cmp.run")}</button>}
+                onClick={() => { if (isCurrent()) onCompare(target); }}>{t(provider === "steam" && selectable ? "an.career" : "cmp.run")}</button>}
             </li>;
           })}
         </ul>}

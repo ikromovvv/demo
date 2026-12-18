@@ -3,12 +3,14 @@ import http.client
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from uuid import UUID
 
 from django.conf import settings
 from django.db.models import Q
 from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.parsers import JSONParser
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
@@ -101,6 +103,22 @@ def _steam_profiles(ids, key):
 
 def _faceit_details(account_id, key):
     return _get_json(FACEIT_HOST, f"/data/v4/players/{account_id}", {"Authorization": f"Bearer {key}"})
+
+
+def _faceit_by_steam(steam_id, key):
+    query = urlencode({"game": "cs2", "game_player_id": steam_id})
+    status, data = _get_json(FACEIT_HOST, f"/data/v4/players?{query}", {"Authorization": f"Bearer {key}"})
+    if status == 404:
+        return None
+    if status != 200:
+        raise ProviderUnavailable
+    faceit_id, nickname = _faceit_id(data.get("player_id")), data.get("nickname")
+    games = data.get("games")
+    game = games.get("cs2") if isinstance(games, dict) else None
+    if (not faceit_id or not isinstance(nickname, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", nickname)
+            or not isinstance(game, dict) or _steam_id(game.get("game_player_id")) != steam_id):
+        return None
+    return faceit_id, nickname, game
 
 
 def _faceit_list(account_id, key):
@@ -199,3 +217,67 @@ class ProviderFriendsView(APIView):
             rows = _steam_career_targets(viewer, rows)
         next_offset = offset + page_size if offset + page_size < len(visible) else None
         return reply("absent" if page and not rows else "ready", rows, next_offset)
+
+
+class SteamFriendFaceitView(APIView):
+    parser_classes = [JSONParser]
+    throttle_classes = [UserRateThrottle, ProviderFriendsThrottle]
+
+    def post(self, request):
+        from matches.faceit_compare import _player, _summary
+        from matches.faceit_history import _count
+
+        steam_id = request.data.get("steam_id") if isinstance(request.data, dict) else None
+        viewer = request.user
+        linked_steam, linked_faceit = viewer.steam_id, viewer.faceit_id
+        owner_steam, owner_faceit = _steam_id(linked_steam), _faceit_id(linked_faceit)
+        steam_key = (settings.STEAM_WEB_API_KEY or "").strip()
+        faceit_key = (settings.FACEIT_API_KEY or "").strip()
+
+        def reply(state, **data):
+            return Response({"state": state, **data}, headers={"Cache-Control": "private, no-store"})
+
+        def owner_unchanged():
+            return User.objects.filter(pk=viewer.pk, is_active=True,
+                                       steam_id=linked_steam, faceit_id=linked_faceit).exists()
+
+        def blocked(faceit_id=None):
+            target = Q(steam_id=steam_id)
+            if faceit_id:
+                target |= Q(faceit_id__iexact=faceit_id)
+            return User.objects.filter(pk__in=blocked_ids(viewer)).filter(target).exists()
+
+        if not owner_steam or not owner_faceit or not owner_unchanged():
+            return reply("unlinked")
+        if not _steam_id(steam_id) or steam_id == owner_steam or blocked():
+            return reply("absent")
+        if not steam_key or not faceit_key:
+            return reply("not_configured")
+        try:
+            state, ids = _steam_list(owner_steam, steam_key)
+            if state != "ready":
+                return reply(state)
+            if steam_id not in ids or not _steam_profiles([steam_id], steam_key) or blocked():
+                return reply("absent")
+            if not owner_unchanged():
+                return reply("unlinked")
+            match = _faceit_by_steam(steam_id, faceit_key)
+            if match is None:
+                return reply("absent")
+            faceit_id, nickname, game = match
+            if faceit_id == owner_faceit or blocked(faceit_id):
+                return reply("absent")
+            if not owner_unchanged():
+                return reply("unlinked")
+            left = _summary(_player(fid=owner_faceit))
+            right = _summary((faceit_id, nickname, _count(game.get("faceit_elo")), _count(game.get("skill_level"))))
+        except (NotFound, HTTPError) as error:
+            status = error.code if isinstance(error, HTTPError) else error.status_code
+            return reply("absent" if status == 404 else "unavailable")
+        except (ProviderUnavailable, OSError, KeyError, ValueError, TypeError, AttributeError):
+            return reply("unavailable")
+        if not owner_unchanged():
+            return reply("unlinked")
+        if blocked(faceit_id):
+            return reply("absent")
+        return reply("ready", left=left, right=right)

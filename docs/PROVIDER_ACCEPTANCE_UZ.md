@@ -30,4 +30,8 @@ Steam Web API tarix va ruxsatli do‘stlar ro‘yxatini beradi. Valve’ning och
 
 Telegram qabulining keyingi tekshiruvi. Egasi bot orqali akkauntni bog‘ladi. Test endpointi faqat shu chatga yubordi va real Telegram API xabarni muvaffaqiyatli qabul qildi. U20 SMTP va Steam qismlari uchun ochiq. FACEIT do‘stlari jonli API birinchi sahifasida 8 ta qaytdi.
 
-Steam jonli sinovi. Saqlangan server kaliti ishladi. Steam do‘stlari API HTTP 200 va 29 ta yozuv qaytardi, Chrome’da 29 ta karta ko‘rindi. Match tarixi holati `configured=true, verified=false`. Game Authentication Code va oxirgi match sharing kodi faqat DemoLens sozlamasidagi maxfiy maydonlarga kiritiladi.
+Steam jonli sinovi. Saqlangan server kaliti ishladi. Steam do‘stlari API HTTP 200 va 29 ta yozuv qaytardi, Chrome’da 29 ta karta ko‘rindi. Dastlab match tarixi holati `configured=true, verified=false` edi. Game Authentication Code va oxirgi match sharing kodi faqat DemoLens sozlamasidagi maxfiy maydonlarga kiritiladi.
+
+Keyingi jonli tekshiruvda Valve ruxsatni qabul qildi. Holat `configured=true, verified=true`, sinxronlash natijasi `up_to_date` va yangi matchlar soni 0. Desktop profili API ishga tushganda Steam tarixini fon siklida tekshiradi va mavjud qidiruv oralig‘iga amal qiladi. Yangi match topilishi va real demo fayli importi ochiq.
+
+Steam do‘sti orqali FACEIT taqqoslash jonli Chrome’da o‘tdi. Aniq SteamID mosligida tablada 71 va 51 match ko‘rsatildi. Mos CS2 profili topilmaganda ikkinchi o‘yinchi to‘ldirilmadi va sahifa sababni ko‘rsatdi. API yo‘li doimiy va tanlangan SteamID POST tanasida qoladi.

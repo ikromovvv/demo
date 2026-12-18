@@ -187,22 +187,62 @@ test("provider friends load on expansion and use only the current page and sessi
   disposeNext();
 });
 
-test("a Steam friend can compare only through the exact authorized DemoLens profile", async () => {
-  const picked = [];
+test("Steam friend rows can resolve FACEIT without a local Career and keep the profile link separate", async () => {
+  const picked = [], faceit = [];
   const component = mount("ProviderFriends", {
     call: async () => ({ provider: "steam", state: "ready", next_offset: null, previous_offset: null, results: [
-      { id: "provider-one", name: "Steam Name", compare_username: "CanonicalUser", can_compare: true },
-      { id: "provider-two", name: "Second Name", can_compare: false },
+      { id: "provider-one", name: "Steam Name", compare_username: "CanonicalUser", can_compare: true, profile_url: "https://steamcommunity.com/profiles/provider-one" },
+      { id: "provider-two", name: "Second Name", can_compare: false, profile_url: "https://steamcommunity.com/profiles/provider-two" },
     ] }),
   });
-  const props = { provider: "steam", onCompare: (username) => picked.push(username), isCurrent: () => true };
+  const props = { provider: "steam", onCompare: (username) => picked.push(username),
+    onFaceitCompare: (steamId) => faceit.push(steamId), isCurrent: () => true };
   component.render(props).props.onToggle({ currentTarget: { open: true } });
   component.render(props);
   const dispose = component.effect(0);
   await flush();
-  const buttons = nodes(component.render(props)).filter((entry) => entry.type === "button");
-  assert.equal(buttons.length, 1);
-  buttons[0].props.onClick();
+  const rendered = nodes(component.render(props));
+  const buttons = rendered.filter((entry) => entry.type === "button");
+  assert.equal(buttons.length, 3);
+  buttons.find((entry) => entry.props.children === "an.career").props.onClick();
+  buttons.find((entry) => entry.props["aria-label"] === "cmp.run · FACEIT · Second Name").props.onClick();
+  assert.ok(rendered.some((entry) => entry.props.href === "https://steamcommunity.com/profiles/provider-two"));
   assert.deepEqual(picked, ["CanonicalUser"]);
+  assert.deepEqual(faceit, ["provider-two"]);
+  dispose();
+});
+
+test("a Steam selection renders the exact lookup result and reports an explicit miss", async () => {
+  const calls = [];
+  let state = "unavailable";
+  const component = mount("FaceitComparison", {
+    getToken: () => "local-token",
+    call: async (path, options) => {
+      calls.push([path, options.method, JSON.parse(options.body)]);
+      return state === "ready" ? { state, left: { name: "Owner" }, right: { name: "VerifiedNickname" } } : { state };
+    },
+  });
+  const props = { fallbackName: "Mine", isCurrent: () => true, steamTarget: { steamId: "76561198001000002" } };
+  const picker = () => nodes(component.render(props)).find((entry) => entry.type.name === "OpponentPicker");
+  picker();
+  const dispose = component.effect(0);
+  component.effect(1);
+  await flush();
+  const first = ["/auth/friends/providers/steam/faceit", "POST", { steam_id: "76561198001000002" }];
+  assert.deepEqual(calls, [first]);
+  const failed = nodes(component.render(props));
+  state = "ready";
+  failed.find((entry) => entry.props.children === "cmp.retry").props.onClick();
+  await flush();
+  const ready = nodes(component.render(props));
+  assert.deepEqual(calls, [first, first]);
+  assert.equal(ready.find((entry) => entry.type.name === "SelectionHeader").props.right.name, "VerifiedNickname");
+  state = "absent";
+  picker().props.onSteamFaceit("76561198001000003");
+  await flush();
+  const missing = nodes(component.render(props));
+  assert.deepEqual(calls.at(-1), ["/auth/friends/providers/steam/faceit", "POST", { steam_id: "76561198001000003" }]);
+  assert.ok(missing.some((entry) => entry.props.role === "alert" && entry.props.children === "No FACEIT CS2 stats were found for this Steam friend."));
+  assert.equal(missing.find((entry) => entry.type.name === "SelectionHeader").props.right.name, "cmp.rightPlayer");
   dispose();
 });

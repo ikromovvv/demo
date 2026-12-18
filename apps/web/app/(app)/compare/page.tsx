@@ -23,8 +23,12 @@ type Metric = { label: string; left: number | null; right: number | null; digits
 type FaceitRow = { name: string; matches: number; elo: number | null; level: number | null; kd: number | null;
   adr: number | null; win_rate: number | null; kills: number | null; deaths: number | null; assists: number | null };
 type FaceitComparisonResult = { left: FaceitRow; right: FaceitRow | null };
+type SteamComparisonResult = { state: "ready" } & FaceitComparisonResult
+  | { state: "absent" | "private" | "unlinked" | "not_configured" | "unavailable" };
+type FaceitComparisonSource = "nickname" | "friend" | "steam";
 type FriendList = FriendsData["friends"] | "loading" | "error";
-type OpponentScope = { friends: FriendList; retryFriends: () => void; isCurrent: () => boolean; onSteamFriend?: (username: string) => void };
+type OpponentScope = { friends: FriendList; retryFriends: () => void; isCurrent: () => boolean;
+  onSteamFriend?: (username: string) => void; onSteamFaceit?: (steamId: string) => void };
 
 const FACEIT_COPY = {
   en: {
@@ -33,6 +37,8 @@ const FACEIT_COPY = {
     invalid: "Enter a valid FACEIT nickname for another player.", missing: "FACEIT player was not found.",
     unavailable: "FACEIT comparison is unavailable right now.", limited: "Too many requests. Try again shortly.",
     friend: "This friend’s FACEIT nickname is unavailable.", noFriendsFound: "No matching friends.",
+    steamAbsent: "No FACEIT CS2 stats were found for this Steam friend.",
+    steamPrivate: "Steam’s friends list is private.", steamUnlinked: "Link Steam and FACEIT in Settings to compare this friend.",
   },
   ru: {
     nickname: "Никнейм FACEIT", sample: "До 100 последних матчей CS2 на FACEIT для каждого игрока.",
@@ -40,6 +46,8 @@ const FACEIT_COPY = {
     invalid: "Введите действительный никнейм другого игрока FACEIT.", missing: "Игрок FACEIT не найден.",
     unavailable: "Сравнение FACEIT сейчас недоступно.", limited: "Слишком много запросов. Повторите чуть позже.",
     friend: "Никнейм FACEIT этого друга недоступен.", noFriendsFound: "Подходящих друзей нет.",
+    steamAbsent: "Для этого друга из Steam нет статистики FACEIT по CS2.",
+    steamPrivate: "Список друзей в Steam скрыт.", steamUnlinked: "Привяжите Steam и FACEIT в настройках, чтобы сравнить статистику.",
   },
   uz: {
     nickname: "FACEIT niki", sample: "Har bir oʻyinchining FACEIT’dagi soʻnggi 100 tagacha CS2 matchi.",
@@ -47,6 +55,8 @@ const FACEIT_COPY = {
     invalid: "Boshqa FACEIT oʻyinchisining toʻgʻri nikini kiriting.", missing: "FACEIT oʻyinchisi topilmadi.",
     unavailable: "FACEIT taqqoslash hozir mavjud emas.", limited: "Soʻrovlar koʻp. Birozdan soʻng qayta urinib koʻring.",
     friend: "Bu doʻstingizning FACEIT niki mavjud emas.", noFriendsFound: "Mos doʻst topilmadi.",
+    steamAbsent: "Bu Steam doʻsti uchun FACEIT CS2 statistikasi topilmadi.",
+    steamPrivate: "Steam doʻstlari roʻyxati yopiq.", steamUnlinked: "Doʻstni taqqoslash uchun Steam va FACEIT hisoblarini sozlamalarda ulang.",
   },
 } as const;
 
@@ -125,7 +135,7 @@ function SelectionHeader({ left, right }: {
   );
 }
 
-function OpponentPicker({ faceit = false, friends, retryFriends, isCurrent, onFriend, onManual, onSteamFriend }: OpponentScope & {
+function OpponentPicker({ faceit = false, friends, retryFriends, isCurrent, onFriend, onManual, onSteamFriend, onSteamFaceit }: OpponentScope & {
   faceit?: boolean;
   onFriend: (username: string) => void;
   onManual: (value: string) => void;
@@ -146,7 +156,7 @@ function OpponentPicker({ faceit = false, friends, retryFriends, isCurrent, onFr
     <section aria-labelledby={titleId} className="min-w-0 rounded-2xl border border-line bg-surface/75">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 sm:px-5">
         <h3 id={titleId} className="flex items-center gap-2 text-base font-semibold">
-          <Users size={18} className="text-primary" aria-hidden="true" /> {t("fr.list")}
+          <Users size={18} className="text-primary" aria-hidden="true" /> {t("fr.list")} · DemoLens
         </h3>
         {available.length > 0 && <Link href="/friends" className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
           {t("nav.friends")} <ArrowUpRight size={14} aria-hidden="true" />
@@ -193,7 +203,8 @@ function OpponentPicker({ faceit = false, friends, retryFriends, isCurrent, onFr
         )}
       </div>
       <div className="grid grid-cols-1 gap-2 border-t border-line px-4 py-3 sm:grid-cols-2 sm:px-5">
-        <ProviderFriends provider="steam" isCurrent={isCurrent} onCompare={onSteamFriend ?? (!faceit ? onManual : undefined)} />
+        <ProviderFriends provider="steam" isCurrent={isCurrent} onCompare={onSteamFriend ?? (!faceit ? onManual : undefined)}
+          onFaceitCompare={onSteamFaceit} linkFaceit={!onSteamFaceit} />
         <ProviderFriends provider="faceit" isCurrent={isCurrent} onCompare={faceit ? onManual : undefined} />
       </div>
       <form className="flex flex-wrap items-end gap-2.5 border-t border-line bg-bg/50 px-4 py-4 sm:px-5" onSubmit={(event) => {
@@ -524,38 +535,53 @@ function MatchMode() {
   );
 }
 
-function FaceitComparison({ fallbackName, ...scope }: OpponentScope & { fallbackName: string }) {
+function FaceitComparison({ fallbackName, steamTarget, ...scope }: OpponentScope & { fallbackName: string; steamTarget?: { steamId: string } }) {
   const { lang, t } = useI18n();
   const copy = lang === "uz" || lang === "ru" ? FACEIT_COPY[lang] : FACEIT_COPY.en;
   const { number } = useRegionalFormats();
   const [result, setResult] = useState<FaceitComparisonResult | null>(null);
   const [pending, setPending] = useState(true);
-  const [error, setError] = useState<"invalid" | "missing" | "limited" | "unavailable" | "friend" | null>(null);
+  const [error, setError] = useState<"invalid" | "missing" | "limited" | "unavailable" | "friend" | "steamAbsent" | "steamPrivate" | "steamUnlinked" | null>(null);
   const request = useRef<AbortController | null>(null);
+  const initialSteamTarget = useRef(steamTarget);
+  const lastSelection = useRef<{ value: string; source: FaceitComparisonSource }>({ value: "", source: "nickname" });
   const { isCurrent } = scope;
-  const load = useCallback(async (value: string, fromFriend = false) => {
+  const load = useCallback(async (value: string, source: FaceitComparisonSource = "nickname") => {
     const token = getToken();
     if (!token || !isCurrent()) return;
+    lastSelection.current = { value, source };
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     const current = () => !controller.signal.aborted && isCurrent();
+    const options = { signal: controller.signal, cache: "no-store" as const, headers: { Authorization: `Token ${token}` } };
     setPending(true);
     setError(null);
     setResult((previous) => previous ? { ...previous, right: null } : null);
-    let resolvingFriend = fromFriend;
+    let resolvingFriend = source === "friend";
     try {
+      if (source === "steam") {
+        const results = await call<SteamComparisonResult>("/auth/friends/providers/steam/faceit", {
+          ...options, method: "POST", headers: { ...options.headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ steam_id: value }),
+        });
+        if (!current()) return;
+        if (results?.state === "ready" && results.left && results.right) setResult(results);
+        else if (results?.state === "absent") setError("steamAbsent");
+        else if (results?.state === "private") setError("steamPrivate");
+        else if (results?.state === "unlinked") setError("steamUnlinked");
+        else setError("unavailable");
+        return;
+      }
       let nickname = value;
-      if (fromFriend) {
+      if (resolvingFriend) {
         const profile = await getPublicProfile(value, controller.signal);
         if (!current()) return;
         nickname = profile?.faceit_nickname?.trim() ?? "";
         if (!nickname) { setError("friend"); return; }
         resolvingFriend = false;
       }
-      const results = await call<FaceitComparisonResult>(faceitComparePath(nickname), {
-        signal: controller.signal, cache: "no-store", headers: { Authorization: `Token ${token}` },
-      });
+      const results = await call<FaceitComparisonResult>(faceitComparePath(nickname), options);
       if (!current()) return;
       if (results?.left) setResult(results);
       else setError("unavailable");
@@ -568,9 +594,10 @@ function FaceitComparison({ fallbackName, ...scope }: OpponentScope & { fallback
     }
   }, [isCurrent]);
   useEffect(() => {
-    void load("");
+    if (!initialSteamTarget.current) void load("");
     return () => request.current?.abort();
   }, [load]);
+  useEffect(() => { if (steamTarget) void load(steamTarget.steamId, "steam"); }, [load, steamTarget]);
   const left = result?.left, right = result?.right;
   const leftName = left?.name || fallbackName || t("common.you"), rightName = right?.name || t("cmp.rightPlayer");
   const metrics: Metric[] = [
@@ -588,11 +615,13 @@ function FaceitComparison({ fallbackName, ...scope }: OpponentScope & { fallback
     <section className="space-y-4" aria-label="FACEIT">
       <SelectionHeader left={{ name: leftName, detail: left ? t("ml.nGames", { n: number(left.matches) }) : t("common.you") }}
         right={{ name: rightName, detail: right ? t("ml.nGames", { n: number(right.matches) }) : undefined }} />
-      <OpponentPicker {...scope} faceit onFriend={(name) => void load(name, true)} onManual={(name) => void load(name)} />
+      <OpponentPicker {...scope} faceit onFriend={(name) => void load(name, "friend")} onManual={(name) => void load(name)}
+        onSteamFaceit={(steamId) => void load(steamId, "steam")} />
       <p className="text-xs text-muted">{copy.sample}</p>
       {pending && <p role="status" className="text-sm text-muted">{t("cmp.loading")}</p>}
       {error && <p role="alert" className="text-sm text-error">{copy[error]}</p>}
-      {error && !left && <button type="button" className={smallButton} onClick={() => void load("")}>{t("cmp.retry")}</button>}
+      {(error === "unavailable" || error === "limited") && <button type="button" className={smallButton}
+        onClick={() => void load(lastSelection.current.value, lastSelection.current.source)}>{t("cmp.retry")}</button>}
       {left && <ComparisonMetrics left={leftName} right={rightName} metrics={metrics} />}
     </section>
   );
@@ -605,6 +634,7 @@ function ComparisonTabs({ linked, nickname, accountReady }: { linked: boolean; n
   const [sessionToken, setSessionToken] = useState<string | null>();
   const [friends, setFriends] = useState<FriendList>("loading");
   const [steamTarget, setSteamTarget] = useState<{ username: string }>();
+  const [faceitSteamTarget, setFaceitSteamTarget] = useState<{ steamId: string }>();
   const [friendsAttempt, reloadFriends] = useState(0);
   const isCurrent = useCallback(() => Boolean(sessionToken) && getToken() === sessionToken, [sessionToken]);
   useEffect(() => { setSessionToken(getToken()); }, []);
@@ -642,7 +672,7 @@ function ComparisonTabs({ linked, nickname, accountReady }: { linked: boolean; n
     </div>
     {awaitingAccount && <p role="status" className="card p-5 text-sm text-muted">{t("cmp.loading")}</p>}
     {!awaitingAccount && linked && (active === "faceit" || visited.faceit) && (
-      <div hidden={active !== "faceit"}><FaceitComparison {...scope} fallbackName={nickname} onSteamFriend={(username) => {
+      <div hidden={active !== "faceit"}><FaceitComparison {...scope} fallbackName={nickname} steamTarget={faceitSteamTarget} onSteamFriend={(username) => {
         if (!isCurrent()) return;
         setSteamTarget({ username });
         select("career");
@@ -650,7 +680,11 @@ function ComparisonTabs({ linked, nickname, accountReady }: { linked: boolean; n
     )}
     {!awaitingAccount && (active === "career" || visited.career) && (
       <div hidden={active !== "career"} className={active === "career" ? "space-y-5" : undefined}>
-        <CareerComparison {...scope} steamTarget={steamTarget} /><MatchMode />
+        <CareerComparison {...scope} steamTarget={steamTarget} onSteamFaceit={linked ? (steamId) => {
+          if (!isCurrent()) return;
+          setFaceitSteamTarget({ steamId });
+          select("faceit");
+        } : undefined} /><MatchMode />
       </div>
     )}
   </>;
