@@ -1,5 +1,22 @@
 # DemoLens — prodgacha ish rejasi
 
+## 2026-12-19 · TZ §14 qolgan qabul ishlari
+
+§14 qamrovi [42/56 (75,0%)](TZ_AUDIT.md). Yangi Steam matchini kutish qolgan ishlarni to‘xtatmaydi. Quyidagi sinovlar tegishli bandlarning dalillarini kengaytirdi.
+
+| TZ bandi | Tekshirilgan natija | Qabul uchun qolgan ish |
+|---|---|---|
+| 46 · Mobil | Android va iOS Hermes paketlari hamda Expo web eksporti yig‘ildi. Haqiqiy Mirage MP4 uchun to‘rtta byte range e’lon qilingan chegaralar va fayldagi baytlarga mos keldi. Fayl oxiridan keyingi so‘rov HTTP 416 qaytardi. | Mahalliy reliz konfiguratsiyasida iOS bundle identifikatori, Android package va EAS loyiha UUID yo‘q. Imzolangan buildlarda login, SecureStore, push va galereyani haqiqiy qurilmalarda tekshirish kerak. |
+| 50 · Demo adapteri | `Demo.Source` va amaldagi import yo‘llari ko‘rib chiqildi. | Qo‘shimcha platforma uchun tasdiqlangan demo API ruxsati va real sinov materiali kerak. |
+| 52 · To‘lov | Billing yo‘llari va qaytarim yozuviga kirish tekshirildi. | Checkout va webhook adapteri, provayderning sinov muhiti hamda qaytarimdan keyingi obuna holati ochiq. |
+| 53 · Tarif | Render navbati tarif ustuvorligini qo‘llaydi. Parser bitta umumiy navbatdan foydalanadi, AI so‘rovlari sinxron ishlaydi. | Parser va AI uchun ustuvorlik, Free navbatining chegaralangan kutishi, qayta urinish va joriy huquqni sinash. |
+| 55 · Mintaqalar | Haqiqiy klip vaqtida UZ, KZ va KG vaqt ko‘rinishlari mos keldi. KG formatida kun almashishi to‘g‘ri chiqdi. | Mintaqaviy tarmoq kechikishi, qurilmada til va vaqt ko‘rinishi hamda bozor talablarining tasdig‘i kerak. |
+| 56 · Yuklama | Linux CI’da 1 CPU va 2 GiB virtual manzil chegarasi bilan 4 yuklama oqimi 640 ta oddiylashtirilgan HTTP so‘rovida 76,40 so‘rov/s berdi. Eng yuqori yo‘nalish p95’i 56,35 ms. HTTP, transport va javob xeshi xatolari 0. Redis qayta boshlanganidan keyin 69,02 ms da tayyor bo‘ldi. | PostgreSQL cheklangan jarayon tashqarisida ishladi. Mustaqil tarmoq mijozi, butun xizmatlar uchun CPU/RAM chegarasi hamda yuklama davomida tiklanish ochiq. |
+
+56-bandning alohida Windows o‘lchovida haqiqiy ochiq Mirage demo izolyatsiyalangan API’da 9 raund va 64 kill sifatida tahlil qilindi. Upload va tahlil 3,307 soniya davom etdi. O‘lchovchi mijoz boshqa jarayondan TCP loopback orqali so‘rov yubordi. Har profilda 384 so‘rov bor. Bitta oqim 131,25 so‘rov/s, to‘rtta oqim 129,55 so‘rov/s berdi. Egasi uchun eng yuqori yo‘nalish p95’i 21,00 ms va 137,22 ms bo‘ldi. Noto‘g‘ri status, javob xeshi va transport xatolari 0. Egasi replay va heatmap’ni oldi, begona Free akkauntga ikkalasi uchun HTTP 404 qaytdi. Alohida API jarayonida CPU sarfi 6,795 va 7,528 ms/so‘rov, butun jarayon davomida tahlilni ham qo‘shgan cho‘qqi xotira 393,26 MiB. Sinov Django WSGI, SQLite va lokal kesh bilan o‘tdi. Kichik Linux serveri, alohida tarmoq, proksi va yuklama ostida tiklanish ochiq.
+
+[Linux CI natijasi](https://github.com/ikromovvv/demo/actions/runs/50371212273/job/155398321484) va [ish jurnali](DELIVERY_UZ.md).
+
 
 
 ## 2026-12-19 · Replay etaloni va Windows navbati
