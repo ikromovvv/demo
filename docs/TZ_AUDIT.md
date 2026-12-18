@@ -32,12 +32,12 @@ Quyidagi raqamlar ZIP dagi tartib bo‘yicha berildi. Qavsdagi raqam [ochiq ishl
 
 | № | TZ talabi | Holat | Dalil va qolgan ish |
 |---|---|---|---|
-| 1 | Steam orqali kirish va match topish (1) | Qisman | Foydalanuvchi [Steam OpenID](../services/core-api/accounts/steam.py) orqali kirish paytida o‘z akkauntini ko‘rdi. Match tarixiga alohida ruxsat va yangi matchni takroran topish sinovi kerak. |
+| 1 | Steam orqali kirish va match topish (1) | Qisman | Foydalanuvchi [Steam OpenID](../services/core-api/accounts/steam.py) orqali kirish paytida o‘z akkauntini ko‘rdi. Match tarixiga ruxsat va fon tekshiruvi jonli tasdiqlangan. Yangi Steam matchi bilan sinov kutishga bog‘lanmay davom ettirilmoqda. |
 | 2 | Game Coordinator orqali demo olish (2) | Ochiq | [Manbalar tahlili](PHASE0_REPORT.md) GC ruxsati, cheklovlari va ishlaydigan yuklash usulini ochiq qoldirgan. Steam paroli yoki sessiya cookie fayli olinmaydi. |
 | 3 | FACEIT ma’lumoti va demo huquqini alohida sinash (3) | Asos bor | Data API orqali 71 ta match olindi va tanlangan match tarkibi tekshirildi. Shu kalit bilan demo havolasini imzolashga HTTP 403 qaytdi. [Downloads uchun alohida ruxsat](FACEIT_DOWNLOADS_REQUEST.md) kerak. |
-| 4 | Demo qancha vaqt mavjudligini o‘lchash (4) | Qisman | [Kuzatuv vositasi](../scripts/DEMO_AVAILABILITY.md) bor. Har bir manbada oxirgi muvaffaqiyat va birinchi rad javobi vaqti kerak. |
-| 5 | Ruxsatli real demolarda parser aniqligi (5) | Qisman | [14 FACEIT matchida](PHASE0_REPORT.md) K/D/A 11 tasida to‘liq mos kelgan. [Mirage testi](../services/core-api/matches/test_real_demo.py) takroriy natijani tekshiradi. Mustaqil belgilangan lavhalar va boshqa manbalar uchun [etalon](../services/parser-worker/BENCHMARK.md) kerak. |
-| 6 | Desktop agentini turli OS larda sinash (6) | Qisman | [Rust navbati](../agent/rust-core/README.md) va [Tauri oynasi](../apps/desktop/README.md) bor. Har uch OS da papka tanlash, ruxsatni bekor qilish va tiklashni qurilmada tasdiqlash kerak. |
+| 4 | Demo qancha vaqt mavjudligini o‘lchash (4) | Qisman | [Kuzatuv vositasi](../scripts/DEMO_AVAILABILITY.md) bor. Ikki haqiqiy FACEIT demosida 21 soat 39 daqiqa va 50 soat 14 daqiqadan keyin yuklash tasdiqlandi. Birinchi aniq rad javobi va Steam kuzatuvi ochiq. |
+| 5 | Ruxsatli real demolarda parser aniqligi (5) | Qisman | [14 FACEIT matchida](PHASE0_REPORT.md) K/D/A 11 tasida to‘liq mos kelgan. [Mirage testi](../services/core-api/matches/test_real_demo.py) takroriy natijani tekshiradi. Yangi [etalon sinovida](../services/parser-worker/BENCHMARK.md) ikki FACEIT demosida 6/6 rasmiy K/D/A qiymati mos keldi. POV’dan tekshirilgan bitta o‘yinchi va raundda clutch mos. To‘liq highlight qamrovi va boshqa manbalar ochiq. |
+| 6 | Desktop agentini turli OS larda sinash (6) | Qisman | [Rust navbati](../agent/rust-core/README.md) va [Tauri oynasi](../apps/desktop/README.md) bor. Haqiqiy Mirage bilan Windows’da papka ruxsati, dublikat, qayta ochish, pauza, tahlil va ruxsatni bekor qilish o‘tdi. macOS va Linux qurilmalaridagi qabul ochiq. |
 | 7 | Minimal replay va video jarayonini sinash (7) | Asos bor | [Windows’da](WINDOWS_HANDOFF.md) oflayn Mirage va haqiqiy FACEIT Dust2 demolaridan o‘yinchi nigohidagi video (POV) yozildi. Dust2 lavhasi mahalliy Django’da yopiq saqlandi. Operator navbati sinalmadi. |
 | 8 | Xavflar va davom etish qarori | Asos bor | [0-bosqich hisoboti](PHASE0_REPORT.md) foydalanuvchi boshlagan importni davom ettirishni va ruxsatsiz avtomatik yuklashni yoqmaslikni belgilaydi. |
 
@@ -59,7 +59,7 @@ Quyidagi raqamlar ZIP dagi tartib bo‘yicha berildi. Qavsdagi raqam [ochiq ishl
 
 | № | TZ talabi | Holat | Dalil va qolgan ish |
 |---|---|---|---|
-| 18 | Desktop uchun birinchi qo‘llab-quvvatlangan OS (11) | Qisman | [Windows render paketi](WINDOWS_HANDOFF.md) yangilangan. [Rust navbati migratsiyasi](../agent/rust-core/tests/upgrade.rs) alohida. Imzolangan desktop yangilanishi va Windows da navbat saqlanishi tasdiqlanishi kerak. |
+| 18 | Desktop uchun birinchi qo‘llab-quvvatlangan OS (11) | Qisman | [Windows render paketi](WINDOWS_HANDOFF.md) yangilangan. [Rust navbati migratsiyasi](../agent/rust-core/tests/upgrade.rs) alohida. Windows’da haqiqiy demo navbati qayta ochilganda saqlandi. Mavjud agent ZIP test imzosi bilan tekshirilib, alohida joyga yozildi. Nashr imzosi bilan desktop o‘rnatish va yangilash ochiq. |
 | 19 | Qurilmani akkauntga ulash | Asos bor | [Qurilma API](../services/core-api/accounts/devices.py) va [sinovlar](../services/core-api/accounts/test_devices.py) ulash va uzishni qamraydi. |
 | 20 | Yangi mos matchni aniqlash (8) | Asos bor | [Tarixda](../services/core-api/matches/faceit_history.py) `newest_played` eng so‘nggi matchni tanladi. `_eligible_resource` tarkib, `FINISHED` holati va demo havolasini tekshirdi. Haqiqiy import qayta aniqlanganda ikkinchi nusxa yaratilmagan. |
 | 21 | Qo‘llab-quvvatlangan manbadan demo olish (9) | Qisman | [Avtomatik import](../apps/web/lib/faceit-auto.ts) uchun alohida tasdiqlangan token kerak. Sinovda demo Chrome’da FACEIT’ning **Watch Demo** tugmasi orqali olindi. Serverdan avtomatik yuklash hali tasdiqlanmagan. |

@@ -3,7 +3,7 @@ name = "demolens-parser"
 version = "0.1.1"
 description = "DemoLens Phase 0 parser worker: demoparser2 extraction, metrics, highlights, benchmark"
 requires-python = ">=3.11"
-dependencies = ["demoparser2>=0.42", "pandas>=2.2"]
+dependencies = ["demoparser2>=0.42", "pandas>=2.2", "zstandard>=0.22"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

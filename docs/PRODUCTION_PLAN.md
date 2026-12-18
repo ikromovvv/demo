@@ -1,6 +1,11 @@
 # DemoLens — prodgacha ish rejasi
 
 
+
+## 2026-12-19 · Replay etaloni va Windows navbati
+
+Haqiqiy ikki FACEIT replay’dan olingan namunada 6/6 mustaqil K/D/A tekshiruvi hamda bitta POV bilan chegaralangan clutch mos keldi. Ma’lumotlar shaxsiy korpusda, Gitdagi natija agregat. Windows Rust CLI bitta haqiqiy Mirage demosini dublikatdan ajratib, 23 raund va 80 lahzani yozdi. Test ruxsati bekor qilindi, demo nusxalari saqlandi. Mavjud Windows agent paketi vaqtinchalik imzo bilan tekshirildi va alohida joyga ko‘chirildi. Bu tajribada nashr kaliti va haqiqiy yangilash ishlatilmadi. [TZ sinov jurnali](DELIVERY_UZ.md).
+
 ## 2026-12-18 · U18 web buyurtmasidan POV yuklashgacha
 
 Mahalliy Windows va shaxsiy agent bilan real FACEIT Mirage 17-raund sinovi o‘tdi. Web buyurtma 201, agent yakunlash 200, Chrome MP4 yuklashi va server nusxasi SHA-256 bo‘yicha bir xil. 1440×2560, 120 FPS, stereo AAC. Agent navbatdagi boshqa ishlarni olmasligi uchun bog‘langan qurilmaga klipni ID bo‘yicha tanlash yo‘li qo‘shildi. Windowsda jarayon ro‘yxati [Toolhelp snapshot](https://learn.microsoft.com/en-us/windows/win32/api/tlhelp32/nf-tlhelp32-createtoolhelp32snapshot) bilan tekshiriladi. Ish tugagach sinov qurilmasi uzildi. Ortga qaytishda tanlangan worker’ni to‘xtatib, oldingi agent va API versiyasiga qayting, tayyor video va boshqa buyurtmalarni saqlang. Operator va staging qabuli ochiq. [U18 qabul jurnali](DELIVERY_UZ.md).

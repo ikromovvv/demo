@@ -25,6 +25,26 @@ The command validates all demo digests and rejects duplicate demos before invoki
 
 A recorded digest confirms which demo was labeled. The reviewer establishes the quality and independence of the labels. Use the source breakdown to check coverage before comparing runs. The existing `benchmark` command without `--summary` still prints the detailed private report, which can help diagnose a failed check. Keep that report local.
 
+## FACEIT scoreboards
+
+Run `python scripts/prepare_faceit_benchmark.py DOWNLOADS SCOREBOARDS.json NEW_CORPUS` from the parser worker directory with the parser installed. Each scoreboard carries its FACEIT match ID and reviewed player metrics. Supply exactly one downloaded Zstandard replay per scoreboard. For a multi-map series, select the replay that corresponds to the scoreboard in a separate input folder.
+
+The helper checks the single archive frame before extracting it, binds the decompressed demo's SHA-256 to the truth file, and validates the corpus before publication. Use a new destination and keep it private. [Zstandard frame format](https://www.rfc-editor.org/rfc/rfc8878.html)
+
+## Round highlights from a limited review
+
+If a reviewer can verify only certain players and rounds, set an explicit scope for round highlights.
+
+```json
+{
+  "highlight_scope": {"players": ["76561198000000001"], "rounds": [17]},
+  "reviewed_highlight_types": ["clutch"],
+  "highlights": [{"type": "clutch", "round": 17, "player": "76561198000000001"}]
+}
+```
+
+Both lists must be nonempty. Every selected player's round highlight is reviewed for every listed round and type. The report excludes predictions outside those pairs and rejects labels outside the scope. Aggregate output records how many demos and player-round pairs were scoped. A full match review omits `highlight_scope`. Scoreboard metrics and tick-level events retain their own coverage rules.
+
 ## Wallbang and no-scope events
 
 For a demo where you checked every wallbang or no-scope, opt in to scoring individual kills by adding these fields to the truth file.
