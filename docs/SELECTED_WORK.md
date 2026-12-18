@@ -108,3 +108,7 @@ Jamoa taklifini qabul qilishda taklif yuborgan odamning amaldagi vakolati qayta 
 ## 2026-12-18 · 2, 14, 31 va 32-bandlar
 
 Mobil ilovada har bir bildirishnomani alohida o‘qilgan deb belgilash, hisoblagichni yangilash va xatodan so‘ng qayta urinish qo‘shildi. Oflayn paket tayyorlash uzilib qolsa, keyingi ishga tushirishda faqat egasi aniqlangan, faol bo‘lmagan vaqtinchalik nusxa tozalanadi. Push yetkazilishi, real telefon va Windows o‘rnatish sinovi ochiq.
+
+## 2026-12-18 · 4, 15, 31 va 32-bandlar
+
+Web va mobil obuna tarixida hodisa turi sakkiz tilda ko‘rsatiladi. Mobil ilova Free va Pro limitlarini mavjud API javobidan oladi. Akkaunt eksporti faqat egasining obunasi va to‘liq tarixini oladi. Promo-kod, administrator izohi va operator identifikatorlari eksportga kirmaydi. Jonli to‘lov operatori ulanmagan.

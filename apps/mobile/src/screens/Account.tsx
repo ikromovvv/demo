@@ -6,13 +6,18 @@ import { AccountExport } from "../account/AccountExport";
 import { AccountControls } from "../account/AccountControls";
 import { RegionalPanel } from "../account/RegionalPanel";
 import { StorageUsage } from "../account/StorageUsage";
+import {
+  billingDate, billingHistory, billingHistoryPage, billingQuotas, createBillingAction, createBillingSnapshots,
+  newestBilling, type BillingAction, type BillingSnapshot,
+} from "../account/billingState";
+import { formatStorageBytes } from "../account/storageMeters";
 import { DevicePanel } from "../account/DevicePanel";
 import { TelegramPanel } from "../IntegrationsPanel";
 /* The "more" menu, settings, support tickets and the plan. */
 import { BrainCircuit, Crown, LifeBuoy, LogOut, Settings as Gear, Trophy, Users, UsersRound } from "lucide-react-native";
-import { useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
-import type { Billing, ConnectedApp, Profile, Session, Ticket } from "../api";
+import type { ConnectedApp, Profile, Session, Ticket } from "../api";
 import type { Key } from "../i18n";
 import { confirm, Field, Head, Item, Link, Toggle, useAction } from "../kit";
 import { useNav, type Route } from "../nav";
@@ -180,28 +185,119 @@ export function TicketPage({ id }: { id: number }) {
   );
 }
 
-export function Pro() {
-  const { api, t, regional } = useApp();
-  const [code, setCode] = useState("");
-  const act = useAction();
+function BillingHistory({ history }: { history: unknown }) {
+  const { t, regional } = useApp();
+  const [requested, setRequested] = useState(1);
+  const { page, pages, rows } = billingHistoryPage(billingHistory(history), requested);
+  if (page !== requested) setRequested(page);
   return (
-    <Page get={() => api.call<Billing>("/billing")} deps={[api]}>
-      {(d, reload) => (
-        <>
-          <Head title={t("pro")} />
-          <View style={s.card}>
-            <Text style={s.muted}>{t("yourPlan")}</Text>
-            <Text style={s.h1}>{d.plan.toUpperCase()}</Text>
-            {d.subscription?.active && <Text style={s.muted}>{t("until", { d: regional.date(d.subscription.period_end) })}</Text>}
-            {d.subscription?.active && <Button quiet title={t(d.subscription.cancel_at_period_end ? "resumeRenew" : "cancelRenew")}
-              onPress={() => act.run(() => api.call(`/billing/${d.subscription!.cancel_at_period_end ? "resume" : "cancel"}`, undefined, "POST"), reload)} />}
-          </View>
-          <Field label={t("promo")} value={code} onChangeText={setCode} autoCapitalize="characters" />
-          <Button title={t("redeem")} disabled={act.busy || !code.trim()} onPress={() => act.run(() => api.call("/billing/promo", { code: code.trim() }), () => { setCode(""); reload(); })} />
-          {act.note}
-          <Text style={s.muted}>{t("noPay")}</Text>
-        </>
+    <View style={s.card}>
+      <Text accessibilityRole="header" style={s.bold}>{t("billing.history")}</Text>
+      {rows.length === 0 && <Text style={s.muted}>{t("billing.noHistory")}</Text>}
+      {rows.map(({ id, kind, days, date }) => (
+        <View key={id} style={{ gap: 3, borderTopWidth: 1, borderTopColor: c.line, paddingTop: 8 }}>
+          <Text style={s.text}>{t(`billing.${kind}`)}</Text>
+          {date !== null && <Text style={s.muted}>{regional.dateTime(date)}</Text>}
+          {days !== null && <Text style={s.muted}>{t("billing.days", { n: regional.number(days, { signDisplay: "always" }) })}</Text>}
+        </View>
+      ))}
+      {pages > 1 && (
+        <View style={[s.row, { flexWrap: "wrap", justifyContent: "space-between" }]}>
+          <Button quiet compact title={t("m.prevPage")} onPress={() => setRequested(page - 1)} disabled={page === 1} />
+          <Text style={s.muted} accessibilityLiveRegion="polite">{t("billing.page", { current: regional.number(page), total: regional.number(pages) })}</Text>
+          <Button quiet compact title={t("m.nextPage")} onPress={() => setRequested(page + 1)} disabled={page === pages} />
+        </View>
       )}
+    </View>
+  );
+}
+
+function BillingPlanComparison({ plans }: { plans: unknown }) {
+  const { t, regional } = useApp();
+  const quotas = billingQuotas(plans);
+  if (!quotas.length) return null;
+  const formatLimit = (key: string, limit: number | null) => {
+    if (limit === null) return "—";
+    if (key === "storage_bytes") return formatStorageBytes(limit, regional.number);
+    const number = regional.number(limit);
+    return key === "ai_budget_x" ? `${number}×` : number;
+  };
+  return (
+    <View style={s.card}>
+      <Text accessibilityRole="header" style={s.bold}>{t("billing.compare")}</Text>
+      {quotas.map(({ key, free, pro }) => (
+        <View key={key} style={{ gap: 3, borderTopWidth: 1, borderTopColor: c.line, paddingTop: 8 }}>
+          <Text style={s.text}>{t(`billing.${key}`)}</Text>
+          <View style={[s.row, { flexWrap: "wrap" }]}>
+            <Text style={s.muted}>{t("billing.free")} · {formatLimit(key, free)}</Text>
+            <Text style={s.muted}>Pro · {formatLimit(key, pro)}</Text>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function BillingPanel({ data, recordMutation }: {
+  data: BillingSnapshot;
+  recordMutation: ReturnType<typeof createBillingSnapshots>["recordMutation"];
+}) {
+  const { api, t, regional } = useApp();
+  const token = api.token;
+  const action = useMemo(() => createBillingAction(api, token), [api, token]);
+  useLayoutEffect(() => () => action.cancel(), [action]);
+
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [saved, setSaved] = useState<BillingSnapshot | null>(null);
+  const current = newestBilling(data, saved);
+  const subscription = current.subscription;
+  const periodEnd = billingDate(subscription?.period_end);
+
+  function update(selection: BillingAction) {
+    void action.run(selection, {
+      start: () => { setBusy(true); setFailed(false); },
+      success: (billing) => {
+        setSaved(recordMutation(billing));
+        if (selection.kind === "promo") setCode("");
+        setBusy(false);
+      },
+      fail: () => { setBusy(false); setFailed(true); },
+    });
+  }
+
+  return (
+    <>
+      <Head title={t("pro")} />
+      <View style={s.card}>
+        <Text style={s.muted}>{t("yourPlan")}</Text>
+        <Text style={s.h1}>{current.plan === "free" ? t("billing.free") : "Pro"}</Text>
+        {subscription?.active && <>
+          {periodEnd && <Text style={s.muted}>{t("until", { d: regional.date(periodEnd) })}</Text>}
+          <Button quiet disabled={busy} title={t(subscription.cancel_at_period_end ? "resumeRenew" : "cancelRenew")}
+            onPress={() => update({ kind: subscription.cancel_at_period_end ? "resume" : "cancel" })} />
+        </>}
+      </View>
+      <BillingPlanComparison plans={current.plans} />
+      <Field label={t("promo")} value={code} onChangeText={setCode} autoCapitalize="characters" editable={!busy} maxLength={32} />
+      <Button title={t("redeem")} disabled={busy || code.trim().length < 3}
+        onPress={() => update({ kind: "promo", code: code.trim() })} />
+      {failed && <Text accessibilityRole="alert" style={s.error}>{t("billing.failed")}</Text>}
+      <Text style={s.muted}>{t("noPay")}</Text>
+      <BillingHistory history={current.history} />
+    </>
+  );
+}
+
+export function Pro() {
+  const { api } = useApp();
+  const token = api.token;
+  const snapshots = useMemo(createBillingSnapshots, [api, token]);
+  return (
+    <Page get={(signal) => snapshots.read(() => api.call<unknown>("/billing", undefined, "GET", signal), signal)}
+      deps={[api, snapshots]}>
+      {(data) => <BillingPanel data={data} recordMutation={snapshots.recordMutation} />}
     </Page>
   );
 }

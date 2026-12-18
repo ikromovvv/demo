@@ -71,7 +71,7 @@ function view() {
     };
     if (id === "@/components/AppShell") return { useAccount: () => ({ sessionEpoch: epoch }) };
     if (id === "@/lib/i18n") return { useI18n: () => ({ lang: "uz", t: (key) => key }) };
-    if (id === "@/lib/RegionalContext") return { useRegionalFormats: () => ({ number: String }) };
+    if (id === "@/lib/RegionalContext") return { useRegionalFormats: () => ({ number: (value, options) => new Intl.NumberFormat("en", options).format(value), date: String }) };
     if (id === "@/lib/billingSponsor") return { billingSponsor };
     return require(id);
   }, exports);
@@ -171,4 +171,24 @@ test("billing failure allows a retry without displaying stale copy", async () =>
   await flush();
   assert.ok(find(page.render(), "aside"));
   end();
+});
+
+test("billing history hides legacy notes and never invents a day change for refunds", async () => {
+  const page = view();
+  page.render();
+  const cleanup = page.mount();
+  const history = ["payment", "refund", "admin", "promo", "private-kind"].map((kind, id) => ({
+    id, kind, days: [30, 0, 1, 5, 0][id], note: "internal-note", created_at: "2026-01-01",
+  }));
+  page.reads[0].resolve({ ...pro, history });
+  await flush();
+  const rows = find(page.render(), "ul").props.children;
+  assert.deepEqual(rows.map((row) => row.props.children[0].props.children),
+    ["pro.payment", "pro.refund", "pro.adminGrant", "pro.promo", "pro.planChange"]);
+  const delta = (index) => rows[index].props.children[1].props.children[0];
+  assert.equal(delta(0).props.children[0], "+30 days");
+  assert.equal(delta(1), null);
+  assert.equal(delta(2).props.children[0], "+1 day");
+  assert.equal(delta(4), null);
+  cleanup();
 });

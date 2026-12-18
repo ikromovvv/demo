@@ -137,7 +137,21 @@ function ProContent() {
         <h2 id="hist" className="mb-2 font-semibold">{t("pro.history")}</h2>
         {b.history.length === 0 ? <p className="text-sm text-muted">{t("pro.noHistory")}</p> : (
           <ul className="divide-y divide-line text-sm">
-            {b.history.map((h) => <li key={h.id} className="flex justify-between gap-3 py-2"><span>{h.note || h.kind}</span><span className="text-muted">+{h.days} {t("pro.days")} · {date(h.created_at)}</span></li>)}
+            {b.history.map((h) => {
+              const label = h.kind === "payment" ? t("pro.payment")
+                : h.kind === "refund" ? t("pro.refund")
+                : h.kind === "promo" ? t("pro.promo")
+                : h.kind === "admin" ? t("pro.adminGrant") : t("pro.planChange");
+              const days = h.kind !== "refund" && Number.isSafeInteger(h.days) && h.days !== 0
+                ? format.number(h.days, { style: "unit", unit: "day", unitDisplay: "long", signDisplay: "always" })
+                : null;
+              return (
+                <li key={h.id} className="flex flex-wrap justify-between gap-x-3 gap-y-1 py-2">
+                  <span>{label}</span>
+                  <span className="text-muted">{days && <>{days} · </>}<time dateTime={h.created_at}>{date(h.created_at)}</time></span>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>
