@@ -16,3 +16,16 @@ Mahalliy FACEIT bog‘lanishidan real 71 ta yozuv olindi. Dockerdagi yoki produc
 Mahalliy profilda tegishli guruh alohida yoqiladi. Email uchun `DEMOLENS_NATIVE_EMAIL=1`, Telegram uchun `DEMOLENS_NATIVE_TELEGRAM=1`, Steam uchun `DEMOLENS_NATIVE_STEAM=1`. Provider qiymatlarini API jarayoni ota muhiti orqali oladi. Web jarayoniga uzatilmaydi. Telegram polling mahalliy sinov uchun `python scripts/native.py telegram-poll` orqali alohida ishlaydi. Mavjud webhook bo‘lsa buyruq holatni o‘zgartirmasdan to‘xtaydi.
 
 2026-12-18. PostgreSQL’dagi 83 test, Web TypeScript va 247 test, 18 native launcher testi o‘tdi. Real foydalanuvchi bilan Chrome’da Taqqoslash → Do‘stlaringiz bo‘limi ochildi. Akkauntda tasdiqlangan do‘st hozir yo‘q. Haqiqiy xat, Telegram xabari va Steam demo fayli bo‘yicha qabul ochiq.
+
+## Windows’da credentiallarni xavfsiz kiritish
+
+Buyruqlar D:/demo ichidan bajariladi. Kalit terminal promptida yashirin kiritiladi. DPAPI fayllari out/native ichida saqlanadi.
+
+- Steam Web API kalitini [Steam Community](https://steamcommunity.com/dev/apikey) sahifasida hisob egasi ro‘yxatdan o‘tkazadi. Keyin `out/native/.venv/Scripts/python.exe scripts/native_credentials.py steam` buyrug‘i orqali kiritadi. API qayta ishga tushgach DemoLens sozlamalaridagi Steam bo‘limiga o‘yin autentifikatsiya kodi va so‘nggi matchning share-code’i kiritiladi. [Valve match history](https://developer.valvesoftware.com/wiki/Counter-Strike:_Global_Offensive_Access_Match_History)
+- FACEIT Downloads uchun [rasmiy ariza](https://fce.gg/downloads-api-application) topshiriladi. Tasdiqlangan token `powershell.exe -NoProfile -File scripts/configure-faceit.ps1 -EnableAutomaticDownloads` dialogiga kiritiladi. [Downloads API hujjati](https://docs.faceit.com/getting-started/Guides/download-api/)
+- Email uchun SMTP host, port, jo‘natuvchi manzili, username va SMTP paroli kerak. `out/native/.venv/Scripts/python.exe scripts/native_credentials.py smtp` saqlaydi. Jo‘natuvchi SMTP xizmatida ruxsatli bo‘lishi kerak.
+- Telegram konfiguratsiyasini saqlashdan oldin Bot API getMe aynan kutilgan bot nomini tekshiradi. Token DPAPI’da. Polling webhook mavjud bo‘lsa ishga tushmaydi. DemoLens sozlamalarida Bildirishnomalar → Telegramni ulash → Telegramda ochish va Start bosish. Sinov tugmasi faqat shu akkaunt bog‘lagan chatga oddiy xabar yuboradi.
+
+Steam Web API tarix va ruxsatli do‘stlar ro‘yxatini beradi. Valve’ning ochiq Web API hujjatlarida match share-code’ni demo fayli URL’iga aylantirish yo‘li tasdiqlanmadi. Steam demo fayli uchun ruxsatli manba yoki o‘yindan rasmiy yuklangan fayl kerak. FACEIT fon importida terminal holatdagi ayni match qayta-qayta yuklab olinmaydi.
+
+Telegram qabulining keyingi tekshiruvi. Egasi bot orqali akkauntni bog‘ladi. Test endpointi faqat shu chatga yubordi va real Telegram API xabarni muvaffaqiyatli qabul qildi. U20 SMTP va Steam qismlari uchun ochiq. FACEIT do‘stlari jonli API birinchi sahifasida 8 ta qaytdi.

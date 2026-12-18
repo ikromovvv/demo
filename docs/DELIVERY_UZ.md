@@ -34,6 +34,10 @@
 - D24 · U20. Mahalliy SMTP, Telegram va Steam credentiallari faqat aniq opt-in bo‘lganda API jarayoniga beriladi. OTP va reset kodi console backendda yetkazilgan deb qabul qilinmaydi. Jonli xat va Telegram xabari server sozlamasisiz tasdiqlanmadi.
 - D25 · A08. Taqqoslashning FACEIT va karyera varaqlarida tasdiqlangan do‘stlar ko‘rinadi. Qidirish, bo‘sh holat, maxfiy profil va eskirgan so‘rovlar fixture bilan tekshirildi. Mahalliy hisobda tasdiqlangan do‘stlar soni 0.
 
+- D26 · U20. Telegram Bot API getMe orqali bot tasdiqlandi, mahalliy DPAPI credential saqlandi. Webhook mavjud emasligi tekshirildi va polling ishga tushdi. Egasi Start bosdi va bot ulanishni tasdiqladi. Test endpointi faqat tasdiqlangan chatni manzil qiladi. Real Telegram API sinov xabarini qabul qildi va endpoint HTTP 200 qaytardi. Native SMTP va Steam credentiallari ham xavfsiz terminal promptiga ega.
+- D27 · U17. FACEIT worker terminal yoki vaqtinchalik xatoda ayni matchni nazoratli tartibda to‘xtatadi yoki kechiktiradi. Compose backend rollari ixtiyoriy server credentiallarini qabul qiladi. Jonli Downloads tokeni yo‘qligi tasdiqlandi. Steam demo resolveri ochiq.
+- D28 · A08. Tasdiqlangan DemoLens do‘stlari, Steam va FACEIT provayder ro‘yxatlari alohida. Ochiq API va akkaunt ruxsatlari amal qiladi. Kalitlar mijozga uzatilmaydi. Jonli FACEIT so‘rovida birinchi sahifadan 8 ta do‘st qaytdi. Chrome’da do‘st tanlangach haqiqiy taqqoslash 71 va 99 matchni ko‘rsatdi. Steam Web API kaliti yo‘q, live sinov ochiq.
+
 ## UI sinovi · 2026-12-18
 
 | ID | Holat | Dalil yoki keyingi ish |

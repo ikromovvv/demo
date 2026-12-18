@@ -41,6 +41,21 @@ class NativeTests(unittest.TestCase):
             for field in fields:
                 self.assertEqual(active.get(field), self.provider_env.get(field))
 
+    def test_saved_telegram_only_reaches_the_opted_in_api(self):
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
+                patch.object(native, "WINDOWS", True), \
+                patch("scripts.native_credentials.load", side_effect=lambda _, provider: {
+                    "TELEGRAM_BOT_TOKEN": "fixture-bot", "TELEGRAM_BOT_USERNAME": "fixturebot",
+                    "UNEXPECTED_SECRET": "forbidden",
+                } if provider == "telegram" else {}):
+            api, web = native.runtime_env(Path(directory), "example", use_saved=True)
+            self.assertEqual(api["TELEGRAM_BOT_TOKEN"], "fixture-bot")
+            self.assertNotIn("UNEXPECTED_SECRET", api)
+            self.assertNotIn("TELEGRAM_BOT_TOKEN", web)
+            os.environ["DEMOLENS_NATIVE_TELEGRAM"] = "0"
+            disabled, _ = native.runtime_env(Path(directory), "example", use_saved=True)
+            self.assertEqual(disabled["TELEGRAM_BOT_TOKEN"], "")
+
     def test_reject_incomplete_or_unsafe_native_providers(self):
         with patch.dict(os.environ, {"DEMOLENS_NATIVE_TELEGRAM": "1", "TELEGRAM_BOT_TOKEN": "example"}, clear=True):
             with self.assertRaisesRegex(ValueError, "TELEGRAM_BOT_USERNAME"):
@@ -57,10 +72,10 @@ class NativeTests(unittest.TestCase):
             patch.dict(os.environ, self.provider_env, clear=True),
             patch.object(subprocess, "run") as run,
         ):
-            with self.assertRaisesRegex(ValueError, "DEMOLENS_NATIVE_TELEGRAM"):
+            (native.DATA / "db.sqlite3").touch()
+            with self.assertRaisesRegex(ValueError, "Telegram credential"):
                 native.telegram_poll()
             run.assert_not_called()
-            (native.DATA / "db.sqlite3").touch()
             os.environ.update(DEMOLENS_NATIVE_TELEGRAM="1", DEMOLENS_NATIVE_EMAIL="1", DEMOLENS_NATIVE_STEAM="1")
             native.telegram_poll()
         run.assert_called_once()

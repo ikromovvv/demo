@@ -52,7 +52,7 @@ def load_secret(data):
     return secret
 
 
-def runtime_env(data, secret, *, providers=PROVIDER_FIELDS):
+def runtime_env(data, secret, *, providers=PROVIDER_FIELDS, use_saved=False):
     # Keep OS and terminal essentials without inheriting app settings or credentials.
     essentials = {"PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT",
                   "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
@@ -74,19 +74,32 @@ def runtime_env(data, secret, *, providers=PROVIDER_FIELDS):
     api.update(dict.fromkeys(keys, ""))
     for provider in providers:
         flag = f"DEMOLENS_NATIVE_{provider}"
-        if os.environ.get(flag) != "1":
-            continue
         fields = PROVIDER_FIELDS[provider]
-        if not os.environ.get(fields[0], "").strip():
+        if os.environ.get(flag) == "1":
+            configured = {key: os.environ[key] for key in fields if key in os.environ}
+        elif use_saved and WINDOWS and os.environ.get(flag) != "0":
+            if __package__:
+                from .native_credentials import load
+            else:
+                from native_credentials import load
+            source = "smtp" if provider == "EMAIL" else provider.lower()
+            configured = {key: value for key, value in load(data, source).items() if key in fields}
+            if not configured:
+                continue
+        else:
+            if os.environ.get(flag) == "0":
+                api[flag] = "0"
+            continue
+        if not configured.get(fields[0], "").strip():
             raise ValueError(f"Set {fields[0]} before enabling {flag}.")
         if provider == "EMAIL":
-            if os.environ.get("EMAIL_HOST_PASSWORD") and os.environ.get("EMAIL_USE_TLS", "1") != "1":
+            if configured.get("EMAIL_HOST_PASSWORD") and configured.get("EMAIL_USE_TLS", "1") != "1":
                 raise ValueError("Native SMTP authentication requires EMAIL_USE_TLS=1.")
             api["EMAIL_BACKEND"] = "django.core.mail.backends.smtp.EmailBackend"
-        if provider == "TELEGRAM" and not os.environ.get("TELEGRAM_BOT_USERNAME", "").lstrip("@").strip():
+        if provider == "TELEGRAM" and not configured.get("TELEGRAM_BOT_USERNAME", "").lstrip("@").strip():
             raise ValueError("Set TELEGRAM_BOT_USERNAME before enabling Telegram.")
         api[flag] = "1"
-        api.update({key: os.environ[key] for key in fields if key in os.environ})
+        api.update(configured)
         api.update(DJANGO_DEBUG="0", SECURE_SSL_REDIRECT="0", SECURE_HSTS_SECONDS="0")
     # Uploads go directly to Django. Next's rewrites still serve relative media links.
     web = dict(base, NODE_ENV="development", NEXT_TELEMETRY_DISABLED="1",
@@ -108,11 +121,11 @@ def setup():
 
 
 def telegram_poll():
-    if os.environ.get("DEMOLENS_NATIVE_TELEGRAM") != "1":
-        raise ValueError("Set DEMOLENS_NATIVE_TELEGRAM=1 to poll a configured bot.")
     if not PYTHON.is_file() or not (DATA / "db.sqlite3").is_file():
         raise RuntimeError("Start the native API before running Telegram polling.")
-    api, _ = runtime_env(DATA, load_secret(DATA), providers=("TELEGRAM",))
+    api, _ = runtime_env(DATA, load_secret(DATA), providers=("TELEGRAM",), use_saved=True)
+    if not api.get("TELEGRAM_BOT_TOKEN"):
+        raise ValueError("Configure the native Telegram credential first.")
     subprocess.run([str(PYTHON), "manage.py", "telegram_poll"], cwd=API, env=api, check=True)
 
 
@@ -179,7 +192,7 @@ def up(*, smoke=False, faceit=False):
     (DATA / "media").mkdir(parents=True, exist_ok=True)
     secret = load_secret(DATA)
     isolated, web_env = runtime_env(DATA, secret, providers=())
-    api_env = isolated if smoke else runtime_env(DATA, secret)[0]
+    api_env = isolated if smoke else runtime_env(DATA, secret, use_saved=True)[0]
     manage = [str(PYTHON), "manage.py"]
     if smoke:
         subprocess.run([str(PYTHON), "-I", "-B", "-m", "demolens_parser", "parse-local-check"],

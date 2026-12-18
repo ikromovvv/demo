@@ -16,6 +16,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from .emails import notification_language, text_for
@@ -172,6 +173,32 @@ class TelegramLinkView(APIView):
         code = secrets.token_urlsafe(18)
         TelegramLinkCode.objects.create(user=request.user, code=code)
         return Response({"url": f"https://t.me/{settings.TELEGRAM_BOT_USERNAME}?start={code}", "expires_minutes": int(CODE_TTL.total_seconds() // 60)})
+
+
+class TelegramTestThrottle(UserRateThrottle):
+    scope = "telegram_test"
+    rate = "4/hour"
+
+
+class TelegramTestView(APIView):
+    throttle_classes = [TelegramTestThrottle]
+
+    def post(self, request):
+        chat = request.user.telegram_chat_id
+        if not enabled() or not chat:
+            return Response({"code": "telegram_not_linked", "detail": "Connect Telegram first."}, status=409)
+        language = notification_language(request.user.language)
+        message = {
+            "uz": "DemoLens sinov xabari. Telegram bildirishnomalari ishlayapti.",
+            "ru": "Тестовое сообщение DemoLens. Уведомления Telegram работают.",
+        }.get(language, "DemoLens test message. Telegram notifications are working.")
+        try:
+            result = api("sendMessage", {"chat_id": chat, "text": message, "disable_web_page_preview": True})
+        except RuntimeError:
+            result = {}
+        if result.get("ok") is not True:
+            return Response({"code": "telegram_delivery_failed", "detail": "Telegram did not accept the message."}, status=502)
+        return Response({"sent": True}, headers={"Cache-Control": "private, no-store"})
 
 
 class TelegramUnlinkView(APIView):

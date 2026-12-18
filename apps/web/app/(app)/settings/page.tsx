@@ -16,7 +16,7 @@ import { EmailSetup } from "@/components/EmailSetup";
 import { SecuritySection } from "@/components/SecuritySection";
 import { FaceitButton, SteamButton } from "@/components/SteamButton";
 import { disablePush, enablePush, isPushOn, pushConfig, pushSupported } from "@/lib/push";
-import { API_URL, deleteAccount, downloadMyData, setToken, getEntitlements, type Meter, approveDevice, createApiKey, createWebhook, deleteWebhook, enableWebhook, listWebhooks, testWebhook, listApiKeys, revokeApiKey, updateMe, getMe, getNotifPrefs, requestEmailVerification, telegramLink, telegramStatus, telegramUnlink, getToken, listDevices, logout, oauthUnlink, providerUnlink, revokeDevice, setNotifPrefs, type DeviceDto, type Me, type NotifKind } from "@/lib/api";
+import { API_URL, deleteAccount, downloadMyData, setToken, getEntitlements, type Meter, approveDevice, createApiKey, createWebhook, deleteWebhook, enableWebhook, listWebhooks, testWebhook, listApiKeys, revokeApiKey, updateMe, getMe, getNotifPrefs, requestEmailVerification, telegramLink, telegramStatus, telegramTest, telegramUnlink, getToken, listDevices, logout, oauthUnlink, providerUnlink, revokeDevice, setNotifPrefs, type DeviceDto, type Me, type NotifKind } from "@/lib/api";
 import { DEVICE_FALLBACK_MS, deviceOnline, devicePollDelay, deviceReads, nextDeviceExpiry } from "@/lib/devicePresence";
 import { createLiveRefresh, subscribeLive } from "@/lib/live";
 import { storageQuota, storageSize, storageUsageRows } from "@/lib/storageUsage";
@@ -458,10 +458,14 @@ function PushDevice() {
 }
 
 function TelegramConnect() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const uz = lang === "uz";
   const [st, setSt] = useState<{ enabled: boolean; linked: boolean } | null>(null);
   const [waiting, setWaiting] = useState(false);
   const [msg, setMsg] = useState("");
+  const [link, setLink] = useState("");
+  const [sending, setSending] = useState(false);
+  const [testSent, setTestSent] = useState(false);
   useEffect(() => { telegramStatus().then(setSt).catch(() => {}); }, []);
   // After the link is opened, check every 3 s for up to 2 minutes whether the bot saw the Start press.
   useEffect(() => {
@@ -477,9 +481,21 @@ function TelegramConnect() {
   if (!st || !st.enabled) return null;
   const connect = () => {
     setMsg("");
-    telegramLink().then((r) => { window.open(r.url, "_blank", "noopener,noreferrer"); setWaiting(true); }).catch((e: Error) => setMsg(e.message));
+    telegramLink().then((r) => setLink(r.url)).catch((e: Error) => setMsg(e.message));
   };
-  const disconnect = () => { telegramUnlink().then(() => setSt({ ...st, linked: false })).catch((e: Error) => setMsg(e.message)); };
+  const disconnect = () => { telegramUnlink().then(() => { setSt({ ...st, linked: false }); setLink(""); setTestSent(false); }).catch((e: Error) => setMsg(e.message)); };
+  async function sendTest() {
+    const token = getToken();
+    setSending(true); setTestSent(false); setMsg("");
+    try {
+      const result = await telegramTest();
+      if (token === getToken()) setTestSent(result.sent);
+    } catch (error) {
+      if (token === getToken()) setMsg((error as Error).message);
+    } finally {
+      if (token === getToken()) setSending(false);
+    }
+  }
   return (
     <div className="mt-3 rounded-xl border border-line p-3 text-sm">
       <div className="flex items-start justify-between gap-3">
@@ -488,6 +504,15 @@ function TelegramConnect() {
           ? <button type="button" onClick={disconnect} className="shrink-0 rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">{t("tg.disconnect")}</button>
           : <button type="button" onClick={connect} disabled={waiting} className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{t("tg.connect")}</button>}
       </div>
+      {!st.linked && link && <a href={link} target="_blank" rel="noopener noreferrer" onClick={() => setWaiting(true)}
+        className="mt-3 inline-flex min-h-10 items-center rounded-lg border border-line px-3 text-sm text-primary">
+        {uz ? "Telegramda ochish va Start bosish" : "Open Telegram and press Start"}
+      </a>}
+      {st.linked && <button type="button" disabled={sending} onClick={sendTest}
+        className="mt-3 min-h-10 rounded-lg border border-line px-3 text-primary disabled:opacity-60">
+        {uz ? "Sinov xabarini yuborish" : "Send a test message"}
+      </button>}
+      {testSent && <p role="status" className="mt-2 text-xs text-success">{uz ? "Telegram xabarni qabul qildi." : "Telegram accepted the message."}</p>}
       {msg && <p role="alert" className="mt-2 text-xs text-error">{msg}</p>}
     </div>
   );

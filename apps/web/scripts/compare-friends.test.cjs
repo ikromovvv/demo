@@ -10,13 +10,18 @@ const { outputText } = ts.transpileModule(source, {
   compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS },
 });
 const evaluate = compileFunction(`${outputText}\nObject.assign(exports, { ComparisonTabs, OpponentPicker, FaceitComparison });`, ["require", "exports"]);
+const providerSource = readFileSync(require.resolve("../app/(app)/compare/ProviderFriends.tsx"), "utf8");
+const evaluateProvider = compileFunction(ts.transpileModule(providerSource, {
+  compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS },
+}).outputText, ["require", "exports"]);
 const flush = () => new Promise(setImmediate);
 const friend = (user_id, username, name) => ({ user_id, username, name, since: "" });
 
 function mount(name, api) {
   const states = [], refs = [], exports = {};
   let stateIndex, refIndex, effects;
-  evaluate((id) => {
+  const load = name === "ProviderFriends" ? evaluateProvider : evaluate;
+  load((id) => {
     if (id === "react") return {
       useCallback: (callback) => callback,
       useEffect: (effect) => effects.push(effect),
@@ -33,6 +38,7 @@ function mount(name, api) {
     if (id === "@/lib/api") return api;
     if (id === "@/lib/i18n") return { useI18n: () => ({ t: (key) => key, lang: "en" }), useT: () => (key) => key };
     if (id === "@/lib/RegionalContext") return { useRegionalFormats: () => ({ number: String }) };
+    if (id === "./ProviderFriends") return { ProviderFriends: "div" };
     if (id === "@/components/AppShell" || id === "@/lib/data" || id === "@/lib/regional") return {};
     if (id === "@/lib/match-comparison") return require("../lib/match-comparison.ts");
     if (id === "@/lib/player-navigation") return require("../lib/player-navigation.ts");
@@ -68,11 +74,13 @@ test("accepted friends load once for both modes and a replaced session cannot pu
   pending[0].resolve({ friends: accepted, incoming: [friend(2, "pending", "Pending")] });
   await flush();
   let rendered = nodes(component.render(props));
-  assert.equal(rendered.find((entry) => entry.type.name === "FaceitComparison").props.friends, accepted);
-  rendered.filter((entry) => entry.type === "button")[1].props.onClick();
+  const faceit = rendered.find((entry) => entry.type.name === "FaceitComparison");
+  assert.equal(faceit.props.friends, accepted);
+  faceit.props.onSteamFriend("CanonicalUser");
   rendered = nodes(component.render(props));
   const career = rendered.find((entry) => entry.type.name === "CareerComparison");
   assert.equal(career.props.friends, accepted);
+  assert.equal(career.props.steamTarget.username, "CanonicalUser");
   assert.equal(pending.length, 1);
   career.props.retryFriends();
   dispose();
@@ -140,5 +148,61 @@ test("a stale friend lookup cannot replace a later choice or start a provider re
   await flush();
   assert.equal(comparisons.length, 2);
   assert.ok(nodes(component.render(props)).some((entry) => entry.props.role === "alert"));
+  dispose();
+});
+
+test("provider friends load on expansion and use only the current page and session", async () => {
+  const pending = [], picked = [];
+  let current = true;
+  const component = mount("ProviderFriends", {
+    call: (path, options) => new Promise((resolve) => pending.push({ path, options, resolve })),
+  });
+  const props = { provider: "faceit", onCompare: (nickname) => picked.push(nickname), isCurrent: () => current };
+  const wrapper = component.render(props);
+  component.effect(0);
+  assert.equal(pending.length, 0);
+  wrapper.props.onToggle({ currentTarget: { open: true } });
+  component.render(props);
+  const dispose = component.effect(0);
+  assert.equal(pending[0].path, "/auth/friends/providers/faceit?offset=0");
+  assert.equal(pending[0].options.cache, "no-store");
+  pending[0].resolve({ provider: "faceit", state: "ready", next_offset: 8, previous_offset: null,
+    results: [{ id: "known-id", name: "VerifiedFriend", profile_url: "https://www.faceit.com/en/players/VerifiedFriend", can_compare: true }] });
+  await flush();
+  const visible = nodes(component.render(props));
+  assert.ok(visible.some((entry) => entry.props.href === "https://www.faceit.com/en/players/VerifiedFriend"));
+  const compare = visible.find((entry) => entry.type === "button" && entry.props.children === "cmp.run");
+  compare.props.onClick();
+  visible.find((entry) => entry.type === "button" && entry.props.children === "lb.next").props.onClick();
+  dispose();
+  component.render(props);
+  const disposeNext = component.effect(0);
+  assert.equal(pending[1].path, "/auth/friends/providers/faceit?offset=8");
+  current = false;
+  pending[1].resolve({ provider: "faceit", state: "private", results: [] });
+  compare.props.onClick();
+  await flush();
+  assert.deepEqual(picked, ["VerifiedFriend"]);
+  assert.equal(component.render(props), null);
+  disposeNext();
+});
+
+test("a Steam friend can compare only through the exact authorized DemoLens profile", async () => {
+  const picked = [];
+  const component = mount("ProviderFriends", {
+    call: async () => ({ provider: "steam", state: "ready", next_offset: null, previous_offset: null, results: [
+      { id: "provider-one", name: "Steam Name", compare_username: "CanonicalUser", can_compare: true },
+      { id: "provider-two", name: "Second Name", can_compare: false },
+    ] }),
+  });
+  const props = { provider: "steam", onCompare: (username) => picked.push(username), isCurrent: () => true };
+  component.render(props).props.onToggle({ currentTarget: { open: true } });
+  component.render(props);
+  const dispose = component.effect(0);
+  await flush();
+  const buttons = nodes(component.render(props)).filter((entry) => entry.type === "button");
+  assert.equal(buttons.length, 1);
+  buttons[0].props.onClick();
+  assert.deepEqual(picked, ["CanonicalUser"]);
   dispose();
 });

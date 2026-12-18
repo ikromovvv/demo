@@ -15,6 +15,7 @@ import { playerProfilePath } from "@/lib/player-navigation";
 import { useRegionalFormats } from "@/lib/RegionalContext";
 import { matchDateOptions } from "@/lib/regional";
 import type { PlayerStat, TeamInfo } from "@/lib/types";
+import { ProviderFriends } from "./ProviderFriends";
 
 type HistoryPage = { results: MatchListDto[]; next?: string | null; previous?: string | null };
 type Load<T> = { state: "loading" | "error" | "signin" } | { state: "ready"; data: T };
@@ -23,7 +24,7 @@ type FaceitRow = { name: string; matches: number; elo: number | null; level: num
   adr: number | null; win_rate: number | null; kills: number | null; deaths: number | null; assists: number | null };
 type FaceitComparisonResult = { left: FaceitRow; right: FaceitRow | null };
 type FriendList = FriendsData["friends"] | "loading" | "error";
-type OpponentScope = { friends: FriendList; retryFriends: () => void; isCurrent: () => boolean };
+type OpponentScope = { friends: FriendList; retryFriends: () => void; isCurrent: () => boolean; onSteamFriend?: (username: string) => void };
 
 const FACEIT_COPY = {
   en: {
@@ -124,7 +125,7 @@ function SelectionHeader({ left, right }: {
   );
 }
 
-function OpponentPicker({ faceit = false, friends, retryFriends, isCurrent, onFriend, onManual }: OpponentScope & {
+function OpponentPicker({ faceit = false, friends, retryFriends, isCurrent, onFriend, onManual, onSteamFriend }: OpponentScope & {
   faceit?: boolean;
   onFriend: (username: string) => void;
   onManual: (value: string) => void;
@@ -190,6 +191,10 @@ function OpponentPicker({ faceit = false, friends, retryFriends, isCurrent, onFr
             ))}
           </ul>
         )}
+      </div>
+      <div className="grid grid-cols-1 gap-2 border-t border-line px-4 py-3 sm:grid-cols-2 sm:px-5">
+        <ProviderFriends provider="steam" isCurrent={isCurrent} onCompare={onSteamFriend ?? (!faceit ? onManual : undefined)} />
+        <ProviderFriends provider="faceit" isCurrent={isCurrent} onCompare={faceit ? onManual : undefined} />
       </div>
       <form className="flex flex-wrap items-end gap-2.5 border-t border-line bg-bg/50 px-4 py-4 sm:px-5" onSubmit={(event) => {
         event.preventDefault();
@@ -421,7 +426,7 @@ function CompareWorkspace() {
   );
 }
 
-function CareerComparison(scope: OpponentScope) {
+function CareerComparison({ steamTarget, ...scope }: OpponentScope & { steamTarget?: { username: string } }) {
   const t = useT();
   const { profile: viewer } = useAccount();
   const { number } = useRegionalFormats();
@@ -444,7 +449,7 @@ function CareerComparison(scope: OpponentScope) {
   }, [attempt, isCurrent]);
   useEffect(() => () => lookup.current?.abort(), []);
 
-  function choose(username: string) {
+  const choose = useCallback((username: string) => {
     if (!isCurrent() || !username || !playerProfilePath(username)) return;
     lookup.current?.abort();
     const controller = new AbortController();
@@ -456,7 +461,8 @@ function CareerComparison(scope: OpponentScope) {
     }).catch((error: { status?: number }) => {
       if (current()) setPeer(error?.status === 404 ? "missing" : "error");
     });
-  }
+  }, [isCurrent]);
+  useEffect(() => { if (steamTarget) choose(steamTarget.username); }, [choose, steamTarget]);
   if (mine === "signin") return <div className="card space-y-3 p-5">
     <p className="text-sm text-muted">{t("an.signin")}</p>
     <Link href="/login?next=/compare" className="text-sm font-semibold text-primary underline">{t("dash.signIn")}</Link>
@@ -598,6 +604,7 @@ function ComparisonTabs({ linked, nickname, accountReady }: { linked: boolean; n
   const [visited, setVisited] = useState({ faceit: false, career: false });
   const [sessionToken, setSessionToken] = useState<string | null>();
   const [friends, setFriends] = useState<FriendList>("loading");
+  const [steamTarget, setSteamTarget] = useState<{ username: string }>();
   const [friendsAttempt, reloadFriends] = useState(0);
   const isCurrent = useCallback(() => Boolean(sessionToken) && getToken() === sessionToken, [sessionToken]);
   useEffect(() => { setSessionToken(getToken()); }, []);
@@ -635,11 +642,15 @@ function ComparisonTabs({ linked, nickname, accountReady }: { linked: boolean; n
     </div>
     {awaitingAccount && <p role="status" className="card p-5 text-sm text-muted">{t("cmp.loading")}</p>}
     {!awaitingAccount && linked && (active === "faceit" || visited.faceit) && (
-      <div hidden={active !== "faceit"}><FaceitComparison {...scope} fallbackName={nickname} /></div>
+      <div hidden={active !== "faceit"}><FaceitComparison {...scope} fallbackName={nickname} onSteamFriend={(username) => {
+        if (!isCurrent()) return;
+        setSteamTarget({ username });
+        select("career");
+      }} /></div>
     )}
     {!awaitingAccount && (active === "career" || visited.career) && (
       <div hidden={active !== "career"} className={active === "career" ? "space-y-5" : undefined}>
-        <CareerComparison {...scope} /><MatchMode />
+        <CareerComparison {...scope} steamTarget={steamTarget} /><MatchMode />
       </div>
     )}
   </>;

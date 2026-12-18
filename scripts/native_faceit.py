@@ -38,7 +38,7 @@ def isolated_env():
         from . import native
     else:
         import native
-    api, _ = native.runtime_env(DATA, native.load_secret(DATA))
+    api, _ = native.runtime_env(DATA, native.load_secret(DATA), use_saved=True)
     api.update(api_config())
     return api
 

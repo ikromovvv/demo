@@ -46,6 +46,17 @@ class TelegramTests(TestCase):
         self.assertIn("ulandi", self.api.call_args.args[1]["text"])  # confirmation in the account's language (uz)
         self.assertFalse(TelegramLinkCode.objects.exists())  # codes are single-use
 
+    def test_delivery_probe_requires_own_linked_chat_and_redacts_provider_failure(self):
+        self.assertEqual(self.c.post("/api/v1/auth/telegram/test", {"chat_id": 1234}, format="json").status_code, 409)
+        self.link(chat=555)
+        response = self.c.post("/api/v1/auth/telegram/test", {"chat_id": 1234}, format="json")
+        self.assertEqual(response.json(), {"sent": True})
+        self.assertEqual(self.api.call_args.args[1]["chat_id"], 555)
+        self.api.side_effect = RuntimeError("private-provider-details")
+        response = self.c.post("/api/v1/auth/telegram/test")
+        self.assertEqual(response.status_code, 502)
+        self.assertNotIn(b"private-provider-details", response.content)
+
     def test_bad_and_expired_codes_do_not_link(self):
         telegram.handle_update(update("/start nonsense"))
         self.c.post("/api/v1/auth/telegram/link")
