@@ -68,6 +68,13 @@ Web va mobil tarif sahifasida shaxsiy tarif va operator render navbati alohida. 
 - Katta fayl tekshirilayotganda kuzatuvni to‘xtating, pauza va ruxsatni bekor qilishni alohida sinang. Eski oyna boshqa papkadan fayl olmasin. Qayta ochganda kuzatuv o‘zidan yoqilmasin. Ortga qaytish uchun kuzatuvni o‘chirib qo‘lda skanerlang. SQLite navbatini saqlang.
 - FACEIT importini ruxsatli tugagan matchda qo‘lda boshlang. Rad javobida faylni qo‘lda yuklash mumkinligini tekshiring. Demo tarixi, tahlil holati va match havolasini solishtiring. Hisobotga imzolangan havola yoki mahalliy yo‘lni kiritmang. [Mahalliy sinovlar](PRODUCTION_PLAN.md) jonli manba va Windows qabulini ochiq qoldiradi.
 
+### Desktop navbatini yangilash va telefonda importlar tarixi
+
+- [#74](https://github.com/ikromovvv/demo/pull/74) 57bd028 · [PR CI](https://github.com/ikromovvv/demo/actions/runs/50290579291) 11/11. [Main CI](https://github.com/ikromovvv/demo/actions/runs/50291475549) alohida. #73 main uchun macOS ijrochisi ajratilmadi.
+- `codex/queue-upgrade-mobile-imports` · Avval alohida sinov profilida oldingi desktop bilan navbat yarating. Papka ruxsati, pauza, vazifalar soni va oxirgi natijani yozing. Ilovani yoping va shaxsiy holat papkasini zaxiralang. Yangilab ikki marta oching. Qiymatlarni solishtiring. Avvalgi versiya bilan ham navbatni oching. Ishchi bazaga sun’iy xato kiritmang. `agent/rust-core` ichida `cargo +stable test --locked --test upgrade` vaqtinchalik bazalarda ishlaydi.
+- Telefonda Matchlar → Oxirgi importlar bo‘limini oching. Import vaqtida boshqa sahifaga o‘tib qayting. Tayyor match ochilsin. Xatoli demoni qayta tahlil qilish tugmasini ikki marta tez bosing. Bir so‘rov ketishini, internet uzilganda tugma qayta ishlashini va fon rejimida so‘rov jo‘natilmasligini tekshiring.
+- Bir xil sinov demosini ikki akkauntdan turli nomlar bilan yuboring. Tarix tartibi har akkauntning import vaqtiga mos bo‘lsin. Telefon, web, match va eksportda oldingi akkauntning fayl nomi chiqmasin. Har kim faqat o‘zining tayyor kliplari sonini ko‘rsin. Jurnalga fayl nomlari, tokenlar va mahalliy yo‘llarni yozmang. [O‘lchov va qaytish tartibi](PRODUCTION_PLAN.md).
+
 ### Alohida hisob · tashqi qabuldan oldingi ishlar
 
 Foydalanuvchi so‘ragan alohida hisobda [ochiq bandlar](OPEN_REQUIREMENTS.md) raqamlari ishlatiladi. 3, 4, 5, 6, 7, 14, 16 va 18-bandlar jonli manba, qurilma, mustaqil baho yoki tashqi qarorga bog‘liq bo‘lgani uchun maxrajdan chiqarildi. Ushbu 8 band ochiqligicha qoladi. Qolgan 48 banddan 38 tasida asosiy yechim bor (79,2%). Yana 10 band (20,8%) qisman bajarilgan yoki ochiq. Bu teng vaznli hisob. Ish soatlari ulushi va reliz tayyorligi alohida baholanadi.

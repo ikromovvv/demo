@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Demo, Highlight, Match, PlayerMatchStat, Round
+from .models import Clip, Demo, Highlight, Match, PlayerMatchStat, Round
 
 
 HEADLINE_HIGHLIGHT_TYPES = ("ace", "4k", "3k", "clutch")
@@ -11,6 +11,7 @@ def public_demo_error(status):
 
 
 class DemoSerializer(serializers.ModelSerializer):
+    original_name = serializers.CharField(source="public_name", read_only=True)
     error = serializers.SerializerMethodField()
 
     def get_error(self, obj):
@@ -83,7 +84,7 @@ class MatchListSerializer(serializers.ModelSerializer):
             return 0
         if hasattr(obj, "list_clip_count"):
             return obj.list_clip_count
-        return sum(1 for c in obj.clips.all() if c.status == "ready" and c.requested_by_id == req.user.pk)
+        return obj.clips.filter(requested_by_id=req.user.pk, status=Clip.Status.READY).count()
 
     def get_top_highlights(self, obj):
         """Counts of the headline moment types, for list cards."""

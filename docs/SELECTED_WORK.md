@@ -170,3 +170,7 @@ Windows agenti ish diskida 20 GiB bo‘sh joy bo‘lmasa yoki bo‘sh joyni aniq
 ## 2026-12-18 · 5, 15, 32 va 33-bandlar
 
 Desktopda tanlangan papkani joriy sessiya uchun kuzatish mumkin. Pauza yoki ruxsatni bekor qilish kuzatuvni to‘xtatadi. FACEIT importida manba va imzolangan manzil tekshiriladi. Demo tarixida match ID olish uchun katta JSON maydonlari o‘qilmaydi. 20 ta demo uchun lokal sintetik p95 7,28 ms dan 1,75 ms gacha tushdi. [O‘lchov shartlari](PRODUCTION_PLAN.md) va [Windows tekshiruvlari](WINDOWS_HANDOFF.md) qayd etildi. Jonli FACEIT, Windows va kichik serverdagi qabul ochiq.
+
+## 2026-12-18 · 15, 31, 32, 33 va 34-bandlar
+
+Mobil ilovada sakkiz tilda so‘nggi importlar, faol demolar holati va qayta tahlil. Fayl nomi o‘rniga demo raqami ko‘rsatiladi. Desktopdagi SQLite navbati eski sxemadan tranzaksiya bilan o‘tadi. Match sahifasi faqat so‘rovchining tayyor kliplari sonini oladi. [Lokal o‘lchovlar](PRODUCTION_PLAN.md) va [Windows hamda telefon sinovlari](WINDOWS_HANDOFF.md) alohida. Haqiqiy qurilma va staging qabulini tekshirish kerak.

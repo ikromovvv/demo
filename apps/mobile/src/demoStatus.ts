@@ -12,7 +12,7 @@ export const demoStates = {
   needs_attention: { key: "upNeedsAttention", terminal: true },
 } as const;
 
-export function demoState(demo: Demo) {
+export function demoState(demo: Pick<Demo, "id" | "status">) {
   if (!Number.isInteger(demo?.id) || !Object.hasOwn(demoStates, demo.status)) throw new Error("Invalid demo status response");
   return demoStates[demo.status as keyof typeof demoStates];
 }

@@ -395,7 +395,9 @@ fn adding_summaries_keeps_the_previous_queue_and_legacy_revoke_cleans_results() 
 
     // Reproduce the previous on-disk schema while retaining its existing queue data.
     let legacy = rusqlite::Connection::open(&database)?;
-    legacy.execute_batch("DROP TRIGGER tasks_delete_summary; DROP TABLE summaries;")?;
+    legacy.execute_batch(
+        "DROP TRIGGER tasks_delete_summary; DROP TABLE summaries; PRAGMA user_version = 0;",
+    )?;
     let mut queue = Queue::open(&database)?;
     assert_eq!(queue.status()?.pending, 1);
     let lease = queue.claim(100)?.expect("pre-upgrade queued task");
