@@ -274,9 +274,6 @@ fn stage_marker(path: &Path) -> Option<String> {
 
 fn private_stage_directory(path: &Path) -> io::Result<bool> {
     let info = fs::symlink_metadata(path)?;
-    if !info.is_dir() || is_link_or_reparse(&info) {
-        return Ok(false);
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -284,7 +281,7 @@ fn private_stage_directory(path: &Path) -> io::Result<bool> {
             return Ok(false);
         }
     }
-    Ok(true)
+    Ok(info.is_dir() && !is_link_or_reparse(&info))
 }
 
 fn create_stage_file(path: &Path) -> io::Result<File> {
