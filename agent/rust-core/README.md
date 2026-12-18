@@ -89,6 +89,16 @@ Only the schema version, SHA-256, file size, parser version, round count and hig
 
 Folder revocation and device unlinking leave server records in place. The signed-in account can inspect `unverified_local_summaries` in `GET /api/v1/auth/me/export` and remove a record via `DELETE /api/v1/auth/me/local-summaries/<id>`. Deleting the account removes these records. To roll back writes, turn the flag off and restart API workers. Keep the table and export and deletion routes available.
 
+## Real replay acceptance on native runners
+
+The desktop queue CI matrix downloads a pinned public CS2 fixture and verifies its SHA-256 before running the production local queue and Python handoff against a private temporary directory. It checks duplicate drafts of the same file, pause state after reopening, the parsed round and highlight counts, and revocation while preserving the original inputs. For a local repeat, install the parser into a trusted Python 3.12 environment, then run this command from the repository root.
+
+```sh
+python scripts/check_native_real_queue.py
+```
+
+Use --demo with an existing copy of the same public fixture to avoid another download. This acceptance covers the offline queue on native runner operating systems. Account linking and the desktop window retain separate tests.
+
 ## Offline Windows package check
 
 Build the verifier with `cargo build --locked --release --bin demolens-verify` from a trusted checkout. Supply `DEMOLENS_UPDATE_PUBLIC_KEY_HEX` through trusted operator configuration. This is the 32-byte Ed25519 **public** key encoded in hex. Never take the verifier, public key, installed version or command from a candidate package.

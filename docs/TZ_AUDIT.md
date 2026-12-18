@@ -4,9 +4,9 @@
 
 1.0 dagi 41/56 hisob yangi ko‘lam foizini bildirmaydi. Chrome’da 14 yo‘nalish, 26 FAQ javobi, do‘st profillari, Major setkasi va Dust2 R8 tekshirildi. Professional turnir oqimi, ikki profil tarixi va kalibrlangan xarita alohida qabul talab qiladi.
 
-**2026-12-18 · 56 banddan 41 tasida asosiy yechim bor (73,2%).** Qolgan 15 band (26,8%) ichida 12 tasi qisman bajarilgan, 3 tasi ochiq. [§13.2 bo‘yicha ommaviy reliz](PROJECT_REQUIREMENTS.md#132-production-launch-gate) uchun dalillar hali yetarli emas.
+**2026-12-19 · 56 banddan 42 tasida asosiy yechim bor (75,0%).** Qolgan 14 band (25,0%) ichida 11 tasi qisman bajarilgan, 3 tasi ochiq. [§13.2 bo‘yicha ommaviy reliz](PROJECT_REQUIREMENTS.md#132-production-launch-gate) uchun dalillar hali yetarli emas.
 
-U18 bo‘yicha haqiqiy Mirage klipi web buyurtmasidan shaxsiy agent va brauzerdagi MP4 yuklashgacha tasdiqlandi. §14 video bandlarining asosiy funksiyasi oldin hisobga kirgan, shu sababli 41/56 o‘zgarmadi. UI qabuli 12/20 bo‘ldi. [Sinov natijasi](DELIVERY_UZ.md).
+U18 bo‘yicha haqiqiy Mirage klipi web buyurtmasidan shaxsiy agent va brauzerdagi MP4 yuklashgacha tasdiqlandi. §14 video bandlarining asosiy funksiyasi avval hisobga kirgan. UI qabuli 12/20 bo‘ldi. №6 bo‘yicha uch OS native CI matrisi haqiqiy replay bilan oflayn navbat qabulini tekshiradi. [Sinov natijasi](DELIVERY_UZ.md).
 
 FACEIT’da tarix va demo olish huquqlari alohida tekshirildi. Eng so‘nggi matchning mosligi ham tasdiqlandi. Shu sababli 3 va 20-bandlar hisobga qo‘shildi. 21-banddagi avtomatik yuklash uchun alohida ruxsat va jonli sinov kerak.
 
@@ -14,7 +14,7 @@ ZIP dan ajratilgan texnik topshiriq bilan a761b42 dagi 1.0 nusxa satrma-satr bir
 
 | Bosqich | Jami | Asos bor | Qisman | Ochiq | Asos bor, % |
 |---|---:|---:|---:|---:|---:|
-| 0 · Imkoniyatlarni sinash | 8 | 3 | 4 | 1 | 37,5 |
+| 0 · Imkoniyatlarni sinash | 8 | 4 | 3 | 1 | 50,0 |
 | 1 · Asosiy platforma | 9 | 9 | 0 | 0 | 100 |
 | 2 · Sinxronlash va lavhalar | 8 | 6 | 2 | 0 | 75 |
 | 3 · Web va jamoalar | 8 | 8 | 0 | 0 | 100 |
@@ -22,7 +22,7 @@ ZIP dan ajratilgan texnik topshiriq bilan a761b42 dagi 1.0 nusxa satrma-satr bir
 | 5 · AI murabbiy | 6 | 5 | 1 | 0 | 83,3 |
 | 6 · Mobil, hamjamiyat va dasturchilar | 5 | 3 | 1 | 1 | 60 |
 | 7 · Daromad va kengayish | 6 | 2 | 3 | 1 | 33,3 |
-| **Jami** | **56** | **41** | **12** | **3** | **73,2** |
+| **Jami** | **56** | **42** | **11** | **3** | **75,0** |
 
 **Asos bor** deganda bandning asosiy funksiyasi kodda mavjud yoki talab qilingan qaror hujjatlashtirilgani tushuniladi. **Qisman** bo‘lsa, asosiy jarayonning bir qismi yoki bandning o‘zida talab qilingan sinov yetishmaydi. **Ochiq** bo‘lsa, aynan shu imkoniyat ishga tushirilgani yoki sinalganiga dalil topilmadi. Qisman ishlarga ball berilmadi. Foiz faqat §14 bo‘yicha qamrovni bildiradi. Qolgan mehnat hajmi va relizga tayyorlik uchun foiz hisoblanmadi.
 
@@ -37,7 +37,7 @@ Quyidagi raqamlar ZIP dagi tartib bo‘yicha berildi. Qavsdagi raqam [ochiq ishl
 | 3 | FACEIT ma’lumoti va demo huquqini alohida sinash (3) | Asos bor | Data API orqali 71 ta match olindi va tanlangan match tarkibi tekshirildi. Shu kalit bilan demo havolasini imzolashga HTTP 403 qaytdi. [Downloads uchun alohida ruxsat](FACEIT_DOWNLOADS_REQUEST.md) kerak. |
 | 4 | Demo qancha vaqt mavjudligini o‘lchash (4) | Qisman | [Kuzatuv vositasi](../scripts/DEMO_AVAILABILITY.md) bor. Ikki haqiqiy FACEIT demosida 21 soat 39 daqiqa va 50 soat 14 daqiqadan keyin yuklash tasdiqlandi. Birinchi aniq rad javobi va Steam kuzatuvi ochiq. |
 | 5 | Ruxsatli real demolarda parser aniqligi (5) | Qisman | [14 FACEIT matchida](PHASE0_REPORT.md) K/D/A 11 tasida to‘liq mos kelgan. [Mirage testi](../services/core-api/matches/test_real_demo.py) takroriy natijani tekshiradi. Yangi [etalon sinovida](../services/parser-worker/BENCHMARK.md) ikki FACEIT demosida 6/6 rasmiy K/D/A qiymati mos keldi. POV’dan tekshirilgan bitta o‘yinchi va raundda clutch mos. To‘liq highlight qamrovi va boshqa manbalar ochiq. |
-| 6 | Desktop agentini turli OS larda sinash (6) | Qisman | [Rust navbati](../agent/rust-core/README.md) va [Tauri oynasi](../apps/desktop/README.md) bor. Haqiqiy Mirage bilan Windows’da papka ruxsati, dublikat, qayta ochish, pauza, tahlil va ruxsatni bekor qilish o‘tdi. macOS va Linux qurilmalaridagi qabul ochiq. |
+| 6 | Desktop agentini turli OS larda sinash (6) | Asos bor | [Native CI matrisi](../.github/workflows/ci.yml) Windows, Linux va macOS’da xesh bilan bog‘langan real replay orqali papka ruxsati, dublikat, pauza, tahlil va bekor qilishni tekshiradi. Windows’da shaxsiy haqiqiy Mirage ham sinaldi. Grafik ilova va Steam integratsiyasi qabuli alohida. |
 | 7 | Minimal replay va video jarayonini sinash (7) | Asos bor | [Windows’da](WINDOWS_HANDOFF.md) oflayn Mirage va haqiqiy FACEIT Dust2 demolaridan o‘yinchi nigohidagi video (POV) yozildi. Dust2 lavhasi mahalliy Django’da yopiq saqlandi. Operator navbati sinalmadi. |
 | 8 | Xavflar va davom etish qarori | Asos bor | [0-bosqich hisoboti](PHASE0_REPORT.md) foydalanuvchi boshlagan importni davom ettirishni va ruxsatsiz avtomatik yuklashni yoqmaslikni belgilaydi. |
 

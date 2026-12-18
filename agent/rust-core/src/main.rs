@@ -360,6 +360,118 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     #[test]
+    #[ignore = "requires the pinned public CS2 demo and an installed DemoLens Python parser"]
+    fn native_real_replay_acceptance() -> Result<()> {
+        use anyhow::Context;
+        use sha2::{Digest, Sha256};
+        use std::io::{self, Read};
+
+        const FIXTURE_SHA: &str =
+            "84a1a4191302bdd2a3bbb5a727842093744b1fb1a228aeec630369e44b622cb2";
+
+        fn digest(path: &Path) -> Result<String> {
+            let mut file = fs::File::open(path)?;
+            let mut digest = Sha256::new();
+            let mut buffer = [0; 64 * 1024];
+            loop {
+                let read = file.read(&mut buffer)?;
+                if read == 0 {
+                    break;
+                }
+                digest.update(&buffer[..read]);
+            }
+            Ok(hex::encode(digest.finalize()))
+        }
+
+        let fixture = PathBuf::from(
+            env::var_os("DEMOLENS_NATIVE_REAL_DEMO")
+                .context("Set DEMOLENS_NATIVE_REAL_DEMO to the pinned public replay")?,
+        );
+        let python = PathBuf::from(
+            env::var_os("DEMOLENS_NATIVE_REAL_PYTHON")
+                .context("Set DEMOLENS_NATIVE_REAL_PYTHON to the parser interpreter")?,
+        );
+        assert!(
+            python.is_absolute() && python.is_file(),
+            "Expected an absolute Python executable"
+        );
+        assert_eq!(
+            digest(&fixture)?,
+            FIXTURE_SHA,
+            "Unexpected public replay fixture"
+        );
+        let size = fixture.metadata()?.len();
+
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().canonicalize()?;
+        let state = root.join("state");
+        private_subdirectory(&state)?;
+        let approved = root.join("approved");
+        fs::create_dir(&approved)?;
+        let copies = [approved.join("fixture.dem"), approved.join("duplicate.dem")];
+        for path in &copies {
+            let mut destination = fs::File::create_new(path)?;
+            assert_eq!(
+                io::copy(&mut fs::File::open(&fixture)?, &mut destination)?,
+                size
+            );
+            destination.set_modified(SystemTime::now() - Duration::from_secs(10))?;
+        }
+
+        let words = copy("en");
+        let run = |command| execute(command, &state, &words);
+        assert!(run(Command::Allow(approved))?.starts_with(words.ready));
+        assert_eq!(run(Command::Scan)?, "Added to queue 1");
+        assert_eq!(run(Command::Scan)?, "Added to queue 0");
+        assert!(run(Command::Pause)?.starts_with(words.paused));
+        assert!(matches!(
+            run(Command::Scan).unwrap_err().downcast_ref(),
+            Some(UserError::Local(LocalError::Paused))
+        ));
+        assert!(matches!(
+            run(Command::ParseOne(python.clone()))
+                .unwrap_err()
+                .downcast_ref(),
+            Some(UserError::Local(LocalError::Paused))
+        ));
+        assert!(run(Command::Status)?.contains("Queued 1"));
+        assert!(run(Command::Resume)?.starts_with(words.ready));
+
+        let parsed = run(Command::ParseOne(python.clone()))?;
+        assert!(parsed.starts_with(words.parser.parsed));
+        assert!(parsed.contains("Rounds 9\nHighlights 28"));
+        assert!(run(Command::Status)?.contains("Latest analysis\nRounds 9\nHighlights 28"));
+        {
+            let queue = open_queue(&state)?;
+            let summary = queue
+                .latest_summary()?
+                .context("Missing persisted analysis")?;
+            assert_eq!(
+                (summary.sha256.as_str(), summary.file_size),
+                (FIXTURE_SHA, size)
+            );
+            assert_eq!(queue.status()?.progress.done, 1);
+        }
+        assert_eq!(run(Command::Scan)?, "Added to queue 0");
+        assert_eq!(run(Command::ParseOne(python))?, words.parser.empty);
+
+        assert!(run(Command::Revoke)?.starts_with(words.revoked));
+        assert!(!run(Command::Status)?.contains(words.parser.latest));
+        assert!(matches!(
+            run(Command::Scan).unwrap_err().downcast_ref(),
+            Some(UserError::Local(LocalError::MissingPermission))
+        ));
+        for path in copies.iter().chain(std::iter::once(&fixture)) {
+            assert_eq!(
+                digest(path)?,
+                FIXTURE_SHA,
+                "Replay bytes changed during the local lifecycle"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn parse_one_checks_local_consent_and_status_renders_only_summary_counts() -> Result<()> {
         use demolens_core::discovery::Demo;
 
