@@ -70,7 +70,7 @@ function view() {
       },
     };
     if (id === "@/components/AppShell") return { useAccount: () => ({ sessionEpoch: epoch }) };
-    if (id === "@/lib/i18n") return { useI18n: () => ({ lang: "uz", t: (key) => key }) };
+    if (id === "@/lib/i18n") return { useI18n: () => ({ lang: "uz", t: (key, params) => key === "pro.operatorQueueTier" ? `operator queue · ${params.tier}` : key }) };
     if (id === "@/lib/RegionalContext") return { useRegionalFormats: () => ({ number: (value, options) => new Intl.NumberFormat("en", options).format(value), date: String }) };
     if (id === "@/lib/billingSponsor") return { billingSponsor };
     return require(id);
@@ -130,9 +130,10 @@ test("account epoch remounts billing and stale reads cannot publish for switched
   assert.equal(page.pageKey(), "0");
   page.switchToken();
   assert.equal(page.pageKey(), "1");
-  page.reads[0].resolve(free);
+  page.reads[0].resolve({ ...free, operator_queue_tier: "team" });
   await flush();
   assert.equal(find(page.render(), "aside"), undefined);
+  assert.equal(find(page.render(), "h2"), undefined);
   cleanup();
   assert.equal(page.reads[0].signal.aborted, true);
 });
@@ -191,4 +192,57 @@ test("billing history hides legacy notes and never invents a day change for refu
   assert.equal(delta(2).props.children[0], "+1 day");
   assert.equal(delta(4), null);
   cleanup();
+});
+
+function currentPlan(tree) {
+  return Children.toArray(tree.props.children).find((node) => node.props["aria-labelledby"] === "cur");
+}
+
+function queueTierLabel(tree) {
+  return Children.toArray(currentPlan(tree).props.children)
+    .find((node) => typeof node.props.children === "string" && node.props.children.startsWith("operator queue · "));
+}
+
+test("the operator queue tier is shown alongside a separate personal plan", async () => {
+  for (const [billing, expected] of [
+    [{ ...free, operator_queue_tier: "team" }, "pro.queueTeam"],
+    [{ ...pro, operator_queue_tier: "team" }, "pro.queueTeam"],
+    [{ ...pro, operator_queue_tier: "pro" }, "Pro"],
+    [{ ...free, operator_queue_tier: "free" }, "pro.free"],
+    [{ ...free, operator_queue_tier: null }, null],
+    [{ ...free, operator_queue_tier: "future" }, null],
+    [free, null],
+  ]) {
+    const page = view();
+    page.render();
+    const cleanup = page.mount();
+    page.reads[0].resolve(billing);
+    await flush();
+    const tree = page.render();
+    assert.equal(find(currentPlan(tree), "h2").props.children.at(-1), billing.plan === "pro" ? "Pro" : "pro.free");
+    assert.equal(queueTierLabel(tree)?.props.children ?? null, expected === null ? null : `operator queue · ${expected}`);
+    cleanup();
+  }
+});
+
+test("promo and a subsequent billing reload each use the server's current queue tier", async () => {
+  const page = view();
+  page.render();
+  const cleanup = page.mount();
+  page.reads[0].resolve({ ...free, operator_queue_tier: "team" });
+  await flush();
+  find(page.render(), "input").props.onChange({ target: { value: "promo" } });
+  find(page.render(), "form").props.onSubmit({ preventDefault() {} });
+  page.writes[0].resolve({ ...pro, operator_queue_tier: "team" });
+  await flush();
+  assert.equal(find(currentPlan(page.render()), "h2").props.children.at(-1), "Pro");
+  assert.equal(queueTierLabel(page.render()).props.children, "operator queue · pro.queueTeam");
+  cleanup();
+
+  page.render();
+  const end = page.mount();
+  page.reads[1].resolve({ ...pro, operator_queue_tier: "pro" });
+  await flush();
+  assert.equal(queueTierLabel(page.render()).props.children, "operator queue · Pro");
+  end();
 });

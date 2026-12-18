@@ -124,6 +124,8 @@ export const tr = {
   "pro.title": "DemoLens Pro",
   "pro.lead": "Demolar ve entegrasyonlar için daha geniş kullanım alanı. Dönem sonunda verileriniz silinmez. Sınırlar yalnızca yeni yüklemeler için geçerlidir.",
   "pro.current": "Paketiniz",
+  "pro.operatorQueueTier": "Operatör render kuyruğu önceliği: {tier}",
+  "pro.queueTeam": "Takım",
   "pro.free": "Ücretsiz",
   "pro.activeTo": "Pro, {date} tarihine kadar etkin.",
   "pro.endsOn": "Pro, {date} tarihinde sona erecek ve yenilenmeyecek.",

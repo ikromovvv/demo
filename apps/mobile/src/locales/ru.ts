@@ -466,6 +466,8 @@ export const ru = {
   "billing.days": "Дни · {n}",
   "billing.page": "Страница {current} из {total}",
   "billing.compare": "Сравнить лимиты тарифов",
+  "billing.operatorQueueTier": "Приоритет в очереди рендера на сервере: {tier}",
+  "billing.queueTeam": "Команда",
   "billing.free": "Бесплатный",
   "billing.storage_bytes": "Хранилище демо",
   "billing.api_keys": "Ключи API",

@@ -466,6 +466,8 @@ export const pt = {
   "billing.days": "Dias · {n}",
   "billing.page": "Página {current} de {total}",
   "billing.compare": "Comparar limites dos planos",
+  "billing.operatorQueueTier": "Prioridade na fila de renderização do operador: {tier}",
+  "billing.queueTeam": "Equipe",
   "billing.free": "Grátis",
   "billing.storage_bytes": "Armazenamento de demos",
   "billing.api_keys": "Chaves de API",

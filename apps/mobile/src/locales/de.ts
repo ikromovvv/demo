@@ -466,6 +466,8 @@ export const de = {
   "billing.days": "Tage · {n}",
   "billing.page": "Seite {current} von {total}",
   "billing.compare": "Tariflimits vergleichen",
+  "billing.operatorQueueTier": "Priorität in der Renderwarteschlange des Betreibers: {tier}",
+  "billing.queueTeam": "Team",
   "billing.free": "Kostenlos",
   "billing.storage_bytes": "Demo-Speicher",
   "billing.api_keys": "API-Schlüssel",

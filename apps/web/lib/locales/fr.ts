@@ -124,6 +124,8 @@ export const fr = {
   "pro.title": "DemoLens Pro",
   "pro.lead": "Plus de place pour les démos et les intégrations. Vos données sont conservées à la fin de la période. Les limites s’appliquent aux nouveaux imports.",
   "pro.current": "Votre abonnement",
+  "pro.operatorQueueTier": "Priorité dans la file de rendu de l’opérateur : {tier}",
+  "pro.queueTeam": "Équipe",
   "pro.free": "Gratuit",
   "pro.activeTo": "Pro est actif jusqu’au {date}.",
   "pro.endsOn": "Pro se termine le {date} et ne sera pas renouvelé.",

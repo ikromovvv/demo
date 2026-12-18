@@ -126,7 +126,7 @@ def ensure_running(processes):
             raise RuntimeError(f"{name} exited with status {status}. See the logs above.")
 
 
-def up():
+def up(*, smoke=False):
     for port in (API_PORT, WEB_PORT):
         with socket.socket() as listener:
             if WINDOWS:
@@ -145,6 +145,9 @@ def up():
     (DATA / "media").mkdir(parents=True, exist_ok=True)
     api_env, web_env = runtime_env(DATA, load_secret(DATA))
     manage = [str(PYTHON), "manage.py"]
+    if smoke:
+        subprocess.run([str(PYTHON), "-I", "-B", "-m", "demolens_parser", "parse-local-check"],
+                       cwd=API, env=api_env, check=True, timeout=30)
     subprocess.run([*manage, "migrate", "--noinput"], cwd=API, env=api_env, check=True)
     processes = {}
     try:
@@ -162,6 +165,14 @@ def up():
                 if time.monotonic() >= deadline:
                     raise RuntimeError(f"Startup timed out. Last check: {exc}") from exc
                 time.sleep(1)
+        if smoke:
+            sample_url = WEB_URL + "/matches/sample"
+            with HTTP.open(sample_url, timeout=30) as response:
+                if response.status != 200 or response.geturl() != sample_url:
+                    raise RuntimeError("The sample match did not return HTTP 200 at its expected URL.")
+            ensure_running(processes)
+            print("DemoLens native smoke passed.", flush=True)
+            return
         while True:
             ensure_running(processes)
             time.sleep(1)
@@ -172,10 +183,13 @@ def up():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("up", "setup", "check"), nargs="?", default="up")
+    parser.add_argument("action", choices=("up", "setup", "check", "smoke"), nargs="?", default="up")
     action = parser.parse_args().action
     try:
-        {"up": up, "setup": setup, "check": check}[action]()
+        if action == "smoke":
+            up(smoke=True)
+        else:
+            {"up": up, "setup": setup, "check": check}[action]()
     except KeyboardInterrupt:
         return 130
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:

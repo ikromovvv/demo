@@ -20,6 +20,10 @@ export function billingQuotas(plans: unknown) {
   });
 }
 
+export function operatorQueueTier(value: unknown): "free" | "pro" | "team" | null {
+  return value === "free" || value === "pro" || value === "team" ? value : null;
+}
+
 export function billingDate(value: unknown): string | null {
   return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : null;
 }

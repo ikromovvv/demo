@@ -605,6 +605,7 @@ export const getEconomy = (matchId: string | number) => call<EconomyData>(`/matc
 /* ---------- billing / Pro ---------- */
 export interface PlanLimits { api_keys: number; webhooks: number; ai_budget_x: number; storage_bytes: number }
 export interface BillingState {
+  operator_queue_tier?: "free" | "pro" | "team" | null;
   plan: "free" | "pro"; provider: string | null; plans: { free: PlanLimits; pro: PlanLimits };
   subscription: { active: boolean; period_end: string; source: string; cancel_at_period_end: boolean } | null;
   history: { id: number; kind: string; days: number; amount_minor: number; currency: string; note: string; created_at: string }[];

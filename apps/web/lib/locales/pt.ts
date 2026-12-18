@@ -124,6 +124,8 @@ export const pt = {
   "pro.title": "DemoLens Pro",
   "pro.lead": "Mais espaço para demos e integrações. Seus dados são mantidos quando o período termina. Os limites valem só para novos envios.",
   "pro.current": "Seu plano",
+  "pro.operatorQueueTier": "Prioridade na fila de renderização do operador: {tier}",
+  "pro.queueTeam": "Equipe",
   "pro.free": "Grátis",
   "pro.activeTo": "O Pro está ativo até {date}.",
   "pro.endsOn": "O Pro termina em {date} e não será renovado.",

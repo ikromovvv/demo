@@ -466,6 +466,8 @@ export const fr = {
   "billing.days": "Jours · {n}",
   "billing.page": "Page {current} sur {total}",
   "billing.compare": "Comparer les limites des offres",
+  "billing.operatorQueueTier": "Priorité dans la file de rendu de l’opérateur : {tier}",
+  "billing.queueTeam": "Équipe",
   "billing.free": "Gratuit",
   "billing.storage_bytes": "Stockage des démos",
   "billing.api_keys": "Clés API",

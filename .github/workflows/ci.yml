@@ -91,6 +91,66 @@ jobs:
           DEMOLENS_MIXED_LOAD_ROUNDS: "2"
         run: python manage.py test matches.test_mixed_http
 
+  windows-native:
+    name: Windows native web and SQLite smoke
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: python -m unittest scripts.test_native
+      - run: python scripts/native.py setup
+      - name: Verify restart, persistent data and process cleanup
+        shell: pwsh
+        run: |
+          @'
+          from contextlib import closing
+          from pathlib import Path
+          import socket
+          import sqlite3
+          import subprocess
+          import sys
+
+          from scripts import native
+
+          def smoke():
+              subprocess.run([sys.executable, "scripts/native.py", "smoke"], check=True)
+              for port in (native.API_PORT, native.WEB_PORT):
+                  with socket.socket() as connection:
+                      connection.settimeout(1)
+                      if connection.connect_ex((native.HOST, port)) == 0:
+                          raise RuntimeError(f"Native listener on port {port} is still running.")
+
+          state = Path("out/native")
+          key_file = state / "django-secret"
+          database = (state / "db.sqlite3").resolve().as_uri() + "?mode=rw"
+          smoke()
+          key = key_file.read_bytes()
+          if not key.strip():
+              raise RuntimeError("Native startup did not persist a Django secret.")
+          with closing(sqlite3.connect(database, uri=True)) as db, db:
+              if db.execute("SELECT COUNT(*) FROM django_migrations").fetchone()[0] == 0:
+                  raise RuntimeError("Native startup did not migrate SQLite.")
+              db.execute("CREATE TABLE native_ci_restart (value TEXT NOT NULL)")
+              db.execute("INSERT INTO native_ci_restart VALUES (?)", ("preserved",))
+
+          smoke()
+          if key_file.read_bytes() != key:
+              raise RuntimeError("The Django secret changed on restart.")
+          with closing(sqlite3.connect(database, uri=True)) as db:
+              if db.execute("SELECT value FROM native_ci_restart").fetchall() != [("preserved",)]:
+                  raise RuntimeError("The SQLite data changed on restart.")
+          '@ | python -
+          exit $LASTEXITCODE
+
   web:
     name: Web app
     runs-on: ubuntu-latest

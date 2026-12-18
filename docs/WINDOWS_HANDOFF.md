@@ -12,7 +12,13 @@ Bu sahifadan boshlang. Oxirgi sinovning commitini quyidagi jadvaldan oling. Jori
 | [#63](https://github.com/ikromovvv/demo/pull/63) · b07074b | Ochiq o‘yinni asrash, demo hajmi va xeshi. Sherikning TrueView o‘zgarishi 5b638c0 saqlangan. | O‘q uzish va tasvir vaqtini, ovoz va kadrlarni solishtiring. |
 | [#64](https://github.com/ikromovvv/demo/pull/64) · 479b6b9 | Tokenni parallel yangilash, DPAPI, FACEIT importini takrorlamaslik. | Akkauntni uzib qayta ulang. Jonli importni faqat ruxsatli muhitda sinang. |
 | [#65](https://github.com/ikromovvv/demo/pull/65) · 4a2c4a5 | Xato bilan tugagan demo ayni SHA-256 orqali qo‘lda navbatga qaytadi. Mobil kodni ikki bosqichda tasdiqlash qo‘shildi. | Qayta ochish, pauza va papka ruxsatini tekshiring. Telefon uchun alohida ulanish muhiti kerak. |
-| [#66](https://github.com/ikromovvv/demo/pull/66) · PR commit 22d6aac | Agent 0.8.6 ish olishdan oldin CS2 holatini tekshiradi. Bo‘sh Rust navbatida Python ishga tushmaydi. Mobil OAuth ruxsatlari ko‘rinadi. | Ish olishdan avval CS2 ochiq bo‘lsa urinish sarflanmasin va konsol miltillamasin. Ish olingach CS2 ochilsa urinish sarflanishi mumkin. Yopilgach navbat davom etsin. |
+| [#66](https://github.com/ikromovvv/demo/pull/66) · a589024 | Agent 0.8.6 ish olishdan oldin CS2 holatini tekshiradi. Bo‘sh Rust navbatida Python ishga tushmaydi. Mobil OAuth ruxsatlari ko‘rinadi. | Ish olishdan avval CS2 ochiq bo‘lsa urinish sarflanmasin va konsol miltillamasin. Ish olingach CS2 ochilsa urinish sarflanishi mumkin. Yopilgach navbat davom etsin. |
+
+### 2026-12-18 · Dockersiz ishga tushirish
+
+[#66 PR tekshiruvlari](https://github.com/ikromovvv/demo/actions/runs/50272695588) 10/10 o‘tdi. [Main CI](https://github.com/ikromovvv/demo/actions/runs/50274361109) natijasini alohida tekshiring. Keyingi o‘zgarishlar `codex/windows-smoke-queue-tier` tarmog‘ida. Lokal macOS sinovida ikki marta ishga tushirish, portlarni bo‘shatish, SQLite yozuvi va kalitni saqlash o‘tdi. Windows CI’da **Windows native web and SQLite smoke** natijasini ko‘ring. Xatoda o‘rnatish, parser, migratsiya, API, web va ikkinchi ishga tushirishdan qaysi biri to‘xtaganini yozing. Web ishlashi uchun `packages/design-system` ham kerak.
+
+Web va mobil tarif sahifasida shaxsiy tarif va operator render navbati alohida. API `operator_queue_tier` bermasa navbat darajasi yashiriladi. Standart lokal sozlamada bu kutiladi. Jamoaga a’zolikdan ruxsatni taxmin qilmang.
 
 ### Alohida hisob · tashqi qabuldan oldingi ishlar
 
@@ -42,6 +48,9 @@ Yangilanishdan so‘ng birinchi ishga tushirishdan oldin xizmatlarni to‘xtatib
 
 ```powershell
 py -3.12 scripts/native.py setup
+if ($LASTEXITCODE -ne 0) { throw "O‘rnatish tugamadi" }
+py -3.12 scripts/native.py smoke
+if ($LASTEXITCODE -ne 0) { throw "Ishga tushirish sinovini tekshiring" }
 py -3.12 scripts/native.py up
 ```
 

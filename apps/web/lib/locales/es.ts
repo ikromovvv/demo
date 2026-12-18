@@ -124,6 +124,8 @@ export const es = {
   "pro.title": "DemoLens Pro",
   "pro.lead": "Más espacio para demos e integraciones. Al terminar el periodo, conservas tus datos y los límites solo se aplican a las nuevas subidas.",
   "pro.current": "Tu plan",
+  "pro.operatorQueueTier": "Prioridad en la cola de renderizado del operador: {tier}",
+  "pro.queueTeam": "Equipo",
   "pro.free": "Gratis",
   "pro.activeTo": "Pro está activo hasta el {date}.",
   "pro.endsOn": "Pro termina el {date} y no se renovará.",

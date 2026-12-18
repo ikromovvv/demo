@@ -8,7 +8,7 @@ import { RegionalPanel } from "../account/RegionalPanel";
 import { StorageUsage } from "../account/StorageUsage";
 import {
   billingDate, billingHistory, billingHistoryPage, billingQuotas, createBillingAction, createBillingSnapshots,
-  newestBilling, type BillingAction, type BillingSnapshot,
+  newestBilling, operatorQueueTier, type BillingAction, type BillingSnapshot,
 } from "../account/billingState";
 import { formatStorageBytes } from "../account/storageMeters";
 import { DevicePanel } from "../account/DevicePanel";
@@ -252,6 +252,9 @@ function BillingPanel({ data, recordMutation }: {
   const [saved, setSaved] = useState<BillingSnapshot | null>(null);
   const current = newestBilling(data, saved);
   const subscription = current.subscription;
+  const tier = operatorQueueTier(current.operator_queue_tier);
+  const queueTier = tier === "free" ? t("billing.free")
+    : tier === "pro" ? "Pro" : tier === "team" ? t("billing.queueTeam") : null;
   const periodEnd = billingDate(subscription?.period_end);
 
   function update(selection: BillingAction) {
@@ -272,6 +275,7 @@ function BillingPanel({ data, recordMutation }: {
       <View style={s.card}>
         <Text style={s.muted}>{t("yourPlan")}</Text>
         <Text style={s.h1}>{current.plan === "free" ? t("billing.free") : "Pro"}</Text>
+        {queueTier && <Text style={s.muted}>{t("billing.operatorQueueTier", { tier: queueTier })}</Text>}
         {subscription?.active && <>
           {periodEnd && <Text style={s.muted}>{t("until", { d: regional.date(periodEnd) })}</Text>}
           <Button quiet disabled={busy} title={t(subscription.cancel_at_period_end ? "resumeRenew" : "cancelRenew")}
