@@ -20,14 +20,15 @@ import urllib.request
 from urllib.parse import urlsplit
 
 from celery import shared_task
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotAuthenticated, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .entitlements import limit
-from .models import WEBHOOK_EVENTS, WEBHOOK_MAX_FAILURES, Webhook, WebhookDelivery
+from .models import WEBHOOK_EVENTS, WEBHOOK_MAX_FAILURES, User, Webhook, WebhookDelivery
 
 log = logging.getLogger(__name__)
 TIMEOUT_S = 5
@@ -137,11 +138,15 @@ class WebhooksView(APIView):
             check_url(url)
         except ValueError as e:
             raise ValidationError({"url": str(e)})
-        cap = limit(request.user, "webhooks")
-        if request.user.webhooks.count() >= cap:
-            raise ValidationError({"detail": f"Your plan allows {cap} webhooks."})
-        secret = "whsec_" + secrets.token_urlsafe(32)
-        hook = Webhook.objects.create(user=request.user, url=url[:300], secret=secret, events=sorted(set(events)))
+        with transaction.atomic():
+            owner = User.objects.select_for_update().filter(pk=request.user.pk, is_active=True).first()
+            if owner is None:
+                raise NotAuthenticated()
+            cap = limit(owner, "webhooks")
+            if owner.webhooks.count() >= cap:
+                raise ValidationError({"detail": f"Your plan allows {cap} webhooks."})
+            secret = "whsec_" + secrets.token_urlsafe(32)
+            hook = Webhook.objects.create(user=owner, url=url[:300], secret=secret, events=sorted(set(events)))
         return Response({**_public(hook), "secret": secret}, status=status.HTTP_201_CREATED)
 
 

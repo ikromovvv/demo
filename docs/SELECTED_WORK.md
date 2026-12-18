@@ -174,3 +174,7 @@ Desktopda tanlangan papkani joriy sessiya uchun kuzatish mumkin. Pauza yoki ruxs
 ## 2026-12-18 · 15, 31, 32, 33 va 34-bandlar
 
 Mobil ilovada sakkiz tilda so‘nggi importlar, faol demolar holati va qayta tahlil. Fayl nomi o‘rniga demo raqami ko‘rsatiladi. Desktopdagi SQLite navbati eski sxemadan tranzaksiya bilan o‘tadi. Match sahifasi faqat so‘rovchining tayyor kliplari sonini oladi. [Lokal o‘lchovlar](PRODUCTION_PLAN.md) va [Windows hamda telefon sinovlari](WINDOWS_HANDOFF.md) alohida. Haqiqiy qurilma va staging qabulini tekshirish kerak.
+
+## 2026-12-18 · 4, 15, 32, 33 va 34-bandlar
+
+Tarifdagi oxirgi bo‘sh joy uchun parallel API kaliti va webhook yaratish, 3D takror kamerasi va sakkiz tilda ekranga sig‘dirish tugmasi tekshirildi. Linux uchun oddiy va cheklangan HTTP yuklama sinovi tayyorlandi. [O‘lchov va cheklovlar](PRODUCTION_PLAN.md) hamda [Windows tekshiruvlari](WINDOWS_HANDOFF.md) alohida qayd etiladi.

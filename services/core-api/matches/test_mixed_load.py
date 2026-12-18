@@ -137,7 +137,6 @@ class MixedWorkload:
 
         self.assertEqual(len({values["entitlements"] for values in baseline.values()}), len(accounts))
         runs = [self.measure(accounts, baseline, workers, rounds) for workers in (1, 4)]
-        print(json.dumps({"benchmark": self.benchmark_name, "runs": runs}, sort_keys=True), flush=True)
         for run in runs:
             self.assertEqual(run["http_errors"], 0, run)
             self.assertEqual(run["transport_errors"], 0, run)
@@ -157,6 +156,14 @@ class MixedWorkload:
                 self.assertEqual(digest, baseline[owner[0]][name], name)
 
         self.check_recovery(owner, baseline[owner[0]])
+        response_sha256 = sha256(json.dumps(
+            [baseline[account[0]] for account in accounts], sort_keys=True,
+        ).encode()).hexdigest()
+        print(json.dumps({
+            "benchmark": self.benchmark_name,
+            "response_sha256": response_sha256,
+            "runs": runs,
+        }, sort_keys=True), flush=True)
 
     def check_recovery(self, owner, baseline):
         """Optional transport-specific recovery after the shared workload."""
