@@ -159,4 +159,9 @@ export interface Session { id: number; browser: string; os: string; ip: string |
 export interface ConnectedApp { app_id: number; name: string; developer: string }
 export interface Ticket { id: number; subject: string; status: "open" | "answered" | "closed"; updated_at: string }
 export interface TicketDetail extends Ticket { messages: { id: number; from_staff: boolean; body: string; at: string }[] }
-export interface Billing { plan: "free" | "pro"; subscription: { active: boolean; period_end: string; cancel_at_period_end: boolean } | null }
+export interface Billing {
+  plan: "free" | "pro";
+  subscription?: { active: boolean; period_end: string; cancel_at_period_end: boolean } | null;
+  history?: unknown;
+  plans?: unknown;
+}

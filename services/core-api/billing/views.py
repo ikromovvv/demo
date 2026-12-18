@@ -39,7 +39,7 @@ def _state(user) -> dict:
         "subscription": ({"active": service.active(sub), "period_end": sub.period_end, "source": sub.source,
                           "cancel_at_period_end": sub.cancel_at_period_end} if sub else None),
         "history": [{"id": e.id, "kind": e.kind, "days": e.days, "amount_minor": e.amount_minor, "currency": e.currency,
-                     "note": e.note, "created_at": e.created_at} for e in LedgerEntry.objects.filter(user=user)[:50]],
+                     "note": "", "created_at": e.created_at} for e in LedgerEntry.objects.filter(user=user)[:50]],
         "plans": PLANS,
         "provider": None,  # honest: no payment provider is connected, so there is nothing to buy yet (spec §7.2)
     }

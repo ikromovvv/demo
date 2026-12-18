@@ -25,7 +25,7 @@ Yangilanish · 15-band uchun Free tarifidagi homiy xabari amalga oshirildi. Shu 
 |---|---|---|
 | 11 | Birinchi desktop OS | [Imzo tekshiruvi va uzilgan paket nusxasini tozalash](../agent/rust-core/README.md) lokal sinaldi. Ishonchli tarqatish, Windows o‘rnatish va yangilashda lokal navbat saqlanishi ochiq. |
 | 12 | 3D replay | Qayd etilgan balandliklar bor. Ruxsatli xarita, kamera ma’lumoti va real demo bilan aniqlik ochiq. |
-| 13 | iOS va Android | JSON eksporti, akkaunt almashishi, highlight sahifalari va alohida bildirishnomani o‘qilgan deb belgilash lokal tekshirildi. Web bilan qolgan farqlar, SecureStore, login, bildirishnomalar va do‘kon buildlarini haqiqiy qurilmada tekshirish. |
+| 13 | iOS va Android | JSON eksporti, akkaunt almashishi, highlight sahifalari, bildirishnomalar, tarif limitlari va obuna tarixi lokal tekshirildi. Web bilan qolgan farqlar, SecureStore, login, bildirishnomalar va do‘kon buildlarini haqiqiy qurilmada tekshirish. |
 
 ## C guruhi · AI, xizmatlar va server
 
@@ -33,7 +33,7 @@ Yangilanish · 15-band uchun Free tarifidagi homiy xabari amalga oshirildi. Shu 
 |---|---|---|
 | 14 | AI bahosi | [Model nomi yashirilgan baholash](../services/core-api/aigw/README.md), sakkiz tilda mustaqil baholar va kelishmovchilik hisoboti. |
 | 15 | Reklama | Asosiy yechim bor. Free hisob uchun /pro sahifasining oxirida ixtiyoriy matn. Pro uchun yashirin. Standart holatda o‘chiq. Jonli reklama va bozor bo‘yicha tasdiq ochiq. |
-| 16 | Obuna va to‘lov | Takroriy hodisa, muddat uzayishi va bekor qilish sinaldi. Pul qaytarish va akkaunt o‘chirilganda tarixni saqlash ochiq. Jonli to‘lov operatori tasdiqlanmagan. |
+| 16 | Obuna va to‘lov | Takroriy hodisa, muddat uzayishi va bekor qilish sinaldi. Tasdiqlangan qaytarimni ichki hisobga yozish, eksport va akkauntni o‘chirish lokal sinaldi. Jonli operator, qaytarimning obunaga ta’siri va o‘chirilgan akkaunt uchun saqlash siyosati ochiq. |
 | 17 | Pro va Team huquqlari | Operator navbati huquqi, taklif beruvchi vakolati va parallel a’zolik chegarasi tekshirildi. Boshqa navbatlar, tarif o‘zgarishi va jamoaviy maxfiylik ochiq. |
 | 18 | Mintaqalar | Til va vaqt mintaqasi bor. Tanlangan bozorlar uchun mavjudlik, kechikish va huquqiy talablar. |
 | 19 | Masshtablash | Lokal HTTP, PostgreSQL va Redis bilan aralash yuklama hamda sessiyani tiklash sinaldi. Cheklangan serverda haqiqiy tarmoq, CPU, RAM, p95, o‘tkazuvchanlik va xizmat uzilishidan tiklanish ochiq. |

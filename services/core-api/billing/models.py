@@ -47,6 +47,9 @@ class LedgerEntry(models.Model):
     currency = models.CharField(max_length=3, blank=True)
     note = models.CharField(max_length=200, blank=True)
     provider_ref = models.CharField(max_length=100, null=True, blank=True, unique=True)
+    refunded_payment = models.ForeignKey(
+        "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="refunds",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

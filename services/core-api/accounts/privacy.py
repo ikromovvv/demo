@@ -32,6 +32,24 @@ from .tasks import enqueue_deletions
 log = logging.getLogger(__name__)
 
 
+def _export_billing(user) -> dict:
+    from billing.models import LedgerEntry, Subscription
+
+    subscription = Subscription.objects.filter(user=user).values(
+        "source", "period_end", "cancel_at_period_end", "created_at",
+    ).first()
+    if subscription is not None:
+        subscription["period_end"] = subscription["period_end"].isoformat()
+        subscription["created_at"] = subscription["created_at"].isoformat()
+    history = LedgerEntry.objects.filter(user=user).values(
+        "id", "kind", "days", "amount_minor", "currency", "created_at",
+    )
+    return {
+        "subscription": subscription,
+        "history": [dict(entry, created_at=entry["created_at"].isoformat()) for entry in history],
+    }
+
+
 def build_export(user) -> dict:
     from accounts.friends import friend_ids
     from matches.analytics import _mine
@@ -46,6 +64,7 @@ def build_export(user) -> dict:
         "exported_at": timezone.now().isoformat(),
         "format": "demolens-export-1",
         "profile": MeSerializer(user).data,
+        "billing": _export_billing(user),
         "unverified_local_summaries": export_local_summaries(user),
         "demos": [{"name": d.original_name, "size_bytes": d.size_bytes, "source": d.source, "status": d.status,
                    "uploaded_at": d.created_at.isoformat(), "match_id": getattr(getattr(d, "match", None), "id", None)} for d in demos],
