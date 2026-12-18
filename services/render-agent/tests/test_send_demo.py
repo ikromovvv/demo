@@ -168,7 +168,7 @@ class DemoUploadTests(TestCase):
                       mock.patch.object(api, "_refresh") as refresh):
                     self.assertEqual(api.send_demo(self.path, MATCH_ID)["status"], "ready")
                 self.assertEqual(request.call_count, 2)
-                refresh.assert_called_once_with()
+                refresh.assert_called_once_with("Device old")
 
     def test_api_rejecting_refreshed_device_never_attempts_a_third_upload(self):
         api = self.device_api()
@@ -180,7 +180,7 @@ class DemoUploadTests(TestCase):
         with caught.exception as rejection:
             self.assertEqual(rejection.code, 403)
         self.assertEqual(request.call_count, 2)
-        refresh.assert_called_once_with()
+        refresh.assert_called_once_with("Device old")
 
     def test_business_rejections_preserve_body_and_do_not_refresh(self):
         for code in ("storage_quota", "faceit_link_changed"):

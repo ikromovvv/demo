@@ -18,8 +18,10 @@ import hashlib
 import http.client
 import io
 import json
+import math
 import os
 import re
+import socket
 import stat
 import sys
 import threading
@@ -183,7 +185,7 @@ def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-VERSION = "0.8.4"
+VERSION = "0.8.5"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
 
 
@@ -207,6 +209,10 @@ def _error(e: urllib.error.HTTPError) -> str:
         return ""
 
 
+class DeviceRelinkRequired(OSError):
+    """The next agent startup must link a new device."""
+
+
 class Api:
     def __init__(self, base: str, token: str, agent: str, *, uhd_v1: bool = False, lang: str = "en"):
         self.base, self.agent = base.rstrip("/"), agent
@@ -214,21 +220,42 @@ class Api:
         self.uhd_v1 = uhd_v1
         self.lang = lang
         self.device: dict = {}
+        self._refresh_lock = threading.Lock()
+        self._relink_required = False
         self._import_identity: tuple[str, str, str] | None = None
         if not token:
             self.device = self._load_device() or self._link_device()
 
     # --- device authorization (RFC 8628): the user approves a code on the website; no password ever reaches the agent ---
     def _load_device(self) -> dict:
-        dev = secure_store.load(DEVICE_FILE)
-        if dev.get("refresh") and "dpapi" not in DEVICE_FILE.read_text(errors="ignore"):
-            secure_store.save(DEVICE_FILE, dev)  # upgrade a plain file left by an older version
+        dev, protected = secure_store.load_with_protection(DEVICE_FILE)
+        if dev and not protected:
+            if secure_store.available() or stat.S_IMODE(DEVICE_FILE.stat().st_mode) != 0o600:
+                secure_store.save(DEVICE_FILE, dev)
         return dev
 
+    @staticmethod
+    def _device_credentials(tok: dict) -> dict:
+        access, refresh, ttl = tok["access_token"], tok["refresh_token"], tok["expires_in"]
+        if (not all(isinstance(value, str) and value and all("!" <= ch <= "~" for ch in value)
+                    for value in (access, refresh))
+                or type(ttl) not in (int, float) or not math.isfinite(ttl) or ttl <= 0):
+            raise ValueError("Invalid device credentials")
+        return {"access": access, "refresh": refresh, "expires_at": time.time() + ttl - min(60, ttl / 2)}
+
     def _save_device(self, tok: dict) -> None:
-        self.device = {"access": tok["access_token"], "refresh": tok["refresh_token"],
-                       "expires_at": time.time() + tok["expires_in"] - 60}
-        secure_store.save(DEVICE_FILE, self.device)
+        dev = self._device_credentials(tok)
+        secure_store.save(DEVICE_FILE, dev)
+        self.device = dev
+
+    def _discard_device_file(self) -> None:
+        try:
+            DEVICE_FILE.unlink(missing_ok=True)
+        except OSError:
+            log(f"Could not clear saved device credentials. Remove {DEVICE_FILE} before restarting the agent.")
+
+    def _require_relink(self) -> DeviceRelinkRequired:
+        return DeviceRelinkRequired(agent_locale.message(self.lang, "relink"))
 
     def _link_device(self) -> dict:
         import platform
@@ -255,35 +282,72 @@ class Api:
                     break
         raise SystemExit(agent_locale.message(self.lang, "link_expired"))
 
-    def _refresh(self) -> None:
-        try:
-            self._save_device(_post(self.base + "/auth/device/refresh", {"refresh_token": self.device["refresh"]}))
-        except urllib.error.HTTPError as e:
-            if e.code == 400:  # revoked or replayed: forget it and link again
-                DEVICE_FILE.unlink(missing_ok=True)
-                log(agent_locale.message(self.lang, "relink"))
-                self.device = self._link_device()
-            else:
+    def _refresh(self, rejected: str | None = None) -> None:
+        with self._refresh_lock:
+            if self._relink_required:
+                raise self._require_relink()
+            dev = self.device
+            if rejected is not None:
+                if rejected != f"Device {dev['access']}":
+                    return  # another caller has already replaced the rejected access token
+            elif time.time() < dev["expires_at"]:
+                return
+
+            # If the server may have rotated this token, sending it again can revoke the device.
+            try:
+                tok = _post(self.base + "/auth/device/refresh", {"refresh_token": dev["refresh"]})
+                replacement = self._device_credentials(tok)
+                self.device = replacement
+                try:
+                    secure_store.save(DEVICE_FILE, replacement)
+                except (OSError, ValueError):
+                    self._discard_device_file()
+                    log("Refreshed device credentials could not be saved. The agent will need linking after restart.")
+            except urllib.error.HTTPError as error:
+                if error.code == 429:
+                    raise  # the throttle runs before token rotation
+                error.close()
+                self._relink_required = True
+                self._discard_device_file()
+                raise self._require_relink() from None
+            except KeyboardInterrupt:
+                # A completed rotation can still authenticate cleanup calls in this process.
+                self._relink_required = self.device is dev
+                self._discard_device_file()
                 raise
+            except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, OverflowError,
+                    RecursionError) as error:
+                reason = error.reason if isinstance(error, urllib.error.URLError) else error
+                if isinstance(reason, (socket.gaierror, ConnectionRefusedError)):
+                    raise  # no connection was established
+                self._relink_required = True
+                self._discard_device_file()
+                raise self._require_relink() from None
 
     @property
     def headers(self) -> dict:
         if self.token:
             return {"Authorization": f"Agent {self.token}"}
+        if self._relink_required:
+            raise self._require_relink()
         if time.time() >= self.device["expires_at"]:
             self._refresh()
         return {"Authorization": f"Device {self.device['access']}"}
 
     def _open(self, path: str, data: bytes | Iterable[bytes] | None = None,
               headers: dict | None = None, timeout: int = 60):
-        req = urllib.request.Request(self.base + path, data=data, headers={**self.headers, **(headers or {})},
+        request_headers = headers or {}
+        if "Authorization" not in request_headers:
+            request_headers = {**self.headers, **request_headers}
+        req = urllib.request.Request(self.base + path, data=data, headers=request_headers,
                                      method="POST" if data is not None else "GET")
         try:
             return urllib.request.urlopen(req, timeout=timeout)
         except urllib.error.HTTPError as e:
-            if e.code != 403 or self.token or not isinstance(data, (bytes, type(None))):
+            if e.code not in (401, 403) or self.token or not isinstance(data, (bytes, type(None))):
                 raise
-            self._refresh()  # the access token may have been revoked/expired between the check and the call
+            e.close()
+            self._refresh(req.headers["Authorization"])
             req.headers["Authorization"] = self.headers["Authorization"]
             return urllib.request.urlopen(req, timeout=timeout)
 
@@ -396,9 +460,14 @@ class Api:
                     yield chunk
                 yield tail
 
+            authorization = ""
+
             def send() -> None:
+                nonlocal authorization
+                authorization = self.headers["Authorization"]
                 source.seek(0)
-                with self._open(f"/render/jobs/{job_id}/complete", body(), headers, timeout=600):
+                with self._open(f"/render/jobs/{job_id}/complete", body(),
+                                {**headers, "Authorization": authorization}, timeout=600):
                     pass
 
             try:
@@ -407,7 +476,7 @@ class Api:
                 if self.token or error.code not in (401, 403):
                     raise
                 error.close()
-                self._refresh()
+                self._refresh(authorization)
                 send()
 
     @staticmethod
@@ -438,11 +507,11 @@ class Api:
             host += f":{port}"
         return urllib.parse.urlunsplit((parts.scheme, host, parts.path.rstrip("/"), "", ""))
 
-    def _import_credentials(self) -> tuple[str, str, str]:
+    def _import_credentials(self, authorization: str | None = None) -> tuple[str, str, str]:
         """Resolve scope for the exact server and authorization used by the upload."""
         base = self.base
         normalized = self._normalized_import_base(base)
-        authorization = self.headers["Authorization"]
+        authorization = authorization if authorization is not None else self.headers["Authorization"]
         if authorization.startswith("Agent "):
             principal = "operator"
         elif authorization.startswith("Device "):
@@ -523,13 +592,18 @@ class Api:
                     raise OSError("Demo content no longer matches the import reservation")
                 yield tail
 
+            authorization = ""
+
             def send() -> dict:
+                nonlocal authorization
                 check_source()
                 source.seek(0)
+                authorization = self.headers["Authorization"]
                 if expected_scope is None:
-                    response_context = self._open("/render/demos", body(), headers, timeout=900)
+                    response_context = self._open("/render/demos", body(),
+                                                  {**headers, "Authorization": authorization}, timeout=900)
                 else:
-                    base, authorization, scope = self._import_credentials()
+                    base, authorization, scope = self._import_credentials(authorization)
                     if scope != expected_scope:
                         raise OSError("Demo import account changed")
                     check_source()
@@ -565,7 +639,7 @@ class Api:
                 if isinstance(details, dict) and details.get("code") in ("storage_quota", "faceit_link_changed"):
                     raise urllib.error.HTTPError(error.url, error.code, error.reason, error.headers,
                                                  io.BytesIO(rejection)) from None
-                self._refresh()
+                self._refresh(authorization)
                 return send()
 
     def alive(self, job_id: int) -> None:
@@ -1097,6 +1171,9 @@ def main() -> None:
             last_beat = time.time()
         try:
             job = api.claim()
+        except DeviceRelinkRequired as e:
+            log(str(e))
+            break
         except (OSError, http.client.HTTPException) as e:  # URLError, or the server dropping mid-answer
             log(f"API unreachable: {e}")
             job = None

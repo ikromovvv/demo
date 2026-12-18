@@ -81,7 +81,7 @@ class ImportIdentityTests(unittest.TestCase):
                     self.assertIn(DATA, b"".join(data))
                     return io.BytesIO(RESULT)
 
-                def refresh():
+                def refresh(_rejected=None):
                     self.api.device["access"] = "refreshed"
 
                 with patch.object(self.api, "_open_import", side_effect=open_import), patch.object(

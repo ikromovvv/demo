@@ -83,7 +83,7 @@ class ClipUploadTests(TestCase):
                 self.requests.clear()
                 self.statuses[:] = [status, 200]
                 api = self.device_api()
-                with mock.patch.object(api, "_refresh", side_effect=lambda: self.refresh(api)) as refresh:
+                with mock.patch.object(api, "_refresh", side_effect=lambda _rejected=None: self.refresh(api)) as refresh:
                     api.complete(7, self.mp4, 12.3456)
                 refresh.assert_called_once()
                 self.assertEqual(len(self.requests), 2)
@@ -105,7 +105,7 @@ class ClipUploadTests(TestCase):
         # Keep the first attempt's generator partially consumed when the retry begins.
         handlers = iter((interrupted, open_request))
         with (mock.patch.object(api, "_open", side_effect=lambda *args, **kwargs: next(handlers)(*args, **kwargs)),
-              mock.patch.object(api, "_refresh", side_effect=lambda: self.refresh(api))):
+              mock.patch.object(api, "_refresh", side_effect=lambda _rejected=None: self.refresh(api))):
             api.complete(7, self.mp4, 12.3456)
         self.assertEqual(len(self.requests), 1)
         self.assert_upload(0, "Device fresh")
@@ -116,7 +116,7 @@ class ClipUploadTests(TestCase):
                 self.requests.clear()
                 self.statuses[:] = statuses
                 api = Api(self.base, token, "test-renderer") if token else self.device_api()
-                with mock.patch.object(api, "_refresh", side_effect=lambda: self.refresh(api)) as refresh:
+                with mock.patch.object(api, "_refresh", side_effect=lambda _rejected=None: self.refresh(api)) as refresh:
                     with self.assertRaises(HTTPError) as rejected:
                         api.complete(7, self.mp4, 12.3456)
                     rejected.exception.close()
