@@ -1,6 +1,6 @@
 # DemoLens offline discovery
 
-This experimental desktop component runs only on explicit invocation. It can pass one verified snapshot to an installed Python parser. Only explicit account commands contact a server. Discovery and parsing stay offline. There is no background watcher or demo uploader. Keep the separate Python Downloads importer stopped during testing. Its consent and retry files are independent. Rendering-only mode uses `--worker` on the Python agent.
+This experimental desktop component runs only on explicit invocation. It passes verified snapshots to an installed Python parser one at a time. Only explicit account commands contact a server. Discovery and parsing stay offline. There is no background watcher or demo uploader. Keep the separate Python Downloads importer stopped during testing. Its consent and retry files are independent. Rendering-only mode uses `--worker` on the Python agent.
 
 ## Windows quick check
 
@@ -19,12 +19,12 @@ The same commands work on macOS and Linux with the executable at `agent/rust-cor
 
 - `allow FOLDER` grants access to one directory. The queue checks the directory identity to detect a replacement at the same path.
 - `scan` checks direct children once. It considers regular .dem files up to 600 MiB that have been unchanged for at least three seconds. It checks the CS2 header and hashes the file in 64 KiB blocks. Header detection alone cannot prove a recording is complete. Run the scan again after an in-progress copy finishes.
-- `retry-failed` searches the active, unpaused folder for failed tasks. Files with unrelated sizes skip hashing. Only an exact SHA-256 match returns to the queue, even after a rename. Ordinary scans leave failed tasks alone. Use `parse-one` separately when ready.
+- `retry-failed` searches the active, unpaused folder for failed tasks. Files with unrelated sizes skip hashing. Only an exact SHA-256 match returns to the queue, even after a rename. Ordinary scans leave failed tasks alone. Run a parse command separately when ready.
 - `status` shows permission state, pending work (including active leases and delayed retries) and failed work. Duplicate hashes share one task. After parsing, this command also shows the latest round and highlight totals.
 - `pause` blocks new work, invalidates leases and preserves tasks. `resume` enables manual scans again. An existing scan may finish reading its current file, but stale grants cannot enqueue it.
 - `revoke` clears the grant and all task records. It leaves original files untouched. Run this explicitly before choosing a different folder.
 
-## Parse one file offline
+## Parse demos offline
 
 Use a trusted Python 3.12 installation. From the repository root, create a separate environment once and install the local parser with its dependencies. Installation needs access to the package registry.
 
@@ -33,10 +33,11 @@ py -3.12 -m venv out/local-parser
 $python = (Resolve-Path .\out\local-parser\Scripts\python.exe).Path
 & $python -m pip install ./services/parser-worker
 & $cli --lang uz parse-one $python
+& $cli --lang uz parse-ready $python 3
 & $cli --lang uz status
 ```
 
-Run `parse-one` once for each ready task. On Unix, use the absolute path of the environment's `bin/python`. The selected interpreter and its installed packages execute with your account permissions. Only supply an interpreter you trust. The readiness check verifies protocol support, it cannot authenticate the executable.
+Use `parse-one` for a single ready task or `parse-ready PYTHON COUNT` for up to 32 ready tasks in sequence. The batch checks the parser once if any tasks are ready. It stops when the count is reached, when the queue has no ready task, or on pause, revoke, folder replacement, interruption or the first failed task. Completed summaries are saved individually. Run `status` to see the queue and latest summary after a partial run. Delayed tasks keep their retry schedule. On Unix, use the absolute path of the environment's `bin/python`. The selected interpreter and its installed packages execute with your account permissions. Only supply an interpreter you trust. The readiness check verifies protocol support, it cannot authenticate the executable.
 
 The agent runs one parser at a time. With a valid interpreter path, an idle queue recovers expired leases and abandoned workspaces without starting Python. An idle result does not verify the parser installation. It verifies the current grant, copies a single demo into a private temporary directory and checks the SHA-256 before launching Python. Allow free space for a full copy. The readiness check times out after 30 seconds and parsing after five minutes. Pause or revoke from a second terminal to stop the active parser. A failed readiness check consumes no queue attempt. Parse failures use the queue retry policy.
 

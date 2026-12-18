@@ -61,7 +61,7 @@ own render farm.
 
 ## Free disk space before rendering in 0.8.10
 
-On Windows, the agent checks the drive containing its work folder before claiming a render. The render queue pauses when that drive has less than 20 GiB free or when Windows cannot report its free space. The agent keeps sending heartbeats and resumes claiming automatically once its checks pass. Normal mode continues importing from Downloads. An idle `--once` run exits after these checks.
+On Windows, the agent checks the drive containing its work folder before claiming a render. The render queue pauses when that drive has less than 20 GiB free or when Windows cannot report its free space. The agent keeps sending heartbeats and resumes claiming automatically once its checks pass. When automatic demo import is enabled, it can continue while rendering is paused. An idle `--once` run exits after these checks.
 
 Run `--preflight` to see the work directory and disk checks. A render can still run out of disk space if free space changes after it starts.
 
@@ -79,7 +79,7 @@ Update the API first. Older APIs and remote storage can still return the full fi
 
 ## Windows game check in 0.8.6
 
-Before claiming a render job, the agent checks the Windows process list. If CS2 is open or the list cannot be verified, the job stays in the queue. The agent continues sending heartbeats and resumes polling automatically. In this situation `--once` exits without claiming a job. The normal Downloads import policy still applies. Run `--preflight` to see the game check. A second check before capture protects an existing game if it starts after the claim. That race can still cost a render attempt.
+Before claiming a render job, the agent checks the Windows process list. If CS2 is open or the list cannot be verified, the job stays in the queue. The agent continues sending heartbeats and resumes polling automatically. In this situation `--once` exits without claiming a job. The paused render queue does not pause explicitly enabled demo imports. Run `--preflight` to see the game check. A second check before capture protects an existing game if it starts after the claim. That race can still cost a render attempt.
 
 ## Device refresh and recovery in 0.8.5
 
@@ -161,10 +161,27 @@ Agent v0.8.0 advertises `logo_mark_v1` with Pillow. A logo mark is a single colo
 
 Drain old render agents and upgrade to v0.8.1 or newer before enabling API enforcement. The server may refuse a completed upload with HTTP 409 and code `mp4_storage_full` or `mp4_storage_unknown`. The job is already final and any charge has been refunded. The agent stops heartbeats and records the result before cleaning up its temporary files. It must never call fail or release again for that refusal. If temporary files are locked, check local cleanup logs. Disable enforcement before rolling back to older agents.
 
-## FACEIT browser imports from 0.8.3
+## Optional FACEIT browser imports in 0.8.11
 
-The non-worker scanner watches DEMO_WATCH_DIR (Downloads by default) for
-FACEIT match files saved by the user. It streams .dem and .dem.zst data from
+Automatic demo import starts disabled. To enable it, create a private folder
+for the current account’s FACEIT downloads. Add these two lines to the agent’s
+`.env` next to `DemoLensAgent.exe` or `agent.py`, then restart the agent.
+
+```dotenv
+DEMO_IMPORT_ENABLED=1
+DEMO_WATCH_DIR=C:\Users\you\DemoLensImports
+```
+
+Use an existing absolute path on a local drive. The folder and its parents
+must be free of symbolic links and reparse points. The installer preserves
+your settings and leaves import disabled on a fresh install. If you upgrade
+with only `DEMO_WATCH_DIR` set, add the opt-in flag to resume importing.
+Use `--status` to check whether import is enabled. To pause it, set
+`DEMO_IMPORT_ENABLED=0` and restart. The import history is retained. Server
+mode (`--worker`) always disables import.
+
+The scanner watches the configured folder for FACEIT match files saved by
+the user. It streams .dem and .dem.zst data from
 the open file in chunks up to 256 KiB. It leaves matching .upload siblings
 alone. It skips links, reparse points, nonregular files and recently modified
 files. The server must still check match participation, quota and content.

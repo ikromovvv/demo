@@ -148,25 +148,41 @@ class ClaimCaptureSafetyTests(unittest.TestCase):
         self.api = Mock(agent="pc", base="http://api", token="")
         self.enterContext(patch.object(agent, "Api", return_value=self.api))
         self.enterContext(patch.object(agent, "single_instance", return_value=object()))
+        self.enterContext(patch.dict(agent.os.environ, {"DEMO_IMPORT_ENABLED": "0", "DEMO_WATCH_DIR": ""}))
         self.import_downloads = self.enterContext(patch.object(agent, "import_downloads"))
         self.run_job = self.enterContext(patch.object(agent, "run_job"))
         self.log = self.enterContext(patch.object(agent, "log"))
         self.disk = self.enterContext(patch.object(agent.worker, "free_disk_bytes", return_value=agent.worker.MIN_FREE_BYTES))
         return self.enterContext(patch.object(agent, "cs2_running"))
 
-    def test_once_leaves_queue_alone_but_imports_downloads_if_game_is_open(self):
+    def enable_import(self):
+        folder = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.enterContext(patch.dict(agent.os.environ, {"DEMO_IMPORT_ENABLED": "1", "DEMO_WATCH_DIR": str(folder)}))
+        return folder
+
+    def test_once_leaves_queue_alone_but_imports_when_enabled_if_game_is_open(self):
         probe = self.mock_main("--once")
+        folder = self.enable_import()
         probe.return_value = True
         agent.main()
         self.api.heartbeat.assert_called_once_with("idle")
         self.api.claim.assert_not_called()
         self.disk.assert_not_called()
         self.run_job.assert_not_called()
-        self.import_downloads.assert_called_once_with(self.api)
+        self.import_downloads.assert_called_once_with(self.api, folder)
         self.assertIn(agent_locale.message("en", "capture_busy"), [call.args[0] for call in self.log.call_args_list])
+
+    def test_disabled_once_never_starts_scanner_even_when_disk_is_low(self):
+        self.mock_main("--once").return_value = False
+        self.disk.return_value = agent.worker.MIN_FREE_BYTES - 1
+        agent.main()
+        self.api.claim.assert_not_called()
+        self.import_downloads.assert_not_called()
+        self.assertIn(agent_locale.message("en", "demo_import_off"), [call.args[0] for call in self.log.call_args_list])
 
     def test_worker_once_skips_claim_if_game_state_is_unknown(self):
         probe = self.mock_main("--worker", "--once")
+        self.enable_import()
         probe.side_effect = record_clip.RenderError("probe failure")
         stop = Mock(flag=False)
         with patch.object(agent.worker, "Stop", return_value=stop):
@@ -229,8 +245,9 @@ class ClaimCaptureSafetyTests(unittest.TestCase):
         for key in ("capture_busy", "capture_unknown", "capture_ready"):
             self.assertEqual(messages.count(agent_locale.message("en", key)), 1)
 
-    def test_once_skips_claim_below_disk_threshold_and_still_imports(self):
+    def test_once_skips_claim_below_disk_threshold_and_still_imports_when_enabled(self):
         probe = self.mock_main("--once")
+        folder = self.enable_import()
         probe.return_value = False
         self.disk.return_value = agent.worker.MIN_FREE_BYTES - 1
         agent.main()
@@ -238,7 +255,7 @@ class ClaimCaptureSafetyTests(unittest.TestCase):
         self.api.heartbeat.assert_called_once_with("idle")
         self.api.claim.assert_not_called()
         self.run_job.assert_not_called()
-        self.import_downloads.assert_called_once_with(self.api)
+        self.import_downloads.assert_called_once_with(self.api, folder)
         messages = [call.args[0] for call in self.log.call_args_list]
         self.assertIn(agent_locale.message("en", "disk_low", minimum=str(agent.worker.MIN_FREE_GB)), messages)
 

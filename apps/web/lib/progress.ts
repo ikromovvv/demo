@@ -19,6 +19,16 @@ export function mergeHistory(previous: FaceitMatchDto[], page: {results: FaceitM
   return [...tracked.values(), ...rows];
 }
 
+export function faceitCardStats(match: FaceitMatchDto) {
+  const seconds = match.finished_at;
+  const finished = typeof seconds === "number" && seconds > 0 ? new Date(seconds * 1000) : null;
+  const { kills, deaths, assists } = match;
+  return {
+    date: finished && Number.isFinite(finished.getTime()) ? finished.toISOString() : null,
+    mine: kills == null && deaths == null && assists == null ? null : { kills, deaths, assists, rating: null },
+  };
+}
+
 export function refreshOnFocus(target: Window, refresh: () => void) {
   target.addEventListener("focus", refresh);
   return () => target.removeEventListener("focus", refresh);

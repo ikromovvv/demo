@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronRight, Clapperboard, FileUp, Loader2, LogIn, XCircle } from "lucide-react";
 import { demoProgress, getToken, importFaceitMatch, listDemos, listFaceitMatches, listMatches, type FaceitMatchDto, uploadDemo, type DemoDto, type MatchListDto } from "@/lib/api";
-import { DONE, mergeDemos, mergeHistory, nextPollDelay, refreshOnFocus } from "@/lib/progress";
+import { DONE, faceitCardStats, mergeDemos, mergeHistory, nextPollDelay, refreshOnFocus } from "@/lib/progress";
 import { createLiveRefresh, subscribeLive } from "@/lib/live";
 import { mapLabel } from "@/lib/data";
 import { useRegionalFormats } from "@/lib/RegionalContext";
@@ -31,13 +31,12 @@ interface CardData {
   map: string;
   teams: [TeamInfo, TeamInfo] | null;
   meTeam?: TeamInfo;
-  rounds: number;
   duration: number | null;
   date: string | null;
   moments: Record<string, number>;
-  mine?: { kills: number; deaths: number; assists: number; rating: number | null } | null;
+  mine?: { kills: number | null; deaths: number | null; assists: number | null; rating: number | null } | null;
   clips: number;
-  pending?: { id: string; score: [number, number]; won: boolean; adr: number | null; state: FaceitMatchDto["import_state"]; error: string }; // FACEIT match without an imported demo
+  pending?: { id: string; score: FaceitMatchDto["score"]; won: FaceitMatchDto["won"]; state: FaceitMatchDto["import_state"]; error: string }; // FACEIT match without an imported demo
   source?: string;
   sample?: boolean;
 }
@@ -59,8 +58,7 @@ function MatchRow({ c, onImport }: { c: CardData; onImport: (id: string) => void
   const [fetching, setFetching] = useState(false);
   const [hint, setHint] = useState("");
   const importing = fetching || c.pending?.state === "importing";
-  // One button: the server fetches the demo itself. Until FACEIT grants this server the Downloads API, fall back to opening the
-  // match room (the PC agent then imports the file from Downloads) and point at the drop zone above for a manual upload.
+  // Server-side imports require FACEIT Downloads access. Folder watching is opt-in.
   const download = () => {
     if (!c.pending) return;
     const id = c.pending.id;
@@ -99,7 +97,7 @@ function MatchRow({ c, onImport }: { c: CardData; onImport: (id: string) => void
         </div>
       </div>
       <p className="whitespace-nowrap text-center font-mono text-sm max-md:hidden">
-        {c.mine ? <><b>{c.mine.kills}</b> / {c.mine.deaths} / {c.mine.assists}</> : <span className="text-muted">–</span>}
+        {c.mine ? <><b>{c.mine.kills ?? "–"}</b> / {c.mine.deaths ?? "–"} / {c.mine.assists ?? "–"}</> : <span className="text-muted">–</span>}
       </p>
       <div className="max-md:hidden">
         {c.mine?.rating != null ? (
@@ -277,7 +275,6 @@ export function MatchesClient() {
     href: `/matches/${m.id}`,
     map: m.map_name,
     teams,
-    rounds: m.rounds_played,
     duration: m.duration_seconds,
     date: m.played_at ?? m.created_at,
     moments: m.top_highlights ?? {},
@@ -286,17 +283,19 @@ export function MatchesClient() {
   for (const f of faceit) {
     if (f.match_id) continue;
     cards.push({
-      href: `#${f.faceit_match_id}`, map: f.map, teams: null, rounds: f.score[0] + f.score[1], duration: null,
-      date: new Date(f.finished_at * 1000).toISOString(), moments: {}, clips: 0, source: "faceit",
-      mine: { kills: f.kills, deaths: f.deaths, assists: f.assists, rating: null },
-      pending: { id: f.faceit_match_id, score: f.score, won: f.won, adr: f.adr, state: f.import_state, error: f.import_error },
+      href: `#${f.faceit_match_id}`, map: f.map, teams: null, duration: null,
+      ...faceitCardStats(f), moments: {}, clips: 0, source: "faceit",
+      pending: { id: f.faceit_match_id, score: f.score, won: f.won, state: f.import_state, error: f.import_error },
     });
   }
   const sources = { all: cards.length, faceit: cards.filter((c) => c.source === "faceit").length };
   const maps = [...new Set(cards.map((c) => c.map))].sort();
   const shown = cards
     .filter((c) => (source === "all" || (source === "faceit") === (c.source === "faceit")) && (mapSel === "all" || c.map === mapSel))
-    .sort((x, y) => (new Date(y.date ?? 0).getTime() - new Date(x.date ?? 0).getTime()) * (order === "new" ? 1 : -1));
+    .sort((x, y) => {
+      if (!x.date || !y.date) return Number(!x.date) - Number(!y.date);
+      return (Date.parse(y.date) - Date.parse(x.date)) * (order === "new" ? 1 : -1);
+    });
   const groups: { day: string; items: CardData[] }[] = [];
   for (const c of shown) {
     const day = c.date ? format.date(c.date, { dateStyle: "medium" }) : "";

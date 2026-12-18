@@ -7,6 +7,9 @@ import time
 
 assert sys.flags.isolated
 if sys.argv[1:] == ["parse-local-check", "--out", "ready.txt"]:
+    probe_log = Path(__file__).with_name("probes")
+    with probe_log.open("a", encoding="utf-8") as stream:
+        stream.write("probe\n")
     if Path(__file__).with_name("delay").exists():
         Path("probing").touch()
         time.sleep(2)

@@ -7,6 +7,7 @@ pub struct ParserText {
     pub busy: &'static str,
     pub runtime: &'static str,
     pub processing: &'static str,
+    pub batch: &'static str,
     pub help: &'static str,
 }
 
@@ -21,7 +22,8 @@ pub fn parser_text(language: &str) -> ParserText {
             "Boshqa lokal tahlil davom etmoqda.",
             "DemoLens parseri o‘rnatilgan ishonchli Python dasturining mutlaq yo‘lini ko‘rsating.",
             "Lokal tahlil yakunlanmadi. Navbat holatini status orqali tekshiring.",
-            "Bitta demoni lokal tahlil qilish uchun ishonchli Python dasturining mutlaq yo‘lini ko‘rsating.",
+            "Tahlil qilingan demolar",
+            "Lokal tahlil uchun ishonchli Python dasturining mutlaq yo‘lini ko‘rsating. parse-ready uchun 1 dan 32 gacha demo sonini kiriting.",
         ],
         "ru" => [
             "Последний анализ",
@@ -32,7 +34,8 @@ pub fn parser_text(language: &str) -> ParserText {
             "Другой локальный анализ уже выполняется.",
             "Укажите абсолютный путь к доверенному исполняемому файлу Python с установленным парсером DemoLens.",
             "Локальный анализ не завершился. Проверьте состояние очереди командой status.",
-            "Для локального анализа одного демо укажите абсолютный путь к доверенному исполняемому файлу Python.",
+            "Проанализировано демо",
+            "Укажите абсолютный путь к доверенному Python. Для parse-ready задайте число демо от 1 до 32.",
         ],
         "tr" => [
             "Son analiz",
@@ -43,7 +46,8 @@ pub fn parser_text(language: &str) -> ParserText {
             "Başka bir yerel analiz sürüyor.",
             "DemoLens ayrıştırıcısının kurulu olduğu güvenilir Python çalıştırılabilir dosyasının mutlak yolunu girin.",
             "Yerel analiz tamamlanmadı. Kuyruğu status komutuyla kontrol edin.",
-            "Bir demoyu yerel olarak analiz etmek için güvenilir Python çalıştırılabilir dosyasının mutlak yolunu girin.",
+            "Analiz edilen demolar",
+            "Yerel analiz için güvenilir Python dosyasının mutlak yolunu girin. parse-ready için 1 ile 32 arasında bir demo sayısı girin.",
         ],
         "es" => [
             "Último análisis",
@@ -54,7 +58,8 @@ pub fn parser_text(language: &str) -> ParserText {
             "Ya hay otro análisis local en curso.",
             "Indica la ruta absoluta a un ejecutable de Python de confianza con el analizador de DemoLens instalado.",
             "El análisis local no se completó. Comprueba la cola con status.",
-            "Para analizar una demo localmente, indica la ruta absoluta a un ejecutable de Python de confianza.",
+            "Demos analizadas",
+            "Indica la ruta absoluta a un ejecutable de Python de confianza. Para parse-ready, introduce una cantidad de 1 a 32 demos.",
         ],
         "pt" => [
             "Última análise",
@@ -65,7 +70,8 @@ pub fn parser_text(language: &str) -> ParserText {
             "Já existe outra análise local em andamento.",
             "Informe o caminho absoluto de um executável Python confiável com o analisador do DemoLens instalado.",
             "A análise local não foi concluída. Verifique a fila com status.",
-            "Para analisar uma demo localmente, informe o caminho absoluto de um executável Python confiável.",
+            "Demos analisadas",
+            "Informe o caminho absoluto de um executável Python confiável. Para parse-ready, informe de 1 a 32 demos.",
         ],
         "de" => [
             "Letzte Analyse",
@@ -76,7 +82,8 @@ pub fn parser_text(language: &str) -> ParserText {
             "Eine andere lokale Analyse läuft bereits.",
             "Gib den absoluten Pfad zu einer vertrauenswürdigen Python-Programmdatei mit installiertem DemoLens-Parser an.",
             "Die lokale Analyse wurde abgebrochen oder ist fehlgeschlagen. Prüfe die Warteschlange mit status.",
-            "Gib für die lokale Analyse einer Demo den absoluten Pfad zu einer vertrauenswürdigen Python-Programmdatei an.",
+            "Analysierte Demos",
+            "Gib den absoluten Pfad zu einer vertrauenswürdigen Python-Programmdatei an. Gib für parse-ready eine Anzahl von 1 bis 32 Demos an.",
         ],
         "fr" => [
             "Dernière analyse",
@@ -87,7 +94,8 @@ pub fn parser_text(language: &str) -> ParserText {
             "Une autre analyse locale est déjà en cours.",
             "Indiquez le chemin absolu vers un exécutable Python de confiance avec l’analyseur DemoLens installé.",
             "L’analyse locale n’a pas abouti. Vérifiez la file avec status.",
-            "Pour analyser une démo en local, indiquez le chemin absolu vers un exécutable Python de confiance.",
+            "Démos analysées",
+            "Indiquez le chemin absolu vers un exécutable Python de confiance. Pour parse-ready, choisissez de 1 à 32 démos.",
         ],
         _ => [
             "Latest analysis",
@@ -98,7 +106,8 @@ pub fn parser_text(language: &str) -> ParserText {
             "Another local analysis is already running.",
             "Provide an absolute path to a trusted Python executable with the DemoLens parser installed.",
             "Local analysis did not complete. Check the queue with status.",
-            "Use the absolute path to a trusted Python executable to analyze one demo locally.",
+            "Demos analyzed",
+            "Use the absolute path to a trusted Python executable. For parse-ready, enter a count from 1 to 32.",
         ],
     };
     let [
@@ -110,6 +119,7 @@ pub fn parser_text(language: &str) -> ParserText {
         busy,
         runtime,
         processing,
+        batch,
         help,
     ] = words;
     ParserText {
@@ -121,6 +131,7 @@ pub fn parser_text(language: &str) -> ParserText {
         busy,
         runtime,
         processing,
+        batch,
         help,
     }
 }

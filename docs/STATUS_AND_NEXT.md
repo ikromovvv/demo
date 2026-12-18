@@ -1,6 +1,10 @@
 # DemoLens: nima qilingan, nima qilinmagan
 
-Holat sanasi: 2026-12-16. Talablar: [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md). Har bir funksiya bo'yicha batafsil (inglizcha) yozuv: [ROADMAP.md](ROADMAP.md).
+**2026-12-18** · [Windows agenti uchun joriy hisobot](WINDOWS_HANDOFF.md) va [TZ §14 bo‘yicha ochiq ishlar](OPEN_REQUIREMENTS.md) bilan boshlang. 56 banddan 38 tasida asosiy yechim bor.
+
+## 2026-12-16 dagi tarixiy hisob
+
+Talablar: [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md). Har bir funksiya bo'yicha batafsil (inglizcha) yozuv: [ROADMAP.md](ROADMAP.md).
 
 **Hisoblash usuli** — 46 ta belgilangan bandning 25 tasi yopiq, 21 tasi ochiq. Barcha bandlarning qiymati teng deb sanalganda 54% yopilgan. Bu ishlab chiqish vaqti yoki relizga tayyorlik foizi emas. Sinovlar va cheklovlar [ish rejasida](PRODUCTION_PLAN.md) alohida qayd etilgan.
 

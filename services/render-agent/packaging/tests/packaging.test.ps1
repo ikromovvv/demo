@@ -112,7 +112,9 @@ try {
     Assert-PackageTest (Test-Path -LiteralPath (Join-Path $target 'DemoLensAgent.exe')) 'Agent missing'
     Assert-PackageTest (Test-Path -LiteralPath (Join-Path $target 'package-files.ps1')) 'Support script missing'
     $settings = Join-Path $target '.env'
-    Set-Content -LiteralPath $settings -Value 'MY_SETTINGS=preserve'
+    Assert-PackageTest (!(Select-String -LiteralPath $settings -Pattern '^DEMO_IMPORT_ENABLED=1$' -Quiet)) 'Fresh install enabled demo import'
+    $userSettings = @('MY_SETTINGS=preserve', 'DEMO_IMPORT_ENABLED=1', ('DEMO_WATCH_DIR=' + (Join-Path $root 'private demos')))
+    Set-Content -LiteralPath $settings -Value $userSettings
 
     $missingRuntime = Join-Path $pkg '_internal/python312.dll'
     [IO.File]::Delete($missingRuntime)
@@ -196,7 +198,7 @@ try {
     Assert-PackageTest ([IO.File]::Exists($exe.Backup)) 'Forged journal removed the backup'
     Set-Content -LiteralPath $journal -Value $saved -Encoding UTF8
     Use-PackageLock $target { Repair-PackageInstallation $target }
-    Assert-PackageTest ((Get-Content -LiteralPath $settings) -eq 'MY_SETTINGS=preserve') 'Recovery edited .env'
+    Assert-PackageTest (((Get-Content -LiteralPath $settings) -join [Environment]::NewLine) -ceq ($userSettings -join [Environment]::NewLine)) 'Recovery edited .env'
     Assert-PackageTest ((Get-Content -LiteralPath $sentinel) -eq 'keep') 'Recovery edited an unrelated file'
 
     $fresh = Join-Path $root 'interrupted-first-install'
@@ -241,7 +243,7 @@ try {
     Assert-PackageTest (!(Test-Path -LiteralPath (Join-Path $target 'DemoLensAgent.exe'))) 'Agent still installed'
     Assert-PackageTest (!(Test-Path -LiteralPath $ownedManifest)) 'Manifest still present'
     Assert-PackageTest ((Get-Content -LiteralPath $modified) -eq 'my personal notes') 'User-modified file was removed'
-    Assert-PackageTest ((Get-Content -LiteralPath $settings) -eq 'MY_SETTINGS=preserve') 'Settings were lost'
+    Assert-PackageTest (((Get-Content -LiteralPath $settings) -join [Environment]::NewLine) -ceq ($userSettings -join [Environment]::NewLine)) 'Settings were lost'
     Assert-PackageTest ((Get-Content -LiteralPath $sentinel) -eq 'keep') 'Unrelated file was lost'
     Assert-PackageTest ((Get-Content -LiteralPath $other) -eq 'other install') 'Sibling installation was affected'
     Write-Host 'Windows package lifecycle tests passed.'

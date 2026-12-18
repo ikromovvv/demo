@@ -305,3 +305,149 @@ fn grant_changed_during_readiness_does_not_consume_new_work() -> Result<()> {
     assert_eq!(f.queue.claim(now()?)?.unwrap().attempt, 1);
     f.clean()
 }
+
+impl Fixture {
+    fn append(&mut self, mode: &str) -> Result<()> {
+        let folder = self.demo.parent().unwrap();
+        let path = folder.join(format!("{mode}.dem"));
+        fs::write(&path, format!("PBDEMS2\0{mode}"))?;
+        File::options()
+            .write(true)
+            .open(&path)?
+            .set_modified(SystemTime::now() - Duration::from_secs(60))?;
+        let grant = self.queue.permission()?;
+        scan_granted(folder, &grant.folder_id, |item| {
+            self.queue.enqueue(&grant, &item)?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+}
+
+#[test]
+fn batch_respects_bound_and_probes_once_for_each_nonempty_run() -> Result<()> {
+    let (_venv, python) = interpreter();
+    let mut f = Fixture::new("first")?;
+    f.append("second")?;
+    f.append("third")?;
+    let limit = Duration::from_secs(10);
+    let completed = parse_ready(&mut f.queue, &f.state, &python, limit, 2).unwrap();
+    assert_eq!(completed.len(), 2);
+    assert_ne!(completed[0].sha256, completed[1].sha256);
+    assert_eq!(f.queue.status()?.progress.done, 2);
+    assert_eq!(f.queue.status()?.pending, 1);
+    assert_eq!(f.queue.latest_summary()?.as_ref(), completed.last());
+    assert_eq!(
+        parse_ready(&mut f.queue, &f.state, &python, limit, 5)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        parse_ready(&mut f.queue, &f.state, &python, limit, 5)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(f.queue.status()?.progress.done, 3);
+
+    let log = Command::new(&python)
+        .args(["-I", "-c", "import pathlib, sysconfig; print((pathlib.Path(sysconfig.get_path('purelib'))/'probes').read_text(), end='')"])
+        .output()?;
+    assert!(log.status.success());
+    assert_eq!(
+        String::from_utf8(log.stdout)?.lines().collect::<Vec<_>>(),
+        ["probe", "probe"]
+    );
+    f.clean()
+}
+
+#[test]
+fn batch_stops_on_first_failure_and_keeps_completed_and_unclaimed_tasks() -> Result<()> {
+    let (_venv, python) = interpreter();
+    let mut f = Fixture::new("first")?;
+    f.append("crash")?;
+    f.append("third")?;
+    let outcome = parse_ready(&mut f.queue, &f.state, &python, Duration::from_secs(10), 3);
+    assert!(matches!(outcome, Err(Failure::Processing)));
+    let status = f.queue.status()?;
+    assert_eq!(status.progress.done, 1);
+    assert!(f.queue.latest_summary()?.is_some());
+    assert_eq!((status.progress.ready, status.progress.delayed), (1, 1));
+    assert_eq!(f.queue.claim(now()?)?.unwrap().attempt, 1);
+    f.clean()
+}
+
+#[test]
+fn batch_does_not_continue_after_paused_grant_is_resumed() -> Result<()> {
+    let (_venv, python) = interpreter();
+    let mut f = Fixture::new("first")?;
+    f.append("timeout")?;
+    f.append("third")?;
+    let state = f.state.clone();
+    let control = thread::spawn(move || -> Result<()> {
+        let mut other = Queue::open(&state.join("queue.sqlite3"))?;
+        for _ in 0..200 {
+            if fs::read_dir(&state)?
+                .flatten()
+                .any(|entry| entry.path().join("started").is_file())
+            {
+                other.pause()?;
+                other.resume()?;
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        anyhow::bail!("second parser did not start")
+    });
+    let outcome = parse_ready(&mut f.queue, &f.state, &python, Duration::from_secs(15), 3);
+    control.join().unwrap()?;
+    assert!(matches!(outcome, Err(Failure::Processing)));
+    let status = f.queue.status()?;
+    assert_eq!((status.progress.done, status.progress.ready), (1, 2));
+    assert_eq!(f.queue.claim(now()?)?.unwrap().attempt, 1);
+    f.clean()
+}
+
+#[test]
+fn replacing_the_approved_directory_stops_a_running_batch() -> Result<()> {
+    let (_venv, python) = interpreter();
+    let mut f = Fixture::new("first")?;
+    f.append("timeout")?;
+    f.append("third")?;
+    let state = f.state.clone();
+    let folder = f.demo.parent().unwrap().to_path_buf();
+    let moved = folder.with_file_name("previous folder");
+    let control = thread::spawn(move || -> Result<PathBuf> {
+        for _ in 0..200 {
+            if fs::read_dir(&state)?
+                .flatten()
+                .any(|entry| entry.path().join("started").is_file())
+            {
+                fs::rename(&folder, &moved)?;
+                fs::create_dir(&folder)?;
+                return Ok(moved);
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        anyhow::bail!("second parser did not start")
+    });
+    let outcome = parse_ready(&mut f.queue, &f.state, &python, Duration::from_secs(15), 3);
+    let moved = control.join().unwrap()?;
+    assert!(matches!(outcome, Err(Failure::Processing)));
+    let status = f.queue.status()?;
+    assert_eq!(
+        (
+            status.progress.done,
+            status.progress.ready,
+            status.progress.delayed
+        ),
+        (1, 1, 1)
+    );
+    assert!(moved.join(f.demo.file_name().unwrap()).is_file());
+    assert!(
+        fs::read_dir(&f.state)?
+            .flatten()
+            .all(|entry| { !entry.file_name().to_string_lossy().starts_with("parse-") })
+    );
+    Ok(())
+}

@@ -3,10 +3,12 @@ whose demo has not been imported yet. One cached call per user: the stats endpoi
 score and K/D/A, so no per-match requests are needed."""
 
 import hashlib
+from collections import Counter, defaultdict
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 import logging
+from math import isfinite
 import re
 import tempfile
 import threading
@@ -19,6 +21,7 @@ import zstandard
 from django.conf import settings
 from django.core.cache import cache
 from django.db import connection, connections, transaction
+from django.db.models import Case, DateTimeField, When
 from rest_framework import status
 from rest_framework.parsers import MultiPartParser
 from rest_framework.exceptions import NotFound, ValidationError
@@ -75,7 +78,7 @@ def _stats(faceit_id: str, limit: int = 100) -> list[dict]:
 def _num(v, cast=int, default=0):
     try:
         return cast(float(v))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
@@ -85,26 +88,43 @@ def _canonical_match_id(match_id):
     return match_id
 
 
+def _source_integer(value):
+    if type(value) is int and 0 <= value <= 999_999_999_999_999:
+        return value
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,15}", value):
+        return int(value)
+    return None
+
+
 def history(faceit_id: str) -> list[dict]:
     key = f"faceit-history:{faceit_id}"
     hit = cache.get(key)
-    if hit is not None:
+    if hit is not None and all(row.get("_schema") == 2 for row in hit):
         return [dict(row, faceit_match_id=_canonical_match_id(row["faceit_match_id"])) for row in hit]
     out = []
-    for it in _stats(faceit_id):
-        s = it.get("stats", {})
-        score = [_num(x) for x in str(s.get("Score", "")).split("/")]
-        if len(score) != 2 or not s.get("Match Id"):
+    for item in _stats(faceit_id):
+        if not isinstance(item, dict) or not isinstance(fields := item.get("stats"), dict):
             continue
-        won = s.get("Result") == "1"
-        # FACEIT's "Score" is faction1 / faction2, not mine / theirs: orient it by the result.
-        score = sorted(score, reverse=won)
-        out.append({
-            "faceit_match_id": _canonical_match_id(s["Match Id"]), "map": s.get("Map", ""), "score": score,  # my team first
-            "won": won, "kills": _num(s.get("Kills")), "deaths": _num(s.get("Deaths")),
-            "assists": _num(s.get("Assists")), "adr": _num(s.get("ADR"), float, None),
-            "finished_at": _num(s.get("Match Finished At")) // 1000,
-        })
+        match_id = fields.get("Match Id")
+        map_name = fields.get("Map")
+        if not isinstance(match_id, str) or not FACEIT_MATCH_ID.fullmatch(match_id):
+            continue
+        won = {"1": True, "0": False}.get(str(fields.get("Result")))
+        score = [_source_integer(x.strip()) for x in str(fields.get("Score", "")).split("/")]
+        # The source reports faction1/faction2. The outcome tells us which faction was ours.
+        score = (sorted(score, reverse=bool(won)) if len(score) == 2 and None not in score
+                 and (won is not None or score[0] == score[1]) else None)
+        adr = _num(fields.get("ADR"), float, None)
+        finished_ms = _source_integer(fields.get("Match Finished At"))
+        row = {
+            "faceit_match_id": _canonical_match_id(match_id), "map": map_name if isinstance(map_name, str) else "", "score": score,
+            "won": won, "kills": _source_integer(fields.get("Kills")), "deaths": _source_integer(fields.get("Deaths")),
+            "assists": _source_integer(fields.get("Assists")), "adr": adr if adr is not None and isfinite(adr) and adr >= 0 else None,
+            "finished_at": finished_ms // 1000 if finished_ms is not None else None, "_schema": 2,
+        }
+        if _played_at(row) is None:
+            row["finished_at"] = None
+        out.append(row)
     cache.set(key, out, TTL)
     return out
 
@@ -388,60 +408,139 @@ class FaceitImportView(APIView):
                 _finish_import(u.id, key, reservation, previous)
 
 
+def _has_evidence(row):
+    score = row.get("score")
+    return (
+        isinstance(row.get("map"), str) and bool(row["map"])
+        and isinstance(score, list) and len(score) == 2
+        and all(type(value) is int and value >= 0 for value in (
+            *score, row.get("kills"), row.get("deaths"), row.get("assists"),
+        ))
+    )
+
+
+def _my_score(teams, steam_id):
+    if not isinstance(teams, list) or len(teams) != 2:
+        return None
+    if any(not isinstance(team, dict) or not isinstance(team.get("players"), list) for team in teams):
+        return None
+    sides = [team for team in teams if steam_id in team["players"]]
+    if len(sides) != 1:
+        return None
+    own = sides[0]
+    other = next(team for team in teams if team is not own)
+    scores = own.get("score"), other.get("score")
+    return scores if all(type(value) is int and value >= 0 for value in scores) else None
+
+
+def _owned_stats(u):
+    return PlayerMatchStat.objects.filter(user=u, steamid=u.steam_id, match__demo__uploads__user=u)
+
+
 def pair_rows(u, rows: list[dict]) -> None:
-    """Set r["match_id"] on each FACEIT history row: the DemoLens match parsed from that FACEIT match, or None."""
-    mine = [{"id": ps.match_id, "map_name": ps.match.map_name, "teams": ps.match.teams,
-             "demo__original_name": ps.match.demo.original_name, "players__kills": ps.kills}
-            for ps in PlayerMatchStat.objects.filter(user=u, match__demo__uploads__user=u)
-            .select_related("match", "match__demo")]
-    by_name = {m["demo__original_name"]: m["id"] for m in mine}
-    claimed = {by_name[n] for n in by_name if n.startswith("1-") and n.endswith(".dem")}
+    """Associate valid FACEIT IDs and mutually unique manual-demo candidates."""
+    for row in rows:
+        row["faceit_match_id"] = _canonical_match_id(row["faceit_match_id"])
+        row["match_id"] = None
+    if not rows or not u.steam_id:
+        return
 
-    def my_first(teams):
-        """[my score, their score] for a parsed match, by finding the user's side via their SteamID."""
-        ordered = sorted(teams, key=lambda t: u.steam_id not in t.get("players", []))
-        return [t.get("score", -1) for t in ordered] if len(ordered) == 2 else None
+    ids = Counter(row["faceit_match_id"] for row in rows if isinstance(row["faceit_match_id"], str))
+    by_id = defaultdict(list)
+    manual = defaultdict(list)
+    mine = _owned_stats(u).order_by().values_list(
+        "match_id", "match__demo__original_name", "match__map_name", "match__teams", "kills",
+    )
+    for match_id, name, map_name, teams, kills in mine:
+        if name.lower().endswith(".dem") and FACEIT_MATCH_ID.fullmatch(name[:-4]):
+            by_id[name[:-4].lower()].append(match_id)
+        elif (score := _my_score(teams, u.steam_id)) is not None:
+            manual[map_name, score].append((match_id, kills))
 
-    for r in rows:
-        r["faceit_match_id"] = _canonical_match_id(r["faceit_match_id"])
-        r["match_id"] = by_name.get(f"{r['faceit_match_id']}.dem")  # agent-fetched demos are named after the match
-        if r["match_id"] is None:
-            # Hand-uploaded demos carry no id: same map, same result from my side, and about the same kills.
-            for m in mine:
-                if (m["id"] not in claimed and m["map_name"] == r["map"] and my_first(m["teams"]) == r["score"]
-                        and abs(m["players__kills"] - r["kills"]) <= 2):
-                    r["match_id"] = m["id"]
-                    claimed.add(m["id"])
-                    break
+    candidates = {}
+    demand = Counter()
+    for i, row in enumerate(rows):
+        faceit_id = row["faceit_match_id"]
+        if not isinstance(faceit_id, str) or not FACEIT_MATCH_ID.fullmatch(faceit_id):
+            continue
+        if faceit_id in by_id:
+            exact = by_id[faceit_id]
+            if len(exact) == 1 and ids[faceit_id] == 1:
+                row["match_id"] = exact[0]
+            continue
+        if _has_evidence(row):
+            matches = [pk for pk, kills in manual.get((row["map"], tuple(row["score"])), ())
+                       if abs(kills - row["kills"]) <= 2]
+            candidates[i] = matches
+            demand.update(matches)
+
+    for i, matches in candidates.items():
+        if len(matches) == 1 and demand[matches[0]] == 1 and ids[rows[i]["faceit_match_id"]] == 1:
+            rows[i]["match_id"] = matches[0]
 
 
 EXACT_DIFF, PARTIAL_DIFF = 0, 3  # total |kills|+|deaths|+|assists| difference vs FACEIT
 
 
-def crosscheck(u, rows: list[dict]) -> dict[int, int]:
-    """Compare each paired match's K/D/A with FACEIT's own stats and record the result on the match
-    (spec §8.2): identical -> verified, within a few events -> partially verified, otherwise unverified.
-    Returns {match_id: total difference}."""
-    out: dict[int, int] = {}
-    stats = {ps.match_id: ps for ps in PlayerMatchStat.objects.filter(user=u, match_id__in=[r["match_id"] for r in rows if r.get("match_id")])}
-    for r in rows:
-        ps = stats.get(r.get("match_id"))
-        if not ps:
+def _played_at(row):
+    timestamp = row.get("finished_at")
+    if type(timestamp) is int and timestamp > 0:
+        try:
+            return datetime.fromtimestamp(timestamp, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            pass
+    return None
+
+
+def crosscheck(u, rows: list[dict], *, remember_played_at=False) -> dict[int, int]:
+    """Compare paired K/D/A from real observations and record verification (spec §8.2)."""
+    paired = [row for row in rows if row.get("match_id") and _has_evidence(row)
+              and isinstance(row.get("faceit_match_id"), str) and FACEIT_MATCH_ID.fullmatch(row["faceit_match_id"])]
+    if not paired or not u.steam_id:
+        return {}
+    ids = Counter(row["faceit_match_id"].lower() for row in paired)
+    matches = Counter(row["match_id"] for row in paired)
+    stats = {stat.match_id: stat for stat in _owned_stats(u).filter(match_id__in=matches)
+             .select_related("match").only(
+                 "match_id", "kills", "deaths", "assists", "match__verification",
+                 "match__map_name", "match__provenance", "match__teams", "match__rounds_played",
+                 "match__warnings", "match__risk_score", "match__risk_flags", "match__played_at",
+             ).order_by()}
+    out = {}
+    timestamps = {}
+    for row in paired:
+        faceit_id = row["faceit_match_id"].lower()
+        if ids[faceit_id] != 1 or matches[row["match_id"]] != 1:
             continue
-        diff = abs(ps.kills - r["kills"]) + abs(ps.deaths - r["deaths"]) + abs(ps.assists - r["assists"])
-        out[ps.match_id] = diff
+        stat = stats.get(row["match_id"])
+        if stat is None:
+            continue
+        match = stat.match
+        if match.map_name != row["map"] or _my_score(match.teams, u.steam_id) != tuple(row["score"]):
+            continue
+        parsed = [stat.kills, stat.deaths, stat.assists]
+        source = [row["kills"], row["deaths"], row["assists"]]
+        diff = sum(abs(a - b) for a, b in zip(parsed, source, strict=True))
+        out[match.pk] = diff
         level = (Match.Verification.VERIFIED if diff <= EXACT_DIFF else
                  Match.Verification.PARTIAL if diff <= PARTIAL_DIFF else Match.Verification.UNVERIFIED)
-        m = Match.objects.get(pk=ps.match_id)
-        check = {"source": "faceit_data_api", "diff": diff, "demolens": [ps.kills, ps.deaths, ps.assists],
-                 "faceit": [r["kills"], r["deaths"], r["assists"]], "faceit_match_id": r["faceit_match_id"]}
-        if m.verification != level or m.provenance.get("faceit_check") != check:
-            m.verification = level
-            m.provenance = {**m.provenance, "faceit_check": check}
-            m.save(update_fields=["verification", "provenance"])
+        check = {"source": "faceit_data_api", "diff": diff, "demolens": parsed,
+                 "faceit": source, "faceit_match_id": faceit_id}
+        if match.verification != level or (match.provenance or {}).get("faceit_check") != check:
+            match.verification = level
+            match.provenance = {**(match.provenance or {}), "faceit_check": check}
+            match.save(update_fields=["verification", "provenance"])
             from . import integrity
 
-            integrity.refresh(m)  # the source cross-check is one of the integrity rules
+            integrity.refresh(match)
+        if remember_played_at and match.played_at is None and (timestamp := _played_at(row)) is not None:
+            timestamps[match.pk] = timestamp
+
+    if timestamps:
+        Match.objects.filter(pk__in=timestamps, played_at__isnull=True).update(
+            played_at=Case(*(When(pk=pk, then=value) for pk, value in timestamps.items()),
+                           output_field=DateTimeField()),
+        )
     return out
 
 
@@ -474,13 +573,13 @@ class FaceitMatchesView(APIView):
         except Exception:
             return Response({"results": [], "linked": True, "error": "unavailable"})
         pair_rows(u, rows)
-        crosscheck(u, rows)
+        crosscheck(u, rows, remember_played_at=True)
 
+        keys = [_state_key(u.id, r["faceit_match_id"]) for r in rows if r["match_id"] is None]
+        states = cache.get_many(keys) if keys else {}
         for r in rows:
-            if r["match_id"] and r["finished_at"]:  # remember when it was really played
-                Match.objects.filter(pk=r["match_id"], played_at__isnull=True).update(
-                    played_at=datetime.fromtimestamp(r["finished_at"], tz=timezone.utc))
-            st = _import_status(cache.get(_state_key(u.id, r["faceit_match_id"])))
+            r.pop("_schema", None)
+            st = _import_status(states.get(_state_key(u.id, r["faceit_match_id"])))
             r["import_state"] = None if r["match_id"] else ("importing" if st == "importing" else "failed" if st else None)
             messages = {"storage_quota": "This demo could not be stored within storage limits.",
                         "faceit_link_changed": "The FACEIT link changed during import. Check your linked account and retry."}

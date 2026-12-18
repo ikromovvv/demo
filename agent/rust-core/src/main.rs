@@ -22,7 +22,7 @@ use parser_text::{ParserText, parser_text};
 mod handoff;
 mod parser_text;
 
-const HELP: &str = "demolens-local [--lang en|uz|ru|tr|es|pt|de|fr] <allow FOLDER|scan|retry-failed|status|pause|resume|revoke|parse-one PYTHON|link HTTPS_ORIGIN|whoami|unlink|forget-local|sync-one>";
+const HELP: &str = "demolens-local [--lang en|uz|ru|tr|es|pt|de|fr] <allow FOLDER|scan|retry-failed|status|pause|resume|revoke|parse-one PYTHON|parse-ready PYTHON COUNT|link HTTPS_ORIGIN|whoami|unlink|forget-local|sync-one>";
 
 struct Copy {
     ready: &'static str,
@@ -208,6 +208,7 @@ enum Command {
     Resume,
     Revoke,
     ParseOne(PathBuf),
+    ParseReady(PathBuf, usize),
 }
 
 fn parse(args: &[OsString]) -> Option<Command> {
@@ -218,6 +219,13 @@ fn parse(args: &[OsString]) -> Option<Command> {
         [cmd] if cmd == "scan" => Command::Scan,
         [cmd] if cmd == "retry-failed" => Command::RetryFailed,
         [cmd, python] if cmd == "parse-one" => Command::ParseOne(python.into()),
+        [cmd, python, count] if cmd == "parse-ready" => {
+            let count: usize = count.to_str()?.parse().ok()?;
+            if !(1..=handoff::MAX_BATCH).contains(&count) {
+                return None;
+            }
+            Command::ParseReady(python.into(), count)
+        }
         [cmd] if cmd == "status" => Command::Status,
         [cmd] if cmd == "pause" => Command::Pause,
         [cmd] if cmd == "resume" => Command::Resume,
@@ -251,6 +259,25 @@ fn execute(command: Command, state: &Path, copy: &Copy) -> Result<String> {
         Command::Pause => Action::Pause,
         Command::Resume => Action::Resume,
         Command::Revoke => Action::Revoke,
+        Command::ParseReady(python, count) => {
+            if !python.is_absolute() {
+                return Err(UserError::Parser(handoff::Failure::Runtime).into());
+            }
+            let mut queue = open_queue(state)?;
+            require_grant(&queue.status()?).map_err(local_error)?;
+            let results =
+                handoff::parse_ready(&mut queue, state, &python, Duration::from_secs(300), count)
+                    .map_err(UserError::Parser)?;
+            return Ok(match results.last() {
+                Some(summary) => format!(
+                    "{} {}\n{}",
+                    copy.parser.batch,
+                    results.len(),
+                    summary_counts(copy.parser.latest, &copy.parser, summary)
+                ),
+                None => copy.parser.empty.to_owned(),
+            });
+        }
         Command::ParseOne(python) => {
             if !python.is_absolute() {
                 return Err(UserError::Parser(handoff::Failure::Runtime).into());
@@ -325,12 +352,16 @@ fn main() -> ExitCode {
     }
     match parse(args) {
         Some(Command::Help) => println!("{HELP}\n{}", words.parser.help),
-        Some(Command::ParseOne(python)) if !python.is_absolute() => {
+        Some(Command::ParseOne(python) | Command::ParseReady(python, _))
+            if !python.is_absolute() =>
+        {
             eprintln!("{}", words.parser.runtime);
             return ExitCode::from(2);
         }
         Some(command) => {
-            if matches!(&command, Command::ParseOne(_)) && handoff::install_interrupt().is_err() {
+            if matches!(&command, Command::ParseOne(_) | Command::ParseReady(_, _))
+                && handoff::install_interrupt().is_err()
+            {
                 eprintln!("{}", words.parser.processing);
                 return ExitCode::FAILURE;
             }
@@ -358,6 +389,26 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
     use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn parse_ready_requires_an_explicit_bounded_count() {
+        for invalid in ["0", "33", "-1", "NaN", "18446744073709551616"] {
+            assert!(parse(&["parse-ready".into(), "python".into(), invalid.into()]).is_none());
+        }
+        assert!(parse(&["parse-ready".into(), "python".into()]).is_none());
+        for valid in ["1", "32"] {
+            assert!(matches!(
+                parse(&["parse-ready".into(), "python".into(), valid.into()]),
+                Some(Command::ParseReady(_, _))
+            ));
+        }
+        for lang in ["en", "uz", "ru", "tr", "es", "pt", "de", "fr"] {
+            let text = copy(lang).parser;
+            assert!(text.help.contains("parse-ready"));
+            assert!(text.help.contains("32"));
+            assert!(!text.batch.is_empty());
+        }
+    }
 
     #[test]
     fn parse_one_checks_local_consent_and_status_renders_only_summary_counts() -> Result<()> {

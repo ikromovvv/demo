@@ -12,7 +12,7 @@ import agent
 
 class WatchRetryTests(TestCase):
     def setUp(self):
-        root = Path(self.enterContext(TemporaryDirectory()))
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.watch = root / "Downloads"
         self.watch.mkdir()
         self.seen = root / "work" / "imported-demos.json"
@@ -21,7 +21,7 @@ class WatchRetryTests(TestCase):
         self.demo = self.watch / f"{self.match_id.upper()}.dem"
         self.demo.write_bytes(b"demo")
         os.utime(self.demo, (1000, 1000))
-        self.enterContext(mock.patch.multiple(agent, WATCH_DIR=self.watch, SEEN=self.seen))
+        self.enterContext(mock.patch.multiple(agent, SEEN=self.seen))
         self.clock = self.enterContext(mock.patch.object(agent.time, "time", return_value=1010))
         self.log = self.enterContext(mock.patch.object(agent, "log"))
 
@@ -58,16 +58,16 @@ class WatchRetryTests(TestCase):
                 self.seen.unlink(missing_ok=True)
                 api = self.new_api()
                 api.send_demo.side_effect = error
-                agent.import_downloads(api)
+                agent.import_downloads(api, self.watch)
                 api.send_demo.assert_called_once_with(self.demo, self.match_id, expected_scope="a" * 64, expected_sha256=self.demo_digest(),
                                                      expected_signature=tuple(agent._watch_signature(self.demo)))
                 self.assertFalse(self.entry()["done"])
                 restarted = self.new_api()
                 self.clock.return_value += agent.QUOTA_RETRY_SECONDS - 1
-                agent.import_downloads(restarted)
+                agent.import_downloads(restarted, self.watch)
                 restarted.send_demo.assert_not_called()
                 self.clock.return_value += 1
-                agent.import_downloads(restarted)
+                agent.import_downloads(restarted, self.watch)
                 restarted.send_demo.assert_called_once_with(self.demo, self.match_id, expected_scope="a" * 64, expected_sha256=self.demo_digest(),
                                                      expected_signature=tuple(agent._watch_signature(self.demo)))
                 self.assertTrue(self.entry()["done"])
@@ -84,7 +84,7 @@ class WatchRetryTests(TestCase):
                 self.seen.unlink(missing_ok=True)
                 api = self.new_api()
                 api.send_demo.side_effect = self.fail(429, b"", {"Retry-After": header})
-                agent.import_downloads(api)
+                agent.import_downloads(api, self.watch)
                 self.assertEqual(self.entry()["delay"], delay)
 
     def test_source_replaced_during_upload_stays_eligible(self):
@@ -93,10 +93,10 @@ class WatchRetryTests(TestCase):
         candidate.write_bytes(b"DEMO")
         os.utime(candidate, (1000, 1000))
         api.send_demo.side_effect = lambda path, *_, **__: candidate.replace(path)
-        agent.import_downloads(api)
+        agent.import_downloads(api, self.watch)
         self.assertFalse(next(iter(self.history().values()))["done"])
         api.send_demo.side_effect = None
-        agent.import_downloads(api)
+        agent.import_downloads(api, self.watch)
         self.assertEqual(api.send_demo.call_count, 2)
         self.assertTrue(self.entry()["done"])
 
@@ -104,7 +104,7 @@ class WatchRetryTests(TestCase):
         self.demo.unlink()
         self.demo.mkdir()
         api = self.new_api()
-        agent.import_downloads(api)
+        agent.import_downloads(api, self.watch)
         api.send_demo.assert_not_called()
         self.demo.rmdir()
         try:
@@ -113,7 +113,7 @@ class WatchRetryTests(TestCase):
             self.skipTest("Symlinks require OS permissions")
         (self.watch / "fixture").write_bytes(b"demo")
         os.utime(self.watch / "fixture", (1000, 1000))
-        agent.import_downloads(api)
+        agent.import_downloads(api, self.watch)
         api.send_demo.assert_not_called()
 
     def test_legacy_pending_retry_remains_blocked_after_deadline(self):
@@ -123,17 +123,17 @@ class WatchRetryTests(TestCase):
             self.demo.name: {"file": [info.st_mtime_ns, info.st_size], "delay": 300, "blocked_at": 1009}
         }))
         api = self.new_api()
-        agent.import_downloads(api)
+        agent.import_downloads(api, self.watch)
         self.clock.return_value += agent.MAX_QUOTA_RETRY_SECONDS
-        agent.import_downloads(api)
+        agent.import_downloads(api, self.watch)
         api.send_demo.assert_not_called()
 
     def test_faceit_link_changed_does_not_retry(self):
         api = self.new_api()
         api.send_demo.side_effect = self.fail(403, b'{"code":"faceit_link_changed"}')
-        agent.import_downloads(api)
+        agent.import_downloads(api, self.watch)
         self.clock.return_value += agent.QUOTA_RETRY_SECONDS
-        agent.import_downloads(api)
+        agent.import_downloads(api, self.watch)
         api.send_demo.assert_called_once()
 
     def test_invalid_seen_records_pause_scan_and_preserve_history(self):
@@ -148,7 +148,7 @@ class WatchRetryTests(TestCase):
             with self.subTest(contents=contents[:30]):
                 self.seen.write_bytes(contents)
                 api = self.new_api()
-                agent.import_downloads(api)
+                agent.import_downloads(api, self.watch)
                 api.send_demo.assert_not_called()
                 self.assertEqual(self.seen.read_bytes(), contents)
                 self.assertFalse(self.retry.exists())
@@ -161,7 +161,7 @@ class WatchRetryTests(TestCase):
         self.seen.write_bytes(previous)
         api = self.new_api()
         with mock.patch.object(Path, "read_text", side_effect=PermissionError("private-fixture")):
-            agent.import_downloads(api)
+            agent.import_downloads(api, self.watch)
         api.send_demo.assert_not_called()
         self.assertEqual(self.seen.read_bytes(), previous)
         self.assertFalse(self.retry.exists())
@@ -170,6 +170,6 @@ class WatchRetryTests(TestCase):
     def test_deeply_nested_http_error_does_not_crash_scan(self):
         api = self.new_api()
         api.send_demo.side_effect = self.fail(403, b"[" * 1500 + b"]" * 1500)
-        agent.import_downloads(api)
+        agent.import_downloads(api, self.watch)
         self.assertFalse(self.entry()["done"])
         self.assertEqual(self.entry()["delay"], agent.QUOTA_RETRY_SECONDS)

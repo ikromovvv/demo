@@ -173,13 +173,13 @@ interface MatchDto extends MatchListDto {
 export interface FaceitMatchDto {
   faceit_match_id: string;
   map: string;
-  score: [number, number]; // my team first
-  won: boolean;
-  kills: number;
-  deaths: number;
-  assists: number;
+  score: [number, number] | null; // my team first
+  won: boolean | null;
+  kills: number | null;
+  deaths: number | null;
+  assists: number | null;
   adr: number | null;
-  finished_at: number; // unix seconds
+  finished_at: number | null; // unix seconds
   match_id: number | null; // DemoLens match, once the demo is imported
   import_state: "importing" | "failed" | null;
   import_error: string;

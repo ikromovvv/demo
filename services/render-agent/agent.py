@@ -6,6 +6,8 @@ Config comes from the environment or services/render-agent/.env:
                       account with the device flow: it prints a code, you enter it in Settings -> Desktop agents.
   AGENT_NAME          shown in the admin / device list
   DEMOLENS_LANG       optional console language override
+  DEMO_IMPORT_ENABLED set to 1 to opt in to automatic FACEIT demo import
+  DEMO_WATCH_DIR      absolute folder for imports when enabled
 
 Run:  python agent.py          (loops; Ctrl+C to stop)
       python agent.py --once   (one job at most, then exit)
@@ -186,7 +188,7 @@ def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-VERSION = "0.8.10"
+VERSION = "0.8.11"
 DEVICE_FILE = WORK_ROOT / "device.json"  # refresh token, encrypted at rest (secure_store.py)
 
 
@@ -710,11 +712,37 @@ class Api:
 
 # FACEIT demos the user downloads in their own browser (match page -> "Download demo") land here;
 # the agent hands them to the server, so no FACEIT credentials or cookies are ever shared.
-WATCH_DIR = Path(os.environ.get("DEMO_WATCH_DIR") or Path.home() / "Downloads")
 FACEIT_FILE = re.compile(r"^(1-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}).*\.dem(\.zst)?$", re.I)
 SEEN = WORK_ROOT / "imported-demos.json"
 QUOTA_RETRY_SECONDS = 300
 MAX_QUOTA_RETRY_SECONDS = 24 * 60 * 60
+
+
+def _watch_folder_identity(folder: Path) -> tuple[tuple[int, int], ...]:
+    if not folder.is_absolute() or folder == folder.parent or ".." in folder.parts:
+        raise ValueError("An absolute folder below the filesystem root is required")
+    if os.name == "nt" and (
+        not re.fullmatch(r"[a-zA-Z]:", folder.drive) or any(":" in part for part in folder.parts[1:])
+    ):
+        raise ValueError("A local drive path is required")
+    identities = []
+    for part in (*reversed(folder.parents), folder):
+        info = part.lstat()
+        if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("Demo import folders cannot traverse links or reparse points")
+        identities.append((info.st_dev, info.st_ino))
+    return tuple(identities)
+
+
+def _import_folder(worker_mode: bool) -> tuple[Path | None, str]:
+    if worker_mode or os.environ.get("DEMO_IMPORT_ENABLED") != "1":
+        return None, "demo_import_off"
+    folder = Path(os.environ.get("DEMO_WATCH_DIR", ""))
+    try:
+        _watch_folder_identity(folder)
+    except (OSError, ValueError):
+        return None, "demo_import_invalid"
+    return folder, "demo_import_on"
 
 
 def _save_import_state(path: Path, state) -> None:
@@ -866,17 +894,29 @@ def _lock_import_scan(lock) -> None:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
-def import_downloads(api: Api) -> None:
+def import_downloads(api: Api, folder: Path) -> None:
+    try:
+        identity = _watch_folder_identity(folder)
+    except (OSError, ValueError):
+        return
     try:
         SEEN.parent.mkdir(parents=True, exist_ok=True)
         with SEEN.with_suffix(".lock").open("a+b") as lock:
             _lock_import_scan(lock)
-            _scan_downloads(api)
+            _scan_downloads(api, folder, identity)
     except OSError:
         log("FACEIT demo scan paused because the import history is unavailable")
 
 
-def _scan_downloads(api: Api) -> None:
+def _scan_downloads(api: Api, folder: Path, identity: tuple[tuple[int, int], ...]) -> None:
+    def folder_still_valid() -> bool:
+        try:
+            return _watch_folder_identity(folder) == identity
+        except (OSError, ValueError):
+            return False
+
+    if not folder_still_valid():
+        return
     try:
         state = _load_import_history()
     except (OSError, ValueError, RecursionError):
@@ -884,7 +924,7 @@ def _scan_downloads(api: Api) -> None:
         return
     legacy, entries = set(state["legacy"]), state["entries"]
     try:
-        paths = sorted(WATCH_DIR.iterdir())
+        paths = sorted(folder.iterdir())
     except OSError:
         return
     current_paths = set(paths)
@@ -899,6 +939,8 @@ def _scan_downloads(api: Api) -> None:
         match_id = match.group(1).lower()
         if match_id in legacy:
             continue
+        if not folder_still_valid():
+            return
         signature = _watch_signature(path)
         now = time.time()
         if signature is None or now - signature[3] / 1_000_000_000 < 5:
@@ -912,6 +954,8 @@ def _scan_downloads(api: Api) -> None:
         if entry and (entry["done"] or max(0, now - entry["blocked_at"]) < entry["delay"]):
             continue
 
+        if not folder_still_valid():
+            return
         if scope is None:
             try:
                 scope = api.import_scope()
@@ -920,12 +964,16 @@ def _scan_downloads(api: Api) -> None:
             except (OSError, http.client.HTTPException, ValueError, RecursionError):
                 log("FACEIT demo scan paused because the import account could not be verified")
                 return
+        if not folder_still_valid():
+            return
         if entry and entry["scope"] != scope:
             continue
         if entry is None:
             entry = entries[key] = {"scope": scope, "done": False, "delay": 0, "blocked_at": 0}
             _save_import_state(SEEN, state)
 
+        if not folder_still_valid():
+            return
         retryable, quota, retry_after = False, False, 0
         try:
             api.send_demo(path, match_id, expected_scope=scope, expected_sha256=digest,
@@ -1188,6 +1236,7 @@ def main() -> None:
         print(translated("removed" if autostart.uninstall() else "not_installed"))
         return
     if args.status:
+        _, import_state = _import_folder(args.worker)
         linked = "yes" if secure_store.load(DEVICE_FILE).get("refresh") else "no"
         protection = "dpapi" if secure_store.available() else "owner_only"
         autostart_status = "on" if autostart.installed() else "off"
@@ -1195,7 +1244,8 @@ def main() -> None:
             f"{translated('version')} {VERSION}\n"
             f"{translated('linked')}: {translated(linked)}\n"
             f"{translated('protection')}: {translated(protection)}\n"
-            f"{translated('autostart')}: {translated(autostart_status)}"
+            f"{translated('autostart')}: {translated(autostart_status)}\n"
+            f"{translated(import_state)}"
         )
         return
     if args.stats:
@@ -1238,9 +1288,11 @@ def main() -> None:
     last_beat = 0.0
     last_claim_blocker = None
     stop = worker.Stop()
+    import_folder, import_state = _import_folder(args.worker)
+    log(translated(import_state))
     if args.worker:
         stop.install()
-        log("worker mode: Downloads watcher off, stops after the current job on Ctrl+C / SIGTERM")
+        log("worker mode: stops after the current job on Ctrl+C / SIGTERM")
     while not stop.flag:
         if time.time() - last_beat > 30:
             try:
@@ -1267,8 +1319,8 @@ def main() -> None:
                 break
             except (OSError, http.client.HTTPException) as e:  # URLError, or the server dropping mid-answer
                 log(f"API unreachable: {e}")
-        if not job and not args.worker:
-            import_downloads(api)
+        if not job and import_folder is not None:
+            import_downloads(api, import_folder)
         if job:
             try:
                 api.heartbeat("rendering")

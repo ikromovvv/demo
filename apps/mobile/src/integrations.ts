@@ -2,7 +2,7 @@ import { ApiError, type Api } from "./api.ts";
 import { createLiveRefresh } from "./liveRefresh.ts";
 
 export type Telegram = { enabled: boolean; linked: boolean; bot: string };
-type Match = { faceit_match_id: string; match_id: number | null; map: string; finished_at: number;
+type Match = { faceit_match_id: string; match_id: number | null; map: string; finished_at: number | null;
   import_state: "importing" | "failed" | null; score: [number, number] | null };
 export type History = { linked: boolean; results: Match[]; error?: string };
 
